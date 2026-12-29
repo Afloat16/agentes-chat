@@ -1,3 +1,4 @@
+import { markOnDark } from "@agenteschat/tokens/mark-surface";
 import { type CSSProperties, useId } from "react";
 import { markOf, PROVIDER_MARKS } from "../brand/marks";
 import { cx } from "../cx";
@@ -7,9 +8,9 @@ export interface ProviderLogoProps {
   id: string;
   /**
    * `xs`: the bare mark beside text; `chip`: a 20 px tile, for `ProviderStack`; `sm`: a 30 px tile beside menu
-   * options; `tile`: 48 px, for list rows.
+   * options, `md`: matches a 36 px avatar in a two-line row, `tile`: 48 px for large list rows.
    */
-  size?: "xs" | "chip" | "sm" | "tile";
+  size?: "xs" | "chip" | "sm" | "md" | "tile";
   /** Can't be used now (not installed, signed out, computer offline): dimmed, in its own colors. */
   off?: boolean;
   /** Accessible name. Without it the logo is decorative: the text next to it names the provider. */
@@ -18,21 +19,25 @@ export interface ProviderLogoProps {
 }
 
 /** An image mark's size in each tile: `components.css` gives a path mark's `svg` the same. */
-const IMAGE_PX = { xs: 14, chip: 12, sm: 16, tile: 26 } as const;
+const IMAGE_PX = { xs: 14, chip: 12, sm: 16, md: 20, tile: 26 } as const;
 
 /**
  * A provider's official mark (`brand/marks.ts`) on a tile tinted with its color; one-color marks follow the
- * theme, and an image mark sits on the neutral tile. An id without a mark shows its initial on a neutral tile.
+ * theme, one whose color sinks into dark is lifted there (`markOnDark`), and an image mark sits on the neutral
+ * tile. An id without a mark shows its initial on a neutral tile.
  */
 export function ProviderLogo({ id, size = "tile", off = false, label, className }: ProviderLogoProps) {
   const key = markOf(id);
   const mark = key ? PROVIDER_MARKS[key] : null;
   const color = mark && "path" in mark ? mark.color : undefined;
+  const flat = mark && "path" in mark && !mark.parts && !mark.gradient;
   const gradient = `ac-brand-${useId().replace(/[^\w-]/g, "")}`;
   return (
     <span
       className={cx("ac-brand", `ac-brand--${size}`, !color && "ac-brand--mono", off && "ac-brand--off", className)}
-      style={color ? ({ "--brand": color } as CSSProperties) : undefined}
+      style={
+        color ? ({ "--brand": color, "--brand-dark": flat ? markOnDark(color) : color } as CSSProperties) : undefined
+      }
       data-mark={key ?? undefined}
       {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
     >

@@ -1,18 +1,20 @@
 import type { OrgSummary } from "@agenteschat/client";
-import { useComputerSetup, useSetPlanCredits } from "@agenteschat/client";
+import { keys, useApi, useComputerSetup, useSetPlanCredits } from "@agenteschat/client";
 import { computerEdition } from "@agenteschat/client/lib/computer";
 import { errorText, type keyRefusal } from "@agenteschat/client/lib/errors";
 import { planHoldOf, planHoldPhoneLine } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
 import { type CodingPlan, planReplies } from "@agenteschat/client/lib/plans";
+import { useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import type { TFunction } from "i18next";
 import { type ReactElement, type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { AccessibilityInfo, Alert, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { paysHere } from "@/lib/store";
 import { useOrg } from "@/providers/org";
 import {
+  ACT_LINE,
   Button,
   fieldText,
   GroupedList,
@@ -25,15 +27,19 @@ import {
   ProviderLogo,
   Text,
   textLineOf,
+  UnderGroup,
   useTheme,
   useToast,
+  useUnderGroup,
 } from "@/ui";
 import { BUTTON_SIZES } from "@/ui/Button";
 import { router } from "@/ui/navigation";
+import { SPACE } from "@/ui/rhythm";
 import { openLink } from "../links/open-link";
 import { usePersonalView } from "../settings/hooks";
 import { useColors } from "../shared/hooks";
 import { errorHaptic, successHaptic } from "../shared/parts";
+import { answerOnce } from "./connect-flow";
 import { showPlanReplies } from "./logic";
 
 /** Our own website's pages in the in-app browser (its own module, for the links opened at launch). */
@@ -42,6 +48,22 @@ export { openOwnPage } from "../links/own-page";
 /**
  * The pieces the web's AI panels are made of (`SettingNote`, the numbered `Step`, `OpenPage`), on the phone.
  */
+
+/** Has the agent answer the message its AI was connected from (`answerOnce`), and reads again who has an AI. */
+export function useAnswer(from: string | undefined) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const { orgId } = useOrg();
+  return () => {
+    void qc.invalidateQueries({ queryKey: keys.aiStatus(orgId) });
+    if (from) answerOnce(from, (id) => api.chat.answerNow(orgId, id));
+  };
+}
+
+/** Says to a screen reader what took a step's place on its own screen (its end, a refused key), as it comes. */
+export function useSaid(words: string) {
+  useEffect(() => AccessibilityInfo.announceForAccessibility(words), [words]);
+}
 
 /** The billing hold on this workspace that stops its plans (`planHoldOf`). */
 export const usePlanHold = (orgId: string, org: OrgSummary | null | undefined) =>
@@ -87,10 +109,12 @@ export function AiRow({
   const { t } = useTranslation();
   return (
     <GroupedRow
-      leading={<ProviderLogo id={row.mark} size="row" off={row.off} />}
+      logo={<ProviderLogo id={row.mark} size="row" off={row.off} />}
       label={row.label}
+      labelLines={0}
       faint={row.unnamed === true}
       {...(row.sub ? { sub: row.sub } : {})}
+      subLines={0}
       {...(row.below ? { belowText: row.below } : {})}
       {...(checked !== undefined ? { checked } : {})}
       {...(onRename
@@ -112,8 +136,8 @@ export const openRenameAiAccount = (machineId: string, accountId: string) =>
 
 /**
  * A line with its icon (the web's `SettingNote`): why something waits, what is safe, what went wrong. `icon` may be
- * a mark of its own, 15 pt (the orbit of work under way). `inset`: on a grouped screen, where it reads as a group's
- * footer: its words start on the groups' headers and footers (16 in from the cards' side), 8 under the card above.
+ * a mark of its own, 15 pt (the orbit of work under way). It starts on the groups' headers and footers; `inset`: right
+ * under a group, as far under it as its footer is.
  */
 export function Note({
   icon,
@@ -127,8 +151,12 @@ export function Note({
   inset?: boolean;
 }) {
   const c = useColors();
+  const { paddingTop, paddingHorizontal } = useUnderGroup();
   return (
-    <View style={[styles.note, inset && styles.noteInset]} accessibilityLiveRegion={live ? "polite" : undefined}>
+    <View
+      style={[styles.note, { paddingHorizontal }, inset && { paddingTop }]}
+      accessibilityLiveRegion={live ? "polite" : undefined}
+    >
       {/* On the words' first line, where the eye reads it, never at the line's top; a mark on its capitals. */}
       {typeof icon === "string" ? (
         <LineIcon name={icon} variant="small" size={15} color={icon === "x" ? c.danger : c.muted} />
@@ -185,13 +213,12 @@ export function PlanReplies({
       <GroupedList>
         <GroupedRow
           label={t("aiAccounts.share.switch")}
-          labelLines={2}
           toggle={on}
           disabled={disabled}
           onPress={() => onChange(!on)}
         />
       </GroupedList>
-      <View style={styles.foot}>
+      <UnderGroup>
         <InfoHint
           name={t("common.about", { label: t("aiAccounts.share.terms.about") })}
           text={says.text}
@@ -201,7 +228,65 @@ export function PlanReplies({
             {says.line}
           </Text>
         </InfoHint>
+      </UnderGroup>
+    </View>
+  );
+}
+
+/**
+ * Whom agents answer on a plan, one line under a step's title: the words with the plan's terms behind their ⓘ, and what
+ * changes it in place. `inset`: under a group, on its footer's edge.
+ */
+export function AnswersLine({
+  line,
+  text,
+  action,
+  saving,
+  disabled = false,
+  inset = false,
+  onPress,
+}: {
+  line: string;
+  /** The plan's terms, behind the ⓘ; null: no plan. */
+  text: string | null;
+  action?: string | null | undefined;
+  saving: boolean;
+  disabled?: boolean;
+  inset?: boolean;
+  onPress: () => void;
+}) {
+  const { t } = useTranslation();
+  const under = useUnderGroup();
+  const words = (
+    <Text variant="subhead" tone="muted">
+      {line}
+    </Text>
+  );
+  return (
+    <View style={[ACT_LINE.row, styles.answers, inset && under]}>
+      <View style={ACT_LINE.text}>
+        {text === null ? (
+          words
+        ) : (
+          <InfoHint
+            name={t("common.about", { label: t("aiAccounts.share.terms.about") })}
+            text={text}
+            variant="subhead"
+          >
+            {words}
+          </InfoHint>
+        )}
       </View>
+      {action ? (
+        <Button
+          variant="text"
+          size="sm"
+          label={action}
+          loading={saving}
+          disabled={disabled || saving}
+          onPress={onPress}
+        />
+      ) : null}
     </View>
   );
 }
@@ -430,11 +515,8 @@ const FIELD = 46;
 const PASTE_INSET = (FIELD - BUTTON_SIZES.sm.height) / 2;
 
 const styles = StyleSheet.create({
-  note: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingHorizontal: 4 },
-  // As a group's footer (`GroupedFooter`): the same sides and the same room under the card.
-  noteInset: { paddingHorizontal: 16, paddingTop: 8 },
-  // As a group's footer (`GroupedFooter`).
-  foot: { paddingTop: 8, paddingHorizontal: 16 },
+  note: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  answers: { alignItems: "center", columnGap: SPACE[2], rowGap: SPACE[1] },
   grow: { flex: 1, minWidth: 0 },
   card: { borderRadius: 14, overflow: "hidden" },
   step: { flexDirection: "row", alignItems: "flex-start", gap: 12, paddingHorizontal: 14, paddingVertical: 14 },
@@ -502,7 +584,6 @@ export function CreditsRow({
     <GroupedList>
       <GroupedRow
         label={label}
-        labelLines={2}
         hint={{ name: t("common.about", { label }), text: hint }}
         toggle={shown}
         disabled={!mine || save.isPending}

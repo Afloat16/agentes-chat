@@ -53,10 +53,18 @@ export const STORED = {
   homeLayout: "home-layout",
   /** The phone's Home Screen choices by place, person and workspace. No card data (ADR 0307). */
   homeWidgets: "home-widgets",
+  /** The widgets each person views in color on this phone (ADR 0324 §3). */
+  colorfulWidgets: "colorful-widgets",
   /** The Threads list's sections the person collapsed (JSON list). */
   threadsCollapsed: "threads-collapsed",
   /** Agentes' groups the person collapsed, in every workspace (JSON list of group ids). */
   agentGroupsCollapsed: "agent-groups-collapsed",
+  /** The order Agentes' list comes in (`TeamOrder`); nothing: by department where the team has some. */
+  agentsOrder: "agents-order",
+  /** The order the Drive's files come in (`DriveSort`), and whether as rows or as cards (`DriveView`); nothing: the
+   * latest first, as rows. */
+  driveOrder: "drive-order",
+  driveLook: "drive-look",
   /** The task manager's folded sections the person opened ("Terminadas hoje" folds by default; JSON list). */
   taskManagerOpened: "task-manager-opened",
   /** An invitation opened before signing in: dealt with once the person is in (features/auth/invite.ts). */
@@ -73,10 +81,14 @@ export const STORED = {
   outagesDismissed: "outages-dismissed",
   /** The last conversation opened in each workspace (JSON by workspace id): "Onde você parou" (ADR 0108). */
   lastPlace: "last-place",
+  /** The dashboard last looked at in each workspace (JSON by workspace id; "home" for My Home). */
+  lastBoards: "last-boards",
   /** The visits "Você estava em…" told on this phone, newest first (JSON list; `withTold`). */
   toldPlaces: "told-places",
   /** Recent searches, newest first, per workspace (JSON by workspace id; ADR 0123). */
   searchRecent: "search-recent",
+  /** The words left unsent in the conversations' fields, one book per place (JSON, `lib/drafts.ts`). */
+  drafts: "drafts",
   /** Recent searches inside one conversation, newest first (JSON by `<workspace id>:<channel id>`). */
   conversationSearchRecent: "conversation-search-recent",
   /** The person has touched the trackpad: its lesson is over ("1"). */
@@ -89,6 +101,8 @@ export const STORED = {
   voiceSpeed: "voice-speed",
   /** The person held the send button to stop an agent and send once: the composer's hint is over ("1"). */
   stopSendTaught: "stop-send-taught",
+  /** The person said yes once to "Record this call?" on this phone ("1"): later starts record at once. */
+  recordConfirmed: "record-confirmed",
   /** The workspaces last seen on a billing hold (JSON list of ids): one opened once its plan is on shows the moment. */
   planHeld: "plan-held",
   /** Product analytics' tracker (`lib/analytics.ts`): this phone's visitor, its session and when it last did anything. */

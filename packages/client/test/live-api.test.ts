@@ -241,11 +241,11 @@ describe("live file kinds in the shared lists", () => {
     expect(previewKind("application/vnd.openxmlformats-officedocument.wordprocessingml.document")).toBe("office-doc");
     expect(previewKind("application/octet-stream", "deck.pptx")).toBe("office-slides");
     expect(previewKind("application/octet-stream", "photo.png")).toBeNull();
-    expect(previewKind("application/vnd.ms-powerpoint")).toBeNull();
+    expect(previewKind("application/vnd.ms-powerpoint")).toBe("office-text");
     expect(previewKind("image/png")).toBe("image");
     expect(previewKindOfName("Plano.XLSX")).toBe("office-sheet");
     expect(previewKindOfName("notes.docx")).toBe("office-doc");
-    expect(previewKindOfName("old.doc")).toBeNull();
+    expect(previewKindOfName("old.doc")).toBe("office-text");
     expect(isOfficePreview("office-doc")).toBe(true);
     expect(isOfficePreview("pdf")).toBe(false);
     expect(isOfficePreview(null)).toBe(false);
@@ -278,5 +278,8 @@ describe("live file kinds in the shared lists", () => {
     expect(liveRefOf(null)).toBeNull();
     expect(liveSelectionOf({ label: "" })).toBeUndefined();
     expect(liveSelectionOf({ label: "slide 3", slide: "sl1" })).toEqual({ label: "slide 3", slide: "sl1" });
+    const blocks = { label: "“To buy”", block: "b1", toBlock: "b4" };
+    expect(liveSelectionOf(blocks)).toEqual(blocks);
+    expect(liveSelectionOf({ label: "“To buy”", toBlock: "b4" })).toEqual({ label: "“To buy”" });
   });
 });

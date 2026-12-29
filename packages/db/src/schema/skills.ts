@@ -84,6 +84,9 @@ export const skills = pgTable(
      * person is behind. Null: the team's. It leaves with them.
      */
     ownerUserId: text().references(() => users.id, { onDelete: "cascade" }),
+    /** The current audience sees the skill and its files from this version on, and only later uses and edits. */
+    scopeVersion: integer().notNull().default(1),
+    scopeChangedAt: timestamp({ withTimezone: true }),
     /** `person` (installed or written by people) or `agent` (promoted from an agent's how-tos, ADR 0120). */
     origin: text().notNull().default("person"),
     /** An agent-made skill's agent: the only one that may change it with `update_skill`. */
@@ -214,7 +217,7 @@ export const agentSkills = pgTable(
 
 /**
  * One load of a skill by an agent (`load_skill`): which agent, in which run and conversation, and when. The library's
- * "in the last 7 days" and a skill's "Last times" read it.
+ * "in the last 7 days" and a skill's "Recent uses" read it.
  */
 export const skillUses = pgTable(
   "skill_uses",

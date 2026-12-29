@@ -1,6 +1,6 @@
 import { type CodeToken, codeLabel, formatJson, highlightCode, isJsonLang } from "@agenteschat/client/lib/code";
 import { BoundedMap, Button, Dialog, DialogBody, matchesNow, PHONE_QUERY } from "@agenteschat/ui";
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useGrowFrom } from "@/lib/grow";
 
@@ -10,11 +10,19 @@ import { useGrowFrom } from "@/lib/grow";
  * highlights its whole block again at every key, and each of those versions would stay.
  */
 const HIGHLIGHTS = new BoundedMap<string, CodeToken[][]>(300_000, (key) => key.length);
+/**
+ * The browser lays out a block's lines, and a line's colored pieces, in time that grows with the square of how many
+ * they are: a list of 100,000 numbers, or a script kept on one line, would hold the page for a minute. Past these it is
+ * drawn as the plain text it is.
+ */
+const MAX_LINES = 10_000;
+const MAX_PIECES = 1_000;
 export function highlightedCode(text: string, lang: string) {
   const key = `${lang}\n${text}`;
   let lines = HIGHLIGHTS.get(key);
   if (!lines) {
     lines = highlightCode(text, lang);
+    if (lines.length > MAX_LINES || lines.some((line) => line.length > MAX_PIECES)) lines = [[{ kind: "plain", text }]];
     HIGHLIGHTS.set(key, lines);
   }
   return lines;
@@ -34,11 +42,13 @@ export function CodeBlock({
   text,
   preview,
   action,
+  cardRef,
 }: {
   lang: string;
   text: string;
   preview?: ReactNode;
   action?: ReactNode;
+  cardRef?: RefObject<HTMLDivElement | null>;
 }) {
   const { t } = useTranslation();
   const formatted = useMemo(() => (isJsonLang(lang) ? formatJson(text) : null), [lang, text]);
@@ -52,7 +62,8 @@ export function CodeBlock({
   const [wrap, setWrap] = useState(() => matchesNow(PHONE_QUERY));
   const [code, setCode] = useState(false);
   const drawing = code ? null : preview;
-  const card = useRef<HTMLDivElement>(null);
+  const ownCard = useRef<HTMLDivElement>(null);
+  const card = cardRef ?? ownCard;
   const remember = useGrowFrom(open, card, ".code-viewer");
   const expand = () => {
     remember();

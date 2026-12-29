@@ -6,7 +6,7 @@ import { CONNECTOR_CATALOG, type ConnectorCategory } from "./catalog";
 import type { ComposioConnectors } from "./composio";
 import { activeConnections } from "./connections";
 import { isCustom } from "./custom";
-import { composioToolkitUrl, MCP_PRESETS, type McpPreset, presetForServer } from "./presets";
+import { composioToolkitUrl, MCP_PRESETS, type McpPreset, mcpPreset, presetOf } from "./presets";
 import { CONNECTOR_NAMES } from "./sites";
 
 /**
@@ -17,7 +17,7 @@ import { CONNECTOR_NAMES } from "./sites";
  * `apps/web/public/brands`, in its maker's colors, which one color would
  * flatten (PayPal's three blues, Canva's gradient).
  */
-export const CONNECTOR_BRANDS: Record<string, { file: string; color: string | null; own?: true }> = {
+export const CONNECTOR_BRANDS: Record<string, { file: string; color: string | null; own?: true; png?: true }> = {
   github: { file: "github", color: null },
   linear: { file: "linear", color: "#5E6AD2" },
   sentry: { file: "sentry", color: null },
@@ -105,6 +105,7 @@ export const CONNECTOR_BRANDS: Record<string, { file: string; color: string | nu
   tiktok: { file: "tiktok", color: null },
   descript: { file: "descript", color: "#F73B3B" },
   runway: { file: "runway", color: null },
+  kling: { file: "kling", color: null },
   huggingface: { file: "huggingface", color: null },
   apollo: { file: "apollo", color: null },
   mailchimp: { file: "mailchimp", color: null },
@@ -130,6 +131,8 @@ export const CONNECTOR_BRANDS: Record<string, { file: string; color: string | nu
   hex: { file: "hex", color: "#473982" },
   clickhouse: { file: "clickhouse", color: null },
   motherduck: { file: "motherduck", color: "#FF9538" },
+  // Its maker publishes the mark only as a raster: `/brands/executor.png`.
+  executor: { file: "executor", color: null, own: true, png: true },
   "meta-ads": { file: "meta", color: "#0467DF" },
 };
 
@@ -149,17 +152,28 @@ export interface ConnectorListingEntry {
   oauthConfigured: boolean;
   /** Can be connected on this server (an OAuth app, an API key, or Composio). */
   available: boolean;
-  /** A one-click server whose vendor hasn't approved agentes.chat yet, which Composio doesn't serve here ("Em breve"). */
+  /**
+   * A one-click server whose vendor hasn't approved agentes.chat yet, or a catalog connector whose app waits for its
+   * vendor's review, which Composio doesn't serve here ("Em breve").
+   */
   soon: boolean;
   /**
    * A connector of ours that signs in only through a developer app, on a self-hosted server that hasn't registered it:
    * the apps say so instead of "Em breve" (on the Cloud it stays "Em breve" until the vendor approves the app).
    */
   needsApp?: boolean;
-  /** A git host at an address of one's own (ADR 0227): the connect form asks for it (`required`) or offers it. */
+  /**
+   * A git host at an address of one's own (ADR 0227): the connect form asks for it (`required`) or offers it. A
+   * one-click server that also runs at one's own address (`McpPreset.address`): offered under advanced settings.
+   */
   address?: "optional" | "required";
   /** Connects through Composio (its page, its OAuth app): available only with `COMPOSIO_API_KEY` (ADR 0107). */
   via?: "composio";
+  /**
+   * Composio would connect it with no app of the workspace's own, on a self-hosted server that has no
+   * `COMPOSIO_API_KEY`: said to who manages connectors when the vendor's server refuses them.
+   */
+  composioOffers?: true;
   /**
    * Its vendor sends the sign-in back only to an app on the person's computer: it signs in through the desktop app
    * (ADR 0299), on the web and in that app; the phone hands it to a computer.
@@ -167,7 +181,10 @@ export interface ConnectorListingEntry {
   viaComputer?: true;
   /** Where it connects, by the way this server picked (a `remote_mcp` entry's address). */
   serverUrl: string;
-  /** Served by the web app: `/connectors/{file}.svg` (one color) or `/brands/{file}.svg` (its own colors); null for a monogram. */
+  /**
+   * Served by the web app: `/connectors/{file}.svg` (one color) or `/brands/{file}.svg` (its own colors; `.png` when its
+   * maker has no vector mark); null for a monogram.
+   */
   iconUrl: string | null;
   brandColor: string | null;
   scopes: { id: string; label: string; description: string; sensitive: boolean }[];
@@ -176,28 +193,37 @@ export interface ConnectorListingEntry {
 
 const brand = (key: string) => {
   const b = CONNECTOR_BRANDS[key];
-  return { iconUrl: b ? `/${b.own ? "brands" : "connectors"}/${b.file}.svg` : null, brandColor: b?.color ?? null };
+  const file = b && `/${b.own ? "brands" : "connectors"}/${b.file}.${b.png ? "png" : "svg"}`;
+  return { iconUrl: file || null, brandColor: b?.color ?? null };
 };
 
 /** A connector's mark as the connectors store shows it: our catalog's by its id, a one-click preset's by its icon. */
 export const connectorMark = (id: string) => brand(MCP_PRESETS.find((p) => p.id === id)?.icon ?? id);
 
+/** What decides whether a service in both lists is our connector here or its one-click preset. */
+export type CatalogOffer = Partial<Pick<ServerCatalog, "oauthApps" | "composio" | "inReview">>;
+
 /**
  * Whether this server offers our catalog connector: always, except one a one-click preset stands in for (Linear,
- * Sentry), which only with its OAuth app.
+ * Sentry), which only with its OAuth app. While that app waits for its vendor's review (Meta Ads), the preset stands in
+ * for it where Composio connects it.
  */
-export const offersCatalog = (id: string, oauthApps: Record<string, unknown> = {}) =>
-  !MCP_PRESETS.some((p) => p.id === id) || Boolean(CONNECTOR_CATALOG[id]?.oauth && oauthApps[id]);
+export function offersCatalog(id: string, server: CatalogOffer = {}): boolean {
+  const preset = mcpPreset(id);
+  if (!preset) return true;
+  if (!CONNECTOR_CATALOG[id]?.oauth || !server.oauthApps?.[id]) return false;
+  return !(server.inReview?.includes(id) && preset.composio && server.composio);
+}
 
 /**
  * Whether connecting `id` here is a sign-in (as `startOAuth` and `connectCustomServer` start one): our catalog connector
  * with this server's OAuth app or the server's own MCP OAuth, or a one-click preset standing in for it. False for one
  * that takes only a key.
  */
-export function signsInByOAuth(id: string, oauthApps: Record<string, unknown> = {}): boolean {
+export function signsInByOAuth(id: string, server: CatalogOffer = {}): boolean {
   const def = CONNECTOR_CATALOG[id];
-  if (!def || !offersCatalog(id, oauthApps)) return MCP_PRESETS.some((p) => p.id === id);
-  return Boolean(def.oauth && oauthApps[id]) || (def.auth.includes("oauth") && !def.oauth);
+  if (!def || !offersCatalog(id, server)) return mcpPreset(id) !== null;
+  return Boolean(def.oauth && server.oauthApps?.[id]) || (def.auth.includes("oauth") && !def.oauth);
 }
 
 /**
@@ -210,6 +236,11 @@ export interface ServerCatalog {
   composio?: ComposioConnectors | null;
   /** The agentes.chat Cloud: a one-click server marked `cloudOAuthOnly` takes no key there. */
   cloud?: boolean;
+  /**
+   * Catalog connectors whose app on this server waits for its vendor's review: through Composio meanwhile, else listed
+   * as soon, not connectable.
+   */
+  inReview?: readonly string[];
 }
 
 /**
@@ -241,13 +272,30 @@ function presetWay(p: McpPreset, composio: ComposioConnectors | null | undefined
  * both (Linear, Sentry) is our connector when this server has its OAuth app, else the preset, which connects by the way
  * `presetWay` picks.
  */
+/** Catalog connectors whose app nobody can sign in with here yet: on the Cloud, Meta Ads until Meta approves its app. */
+export function connectorsInReview(
+  oauthApps: Record<string, unknown> | undefined,
+  cloud: boolean,
+  metaAdsApproved = false,
+): string[] {
+  return cloud && !metaAdsApproved && oauthApps?.["meta-ads"] ? ["meta-ads"] : [];
+}
+
+const catalogTools = (d: (typeof CONNECTOR_CATALOG)[string]) =>
+  Object.entries(d.tools).map(([name, t]) => ({
+    name,
+    scope: `${d.id}:${t.scope}`,
+    sensitive: t.sensitive === true,
+  }));
+
 export function connectorListing(server: ServerCatalog): ConnectorListingEntry[] {
   const { oauthApps } = server;
   const builtinWins = new Set<string>();
   const builtins: ConnectorListingEntry[] = [];
   for (const d of Object.values(CONNECTOR_CATALOG)) {
-    if (!offersCatalog(d.id, oauthApps)) continue;
+    if (!offersCatalog(d.id, server)) continue;
     const oauthConfigured = Boolean(d.oauth && oauthApps[d.id]);
+    const inReview = Boolean(server.inReview?.includes(d.id));
     builtinWins.add(d.id);
     const sensitiveScopes = new Set(Object.values(d.tools).flatMap((t) => (t.sensitive ? [t.scope] : [])));
     builtins.push({
@@ -258,8 +306,8 @@ export function connectorListing(server: ServerCatalog): ConnectorListingEntry[]
       category: d.category,
       auth: d.auth,
       oauthConfigured,
-      available: oauthConfigured || d.auth.includes("api_key"),
-      soon: false,
+      available: !inReview && (oauthConfigured || d.auth.includes("api_key")),
+      soon: inReview,
       ...(d.native && !oauthConfigured && !d.auth.includes("api_key") && !server.cloud ? { needsApp: true } : {}),
       ...(d.address ? { address: d.address } : {}),
       serverUrl: d.serverUrl,
@@ -270,29 +318,32 @@ export function connectorListing(server: ServerCatalog): ConnectorListingEntry[]
         description: s.description,
         sensitive: sensitiveScopes.has(id),
       })),
-      tools: Object.entries(d.tools).map(([name, t]) => ({
-        name,
-        scope: `${d.id}:${t.scope}`,
-        sensitive: t.sensitive === true,
-      })),
+      tools: catalogTools(d),
     });
   }
   const presets = MCP_PRESETS.filter((p) => !builtinWins.has(p.id)).map((p): ConnectorListingEntry => {
     const way = presetWay(p, server.composio);
+    const own = CONNECTOR_CATALOG[p.id];
     return {
       id: p.id,
       label: p.label,
       description: p.description,
       kind: "remote_mcp",
       category: p.category,
-      // A service through Composio signs in there; a vendor's own server takes a key too.
+      // A service through Composio signs in there; a vendor's own server takes a key too, unless it lets in only an app
+      // the workspace made there.
       auth:
-        way.via === "composio" || p.oauthOnly || (p.cloudOAuthOnly && server.cloud) ? ["oauth"] : ["oauth", "api_key"],
+        way.via === "composio" || p.oauthOnly || p.ownAppOnly || (p.cloudOAuthOnly && server.cloud)
+          ? ["oauth"]
+          : ["oauth", "api_key"],
       oauthConfigured: true,
+      ...(p.address && way.via !== "composio" ? { address: p.address } : {}),
       ...way,
+      ...(p.composio && !server.composio && !server.cloud ? { composioOffers: true as const } : {}),
       ...brand(p.icon),
       scopes: [],
-      tools: [],
+      // A connection made with our app before its review keeps its tools: the apps list them from here.
+      tools: own && server.inReview?.includes(p.id) ? catalogTools(own) : [],
     };
   });
   return [...builtins, ...presets];
@@ -329,8 +380,9 @@ const MAILBOXES: {
   {
     label: "Gmail",
     description: "Read, organize and answer Gmail email.",
-    offered: (m) => m.composio,
-    holds: (a) => a.provider === "gmail",
+    // By OAuth with Composio; by app password, as its own card, on a server without it (ADR 0038 addendum).
+    offered: (m) => m.composio || (m.imap && m.presets.some((p) => p.id === "gmail")),
+    holds: (a) => a.provider === "gmail" || a.preset === "gmail",
   },
   {
     label: "Outlook",
@@ -427,9 +479,7 @@ export async function connectorStates(
   }
   // A server connected by address is its preset's service, or the one it was named after (a mailbox's too).
   for (const c of connections) {
-    const label = isCustom(c)
-      ? (presetForServer(c.serverUrl)?.label ?? c.label)
-      : (CONNECTOR_CATALOG[c.connector]?.label ?? c.label);
+    const label = isCustom(c) ? (presetOf(c)?.label ?? c.label) : (CONNECTOR_CATALOG[c.connector]?.label ?? c.label);
     const s = services.get(label.toLowerCase());
     if (!s) continue;
     // A sign-in that stopped working (a Composio account too) has no tools until Reconectar.

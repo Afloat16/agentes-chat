@@ -12,6 +12,7 @@ import {
   useRef,
 } from "react";
 import { cx } from "../cx";
+import { BusyRow } from "./Button";
 import { InfoHint } from "./InfoHint";
 import { SearchField } from "./Toolbar";
 
@@ -39,7 +40,8 @@ export function useFieldControl(props: { id?: string; "aria-describedby"?: strin
 }
 
 export interface FieldProps {
-  label: ReactNode;
+  /** Left out only where the words over the control name it already (a step's title), by its `aria-labelledby`. */
+  label?: ReactNode;
   /** Defaults to a generated id. The control picks it up automatically. */
   id?: string;
   /**
@@ -80,16 +82,17 @@ export function Field({ label, id, example, error, labelAside, hint, group, clas
     </label>
   );
   // The ⓘ sits outside the <label>: the label stays the control's name, and pressing the ⓘ never reaches the control.
-  const labelEl = hint ? (
-    <span className="ac-hintline">
-      {labelOnly}
-      <InfoHint name={hint.name} id={hintId}>
-        {hint.text}
-      </InfoHint>
-    </span>
-  ) : (
-    labelOnly
-  );
+  const labelEl =
+    label === undefined ? null : hint ? (
+      <span className="ac-hintline">
+        {labelOnly}
+        <InfoHint name={hint.name} id={hintId}>
+          {hint.text}
+        </InfoHint>
+      </span>
+    ) : (
+      labelOnly
+    );
   return (
     <FieldContext.Provider
       value={{
@@ -161,7 +164,7 @@ export function FormActions({
   return (
     <div className={cx("ac-form__actions", className)}>
       {note !== undefined && <span className="ac-dialog__foot-note">{note}</span>}
-      {children}
+      <BusyRow>{children}</BusyRow>
     </div>
   );
 }
@@ -214,9 +217,12 @@ function fitText(el: HTMLTextAreaElement, grows = false) {
   const room = grows ? null : el.parentElement;
   const was = room?.style.minHeight ?? "";
   if (room) room.style.minHeight = getComputedStyle(room).height;
+  const old = el.style.height;
   if (!grows) el.style.height = "auto";
-  const height = `${el.scrollHeight + border}px`;
-  if (el.style.height !== height) el.style.height = height;
+  const height = el.scrollHeight + border;
+  // The browser rounds these to whole pixels, so a zoomed page can read 1 or 2px more or less for the same lines.
+  const next = Math.abs(height - Number.parseFloat(old)) < 4 ? old : `${height}px`;
+  if (el.style.height !== next) el.style.height = next;
   if (room) room.style.minHeight = was;
 }
 

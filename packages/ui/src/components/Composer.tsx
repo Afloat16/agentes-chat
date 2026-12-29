@@ -19,6 +19,7 @@ import { searchEmoji } from "../emoji-data";
 import { EDGE_ROOM, placeOverSelection } from "../floating";
 import {
   applyFormat,
+  continueList,
   FORMAT_KINDS,
   type FormatKind,
   formatShortcut,
@@ -30,15 +31,15 @@ import {
 import { useScrollSides } from "../hooks/useScrollSides";
 import { Icon, type IconName } from "../icons/Icon";
 import { selectionRect } from "../selection-rect";
-import { dragsFiles, pastedFiles, transferFiles } from "../transfer";
+import { type DroppedFolder, dragsFiles, pastedFiles, takeDrop } from "../transfer";
 import { typeInto } from "../type-into";
 import { Button } from "./Button";
+import { ComposerFiles } from "./ComposerFile";
 import { type EmojiPickerLabels, EmojiPickerPopover, type PickerTab } from "./EmojiPicker";
 import { useAutoGrow, useLocked, useStillDefaultText } from "./Field";
 import { Kbd, modKey } from "./Kbd";
 import { Menu, MenuItem } from "./Menu";
 import { PixelStop } from "./PixelMarks";
-import { Spinner } from "./Skeleton";
 import { useVoiceRecorder, type VoiceNotice, type VoiceTake, voiceRecordingSupported } from "./voice-recorder";
 
 /** Names of the formatting buttons (also their tooltips, with the shortcut). */
@@ -113,6 +114,8 @@ export interface ComposerWorking {
   /** The stop button's tooltip ("Parar o Theo · Esc"). */
   stopText?: ReactNode;
   onStop: () => void;
+  /** Asked before Esc stops it (the button never asks): false, not yet. Without it, Esc stops right away. */
+  confirmEsc?: () => boolean;
 }
 
 /**
@@ -184,7 +187,7 @@ export interface ComposerProps {
   disabled?: boolean;
   id?: string;
   className?: string;
-  /** Lets the parent focus the box or insert text (e.g. "Chamar um agente"). */
+  /** Lets the parent focus the box or insert text (e.g. "Mencionar um agente"). */
   textareaRef?: React.Ref<HTMLTextAreaElement>;
   /** Esc in the box means something here (stopping an agent): a panel beside it doesn't close on it. */
   keepsEsc?: boolean;
@@ -212,10 +215,15 @@ export interface ComposerProps {
    */
   pickerTabs?: PickerTab[];
   pickerLabels?: { dialog: string; tabs: string };
-  /** Files picked with the attach button (when there is no `onAttach`), dropped on the box or pasted. */
-  onFiles?: (files: File[]) => void;
+  /**
+   * Files picked with the attach button (when there is no `onAttach`), dropped on the box or pasted. `folder`: they are
+   * what a dropped folder holds, none when it is empty or couldn't be read.
+   */
+  onFiles?: (files: File[], folder?: DroppedFolder) => void;
   /** Inside the card, above the text (e.g. "Respondendo a Ana" with the quoted line). */
   header?: ReactNode;
+  /** Inside the card, over the files: what the message quotes, a card each (in `ComposerFiles`). */
+  quotes?: ReactNode;
   /** Inside the card, above the text's row (e.g. files being uploaded, as `ComposerFile`). */
   attachments?: ReactNode;
   /** Something is attached: the message may go without text. */
@@ -253,16 +261,11 @@ export interface ComposerAddLabels {
   button: string;
   /** Its hover tip, what is in the menu ("Anexar, emoji, agente ou comando"); the name when absent. */
   tip?: string;
-  /** With `mentions`: the item that puts an "@" at the caret ("Chamar um agente"). */
+  /** With `mentions`: the item that puts an "@" at the caret ("Mencionar um agente"). */
   mention?: string;
+  /** What only this app can put in the message, as `MenuItem`s ("Outras abas", "Apontar na página"): it leads. */
+  items?: ReactNode;
 }
-
-/**
- * A thumbnail's address: only a local object URL (`blob:`), the only kind the apps make for a picked file, through
- * `encodeURI` (which leaves such a URL as it is), so nothing from the file can reach the page as markup or as a
- * script address. Any other address shows the file's icon instead.
- */
-const thumbnailSrc = (url: string | undefined) => (url?.startsWith("blob:") ? encodeURI(url) : undefined);
 
 /**
  * A composer before its conversation exists (a file's comments with none yet): the card and its row as `Composer`
@@ -295,99 +298,6 @@ export function ComposerStart({
         </span>
       </span>
     </button>
-  );
-}
-
-/**
- * A file in the composer, as a tile beside the others: an image shows its
- * thumbnail (`preview`, a local object URL); the rest show the type, name and
- * `detail` (the size). A spinner while it uploads, with a bar along its foot once the share sent is known, remove.
- */
-export function ComposerFile({
-  name,
-  icon = "file",
-  preview,
-  detail,
-  status,
-  statusLabel,
-  progress,
-  removeLabel,
-  onRemove,
-}: {
-  name: string;
-  icon?: IconName;
-  /** An image's thumbnail: a local object URL (`blob:`). */
-  preview?: string;
-  /** Under the name ("1,2 MB"). */
-  detail?: string;
-  status: "uploading" | "done" | "failed";
-  /** Read with the name ("enviando…", "não enviado"). */
-  statusLabel?: string;
-  /** The share sent while it uploads, 0 to 1, when the app knows it. */
-  progress?: number;
-  /** "Remover relatorio.pdf". */
-  removeLabel: string;
-  onRemove: () => void;
-}) {
-  const remove = (
-    <button type="button" className="ac-composer__file-remove" aria-label={removeLabel} onClick={onRemove}>
-      <Icon name="close" size={14} />
-    </button>
-  );
-  const pct =
-    status === "uploading" && progress !== undefined ? Math.round(Math.min(1, Math.max(0, progress)) * 100) : null;
-  const bar = pct !== null && (
-    <span
-      className="ac-composer__file-progress"
-      role="progressbar"
-      aria-label={statusLabel ?? name}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={pct}
-    >
-      <span style={{ width: `${pct}%` }} />
-    </span>
-  );
-  const src = thumbnailSrc(preview);
-  if (src) {
-    return (
-      <span
-        className="ac-composer__file ac-composer__file--image"
-        data-status={status}
-        aria-busy={status === "uploading" || undefined}
-        title={name}
-      >
-        <img src={src} alt="" />
-        <span className="ac-visually-hidden">{name}</span>
-        {status !== "done" && (
-          <span className="ac-composer__file-state" aria-hidden="true">
-            {status === "uploading" ? <Spinner size={16} /> : <Icon name="alert" size={16} />}
-          </span>
-        )}
-        {statusLabel && <span className="ac-visually-hidden">{statusLabel}</span>}
-        {bar}
-        {remove}
-      </span>
-    );
-  }
-  return (
-    <span className="ac-composer__file" data-status={status} aria-busy={status === "uploading" || undefined}>
-      <span className="ac-composer__file-icon">
-        {status === "uploading" ? (
-          <Spinner size={16} />
-        ) : (
-          <Icon name={status === "failed" ? "alert" : icon} size={18} />
-        )}
-      </span>
-      <span className="ac-composer__file-text">
-        <span className="ac-composer__file-name ac-captop" title={name}>
-          {name}
-        </span>
-        {(statusLabel || detail) && <span className="ac-composer__file-detail">{statusLabel ?? detail}</span>}
-      </span>
-      {bar}
-      {remove}
-    </span>
   );
 }
 
@@ -731,6 +641,7 @@ export function Composer({
   pickerLabels,
   onFiles,
   header,
+  quotes,
   attachments,
   notice,
   canSendEmpty,
@@ -844,7 +755,7 @@ export function Composer({
     const { start, end } = selection();
     edit(insertText(value, start, end, e));
   };
-  /** "Chamar um agente": an "@" at the caret (a space before it after a word), which opens the list as typing it does. */
+  /** "Mencionar um agente": an "@" at the caret (a space before it after a word), which opens the list as typing it does. */
   const callAgent = () => {
     const { start, end } = selection();
     const before = value.slice(0, start);
@@ -1073,11 +984,19 @@ export function Composer({
       setAsking(true);
       return;
     }
-    // Esc in an empty box while an agent works: stop it right away.
+    // Esc in an empty box while an agent works stops it. A held key repeats: it is one press.
     if (e.key === "Escape" && stopMode) {
       e.preventDefault();
       e.stopPropagation();
-      stop();
+      if (!e.repeat && (working?.confirmEsc?.() ?? true)) stop();
+      return;
+    }
+    if (e.key === "Enter" && (e.shiftKey || onScreenKeyboard()) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const next = continueList(value, e.currentTarget.selectionStart, e.currentTarget.selectionEnd);
+      if (next) {
+        e.preventDefault();
+        edit(next);
+      }
       return;
     }
     // On-screen keyboards: Enter is a new line; the send button sends.
@@ -1278,7 +1197,7 @@ export function Composer({
   const canCall = Boolean(mentions && add?.mention);
   // A command starts the message: offered while the box is empty, where a "/" opens their list.
   const canCommand = Boolean(commands && commands.list.length > 0 && !value);
-  const addMenu = add && (canAttach || emoji || canCall || canCommand) && (
+  const addMenu = add && (add.items || canAttach || emoji || canCall || canCommand) && (
     <span className="ac-composer__add">
       <Menu
         side="top"
@@ -1307,6 +1226,7 @@ export function Composer({
           />
         }
       >
+        {add.items}
         {canAttach && (
           <MenuItem icon="attach" onSelect={onAttach ?? (() => fileInput.current?.click())}>
             {attachLabel}
@@ -1375,7 +1295,7 @@ export function Composer({
           data-disabled={disabled || undefined}
           data-dragging={dragging || undefined}
           data-voice={recording ? rec.phase : undefined}
-          data-esc-layer={recording || attachments ? "" : undefined}
+          data-esc-layer={recording || quotes || attachments ? "" : undefined}
           onMouseDown={(e) => {
             if ((e.target as HTMLElement).closest(COMPOSER_CONTROLS)) return;
             // Keeps the caret where it was.
@@ -1406,18 +1326,18 @@ export function Composer({
                   if (!hasFiles(e)) return;
                   // Taken even when it can't be used: left alone, the browser opens the file in place of the app.
                   e.preventDefault();
-                  const dropped = transferFiles(e.dataTransfer);
-                  if (dropped.length > 0 && !disabled) onFiles(dropped);
+                  if (!disabled) takeDrop(e.dataTransfer, onFiles);
                 }
               : undefined
           }
         >
           {header && <div className="ac-composer__header">{header}</div>}
           {pills && <div className="ac-composer__pills">{pills}</div>}
-          {(attachments || (voice && recording)) && (
+          {(quotes || attachments || (voice && recording)) && (
             <div className="ac-composer__attachments">
+              {quotes}
               {voice && recording && take(voice)}
-              {attachments}
+              {attachments && <ComposerFiles>{attachments}</ComposerFiles>}
             </div>
           )}
           {notice && (
@@ -1472,6 +1392,8 @@ export function Composer({
                   icon={rec.phase === "rec" && !rec.hold ? "pause" : "mic"}
                   className="ac-composer__mic"
                   data-on={rec.phase === "rec" || rec.phase === "paused" || undefined}
+                  data-starting={rec.phase === "starting" || undefined}
+                  aria-busy={rec.phase === "starting" || undefined}
                   aria-label={micLabel}
                   title={micLabel}
                   {...rec.micProps}

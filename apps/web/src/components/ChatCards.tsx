@@ -12,27 +12,31 @@ import { formatTime, whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { MAX_MESSAGE_LENGTH } from "@agenteschat/client/lib/message-length";
 import { messagePath } from "@agenteschat/client/lib/message-links";
-import { appLabel, cardProposalIds, settingLineText } from "@agenteschat/client/lib/proposals";
+import { accessLines, appLabel, cardProposalIds, settingLineText } from "@agenteschat/client/lib/proposals";
 import { sealSecret, secretAad } from "@agenteschat/client/lib/secret-box";
 import {
   asksUsername,
+  CODE_DIGITS,
+  codeSendable,
   latestSecret,
   secretClosedBy,
   secretLabel,
   secretRefusalKey,
   secretValueProblem,
 } from "@agenteschat/client/lib/secret-requests";
-import { secretEndedAt, secretOutcome } from "@agenteschat/client/lib/secret-words";
+import { secretAsksAgain, secretEndedAt, secretOutcome } from "@agenteschat/client/lib/secret-words";
 import { Button, Chip, CodeInput, Icon, Input, overLimit, Textarea } from "@agenteschat/ui";
 import { useMutation } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { useEffect, useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { TYPED_VALUES } from "@/i18n";
+import { Trans } from "@/i18n/Trans";
+import { inlineWords } from "@/lib/markdown";
 import { inPlaceClick } from "@/lib/navigate";
 import { useToast } from "@/lib/toast";
 import { useLive, useLiveStore } from "@/realtime/context";
@@ -41,6 +45,8 @@ import { SiteIcon } from "./browser/SiteIcon";
 import { ChangeInChat } from "./ChangeLine";
 import { useOrg } from "./org-context";
 import { AnswerWords, type RequestAnswer, RequestCard, RequestChoices, showRequest, useExpired } from "./RequestCard";
+import { SecretInput } from "./SecretInput";
+import { AskSecretAgain } from "./SecretItemsCard";
 import { savesToVault, VaultSaveLine, vaultSaveInput } from "./vault/VaultSave";
 import "./proposals.css";
 
@@ -141,7 +147,7 @@ export function SettingChange({ p }: { p: Proposal }) {
     );
   return (
     <span className="proposal-change proposal-change--apps">
-      {(p.access ?? []).map((l) => (
+      {accessLines(p.access).map((l) => (
         <Chip key={l.id} icon={l.on ? "plus" : "dash"}>
           {t(l.on ? "proposals.accessOn" : "proposals.accessOff", { app: appLabel(t, l) })}
         </Chip>
@@ -244,14 +250,14 @@ export function ProposalGroup({ proposalIds }: { proposalIds: string[] }) {
 }
 
 /**
- * An agent's question (`meta.question`): one asked in words (`ask_user`), or one for the person's location
- * (`ask_location`, `kind: "location"`).
+ * An agent's question (`meta.question`): one asked in words (`ask_user`, with the agent's `why` from `meta.why`), or
+ * one for the person's location (`ask_location`, `kind: "location"`).
  */
-export function QuestionCard({ question, asker }: { question: AgentQuestion; asker?: string }) {
+export function QuestionCard({ question, asker, why }: { question: AgentQuestion; asker?: string; why?: string }) {
   return question.kind === "location" ? (
     <LocationCard question={question} asker={asker} />
   ) : (
-    <WordsQuestionCard question={question} asker={asker} />
+    <WordsQuestionCard question={question} asker={asker} why={why} />
   );
 }
 
@@ -260,9 +266,10 @@ export function QuestionCard({ question, asker }: { question: AgentQuestion; ask
  * choices as a list, one a line with its number key, and "Outra resposta" (or
  * "Responder" without choices) opening a field in the card. The field answers this question wherever the card shows (a thread
  * in the panel, a consultation, a channel whose composer posts elsewhere), so
- * it never depends on which composer is on screen.
+ * it never depends on which composer is on screen. While it waits, the agent's `why` stands whole under the question:
+ * what it found, or what it asks about, may be there alone.
  */
-function WordsQuestionCard({ question, asker }: { question: AgentQuestion; asker?: string }) {
+function WordsQuestionCard({ question, asker, why }: { question: AgentQuestion; asker?: string; why?: string }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const api = useApi();
@@ -380,6 +387,7 @@ function WordsQuestionCard({ question, asker }: { question: AgentQuestion; asker
       {error}
     </p>
   ) : null;
+  const reason = why?.trim() && !done ? <p className="rq__why rq__why--whole">{inlineWords(why, "rq-w")}</p> : null;
   const field = writing && (
     <div className="rq__field">
       <Textarea
@@ -414,9 +422,11 @@ function WordsQuestionCard({ question, asker }: { question: AgentQuestion; asker
       })}
       lead={current.text}
       answer={how}
+      receipt={how?.text}
       body={
-        (mine && choices.length > 0) || (mine && field) || errorLine ? (
+        reason || (mine && choices.length > 0) || (mine && field) || errorLine ? (
           <>
+            {reason}
             {mine && choices.length > 0 && (
               <RequestChoices
                 choices={choices.map((label) => ({ label, busy: picking(label) }))}
@@ -817,7 +827,7 @@ export function SecretCard({
     if (!typing || looking) return;
     const problem = secretValueProblem(value);
     if (problem) return setError(t(problem));
-    if (codeDigits && value.length !== codeDigits) return setError(t("vault.card.codeShort", { count: codeDigits }));
+    if (codeDigits && !codeSendable(value)) return setError(t("vault.card.codeShort", { count: codeDigits }));
     // Sent (or refused): the typed value leaves the mutation at once.
     const user = withUsername ? username.trim() : "";
     deliver.mutate({ text: value, user, keep: savable && keep }, { onSettled: () => deliver.reset() });
@@ -842,6 +852,8 @@ export function SecretCard({
           <Button size="sm" variant="ghost" onClick={() => void showNewer()}>
             {t("secret.seeNewer")}
           </Button>
+        ) : secretAsksAgain(current, mine) ? (
+          <AskSecretAgain request={current} title={label} />
         ) : undefined,
       };
   const host = hostOf(current.site);
@@ -912,6 +924,7 @@ export function SecretCard({
                     // A verification code (ADR 0144): one box per digit, typed by the agent's browser, never saved.
                     <CodeInput
                       length={codeDigits}
+                      max={CODE_DIGITS.max}
                       value={value}
                       onChange={setValue}
                       label={label}
@@ -920,17 +933,15 @@ export function SecretCard({
                       disabled={deliver.isPending}
                     />
                   ) : (
-                    <Input
-                      type="password"
-                      autoComplete="off"
-                      spellCheck={false}
+                    <SecretInput
                       value={value}
                       placeholder={t(withUsername ? "vault.field.password" : "secret.placeholder")}
                       aria-label={label}
                       invalid={Boolean(error)}
                       disabled={looking}
-                      onChange={(e) => setValue(e.target.value)}
+                      onValue={setValue}
                       data-1p-ignore
+                      lines={current.target.kind === "file"}
                     />
                   )}
                 </div>

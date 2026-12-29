@@ -11,8 +11,9 @@ import type { ConnectedItem } from "@agenteschat/client/lib/connected";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { GroupedRow, useToast } from "@/ui";
+import { askToPause } from "../routines/hooks";
 import { fromApiRule, ruleSentence } from "../routines/rule";
-import { useDirectory, useOrgId } from "../shared/hooks";
+import { useDirectory, useErrorToast, useOrgId } from "../shared/hooks";
 import { errorHaptic } from "../shared/parts";
 import { useStartConnectRoutine } from "./connect";
 
@@ -25,6 +26,7 @@ export function RoutineRow({ item }: { item: ConnectedItem }) {
   const { t, i18n } = useTranslation();
   const orgId = useOrgId();
   const toast = useToast();
+  const failed = useErrorToast();
   const dir = useDirectory();
   const routines = useRoutines(orgId);
   const action = useRoutineAction(orgId);
@@ -55,7 +57,10 @@ export function RoutineRow({ item }: { item: ConnectedItem }) {
       : t("connectFlow.routine.noAgent");
   const on = made ? made.active : starting;
   const flip = () => {
-    if (made) return action.mutate({ type: "active", id: made.id, active: !made.active });
+    if (made) {
+      const save = () => action.mutate({ type: "active", id: made.id, active: !made.active }, { onError: failed });
+      return made.active ? askToPause(t, made, save) : save();
+    }
     setStarting(true);
     void start(item).then((done) => {
       setStarting(false);
@@ -72,7 +77,7 @@ export function RoutineRow({ item }: { item: ConnectedItem }) {
       subLines={3}
       media
       toggle={on}
-      disabled={action.isPending || starting || (!made && !suggested)}
+      disabled={action.isPending || starting || (made ? !made.canManage : !suggested)}
       onPress={flip}
     />
   );

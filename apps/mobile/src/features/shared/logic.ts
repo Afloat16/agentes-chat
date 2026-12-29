@@ -104,8 +104,24 @@ export function greetingKey(now = new Date()): "morning" | "afternoon" | "evenin
 
 export { firstName } from "@agenteschat/client/lib/format";
 
+/** A row's words as the screen reader says them: what there is, in its order, each thing once. */
+export const saidOnce = (...words: readonly (string | null | undefined | false)[]): string =>
+  [...new Set(words.filter((word): word is string => Boolean(word)))].join(", ");
+
 /** Ids that are safe to put in a route. */
 export const isSafeId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(id);
 
 /** One line of text for previews: no Markdown marks, spaces collapsed. */
 export const previewOf = plainLine;
+
+/** The first `rows` things of a list in groups, each still in its own. */
+export function firstOf<G extends { items: readonly unknown[] }>(groups: readonly G[], rows: number): G[] {
+  const first: G[] = [];
+  let left = rows;
+  for (const g of groups) {
+    if (left <= 0) break;
+    first.push({ ...g, items: g.items.slice(0, left) });
+    left -= g.items.length;
+  }
+  return first;
+}

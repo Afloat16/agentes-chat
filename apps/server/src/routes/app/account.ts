@@ -1,11 +1,12 @@
 import { retryInSeconds } from "@agenteschat/adapters";
 import { isLoopback } from "@agenteschat/client/lib/server";
 import { isWorkAreaAnswer, WORK_AREA_ANSWERS } from "@agenteschat/client/lib/work-area";
-import { productAnalyticsOf, supportChatOf } from "@agenteschat/config";
+import { maxFileBytes, productAnalyticsOf, supportChatOf } from "@agenteschat/config";
 import {
   acceptInvitation,
   accountDeletionPlan,
   adoptDeviceZone,
+  allSurfaces,
   announceMembers,
   announceProfile,
   avatarFile,
@@ -65,6 +66,7 @@ import {
   scheduleAccountDeletion,
   scheduleDeletion,
   sendDeletionCode,
+  setAiSharing,
   setAnalyticsAsk,
   setAvatar,
   setMyLocale,
@@ -76,7 +78,6 @@ import {
   setWallpaperPhoto,
   signInOptions,
   soleOwnerRefusal,
-  surfaceOn,
   toldReason,
   USER_LOCALES,
   undoEmailChange,
@@ -214,6 +215,10 @@ const Me = z
         description:
           "The person's own area (`PUT /me/work-area`), asked once during the onboarding, or `skipped`; null until asked.",
       }),
+      aiSharing: z.boolean().nullable().openapi({
+        description:
+          "What they send from a phone where agents are may go to AI companies (`PUT /me/ai-sharing`): null until they choose. Without a yes the phone app sends nothing there (403 `ai.sharing`); the web doesn't ask.",
+      }),
       productAnalytics: z.boolean().openapi({
         description:
           "Their apps track product analytics where the server collects it (`auth-config`'s `analytics`): what they chose (`PUT /me/product-analytics`), else on, but off where the law asks first.",
@@ -313,6 +318,7 @@ export function accountRoutes(deps: AppDeps) {
         locale: account.locale,
         localeAuto: account.localeAuto,
         workArea: isWorkAreaAnswer(account.workArea) ? account.workArea : null,
+        aiSharing: account.aiSharing,
         productAnalytics: account.productAnalytics ?? !asks,
         productAnalyticsAsk: account.productAnalytics === null && asks,
         canCreateWorkspace: creates && !account.deletionDueAt,
@@ -343,6 +349,7 @@ export function accountRoutes(deps: AppDeps) {
           agentStyle: m.agentStyle ?? null,
           chatPrefs: m.chatPrefs ?? {},
           mode: m.mode ?? "team",
+          ...(m.agentMail ? { agentMail: m.agentMail } : {}),
           ...(m.standing
             ? { standing: { state: m.standing.state, reason: toldReason(m.standing), ...cloudNotice() } }
             : {}),
@@ -394,6 +401,7 @@ export function accountRoutes(deps: AppDeps) {
     "/me/unread",
     "/me/password",
     "/me/work-area",
+    "/me/ai-sharing",
     "/me/product-analytics",
     "/me/sign-ins",
     "/me/sign-ins/*",
@@ -471,6 +479,14 @@ export function accountRoutes(deps: AppDeps) {
               description:
                 "One of agentes.chat's own servers (`cloud` in `GET /api/instance`): the apps show no About screen there, which every other server shows.",
             }),
+            maxFileBytes: z.number().int().openapi({
+              description:
+                "The largest file this server takes (`MAX_FILE_MB`, ADR 0328): over 8 MiB it goes up in parts (`POST /api/app/organizations/{orgId}/uploads`).",
+            }),
+            askedMeansApproved: z.boolean().openapi({
+              description:
+                "At the level that asks only for what is risky, what a person asked for in their own words may go out without a card (`ASKED_MEANS_APPROVED`, ADR 0338): the apps say so where they explain that level.",
+            }),
             turnstileSiteKey: z.string().nullable().openapi({
               description:
                 "The bot check's site key (`TURNSTILE_SITE_KEY`, ADR 0075): pages run Cloudflare Turnstile and send its token in `x-captcha-response`. Null: no check, and nothing loads from Cloudflare; always null on a registered host (`host`), which runs no check.",
@@ -498,7 +514,7 @@ export function accountRoutes(deps: AppDeps) {
               }),
             supportChat: z.object({ url: z.string(), websiteToken: z.string() }).nullable().openapi({
               description:
-                "A Chatwoot-compatible support chat (`SUPPORT_CHAT_*`): the apps offer Chat with us, which opens `{url}/widget` signed in through `GET /api/app/support-chat/identity`. Null: no chat, and nothing loads from it.",
+                "A Chatwoot-compatible support chat (`SUPPORT_CHAT_*`): the apps offer Contact us, which opens `{url}/widget` signed in through `GET /api/app/support-chat/identity`. Null: no chat, and nothing loads from it.",
             }),
             analytics: z
               .object({
@@ -523,7 +539,7 @@ export function accountRoutes(deps: AppDeps) {
             }),
             surface: z.boolean().openapi({
               description:
-                "An outside chat surface is bridged (`SURFACE_BRIDGE_TOKEN`, ADR 0187). Whether this account may link it is `GET /api/app/me/surface-links`'s `allowed`.",
+                "At least one outside surface is bridged (`SURFACE_BRIDGE_TOKEN` or `SURFACES`, ADRs 0187 and 0322). Whether this account may link it is `GET /api/app/me/surface-links`'s `allowed`.",
             }),
             host: z
               .object({
@@ -569,6 +585,8 @@ export function accountRoutes(deps: AppDeps) {
           billingUrl: config.BILLING_URL ?? null,
           referralsUrl: config.REFERRALS_URL ?? null,
           cloud: isAgentesCloud(config.PUBLIC_URL),
+          maxFileBytes: maxFileBytes(config),
+          askedMeansApproved: config.ASKED_MEANS_APPROVED,
           turnstileSiteKey: look ? null : (deps.adapters.humanCheck?.siteKey ?? null),
           errorReports: reportsTo(config.SENTRY_WEB_DSN),
           desktopErrorReports: reportsTo(config.SENTRY_DESKTOP_DSN ?? config.SENTRY_WEB_DSN),
@@ -581,7 +599,7 @@ export function accountRoutes(deps: AppDeps) {
             asks: asksFirst(c.req.raw.headers),
             scriptUrl: analytics.webScriptUrl,
           },
-          surface: surfaceOn() !== null,
+          surface: allSurfaces().length > 0,
           localOnly: localOnly(config),
           host: look && {
             name: look.name,
@@ -885,6 +903,10 @@ export function accountRoutes(deps: AppDeps) {
                 unread: z.array(z.object({ orgId: z.string(), unread: z.number().int(), waiting: z.number().int() })),
               }),
             ),
+            at: z.string().openapi({
+              description:
+                "This server's clock once everything above was read: where `GET /api/notices` may go on from.",
+            }),
           }),
         ),
       },
@@ -903,7 +925,7 @@ export function accountRoutes(deps: AppDeps) {
         }),
       );
       for (const cookie of cookies) c.header("set-cookie", cookie, { append: true });
-      return c.json({ accounts: listed.filter((a) => a !== null) }, 200);
+      return c.json({ accounts: listed.filter((a) => a !== null), at: new Date().toISOString() }, 200);
     },
   );
 
@@ -1025,6 +1047,24 @@ export function accountRoutes(deps: AppDeps) {
     }),
     async (c) => {
       await setMyWorkArea(db, c.get("user").id, c.req.valid("json").area);
+      return c.body(null, 204);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/me/ai-sharing",
+      tags,
+      security,
+      summary: "Allow, or stop allowing, what you send from a phone to go to AI companies",
+      description:
+        "Kept on the account, for every phone (ADR 0346). An app that sends `X-Agentes-Sharing: 1` asks for it, and is refused (403 `ai.sharing`) what would reach an agent without it. What was already sent stays.",
+      request: { body: body(z.object({ on: z.boolean() })) },
+      responses: { 204: noContent[204], ...errors },
+    }),
+    async (c) => {
+      await setAiSharing(db, c.get("user").id, c.req.valid("json").on);
       return c.body(null, 204);
     },
   );

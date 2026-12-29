@@ -9,6 +9,7 @@ import {
   setupPending,
   setupPortrait,
   setupView,
+  specsValues,
   statusRestatesChip,
   useEtaNow,
   WORKSPACE_COMPUTER_KIND,
@@ -18,8 +19,19 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { ComputerIcon, ComputerPortrait } from "@/computer/ComputerPortrait";
 import { useOrg, useOrgMaybe } from "@/providers/org";
-import { Button, type IconName, InfoHint, LineIcon, PressScale, SheetScreen, Text } from "@/ui";
+import {
+  type IconName,
+  InfoHint,
+  LineIcon,
+  PAGE_X,
+  PressScale,
+  SheetScreen,
+  SheetTitle,
+  SkeletonList,
+  Text,
+} from "@/ui";
 import { router } from "@/ui/navigation";
+import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useOrgId } from "../shared/hooks";
 import { useSurface } from "../shared/parts";
 import { setupNoticeLine } from "./logic";
@@ -68,7 +80,7 @@ export function useSetupWait(view: SetupView | null, workspace?: WaitWorkspace) 
 function Steps({ n, total }: { n: number; total: number }) {
   const c = useColors();
   return (
-    <View style={styles.steps} importantForAccessibility="no-hide-descendants">
+    <View style={styles.steps} aria-hidden>
       {Array.from({ length: total }, (_, i) => (
         <View
           // biome-ignore lint/suspicious/noArrayIndexKey: fixed bars, never reordered
@@ -96,28 +108,32 @@ function Line({ icon, text }: { icon: IconName; text: string }) {
  * The workspace's computer on its way, as the web's preparing screen: the server's portrait, "Computador da Acme"
  * with its ⓘ (one user per agent), the steps ("Passo 3 de 4 · Instalando os programas") or why it waits, the time
  * left, who hears when it's ready (owners, by email) and the size. `said`: the screen's header names the computer
- * and says where it is, so the name and a line that would only say it again stay out.
+ * and says where it is, so the name and a line that would only say it again stay out. `titled`: in a sheet, whose
+ * title its name is.
  */
 export function SetupWait({
   view,
   online = false,
   workspace,
   said = false,
+  titled = false,
 }: {
   view: SetupView;
   online?: boolean;
   /** The first run's workspace (no workspace is chosen in the app yet). */
   workspace?: WaitWorkspace;
   said?: boolean;
+  titled?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const wait = useSetupWait(view, workspace);
   const name = t(modeKey(wait, "computerSetup.title"), { org: wait.org });
   return (
     <View style={styles.wait}>
+      {titled ? <SheetTitle title={name} hint={t("computerSetup.users")} /> : null}
       <View style={styles.head}>
         <ComputerPortrait kind={WORKSPACE_COMPUTER_KIND} state={setupPortrait(view, online)} size={96} />
-        {said ? null : (
+        {said || titled ? null : (
           <InfoHint name={t("common.about", { label: name })} text={t("computerSetup.users")} variant="title" center>
             <Text variant="title" style={styles.center}>
               {name}
@@ -146,21 +162,33 @@ export function SetupWait({
       {wait.live && wait.emailed ? (
         <Line icon="mail" text={t("computerSetup.email.you", { email: wait.email })} />
       ) : null}
-      {view.specs ? <Line icon="server" text={t("computerSetup.specs", view.specs)} /> : null}
+      {view.specs ? (
+        <Line icon="server" text={t("computerSetup.specs", specsValues(i18n.language, view.specs))} />
+      ) : null}
     </View>
   );
 }
 
 /** The whole wait, opened from the notice: it turns Ready once the computer is, live. */
-export function ComputerSetupSheet({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation();
+export function ComputerSetupSheet() {
   const orgId = useOrgId();
-  const view = useSetupView();
+  const setup = useComputerSetup(orgId);
+  const view = setupView(setup.data, setup.dataUpdatedAt);
   const managed = useMachines(orgId).data?.find((m) => m.kind === "managed");
   return (
-    <SheetScreen>
-      {view ? <SetupWait view={view} online={managed?.online ?? false} /> : null}
-      <Button variant="secondary" wide label={t("mobile.common.close")} onPress={onClose} />
+    <SheetScreen fit>
+      {view ? (
+        <SetupWait view={view} online={managed?.online ?? false} titled />
+      ) : (
+        <>
+          <SheetTitle />
+          {setup.isPending ? (
+            <SkeletonList rows={2} />
+          ) : setup.isError ? (
+            <LoadFailed error={setup.error} onRetry={() => void setup.refetch()} />
+          ) : null}
+        </>
+      )}
     </SheetScreen>
   );
 }
@@ -170,7 +198,7 @@ export function ComputerSetupSheet({ onClose }: { onClose: () => void }) {
  * computador da Acme" (in line, its name alone) and the time left (or where it is). It opens the whole wait in a
  * sheet. Everyone sees it.
  */
-export function SetupNotice() {
+export function useSetupNotice() {
   const { t } = useTranslation();
   const c = useColors();
   const surface = useSurface();
@@ -181,7 +209,7 @@ export function SetupNotice() {
   const title = t(modeKey(org, setupNoticeTitleKey(view)), { org: org?.name ?? "" });
   const line = setupNoticeLine(t, view, wait.eta, wait.emailed);
   return (
-    <View style={styles.list}>
+    <View key="setup" style={styles.list}>
       {/* It opens a screen: the press shows, with no haptic (plain navigation). */}
       <PressScale
         haptic={false}
@@ -221,7 +249,7 @@ const styles = StyleSheet.create({
   bar: { flex: 1, height: 4, borderRadius: 999 },
   line: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
   grow: { flex: 1, minWidth: 0 },
-  list: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 8 },
+  list: { paddingHorizontal: PAGE_X, paddingTop: 4, paddingBottom: 8 },
   card: { borderRadius: 20 },
   cardIn: { paddingHorizontal: 14, paddingVertical: 12, flexDirection: "row", alignItems: "flex-start", gap: 10 },
 });

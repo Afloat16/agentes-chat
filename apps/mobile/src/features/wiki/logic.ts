@@ -1,29 +1,57 @@
 import type { WikiPageSummary } from "@agenteschat/client";
-import { parseWikiToken, type TableAlign, tableAt } from "@agenteschat/client/lib/markdown";
+import {
+  type Callout,
+  calloutOf,
+  headingOf,
+  indentOf,
+  nestLevel,
+  parseWikiToken,
+  type TableAlign,
+  tableAt,
+} from "@agenteschat/client/lib/markdown";
 import { type WikiFolder, wikiTree } from "@agenteschat/client/lib/wiki";
-import { latestFirst } from "../chats/logic";
+import { type Inline, parseInline } from "../chat/logic";
 
 /**
- * The wiki on the phone: the home's parts (Fixadas, Editadas recentemente, Pastas and the
- * pages at the root), a folder's own screen, the search, and a page's text split into blocks with its `[[links]]`
- * and tasks. Pure: the screens draw it.
+ * The wiki on the phone: its pages by folder, the search, and a page's text split into blocks with its `[[links]]` and
+ * tasks. Pure: the screens draw it.
  */
 
-/** Pages under "Editadas recentemente" on the home. */
-export const RECENT_COUNT = 5;
-
-export interface WikiHome {
-  pinned: WikiPageSummary[];
-  /** Only when the wiki has more pages than this list shows. */
-  recent: WikiPageSummary[];
-  folders: { name: string; path: string; count: number }[];
-  /** Pages with no folder. */
-  pages: WikiPageSummary[];
+/** Pages of the wiki's list that stand together. */
+export interface WikiGroup {
+  /**
+   * `pinned`: the ones the workspace pinned. `pages`: the ones right here, in no folder of their own. `folder`: what one
+   * of the folders here holds. `read`: the ones last opened on this phone. `found`: what the words typed find.
+   */
+  kind: "pinned" | "pages" | "folder" | "read" | "found";
+  /** The folder's path; the others have only their kind. */
+  key: string;
+  /** The folder's name, "" for the others. */
+  name: string;
+  /** How many pages there are in all, a folder's own folders' too. */
+  count: number;
+  items: WikiPageSummary[];
+  /** How many more a folder has than it shows here. */
+  more: number;
 }
 
-/** Pages in a folder and in every folder under it. */
-const countOf = (f: WikiFolder<WikiPageSummary>): number =>
-  f.pages.length + f.folders.reduce((n, sub) => n + countOf(sub), 0);
+/** As many of a folder's pages as stand under its name, among other folders. The folder itself has them all. */
+export const FOLDER_SHOWS = 5;
+
+/** As many letters as a page's title takes (the server's own limit). */
+export const WIKI_TITLE = { max: 200 };
+
+/** A title as typed, as the server keeps it: one space between words. */
+export const cleanTitle = (typed: string) => typed.replace(/\s+/g, " ").trim();
+
+/** Whether a title has what means something else in a link to it (`[[title#part|words]]`): the server refuses it. */
+export const brokenTitle = (title: string) => /[[\]|#]/.test(title);
+
+/** Whether a page may be called that. */
+export const goodTitle = (title: string) => title !== "" && title.length <= WIKI_TITLE.max && !brokenTitle(title);
+
+/** Every page of a folder: its own by name, then those of the folders in it, in the tree's order. */
+const allIn = (f: WikiFolder<WikiPageSummary>): WikiPageSummary[] => [...f.pages, ...f.folders.flatMap(allIn)];
 
 /** A folder of the tree by its path ("" = the root), or null when no page lives there any more. */
 function folderAt(pages: WikiPageSummary[], path: string): WikiFolder<WikiPageSummary> | null {
@@ -34,22 +62,107 @@ function folderAt(pages: WikiPageSummary[], path: string): WikiFolder<WikiPageSu
   return node ?? null;
 }
 
-/** The home, or a folder's screen (`folder`): its folders with how many pages each holds, then its pages. */
-export function wikiHome(pages: WikiPageSummary[], folder = ""): WikiHome | null {
-  if (!pages.length) return null;
-  const node = folderAt(pages, folder);
+/**
+ * The wiki's pages, or a folder's (`folder`), by where they are: the pinned ones, the pages right here, then each folder
+ * with the first of its pages, or with all of them (`whole`, by its path). Pages here that are more than a folder shows
+ * come after the folders, so none of these is far from the top. A pinned page isn't said again in its folder, unless
+ * the folder has no other. Null: no page is here any more.
+ */
+export function wikiGroups(
+  pages: WikiPageSummary[],
+  folder = "",
+  whole: (folder: string) => boolean = () => false,
+): WikiGroup[] | null {
+  const node = pages.length > 0 ? folderAt(pages, folder) : null;
   if (!node) return null;
-  const top = folder === "";
-  return {
-    pinned: top ? pages.filter((p) => p.pinned).sort(byTitle) : [],
-    recent:
-      top && pages.length > RECENT_COUNT
-        ? [...pages].sort((a, b) => latestFirst(a.updatedAt, b.updatedAt)).slice(0, RECENT_COUNT)
-        : [],
-    folders: node.folders.map((f) => ({ name: f.name, path: f.path, count: countOf(f) })),
-    pages: node.pages,
-  };
+  const pinned = folder ? [] : pages.filter((p) => p.pinned).sort(byTitle);
+  const said = new Set(pinned.map((p) => p.id));
+  const here = node.pages.filter((p) => !said.has(p.id));
+  const own = wholeGroup("pages", here);
+  const folders = node.folders.map((f): WikiGroup => {
+    const all = allIn(f);
+    const others = all.filter((p) => !said.has(p.id));
+    const its = others.length > 0 ? others : all;
+    const items = whole(f.path) ? its : its.slice(0, FOLDER_SHOWS);
+    return { kind: "folder", key: f.path, name: f.name, count: all.length, items, more: its.length - items.length };
+  });
+  return [wholeGroup("pinned", pinned), ...(here.length > FOLDER_SHOWS ? [...folders, own] : [own, ...folders])].filter(
+    (g) => g.items.length > 0,
+  );
 }
+
+const wholeGroup = (kind: Exclude<WikiGroup["kind"], "folder">, items: WikiPageSummary[]): WikiGroup => ({
+  kind,
+  key: kind,
+  name: "",
+  count: items.length,
+  items,
+  more: 0,
+});
+
+/** A wiki with more pages than this begins with the ones last read: in a smaller one they are in sight anyway. */
+const BIG = 12;
+
+/**
+ * What the wiki's list, or a folder's, shows: what the words typed (`q`) find there, else its pages by where they are
+ * (`wikiGroups`), a big wiki's after the ones last read on this phone (`read`: their slugs, newest first). Those are a
+ * short way back to them: they stand in their own group too. Empty: nothing was found.
+ */
+export function wikiList(
+  pages: WikiPageSummary[],
+  {
+    folder = "",
+    q = "",
+    read = [],
+    whole,
+  }: { folder?: string; q?: string; read?: string[]; whole?: (folder: string) => boolean },
+): WikiGroup[] | null {
+  const groups = wikiGroups(pages, folder, whole);
+  if (!groups) return null;
+  if (q.trim()) {
+    const found = searchWiki(
+      pages.filter((p) => inFolder(p, folder)),
+      q,
+    );
+    return found.length > 0 ? [wholeGroup("found", found)] : [];
+  }
+  const unpinned = !folder && pages.length > BIG ? pages.filter((p) => !p.pinned) : [];
+  const lately = continueReading(unpinned, read);
+  return lately.length > 0 ? [wholeGroup("read", lately), ...groups] : groups;
+}
+
+/** Whether a page is in a folder, or in one inside it. */
+export const inFolder = (p: Pick<WikiPageSummary, "folder">, folder: string) =>
+  folder === "" || p.folder === folder || p.folder.startsWith(`${folder}/`);
+
+/** Where a page is, seen from a list of `at`'s pages: "" for one right there. */
+export function elsewhere(p: Pick<WikiPageSummary, "folder">, at: string): string {
+  if (p.folder === at) return "";
+  return at && inFolder(p, at) ? p.folder.slice(at.length + 1) : p.folder;
+}
+
+/**
+ * Whether a page's own list of who edits it, if it has one, takes me: by name or by a role. Whoever administers the
+ * workspace edits every page, so that is asked apart.
+ */
+export const onEditors = (p: Pick<WikiPageSummary, "editors">, meId: string | null, roleIds: readonly string[]) =>
+  !p.editors ||
+  (meId !== null && p.editors.userIds.includes(meId)) ||
+  p.editors.roleIds.some((id) => roleIds.includes(id));
+
+/** A folder's path as it is read: "Processos/Vendas" → "Processos / Vendas". */
+export const pathSaid = (folder: string) => folder.split("/").filter(Boolean).join(" / ");
+
+/** A folder's name, without where it is. */
+export const folderName = (folder: string) => folder.split("/").pop() ?? folder;
+
+/** A folder as typed, as the server keeps it: one space between words, no empty level. */
+export const cleanFolder = (folder: string) =>
+  folder
+    .split("/")
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join("/");
 
 const byTitle = (a: WikiPageSummary, b: WikiPageSummary) => a.title.localeCompare(b.title);
 
@@ -77,33 +190,85 @@ export function suggestPages(pages: WikiPageSummary[], query: string, limit = 5)
   return [...starts.sort(byTitle), ...has.sort(byTitle)].slice(0, limit);
 }
 
-/** A run of a line: plain words (with the chat's marks), or a `[[link]]` with its target and label. */
-export type DocRun = { kind: "text"; text: string } | { kind: "link"; title: string; label: string };
+/**
+ * A run of a line: words with the chat's marks, or a `[[link]]` with its target and its
+ * label, in the emphasis around it.
+ */
+export type DocRun = { kind: "text"; inline: Inline[] } | { kind: "link"; title: string; label: Inline };
 
 /** A block of a page as the reader draws it; `line` is where a task sits in the text (to check it). */
 export type DocBlock =
   | { kind: "heading"; level: number; runs: DocRun[] }
   | { kind: "paragraph"; runs: DocRun[] }
-  | { kind: "bullet"; runs: DocRun[]; ordinal: string | null }
-  | { kind: "task"; runs: DocRun[]; done: boolean; line: number }
+  /** `level`: how deep it is nested under the items above it (0 at its list's own depth). */
+  | { kind: "bullet"; runs: DocRun[]; ordinal: string | null; level: number }
+  | { kind: "task"; runs: DocRun[]; done: boolean; line: number; level: number }
   | { kind: "quote"; runs: DocRun[] }
+  /** A quote that says what it is (`> [!tip] Title`): its title and the lines under it, either of them empty. */
+  | { kind: "callout"; look: Callout["look"]; title: DocRun[]; runs: DocRun[] }
   | { kind: "code"; text: string }
   | { kind: "table"; header: string[]; rows: string[][]; align: TableAlign[] }
   | { kind: "rule" };
 
+/**
+ * Holds a `[[link]]`'s place while the marks around it are read: no space at its ends, so a mark opens and closes right
+ * beside it, and `<` ends an address.
+ */
+const HELD = "<\v>";
+
 /** A line's `[[links]]` apart from its words; an embed (`![[foto.png]]`) stays as its name, in italics. */
 export function docRuns(text: string): DocRun[] {
+  const links: string[] = [];
+  const held = text
+    .replaceAll("\v", " ")
+    .replace(/!\[\[([^[\]\n]+)\]\]/g, (tok) => `_${parseWikiToken(tok.slice(1)).label}_`)
+    .replace(/\[\[([^[\]\n]+)\]\]/g, (tok) => {
+      links.push(tok);
+      return HELD;
+    });
   const out: DocRun[] = [];
-  const plain = text.replace(/!\[\[([^[\]\n]+)\]\]/g, (tok) => `_${parseWikiToken(tok.slice(1)).label}_`);
-  let at = 0;
-  for (const m of plain.matchAll(/\[\[([^[\]\n]+)\]\]/g)) {
-    if (m.index > at) out.push({ kind: "text", text: plain.slice(at, m.index) });
-    const { title, label } = parseWikiToken(m[0]);
-    out.push({ kind: "link", title, label: label === title ? label.replace(/#.*$/, "").trim() : label });
-    at = m.index + m[0].length;
+  const words = (span: Inline) => {
+    const prev = out.at(-1);
+    if (prev?.kind === "text") prev.inline.push(span);
+    else out.push({ kind: "text", inline: [span] });
+  };
+  // Nothing opens inside code or a link's own words: a `[[link]]` there stays as typed.
+  const typed = (piece: string) => piece.replaceAll(HELD, () => links.shift() ?? "");
+  for (const span of parseInline(held)) {
+    if (span.kind === "link" && span.words) {
+      const own = span.words.map((w) => ({ ...w, text: typed(w.text) }));
+      words({ ...span, text: own.map((w) => w.text).join(""), words: own });
+      continue;
+    }
+    if (span.kind === "code" || span.kind === "link") {
+      words({ ...span, text: typed(span.text) });
+      continue;
+    }
+    for (const [i, piece] of span.text.split(HELD).entries()) {
+      if (i > 0) {
+        const { title, label } = parseWikiToken(links.shift() ?? "");
+        const shown = label === title ? label.replace(/#.*$/, "").trim() : label;
+        out.push({ kind: "link", title, label: { ...span, text: shown } });
+      }
+      if (piece) words({ ...span, text: piece });
+    }
   }
-  if (at < plain.length) out.push({ kind: "text", text: plain.slice(at) });
   return out;
+}
+
+/** What a quote's line begins with. */
+const QUOTED = /^\s*>\s?/;
+
+/** The lines of one quote, without their marks. */
+function quoteOf(said: string[]): DocBlock {
+  const callout = calloutOf(said[0] ?? "");
+  if (!callout) return { kind: "quote", runs: docRuns(said.join("\n")) };
+  return {
+    kind: "callout",
+    look: callout.look,
+    title: docRuns(callout.title),
+    runs: docRuns(said.slice(1).join("\n").trim()),
+  };
 }
 
 /** A page's text as blocks: headings, paragraphs, lists, tasks, quotes, code (fenced), tables and rules. */
@@ -111,6 +276,8 @@ export function docBlocks(body: string): DocBlock[] {
   const out: DocBlock[] = [];
   const lines = body.split("\n");
   let para: string[] = [];
+  // The indents of the list levels open above the line (`nestLevel`).
+  let open: number[] = [];
   const flush = () => {
     if (para.length) out.push({ kind: "paragraph", runs: docRuns(para.join("\n")) });
     para = [];
@@ -143,21 +310,26 @@ export function docBlocks(body: string): DocBlock[] {
       continue;
     }
     const heading = /^(#{1,6})\s+(.*)$/.exec(line);
-    const task = /^\s*[-*]\s+\[([ xX])\]\s?(.*)$/.exec(line);
-    const bullet = /^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/.exec(line);
-    const quote = /^>\s?(.*)$/.exec(line);
+    const task = /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s?(.*)$/.exec(line);
+    const bullet = /^\s*(?:[-*+•]|(\d+)[.)])\s+(.*)$/.exec(line);
+    const level = task || bullet ? nestLevel(indentOf(line), open) : 0;
+    // Words at the margin end the list; indented ones are an item's own lines.
+    if (!task && !bullet && indentOf(line) === 0) open = [];
     if (heading) {
       flush();
       out.push({ kind: "heading", level: heading[1]?.length ?? 2, runs: docRuns(heading[2] ?? "") });
     } else if (task) {
       flush();
-      out.push({ kind: "task", runs: docRuns(task[2] ?? ""), done: task[1] !== " ", line: n });
+      out.push({ kind: "task", runs: docRuns(task[2] ?? ""), done: task[1] !== " ", line: n, level });
     } else if (bullet) {
       flush();
-      out.push({ kind: "bullet", runs: docRuns(bullet[2] ?? ""), ordinal: bullet[1] ?? null });
-    } else if (quote) {
+      out.push({ kind: "bullet", runs: docRuns(bullet[2] ?? ""), ordinal: bullet[1] ?? null, level });
+    } else if (QUOTED.test(line)) {
       flush();
-      out.push({ kind: "quote", runs: docRuns(quote[1] ?? "") });
+      const said: string[] = [];
+      for (; QUOTED.test(lines[n] ?? ""); n++) said.push((lines[n] ?? "").replace(QUOTED, "").trimEnd());
+      n--;
+      out.push(quoteOf(said));
     } else para.push(line);
   }
   flush();
@@ -179,9 +351,12 @@ export function wikiSlugOf(raw: unknown): string | null {
   }
 }
 
-/** The page's folders for "Nova página" and "Renomear ou mover": every folder path in use, sorted. */
-export const foldersIn = (pages: WikiPageSummary[]) =>
-  [...new Set(pages.map((p) => p.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+/** Every folder there is, as a tree read from its top: how deep each stands. A page's folder is picked from it. */
+export function folderOutline(pages: WikiPageSummary[]): { path: string; name: string; depth: number }[] {
+  const under = (f: WikiFolder<WikiPageSummary>, depth: number): ReturnType<typeof folderOutline> =>
+    f.folders.flatMap((sub) => [{ path: sub.path, name: sub.name, depth }, ...under(sub, depth + 1)]);
+  return under(wikiTree(pages), 0);
+}
 
 /** How many pages "Continuar lendo" shows, and how many this phone remembers per workspace. */
 export const CONTINUE_COUNT = 3;
@@ -216,15 +391,35 @@ export function continueReading(pages: WikiPageSummary[], slugs: string[], count
   return slugs.flatMap((s) => bySlug.get(s) ?? []).slice(0, count);
 }
 
+/** The line where a page's text begins by saying its title again. -1: it doesn't. */
+function titleLine(lines: string[], title: string) {
+  const first = lines.findIndex((l) => l.trim() !== "");
+  const heading = first >= 0 ? headingOf(lines[first] ?? "") : null;
+  if (!heading?.title || heading.level > 2) return -1;
+  return heading.title.toLowerCase() === title.trim().toLowerCase() ? first : -1;
+}
+
 /**
  * A page's text without its first heading when that heading is only the title again (the title is already above
  * it). The line stays, blank, so a task's line number still points at the same line.
  */
 export function withoutTitleHeading(body: string, title: string) {
   const lines = body.split("\n");
-  const first = lines.findIndex((l) => l.trim() !== "");
-  const heading = first >= 0 ? /^#{1,2}\s+(.+?)\s*#*\s*$/.exec(lines[first] ?? "") : null;
-  if (!heading?.[1] || heading[1].trim().toLowerCase() !== title.trim().toLowerCase()) return body;
-  lines[first] = "";
+  const at = titleLine(lines, title);
+  if (at < 0) return body;
+  lines[at] = "";
   return lines.join("\n");
+}
+
+/**
+ * The same text in two, to be written: that heading (`lead`), which isn't shown and goes back before the words as the
+ * page is saved, and the words.
+ */
+export function splitTitleHeading(body: string, title: string): { lead: string; words: string } {
+  const lines = body.split("\n");
+  const at = titleLine(lines, title);
+  if (at < 0) return { lead: "", words: body };
+  const next = lines.findIndex((l, i) => i > at && l.trim() !== "");
+  if (next < 0) return { lead: `${lines[at]}\n\n`, words: "" };
+  return { lead: `${lines.slice(0, next).join("\n")}\n`, words: lines.slice(next).join("\n") };
 }

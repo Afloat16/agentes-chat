@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import { setupDom } from "../testing/dom";
 
 setupDom();
 
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { Composer, type ComposerProps } from "../src";
 
@@ -16,7 +17,6 @@ const EMOJI = {
   button: "Emoji",
   dialog: "Emojis",
   search: "Buscar emoji",
-  noResults: "Nenhum emoji encontrado.",
   recent: "Usados recentemente",
   results: "Resultados",
   categories: {
@@ -33,7 +33,7 @@ const EMOJI = {
 const ADD = {
   button: "Adicionar",
   tip: "Anexar, emoji, agente ou comando",
-  mention: "Chamar um agente",
+  mention: "Mencionar um agente",
 };
 
 function Box({ start = "", ...rest }: { start?: string } & Partial<ComposerProps>) {
@@ -97,12 +97,12 @@ describe("the composer's +", () => {
   test("each item one line, the key that does the same in the text after it; commands only while the box is empty", async () => {
     render(<Box />);
     const menu = await openAdd();
-    expect(items(menu)).toEqual(["Anexar arquivo", "Emoji:", "Chamar um agente@", "Comandos/"]);
+    expect(items(menu)).toEqual(["Anexar arquivo", "Emoji:", "Mencionar um agente@", "Comandos/"]);
     expect(menu.querySelector(".ac-menu__desc")).toBeNull();
     expect([...menu.querySelectorAll(".ac-menu__hint > kbd")].map((k) => k.textContent)).toEqual([":", "@", "/"]);
     cleanup();
     render(<Box start="oi" />);
-    expect(items(await openAdd())).toEqual(["Anexar arquivo", "Emoji:", "Chamar um agente@"]);
+    expect(items(await openAdd())).toEqual(["Anexar arquivo", "Emoji:", "Mencionar um agente@"]);
   });
 
   test("an item shows only where the box does it; with none, no +", async () => {
@@ -143,11 +143,77 @@ describe("the composer's +", () => {
     expect(document.activeElement === field()).toBe(true);
   });
 
-  test("Chamar um agente puts an @ at the caret, after a space, and opens the list", async () => {
+  test.each(["mouse", "keyboard"] as const)(
+    "%s selection opens the tabbed picker after the menu closes and keeps the caret",
+    async (input) => {
+      const user = userEvent.setup({ document });
+      const pickerTitle = "Emojis, GIFs e figurinhas";
+      // Keep the menu mounted for its exit until the test dispatches animationend.
+      render(
+        <>
+          <style>{'[role="menu"][data-state="closed"] { animation-name: menu-exit; }'}</style>
+          <Box
+            start="deploy hoje"
+            emoji={{ ...EMOJI, button: pickerTitle }}
+            pickerLabels={{ dialog: pickerTitle, tabs: "O que mandar" }}
+            pickerTabs={[
+              { id: "gifs", label: "GIFs", render: () => null },
+              { id: "stickers", label: "Figurinhas", render: () => null },
+            ]}
+          />
+        </>,
+      );
+      const box = field();
+      const trigger = plus();
+      await act(async () => box.focus());
+      box.setSelectionRange(6, 6);
+      if (input === "mouse") await user.click(trigger);
+      else {
+        await user.tab({ shift: true });
+        await user.keyboard("{Enter}");
+      }
+      const menu = body().getByRole("menu", { name: "Adicionar" });
+      const item = within(menu).getByRole("menuitem", { name: /^Emojis, GIFs e figurinhas/ });
+      if (input === "mouse") {
+        await user.click(item);
+        // As the pointer leaves the selected item, Radix returns focus to the closing menu.
+        await act(async () => fireEvent.pointerLeave(item, { pointerType: "mouse" }));
+        expect(document.activeElement === menu).toBe(true);
+      } else {
+        await user.keyboard("{ArrowDown}");
+        expect(document.activeElement === item).toBe(true);
+        await user.keyboard("{Enter}");
+      }
+      expect(body().getByRole("menu", { hidden: true }).dataset.state).toBe("closed");
+      expect(body().queryAllByRole("dialog", { hidden: true }).length).toBe(0);
+      const onTriggerFocus = mock();
+      trigger.addEventListener("focus", onTriggerFocus);
+      await act(async () => fireEvent.animationEnd(menu, { animationName: "menu-exit" }));
+      await tick();
+
+      expect(menu.isConnected).toBe(false);
+      expect(onTriggerFocus).not.toHaveBeenCalled();
+      const picker = body().getByRole("dialog", { name: pickerTitle });
+      expect(
+        within(picker)
+          .getAllByRole("tab")
+          .map((tab) => tab.textContent),
+      ).toEqual(["Emojis", "GIFs", "Figurinhas"]);
+      expect(document.activeElement === within(picker).getByRole("searchbox", { name: "Buscar emoji" })).toBe(true);
+      await user.keyboard("rocket{Enter}");
+      await tick();
+      expect(body().queryAllByRole("dialog").length).toBe(0);
+      expect(box.value).toBe("deploy🚀 hoje");
+      expect([box.selectionStart, box.selectionEnd]).toEqual([8, 8]);
+      expect(document.activeElement === box).toBe(true);
+    },
+  );
+
+  test("Mencionar um agente puts an @ at the caret, after a space, and opens the list", async () => {
     render(<Box start="olha isso" />);
     field().focus();
     field().setSelectionRange(9, 9);
-    await pick(await openAdd(), /Chamar um agente/);
+    await pick(await openAdd(), /Mencionar um agente/);
     expect(field().value).toBe("olha isso @");
     const list = body().getByRole("listbox", { name: "Pessoas e agentes" });
     expect(
@@ -168,32 +234,5 @@ describe("the composer's +", () => {
   test("off, the + stays in place, disabled", () => {
     render(<Box disabled />);
     expect(plus().hasAttribute("disabled")).toBe(true);
-  });
-});
-
-describe("the composer's shape", () => {
-  const css = () => Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-  /** The body of the last rule whose selector is exactly `selector` (the kit's own, after the bundle's base). */
-  const rule = (sheet: string, selector: string) => {
-    const at = sheet.lastIndexOf(`\n${selector} {`);
-    return at < 0 ? "" : sheet.slice(at, sheet.indexOf("}", at));
-  };
-
-  test("round buttons of 36, a capsule whose corner is a button's half plus the room around it", async () => {
-    const sheet = await css();
-    const card = rule(sheet, ".ac-composer");
-    expect(card).toContain("--composer-btn: 36px");
-    expect(card).toContain("--composer-icon: 18px");
-    expect(card).toContain("--composer-r: calc(var(--composer-btn) / 2 + var(--space-2))");
-    expect(card).toContain("border-radius: var(--composer-r)");
-    expect(rule(sheet, ".ac-composer__tools .ac-btn--icon:not(.ac-composer__send)")).toContain("border-radius: 50%");
-    expect(rule(sheet, ".ac-composer__send")).toContain("border-radius: 50%");
-    // Nothing to send: the quiet circle, never the old see-through square.
-    expect(rule(sheet, ".ac-composer__send")).not.toContain("opacity");
-    expect(rule(sheet, ".ac-composer__send.ac-btn:disabled")).toContain("background: var(--composer-rest)");
-    // Two bands: the text's edge on the "+"'s glyph.
-    expect(rule(sheet, ".ac-composer[data-wide] textarea")).toContain(
-      "padding-inline: calc((var(--composer-btn) - var(--composer-icon)) / 2)",
-    );
   });
 });

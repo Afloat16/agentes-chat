@@ -67,6 +67,18 @@ export function claudeRouteArgs(o: { systemFile: string; schema: Record<string, 
   ];
 }
 
+/**
+ * `codex exec` ends by sending its usage analytics and exits only once they were answered (two requests one after the
+ * other on codex-cli 0.172.0, up to 25 s): a finished answer would wait for them. Codex's own setting for them, off.
+ */
+export const CODEX_EXEC_NO_ANALYTICS = "analytics.enabled=false";
+
+/**
+ * No `codex exec` of ours asks: what its sandbox refuses stays refused. Said on each one, since Codex stopped forcing it
+ * on `exec` in 0.174.0: left out, a new thread takes Codex's own default, and a resumed one the policy it was begun with.
+ */
+export const CODEX_EXEC_NEVER_ASKS = 'approval_policy="never"';
+
 /** Codex features a route turns off: it reads and answers, nothing else. */
 export const CODEX_ROUTE_OFF = [
   "shell_tool",
@@ -95,6 +107,10 @@ export function codexRouteArgs(o: { model: string; schemaFile: string; lastFile:
     o.model,
     "-c",
     'model_reasoning_effort="low"',
+    "-c",
+    CODEX_EXEC_NO_ANALYTICS,
+    "-c",
+    CODEX_EXEC_NEVER_ASKS,
     ...CODEX_ROUTE_OFF.flatMap((feature) => ["--disable", feature]),
     "--output-schema",
     o.schemaFile,
@@ -238,6 +254,38 @@ export function exitWithin(proc: { exited: boolean; onExit(handler: () => void):
       resolve(true);
     });
   });
+}
+
+/** An idle CLI memory pressure may close: when it was last used, whether it is the waiting turn's own (`spare`). */
+export interface IdleCli {
+  since: number;
+  spare: boolean;
+  /** A Codex app-server: system mode's root closes one only after every other worker's idle Claude Code. */
+  codex?: boolean;
+}
+
+interface IdleClis {
+  idleCandidate(spare?: string): IdleCli | null;
+  reclaimIdle(spare?: string): Promise<boolean>;
+}
+
+/**
+ * Short of memory, one idle CLI closes: a Claude Code, else a Codex app-server, the waiting turn's own session (`spare`)
+ * last in either, which that turn would start again at once.
+ */
+export async function reclaimIdleCli(claude: IdleClis, codex: IdleClis, spare?: string, count = 1): Promise<boolean> {
+  const closing: Promise<boolean>[] = [];
+  // `reclaimIdle` takes its CLI out before it waits for the exit, so the next look finds another (`count` at most).
+  while (closing.length < count && claude.idleCandidate(spare)?.spare === false)
+    closing.push(claude.reclaimIdle(spare));
+  if (closing.length > 0) return (await Promise.all(closing)).includes(true);
+  return (await codex.reclaimIdle(spare)) || claude.reclaimIdle(spare);
+}
+
+/** What `reclaimIdleCli` would close. */
+export function idleCliCandidate(claude: IdleClis, codex: IdleClis, spare?: string): IdleCli | null {
+  const c = claude.idleCandidate(spare);
+  return c && !c.spare ? c : (codex.idleCandidate(spare) ?? c);
 }
 
 /** Codex's small model per sign-in, looked up at most hourly (each lookup starts the CLI). */

@@ -24,20 +24,29 @@ class FakeRfb {
 }
 mock.module("@novnc/novnc", () => ({ default: FakeRfb }));
 
-import { BROWSER_STUCK_MS, type BrowserHandoff, type DesktopStatus, type SocketFactory } from "@agenteschat/client";
+import {
+  BROWSER_STUCK_MS,
+  type BrowserHandoff,
+  type DesktopStatus,
+  resetCaptchaAttempts,
+  type SocketFactory,
+} from "@agenteschat/client";
 import { icons, isApple } from "@agenteschat/ui";
+import { applyStyles, hover, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { useState } from "react";
 import { BrowserCard, titleKind } from "@/components/browser/BrowserCard";
 import { BrowserHandoffCard } from "@/components/browser/BrowserHandoffCard";
 import { HandBackFoot } from "@/components/computer/control";
-import { ADA_ID, createFakeApi, ENG_ID, fakeBrowserOf, ORG_ID, seedState } from "./fake-api";
+import { appCss } from "./app-css";
+import { ADA_ID, createFakeApi, ENG_ID, fakeBrowserOf, fakeMachinesOf, ORG_ID, seedState } from "./fake-api";
 import { fakeSockets } from "./fake-socket";
 import { onScreen, renderApp, renderPage, screen, settle } from "./render";
 
 let untouch: (() => void) | undefined;
 afterEach(() => {
   cleanup();
+  resetCaptchaAttempts();
   untouch?.();
   untouch = undefined;
 });
@@ -111,7 +120,7 @@ describe("a help request opens the agent's browser in its card", () => {
     expect(within(ended).queryByRole("button")).toBeNull();
   }, 15_000);
 
-  test("Abrir aqui takes control in place: Pronto under the page, on touch the app's own text field, no page change", async () => {
+  test("Abrir aqui takes control in place: Devolver under the page, on touch the app's own text field, no page change", async () => {
     onTouch();
     const { state, handoff } = seedRequest();
     const api = createFakeApi(state);
@@ -141,24 +150,23 @@ describe("a help request opens the agent's browser in its card", () => {
     // The request is the frame's title, with nothing to end it in its top; the request above says who is helping.
     const top = card.querySelector(".brw-mf__top") as HTMLElement;
     expect(top.querySelector("b")?.textContent).toBe("Entrar no painel com a conta de teste");
-    expect(within(top).queryByRole("button", { name: "Pronto" })).toBeNull();
+    expect(within(top).queryByRole("button", { name: "Devolver" })).toBeNull();
     const field = within(card).getByRole("textbox", { name: "Texto para a página" }) as HTMLInputElement;
     // Nothing marked yet: the field says where to start, the line before it only its pointer.
-    expect(field.placeholder).toBe("Toque num campo da página e digite aqui");
+    expect(field.placeholder).toBe("Toque num campo");
     expect(card.querySelector(".brw-tfield__to")?.textContent).toBe("");
     // The address bar is always at the page's top, as a browser's own: nothing toggles it.
     expect(card.querySelector(".brw-go")?.nextElementSibling?.classList.contains("brw-ac__body")).toBe(true);
     expect(within(card).getByRole("textbox", { name: "Endereço do site" })).toBeTruthy();
     expect(within(card).queryByRole("button", { name: "Abrir um site" })).toBeNull();
-    // The bar under the field, always there: Desistir beside Pronto, the main one on the right, nothing to go back from.
+    // The bar under the field, always there: Desistir beside Devolver, the main one on the right, nothing to go back from.
     const row = card.querySelector(".brw-type + .brw-ac__back") as HTMLElement;
     expect(card.lastElementChild === row).toBe(true);
     expect([...row.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
       "Deixar um recado",
       "Desistir",
-      "Pronto",
+      "Devolver",
     ]);
-    expect(row.textContent).toContain("Devolver à Ada");
     expect(within(card).queryByRole("button", { name: "Não consegui" })).toBeNull();
     expect(waitingRequest().textContent).toContain("Você está ajudando");
 
@@ -262,7 +270,6 @@ describe("a help request opens the agent's browser in its card", () => {
     expect(within(bar).getByRole("button", { name: "Colar" }).getAttribute("title")).toBe(
       "Colar na página o que você copiou",
     );
-    expect(card.textContent).toContain("Devolver à Ada");
     expect(within(card).queryByRole("textbox", { name: "Recado para a Ada" })).toBeNull();
     expect(within(card).getByRole("button", { name: "Deixar um recado" })).toBeTruthy();
     expect(within(top).queryByRole("button", { name: "Devolver" })).toBeNull();
@@ -300,7 +307,6 @@ describe("a help request opens the agent's browser in its card", () => {
     const { state } = seedRequest();
     await renderPage(
       <HandBackFoot
-        title="Devolver à Ada"
         label="Devolver"
         grammar={{ name: "Ada", context: "female" }}
         note="Deixei aberto"
@@ -764,10 +770,30 @@ describe("the card in the message", () => {
     }
   });
 
-  test("copy keys on the page put what it had selected in the person's clipboard, or offer it when the browser won't", async () => {
+  test("native copy stays local when the page lacks focus or the person selected text here", async () => {
+    const { page, frames, flushed } = await inControlOfPage("dialog");
+    await act(async () => page.blur());
+    await act(async () => void fireEvent.copy(page));
+    const pasteField = page.querySelector("textarea");
+    if (!pasteField) throw new Error("Missing paste field");
+    await act(async () => pasteField.focus());
+    await act(async () => void fireEvent.copy(pasteField));
+    await act(async () => page.focus());
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(document.body);
+    selection?.addRange(range);
+    await act(async () => void fireEvent.copy(page));
+    selection?.removeAllRanges();
+    await flushed();
+    expect(frames()).toEqual([]);
+  });
+
+  test("native copy without keydown and Ctrl+C copy the page selection or offer it if the browser refuses", async () => {
     const { page, socket, frames, flushed } = await inControlOfPage("dialog");
     const real = { clipboard: Object.getOwnPropertyDescriptor(navigator, "clipboard"), item: globalThis.ClipboardItem };
     const written: string[] = [];
+    let writes = 0;
     let refuses = false;
     class Item {
       constructor(readonly data: Record<string, Promise<Blob>>) {}
@@ -777,6 +803,7 @@ describe("the card in the message", () => {
       configurable: true,
       value: {
         write: async ([item]: Item[]) => {
+          writes++;
           if (refuses) throw new Error("NotAllowedError");
           const blob = await item?.data["text/plain"];
           written.push((await blob?.text()) ?? "");
@@ -785,14 +812,34 @@ describe("the card in the message", () => {
       },
     });
     try {
-      // Ctrl+C goes to the page as keys, and the write starts in the key's own event.
       await act(async () => page.focus());
-      await act(async () => void fireEvent.keyDown(page, { key: "c", code: "KeyC", ctrlKey: true }));
+      const nativeCopy = new Event("copy", { bubbles: true, cancelable: true });
+      await act(async () => {
+        fireEvent(page, nativeCopy);
+        expect(writes).toBe(1);
+      });
+      expect(nativeCopy.defaultPrevented).toBe(false);
       await flushed();
+      expect(frames()).toEqual([
+        [
+          { kind: "key", type: "keyDown", key: "c", code: "KeyC", modifiers: 2 },
+          { kind: "key", type: "keyUp", key: "c", code: "KeyC", modifiers: 2 },
+        ],
+      ]);
+      const selected = "Pedido 9012\n  Café e ação\t✓\n";
+      await act(async () => socket.push({ type: "browser.copied", agentId: ADA_ID, text: selected }));
+      await settle(2);
+      expect(written).toEqual([selected]);
+      // Ctrl+C goes to the page as keys, and the write starts in the key's own event.
+      await act(async () => {
+        expect(fireEvent.keyDown(page, { key: "c", code: "KeyC", ctrlKey: true })).toBe(false);
+      });
+      await flushed();
+      expect(frames()).toHaveLength(2);
       expect(frames().flat()).toContainEqual({ kind: "key", type: "keyDown", key: "c", code: "KeyC", modifiers: 2 });
       await act(async () => socket.push({ type: "browser.copied", agentId: ADA_ID, text: "Pedido 1234" }));
       await settle(2);
-      expect(written).toEqual(["Pedido 1234"]);
+      expect(written).toEqual([selected, "Pedido 1234"]);
       expect(toast()).toContain("Copiado do computador da Ada");
       // The browser kept the write out: the toast offers the text, and its Copiar writes it.
       refuses = true;
@@ -803,7 +850,7 @@ describe("the card in the message", () => {
       expect(offer.textContent).toContain("Pedido 5678");
       await act(async () => fireEvent.click(within(offer).getByRole("button", { name: "Copiar" })));
       await settle(2);
-      expect(written).toEqual(["Pedido 1234", "Pedido 5678"]);
+      expect(written).toEqual([selected, "Pedido 1234", "Pedido 5678"]);
     } finally {
       if (real.clipboard) Object.defineProperty(navigator, "clipboard", real.clipboard);
       else delete (navigator as { clipboard?: unknown }).clipboard;
@@ -872,7 +919,8 @@ describe("the card in the message", () => {
 });
 
 describe("the frame's stop", () => {
-  test("asks 'Parar a Ada?' with her name, its words off the toolbar's edge; the frame's top is a dark surface", async () => {
+  /** Ada works in her browser; its card in #eng, with a step in its list. */
+  const working = async () => {
     const api = createFakeApi(seedState());
     const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(5);
@@ -885,13 +933,51 @@ describe("the frame's stop", () => {
     );
     await settle(3);
     const card = document.querySelector(".brw-ac") as HTMLElement;
+    return { card, over: card.querySelector(".brw-mf__over") as HTMLElement };
+  };
+
+  test("asks 'Parar a Ada?' with her name, its words off the toolbar's edge; the frame's top is a dark surface", async () => {
+    const { card, over } = await working();
     expect(card.querySelector(".brw-mf__top")?.classList.contains("ac-on-dark")).toBe(true);
-    const over = card.querySelector(".brw-mf__over") as HTMLElement;
     await act(async () => fireEvent.click(within(over).getByRole("button", { name: "Parar" })));
     await settle(2);
     const ask = over.querySelector(".brw-stopask") as HTMLElement;
     expect(ask.textContent).toBe("Parar a Ada?");
     expect(within(over).getByRole("button", { name: "Não" })).toBeTruthy();
+  });
+
+  test("the steps list and the toolbar never open together: held open, the toolbar wins; on touch, a tapped chip wins", async () => {
+    const { card, over } = await working();
+    const stop = within(over).getByRole("button", { name: "Parar" });
+    const css = await appCss("components/browser/browser.css");
+    let unstyle = applyStyles(css);
+    const chip = card.querySelector(".brw-mf__now") as HTMLElement;
+    const steps = chip.querySelector(".brw-mf__hist") as HTMLElement;
+    const isOpen = (el: Element) => styleOf(el, "opacity") === "1" && styleOf(el, "visibility") !== "hidden";
+    const open = () => ({ steps: isOpen(steps), toolbar: isOpen(over) });
+    try {
+      let leave = hover(chip);
+      expect(open()).toEqual({ steps: true, toolbar: false });
+      act(() => stop.focus());
+      expect(open()).toEqual({ steps: false, toolbar: true });
+      act(() => (document.activeElement as HTMLElement).blur());
+      leave();
+
+      unstyle();
+      unstyle = applyStyles(css, { touch: true });
+      expect(open()).toEqual({ steps: false, toolbar: true });
+      leave = hover(chip);
+      expect(open()).toEqual({ steps: true, toolbar: false });
+      leave();
+      // The stop question holds the toolbar open.
+      await act(async () => fireEvent.click(stop));
+      await settle(2);
+      leave = hover(chip);
+      expect(open()).toEqual({ steps: false, toolbar: true });
+      leave();
+    } finally {
+      unstyle();
+    }
   });
 });
 
@@ -972,6 +1058,61 @@ describe("a card whose page doesn't come never stays on Opening", () => {
     await act(async () => socket.push(page()));
     expect(card.querySelector(".brw-dim")).toBeNull();
     expect(card.querySelector(".brw-ac__page img")).toBeTruthy();
+  });
+
+  test("a computer without Google Chrome, or with its browser off, says so at once, through the retries", async () => {
+    offScreen = onScreen(".brw-ac");
+    const state = seedState();
+    const api = createFakeApi(state);
+    const machines = fakeMachinesOf.get(api);
+    machines?.pair({
+      id: "m-home",
+      name: "Notebook",
+      os: "windows",
+      agents: [{ id: ADA_ID, name: "Ada", handle: "ada" }],
+    });
+    machines?.pair({ id: "m-asked", name: "Servidor", os: "linux", pairedBy: { id: "u-bia", name: "Bia" } });
+    const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(5);
+    const socket = r.sockets.last();
+    await act(async () => socket.open());
+    const run = { channelId: ENG_ID, threadId: null, runId: "r-chrome", agentId: ADA_ID };
+    await act(async () => socket.push({ type: "event", channelId: ENG_ID, event: { type: "agent.thinking", ...run } }));
+    await act(async () =>
+      socket.push({ type: "event", channelId: ENG_ID, event: { type: "agent.tool", tool: "browser_open", ...run } }),
+    );
+    await settle(3);
+    const card = document.querySelector(".brw-ac") as HTMLElement;
+    const cover = () => card.querySelector(".brw-dim__box")?.textContent ?? "";
+    const status = { type: "browser.status", agentId: ADA_ID, mode: "watch", controllerUserId: null, handoff: null };
+    const refuse = (why: Record<string, string>) =>
+      act(async () =>
+        socket.push({
+          type: "browser.unavailable",
+          agentId: ADA_ID,
+          reason: "unavailable",
+          machineId: "m-asked",
+          ...why,
+        }),
+      );
+    await refuse({ code: "browser.chrome_missing", message: "Google Chrome isn't installed on this computer." });
+    // The computer that was asked, not the one the agent is listed on.
+    const missing = "Servidor não tem o Google Chrome, que o navegador usa. Instale lá e tente de novo.";
+    expect(cover()).toContain(missing);
+    expect(within(card).getByRole("button", { name: "Tentar de novo" })).toBeTruthy();
+    // A retry's status comes before the computer refuses again.
+    await act(async () => socket.push(status));
+    expect(cover()).toContain(missing);
+    // Someone else holds the page there now: it opened, and no frame comes to this viewer.
+    await act(async () => socket.push({ ...status, hidden: true }));
+    expect(cover()).not.toContain(missing);
+    await act(async () => socket.push(status));
+
+    await refuse({ message: "Browser is turned off on this computer (its owner can turn it on from agentes.chat)" });
+    expect(cover()).toContain("O navegador da Ada está desligado no Servidor");
+    expect(within(card).getByRole("button", { name: "Pedir a Bia" })).toBeTruthy();
+    await act(async () => socket.push(page()));
+    expect(card.querySelector(".brw-dim")).toBeNull();
   });
 
   test("Abrir aqui while the agent's own card watches its browser: the request's card gets the page too", async () => {
@@ -1287,5 +1428,123 @@ describe("a helper this screen doesn't know (gone from the workspace)", () => {
     );
     await settle(6);
     expect(document.querySelector(".rq__result")?.textContent).toStartWith("Feito às ");
+  });
+});
+
+describe("an automatic verification (browser_solve)", () => {
+  test("its run waits on it: the card stays in the conversation, solving, then says how it ended", async () => {
+    const api = createFakeApi(seedState());
+    const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(5);
+    const socket = r.sockets.last();
+    await act(async () => socket.open());
+    const run = { channelId: ENG_ID, threadId: null, runId: "r-solve", agentId: ADA_ID };
+    const push = (event: Record<string, unknown>) =>
+      act(async () => socket.push({ type: "event", channelId: ENG_ID, event: { ...run, ...event } }));
+    const captcha = (phase: string) =>
+      push({
+        type: "browser.captcha.updated",
+        captcha: { attemptId: "a-solve", runId: run.runId, agentId: ADA_ID, phase },
+      });
+    await push({ type: "agent.thinking" });
+    await push({ type: "agent.tool", tool: "browser_open" });
+    await act(async () =>
+      socket.push({
+        type: "browser.frame",
+        agentId: ADA_ID,
+        seq: 1,
+        data: FRAME_DATA,
+        metadata: { deviceWidth: 1280, deviceHeight: 800, url: "https://shop.example/signup" },
+      }),
+    );
+    await push({ type: "agent.tool", tool: "browser_solve" });
+    await captcha("solving");
+    await push({ type: "agent.run", status: "waiting_input" });
+    await settle(3);
+    const card = () => document.querySelector(".brw-ac") as HTMLElement | null;
+    const status = () => card()?.querySelector(".brw-captcha") as HTMLElement | null;
+    // The run's live block went, the card did not: the person still sees the page while it solves.
+    expect(card()).not.toBeNull();
+    expect(status()?.dataset.phase).toBe("solving");
+    expect(within(status() as HTMLElement).getByRole("status").textContent).toBe("Resolvendo a verificação…");
+    expect(within(status() as HTMLElement).getByRole("button", { name: "Cancelar" })).toBeTruthy();
+
+    // It writes a line while it waits: the card stays, still solving.
+    await push({ type: "agent.run", status: "running" });
+    await settle(3);
+    expect(document.querySelectorAll(".brw-ac")).toHaveLength(1);
+    expect(status()?.dataset.phase).toBe("solving");
+    await push({ type: "agent.run", status: "waiting_input" });
+    await settle(3);
+
+    // Its form went: the site's answer is awaited, and there is nothing left to cancel.
+    await push({
+      type: "browser.captcha.updated",
+      captcha: { attemptId: "a-solve", runId: run.runId, agentId: ADA_ID, phase: "solving", sent: true },
+    });
+    await settle(2);
+    expect(within(status() as HTMLElement).getByRole("status").textContent).toBe(
+      "Formulário enviado. Conferindo a resposta do site…",
+    );
+    expect(within(status() as HTMLElement).queryByRole("button", { name: "Cancelar" })).toBeNull();
+
+    await captcha("passed");
+    await settle(2);
+    expect(status()?.dataset.phase).toBe("passed");
+    expect(within(status() as HTMLElement).getByRole("status").textContent).toBe(
+      "Verificação aprovada e o formulário foi enviado.",
+    );
+    expect(within(status() as HTMLElement).queryByRole("button", { name: "Cancelar" })).toBeNull();
+
+    // The run goes on: its live card keeps the outcome for a moment.
+    await push({ type: "agent.run", status: "running" });
+    await push({ type: "agent.tool", tool: "browser_click" });
+    await settle(3);
+    expect(document.querySelectorAll(".brw-ac")).toHaveLength(1);
+    expect(status()?.dataset.phase).toBe("passed");
+  });
+
+  test("a run that went on after an end it never heard says nothing of solving, and offers no Cancel", async () => {
+    const api = createFakeApi(seedState());
+    const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(5);
+    const socket = r.sockets.last();
+    await act(async () => socket.open());
+    const run = { channelId: ENG_ID, threadId: null, runId: "r-unheard", agentId: ADA_ID };
+    const push = (event: Record<string, unknown>) =>
+      act(async () => socket.push({ type: "event", channelId: ENG_ID, event: { ...run, ...event } }));
+    await push({ type: "agent.thinking" });
+    await push({ type: "agent.tool", tool: "browser_open" });
+    await push({ type: "agent.tool", tool: "browser_solve" });
+    await push({
+      type: "browser.captcha.updated",
+      captcha: { attemptId: "a-unheard", runId: run.runId, agentId: ADA_ID, phase: "solving" },
+    });
+    await push({ type: "agent.run", status: "waiting_input" });
+    await settle(3);
+    expect(document.querySelector(".brw-captcha")).not.toBeNull();
+    // Its end was lost (a reconnect): the run is back at work.
+    await push({ type: "agent.run", status: "running" });
+    await push({ type: "agent.tool", tool: "browser_click" });
+    await settle(3);
+    expect(document.querySelector(".brw-ac")).not.toBeNull();
+    expect(document.querySelector(".brw-captcha")).toBeNull();
+  });
+
+  test("with no attempt heard of, a run that waits leaves no card (what the event fixes)", async () => {
+    const api = createFakeApi(seedState());
+    const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(5);
+    const socket = r.sockets.last();
+    await act(async () => socket.open());
+    const run = { channelId: ENG_ID, threadId: null, runId: "r-plain", agentId: ADA_ID };
+    for (const event of [
+      { type: "agent.thinking" },
+      { type: "agent.tool", tool: "browser_open" },
+      { type: "agent.run", status: "waiting_input" },
+    ])
+      await act(async () => socket.push({ type: "event", channelId: ENG_ID, event: { ...run, ...event } }));
+    await settle(3);
+    expect(document.querySelector(".brw-ac")).toBeNull();
   });
 });

@@ -64,8 +64,13 @@ export function Tip({
   const [dismissed, setDismissed] = useState(false);
   const shown = Boolean(tip) && (open || hover.open !== false || held) && !dismissed;
   const { close: hoverClose } = hover;
+  const empty = !tip;
   useEffect(() => trackInput(), []);
   useEffect(() => () => clearTimeout(press.current?.timer), []);
+  // A pointer resting while there is nothing to say (what it is about is open) doesn't bring up words that come later.
+  useEffect(() => {
+    if (empty) hoverClose();
+  }, [empty, hoverClose]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a held tip Escape closed shows again when `open` changes
   useEffect(() => setDismissed(false), [held]);
   useEffect(() => {
@@ -123,13 +128,18 @@ export function Tip({
     ...rest,
     onPointerEnter: (e) => {
       rest.onPointerEnter?.(e);
-      hover.trigger.onPointerEnter(e);
+      if (!empty) hover.trigger.onPointerEnter(e);
     },
     onPointerLeave: (e) => {
       rest.onPointerLeave?.(e);
       // A finger leaves as its tap ends: the tip the tap's focus opened stays until the focus goes.
       hover.trigger.onPointerLeave(e);
       setDismissed(false);
+    },
+    onContextMenu: (e) => {
+      rest.onContextMenu?.(e);
+      // Its menu takes the tip's place, waiting or open. One on the tip itself (its link) comes through React: it stays.
+      if (e.target instanceof Node && e.currentTarget.contains(e.target)) hover.trigger.onContextMenu();
     },
     onFocus: (e) => {
       rest.onFocus?.(e);

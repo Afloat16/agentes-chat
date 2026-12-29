@@ -1,6 +1,8 @@
+import type { ApiClient, ConnectorDef } from "@agenteschat/client";
+import type { CodingMode } from "@agenteschat/client/lib/coding-mode";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import type { FakeState } from "../../test/fake-api";
+import { ADA_ID, ATLAS_ID, type FakeState, meWithRole } from "../../test/fake-api";
 import { ORG_ID, screen } from "../app";
 import { keyFocus, onPage } from "../plays";
 
@@ -15,7 +17,10 @@ const meta = {
         "components/ConnectorCatalog.tsx",
         "components/Connectors.tsx",
         "components/ConnectFlow.tsx",
+        "components/OwnApp.tsx",
+        "components/MaestriDialog.tsx",
         "components/ConnectorDialog.tsx",
+        "components/CodingModeRow.tsx",
         "components/ConnectedRow.tsx",
         "components/ReconnectPill.tsx",
         "pages/settings-sections.ts",
@@ -35,10 +40,58 @@ const GITHUB = `${SETTINGS}?service=on:conn-gh`;
 /** The store: the categories beside the page, featured services, what is already connected. */
 export const Store: StoryObj = screen(STORE, {});
 
+export const T3Code: StoryObj = screen(`${STORE}&app=coding:t3`, {});
+export const Orca: StoryObj = screen(`${STORE}&app=coding:orca`, {});
+export const Maestri: StoryObj = screen(`${STORE}&app=coding:maestri`, {});
+export const MaestriPairing: StoryObj = screen(`${STORE}&app=coding:maestri`, {
+  prepare(api) {
+    api.code.maestri = async () => ({ computers: [{ id: "computer", label: "Studio" }], links: [] });
+  },
+  play: async () => {
+    const page = within(document.body);
+    await userEvent.click(await page.findByRole("button", { name: /Maestri/ }, { timeout: 5000 }));
+    await onPage(".cflow [role='group']");
+  },
+});
+
 /** A category reached by Tab: its ring whole inside the list, which scrolls and clips what it holds. */
 export const StoreCategoryFocused: StoryObj = screen(STORE, {
   play: async () => {
     await keyFocus(await onPage(".app-store .ac-dialog__navitem"));
+  },
+});
+
+/** Types into the store's search, on top of its categories (ADR 0016 addendum of 2026-12-17). */
+const searchFor = async (words: string) => {
+  const page = within(document.body);
+  const store = within(await page.findByRole("dialog", { name: "App store" }, { timeout: 5000 }));
+  await userEvent.type(await store.findByRole("combobox", { name: "Search apps" }, { timeout: 5000 }), words);
+  return { page, store };
+};
+
+/** Typed into the search: the services that match with the typed part heavier, a category, every result last. */
+export const StoreSearchSuggestions: StoryObj = screen(STORE, {
+  play: async () => {
+    const { page } = await searchFor("doc");
+    await page.findByRole("listbox", { name: "Suggestions" }, { timeout: 5000 });
+  },
+});
+
+/** Enter in the search: every result as the page, best first, under how many there are. */
+export const StoreSearchResults: StoryObj = screen(STORE, {
+  play: async () => {
+    const { store } = await searchFor("docs{Enter}");
+    await store.findByRole("heading", { name: /results for “docs”/ }, { timeout: 5000 });
+  },
+});
+
+/** Nothing matches: said in the suggestions, over the way in by address. */
+export const StoreSearchNothing: StoryObj = screen(STORE, {
+  play: async () => {
+    const { page } = await searchFor("zzz");
+    await within(await page.findByRole("listbox", { name: "Suggestions" }, { timeout: 5000 })).findByText(
+      "Nothing found for “zzz”.",
+    );
   },
 });
 
@@ -139,8 +192,72 @@ const openRow = (name: RegExp) => async () => {
 /** "Who uses it": a check per agent, and all of them at once. */
 export const WhoUsesIt: StoryObj = screen(GITHUB, { play: openRow(/^Who uses it/) });
 
+/** Two agents at different levels: one level for both over them, "Mixed" until one is picked. */
+export const WhoUsesItMixed: StoryObj = screen(GITHUB, {
+  prepare: async (api) => {
+    const none = { all: false, connectors: {}, scopes: [], tools: { allow: [], deny: [] } };
+    await api.access.set(ORG_ID, ADA_ID, { ...none, connectors: { "conn-gh": true } });
+    await api.access.set(ORG_ID, ATLAS_ID, {
+      ...none,
+      scopes: [{ connectionId: "conn-gh", scope: "github:repo.read" }],
+    });
+  },
+  play: openRow(/^Who uses it/),
+});
+
+/** Who will use a service, picked before connecting it: the same choice, every agent picked. */
+export const WhoWillUseIt: StoryObj = screen(`${STORE}&app=sentry`, { play: openRow(/^Change: Who uses it/) });
+
 /** "What they can do": the tools by the level they work at, each group with its count. */
 export const WhatTheyCanDo: StoryObj = screen(GITHUB, { play: openRow(/^What they can do/) });
+
+/**
+ * A T3 Code connection (ADR 0320 addendum of 2026-12-26): its server lists the launch tool, so its dialog has
+ * "Default thread permission". `mode`: what the connection says now.
+ */
+const t3Connection = (mode: CodingMode) => async (api: ApiClient) => {
+  await api.customConnectors.connect(ORG_ID, {
+    serverUrl: "https://oauth.t3.example.com/mcp",
+    label: "T3 Code",
+    returnTo: "/",
+  });
+  const list = api.customConnectors.list;
+  const launch = {
+    name: "t3_thread_launch",
+    label: "Launch a thread",
+    description: "",
+    access: "approval" as const,
+    readOnlyHint: false,
+    firstSeenAt: "2026-12-01T12:00:00.000Z",
+  };
+  api.customConnectors.list = async (orgId, options) =>
+    (await list(orgId, options)).map((server) =>
+      server.label === "T3 Code" ? { ...server, codingMode: server.codingMode ?? mode, tools: [launch] } : server,
+    );
+};
+/** Settings › Apps, the T3 Code connection's dialog, then its permissions' three choices. */
+const openT3Permissions = async () => {
+  const page = within(document.body);
+  await userEvent.click(await page.findByRole("button", { name: /T3 Code/ }, { timeout: 5000 }));
+  await userEvent.click(await page.findByRole("button", { name: /Default thread permission/ }, { timeout: 5000 }));
+  return within(await page.findByRole("dialog", { name: "Default thread permission" }, { timeout: 5000 }));
+};
+
+/** T3 Code's permissions in its connection's dialog: supervised, auto-accept edits, auto or full access. */
+export const T3Permissions: StoryObj = screen(SETTINGS, {
+  prepare: t3Connection("auto"),
+  play: async () => void (await openT3Permissions()),
+});
+
+/** Full access asks once more, with its own button, before it saves. */
+export const T3PermissionsFullAccess: StoryObj = screen(SETTINGS, {
+  prepare: t3Connection("ask"),
+  play: async () => {
+    const dialog = await openT3Permissions();
+    await userEvent.click(await dialog.findByRole("radio", { name: /Full access/ }));
+    await dialog.findByRole("button", { name: "Give full access" });
+  },
+});
 
 /**
  * Opens the store's "Connect by address" and returns the connect dialog. It waits for the store first: Settings › Apps
@@ -160,7 +277,107 @@ export const ConnectByAddress: StoryObj = screen(STORE, { play: () => connectByA
 export const ConnectByAddressAdvanced: StoryObj = screen(STORE, {
   play: async () => {
     const dialog = await connectByAddress();
-    await userEvent.click(await dialog.findByRole("button", { name: "Advanced settings" }, { timeout: 5000 }));
-    await dialog.findByRole("button", { name: "Hide advanced settings" }, { timeout: 5000 });
+    await userEvent.click(await dialog.findByText("Advanced settings", {}, { timeout: 5000 }));
+    await dialog.findByRole("radiogroup", { name: "Who it's for" }, { timeout: 5000 });
   },
 });
+
+/** A service that lets in only apps it approved: Meta Ads, or a server by an address too long for one line. */
+const refusing = (options: { member?: boolean; saved?: boolean } = {}) => ({
+  ...(options.member
+    ? {
+        state: (s: FakeState) => {
+          meWithRole(s, []);
+          return s;
+        },
+      }
+    : {}),
+  prepare: async (api: ApiClient) => {
+    const { connectors, ...catalog } = await api.connectors.catalog();
+    const linear = connectors.find((c) => c.id === "linear") as ConnectorDef;
+    const metaAds: ConnectorDef = {
+      ...linear,
+      id: "meta-ads",
+      label: "Meta Ads",
+      category: "marketing",
+      description: "Meta (Facebook and Instagram) ad campaigns and results.",
+      serverUrl: "https://mcp.facebook.com/ads",
+      iconUrl: "/connectors/meta.svg",
+      brandColor: "#0467DF",
+      auth: ["oauth"],
+      composioOffers: true,
+    };
+    api.connectors.catalog = async () => ({ ...catalog, connectors: [...connectors, metaAds] });
+    api.customConnectors.connect = async () => ({
+      status: "needs_key",
+      reason: "not_approved",
+      detail: "invalid_client_metadata: Dynamic registration is not available for this client.",
+    });
+    if (options.saved)
+      await api.customConnectors.setOwnClient(ORG_ID, { serverUrl: metaAds.serverUrl, clientId: "1234567890" });
+  },
+});
+const connectMetaAds = async () => {
+  const page = within(document.body);
+  await userEvent.click(await page.findByRole("button", { name: "Connect Meta Ads" }, { timeout: 5000 }));
+  const dialog = within(await page.findByRole("dialog", { name: "Connect Meta Ads" }, { timeout: 5000 }));
+  await dialog.findByText(/lets in only apps it approved/, {}, { timeout: 5000 });
+  return dialog;
+};
+const META_ADS = `${STORE}&app=meta-ads`;
+
+/** Refused by Meta: why, and the first of three steps to an app of the workspace's own. */
+export const RefusedSteps: StoryObj = screen(META_ADS, {
+  ...refusing(),
+  play: async () => {
+    const dialog = await connectMetaAds();
+    await dialog.findByRole("link", { name: "Open Meta for Developers" }, { timeout: 5000 });
+  },
+});
+
+/** The last step with nothing typed: what is missing, in its field. */
+export const RefusedStepsMissingId: StoryObj = screen(META_ADS, {
+  ...refusing(),
+  play: async () => {
+    const dialog = await connectMetaAds();
+    await userEvent.click(await dialog.findByRole("button", { name: "Paste the App ID" }, { timeout: 5000 }));
+    await userEvent.click(await dialog.findByRole("button", { name: "Continue on Meta Ads" }, { timeout: 5000 }));
+    await dialog.findByText("Paste the App ID to continue.", {}, { timeout: 5000 });
+  },
+});
+
+/** Its advanced settings, with an app already saved: the rest of what that app may need, and removing it. */
+export const RefusedStepsAdvanced: StoryObj = screen(META_ADS, {
+  ...refusing({ saved: true }),
+  play: async () => {
+    const dialog = await connectMetaAds();
+    await userEvent.click(await dialog.findByText("Advanced settings", {}, { timeout: 5000 }));
+    await dialog.findByRole("button", { name: "Remove your app" }, { timeout: 5000 });
+  },
+});
+
+/** The same, for someone who doesn't manage apps: they ask who does. */
+export const RefusedAskAdmin: StoryObj = screen(META_ADS, {
+  ...refusing({ member: true }),
+  play: async () => {
+    const dialog = await connectMetaAds();
+    await dialog.findByRole("button", { name: "Ask an admin" }, { timeout: 5000 });
+  },
+});
+
+/** A server by its address refused us: the steps in general words, its long host whole in each. */
+export const RefusedByAddress: StoryObj = {
+  ...screen(STORE, {
+    ...refusing(),
+    play: async () => {
+      const dialog = await connectByAddress();
+      await userEvent.type(
+        dialog.getByLabelText("MCP server address"),
+        "https://mcp.warehouse-operations-and-logistics.eu-central.example.com/v2/organizations/mcp",
+      );
+      await userEvent.click(dialog.getByRole("button", { name: "Connect" }));
+      await dialog.findByText(/^Create an app at mcp.warehouse/, {}, { timeout: 5000 });
+    },
+  }),
+  tags: ["long-text"],
+};

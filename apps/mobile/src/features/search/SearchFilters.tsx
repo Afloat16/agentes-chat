@@ -25,7 +25,6 @@ import {
   EmptyState,
   Filters,
   Refreshing,
-  SCREEN_X,
   SectionHeader,
   SideScroll,
   SkeletonList,
@@ -33,6 +32,7 @@ import {
   TOKEN_GAP,
   Token,
   useReducedMotion,
+  useRowSize,
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { Face } from "../shared/Face";
@@ -44,7 +44,7 @@ import { useSearchHits } from "./hooks";
 import { hitHref, searchPreview } from "./logic";
 import { ResultGroup } from "./ResultGroup";
 
-/** Faces and tiles in the operator picker use Material's avatar column (`ActionItem.avatar`). */
+/** The faces and tiles that lead a search's results and what its operators offer. */
 export const RESULT_LEAD = 32;
 
 const CHIP_OUT = FadeOut.duration(120);
@@ -56,11 +56,15 @@ const CHIP_OUT = FadeOut.duration(120);
  */
 export function FilterChips({ chips, onRemove }: { chips: SearchChip[]; onRemove: (chip: SearchChip) => void }) {
   const { t, i18n } = useTranslation();
+  const { side } = useRowSize();
   const reduced = useReducedMotion();
   const motion = reduced ? {} : { exiting: CHIP_OUT, layout: LinearTransition.duration(200) };
   return (
     <LayoutAnimationConfig skipEntering skipExiting>
-      <SideScroll keyboardShouldPersistTaps="handled" contentContainerStyle={styles.chips}>
+      <SideScroll
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[styles.chips, { paddingHorizontal: side }]}
+      >
         {chips.map((chip) => {
           const label = searchChipLabel(t, i18n.language, chip);
           const remove = () => onRemove(chip);
@@ -92,6 +96,7 @@ export function RecentSearches({
   onClear: () => void;
 }) {
   const { t } = useTranslation();
+  const { side } = useRowSize();
   if (recent.length === 0) return null;
   return (
     <View>
@@ -99,7 +104,7 @@ export function RecentSearches({
         title={t("mobile.find.recent")}
         action={{ label: t("searchPage.clearRecent"), onPress: onClear, chevron: false }}
       />
-      <View style={styles.list}>
+      <View style={{ paddingHorizontal: side }}>
         <ActionList
           items={recent.map((r) => ({ key: r, icon: "clock", label: r, oneLine: true, onPress: () => onPick(r) }))}
         />
@@ -184,6 +189,7 @@ export function OperatorPicker({
   onPick: (chip: SearchChip, rest: string) => void;
 }) {
   const { t } = useTranslation();
+  const { side } = useRowSize();
   const typing = typingOperator(text, words);
   if (!typing) return null;
   const rest = text.slice(0, typing.start);
@@ -193,7 +199,6 @@ export function OperatorPicker({
       ? suggestActors(typing.value, directory.actors).map((a) => ({
           key: `${a.type}:${a.id}`,
           leading: <Face who={a} size={RESULT_LEAD} live={false} />,
-          avatar: true,
           label: a.name,
           ...(a.handle ? { hint: `@${a.handle}` } : {}),
           oneLine: true,
@@ -203,7 +208,6 @@ export function OperatorPicker({
         ? suggestPlaces(typing.value, directory.places).map((p) => ({
             key: p.id,
             leading: <Tile icon={p.dm ? "chat" : "hash"} size={RESULT_LEAD} />,
-            avatar: true,
             label: p.dm ? t("searchPage.dm", { name: p.name }) : p.name,
             oneLine: true,
             onPress: () => onPick({ op, place: p }, rest),
@@ -235,16 +239,14 @@ export function OperatorPicker({
     <View>
       <SectionHeader title={t(`searchPage.option.${op}`)} />
       {items.length > 0 ? (
-        <View style={styles.list}>
+        <View style={{ paddingHorizontal: side }}>
           <ActionList items={items} />
         </View>
       ) : (
-        <Text tone="faint" style={styles.hint}>
-          {op === "in"
-            ? t("searchPage.noPlace")
-            : op === "from" || op === "mentions"
-              ? t("searchPage.noMatch")
-              : t("searchPage.dateHint")}
+        <Text tone="faint" style={[styles.hint, { paddingHorizontal: side }]}>
+          {op === "in" || op === "from" || op === "mentions"
+            ? t("common.noMatch", { q: typing.value })
+            : t("searchPage.dateHint")}
         </Text>
       )}
     </View>
@@ -277,12 +279,13 @@ export function FilteredResults({
   onPick?: (hit: SearchHit) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const { side } = useRowSize();
   const filters = searchFilterInput(chips, sort);
   const hits = useSearchHits(useOrgId(), text, ["message"], filters);
   const list = hits.data ?? [];
   const empty = hits.isSuccess && !hits.isPlaceholderData && list.length === 0;
   const emptyTitle = empty
-    ? t("mobile.find.nothing", { q: text.trim() || chips.map((c) => searchChipLabel(t, i18n.language, c)).join(" ") })
+    ? t("common.noMatch", { q: text.trim() || chips.map((c) => searchChipLabel(t, i18n.language, c)).join(" ") })
     : "";
   const place = (id: string) => directory.places.find((p) => p.id === id);
   const placeName = (id: string) => {
@@ -312,7 +315,7 @@ export function FilteredResults({
       />
       <View style={styles.res}>
         {!empty ? (
-          <View style={styles.bar}>
+          <View style={[styles.bar, { paddingHorizontal: side }]}>
             <Text tone="faint" accessibilityRole="text">
               {hits.isPlaceholderData
                 ? ""
@@ -336,9 +339,13 @@ export function FilteredResults({
         ) : null}
         {/* The results' own shape while they come, never a spinner. */}
         {hits.isLoading ? <SkeletonList rows={3} /> : null}
-        {hits.isError && !hits.data ? <LoadFailed onRetry={() => void hits.refetch()} /> : null}
-        <Refreshing busy={hits.isPlaceholderData} label={t("common.loading")}>
-          <View pointerEvents={hits.isPlaceholderData ? "none" : "auto"} aria-hidden={hits.isPlaceholderData}>
+        {hits.isError && !hits.data ? <LoadFailed error={hits.error} onRetry={() => void hits.refetch()} /> : null}
+        <Refreshing busy={hits.isPlaceholderData} label={t("common.loading")} typed>
+          <View
+            collapsable={false}
+            pointerEvents={hits.isPlaceholderData ? "none" : "auto"}
+            aria-hidden={hits.isPlaceholderData}
+          >
             {groupHitsByPlace(list).map((g) => (
               <ResultGroup
                 key={g.key}
@@ -363,17 +370,9 @@ export function FilteredResults({
 }
 
 const styles = StyleSheet.create({
-  chips: { gap: TOKEN_GAP, paddingHorizontal: SCREEN_X, paddingBottom: 8 },
+  chips: { gap: TOKEN_GAP, paddingBottom: 8 },
   // The operator's empty state, at the headers' text column.
-  hint: { paddingHorizontal: SCREEN_X, paddingTop: 8, paddingBottom: 6 },
+  hint: { paddingTop: 8, paddingBottom: 6 },
   res: { paddingTop: 2 },
-  list: { paddingHorizontal: SCREEN_X },
-  bar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-    paddingHorizontal: SCREEN_X,
-    paddingTop: 8,
-  },
+  bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingTop: 8 },
 });

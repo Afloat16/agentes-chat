@@ -3,6 +3,7 @@ import {
   ApiError,
   type BrowserFrame,
   type BrowserInputEvent,
+  type BrowserRefusal,
   browserFrameDataUrl,
   type CountedPointer,
   createBrowserLiveConnection,
@@ -28,7 +29,7 @@ import { type LayoutChangeEvent, type StyleProp, StyleSheet, TextInput, View, ty
 import { GestureDetector, GestureStateManager, type TouchData, useManualGesture } from "react-native-gesture-handler";
 import { useDerivedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { fieldText, Icon, Locked, PictureEdge, PressScale, Text } from "@/ui";
+import { fieldText, Icon, KeyCap, Locked, PictureEdge, PressScale, Text } from "@/ui";
 import { withAlpha } from "@/ui/palette";
 import { openPage } from "../ai/parts";
 import { AgentPointer } from "../computer/AgentPointer";
@@ -55,7 +56,13 @@ export function FrameView({
   enabled: boolean;
   onInput: (events: BrowserInputEvent[]) => void;
   /** The agent's cursor over its page (null `pointer`: none, as while someone is in control). */
-  cursor?: { agentId: string; name: string; color: string | undefined; pointer: CountedPointer | null };
+  cursor?: {
+    agentId: string;
+    name: string;
+    color: string | undefined;
+    pointer: CountedPointer | null;
+    solving?: number | null;
+  };
   /** The radius of the box that clips the picture: its hairline, over the picture and under the cursor. */
   edge?: number;
 }) {
@@ -201,59 +208,22 @@ export function TypeBar({
     const copied = await Clipboard.getStringAsync().catch(() => "");
     if (copied) onText(copied);
   };
+  const asks = secret ? t("mobile.browser.live.typeMarkedSecret") : t("mobile.browser.live.typeMarked");
   const tool = (on: boolean) => [styles.tool, { backgroundColor: on ? c.sunken : "transparent" }];
-  // The keycaps press as the agent's screen's do (`PressScale`, its haptic included).
-  const cap = [styles.keyCap, { backgroundColor: c.sunken }];
   return (
     <View style={styles.typeWrap}>
       {keys ? (
         <View style={styles.keys} accessibilityLabel={t("mobile.browser.live.keys")}>
           {LIVE_KEYS.map((k) => (
-            <PressScale
-              key={k}
-              to={0.92}
-              fill={false}
-              onPress={() => onKey(k)}
-              accessibilityRole="button"
-              accessibilityLabel={t(`mobile.browser.live.key.${k}`)}
-              hitSlop={KEY_SLOP}
-              style={cap}
-              contentStyle={styles.keyCapIn}
-            >
-              <Text variant="footnote" tone="ink2" style={styles.medium}>
-                {KEYCAP[k]}
-              </Text>
-            </PressScale>
+            <KeyCap key={k} label={t(`mobile.browser.live.key.${k}`)} words={KEYCAP[k]} onPress={() => onKey(k)} />
           ))}
-          <PressScale
-            to={0.92}
-            fill={false}
+          <KeyCap
+            label={t("mobile.browser.live.pasteHint")}
+            words={t("mobile.browser.live.paste")}
             onPress={() => void paste()}
-            accessibilityRole="button"
-            accessibilityLabel={t("mobile.browser.live.pasteHint")}
-            hitSlop={KEY_SLOP}
-            style={cap}
-            contentStyle={styles.keyCapIn}
-          >
-            <Text variant="footnote" tone="ink2" style={styles.medium}>
-              {t("mobile.browser.live.paste")}
-            </Text>
-          </PressScale>
+          />
           {onCopy ? (
-            <PressScale
-              to={0.92}
-              fill={false}
-              onPress={onCopy}
-              accessibilityRole="button"
-              accessibilityLabel={t("desktop.clipboard.copy")}
-              hitSlop={KEY_SLOP}
-              style={cap}
-              contentStyle={styles.keyCapIn}
-            >
-              <Text variant="footnote" tone="ink2" style={styles.medium}>
-                {t("desktop.clipboard.copy")}
-              </Text>
-            </PressScale>
+            <KeyCap label={t("desktop.clipboard.copy")} words={t("desktop.clipboard.copy")} onPress={onCopy} />
           ) : null}
         </View>
       ) : null}
@@ -266,7 +236,8 @@ export function TypeBar({
             if (e.nativeEvent.key === "Backspace" && keyPastDraft(draft.current, "Backspace")) onKey("Backspace");
           }}
           autoFocus={autoFocus}
-          placeholder={secret ? t("mobile.browser.live.typeMarkedSecret") : t("mobile.browser.live.typeMarked")}
+          placeholder={asks}
+          accessibilityLabel={asks}
           placeholderTextColor={c.faint}
           style={[fieldText("body"), styles.input, { color: c.ink }]}
           secureTextEntry={secret}
@@ -284,7 +255,7 @@ export function TypeBar({
           accessibilityRole="switch"
           accessibilityState={{ checked: secret }}
           accessibilityLabel={secret ? t("mobile.browser.live.secureOn") : t("mobile.browser.live.secureOff")}
-          hitSlop={4}
+          hitSlop={FIELD_SLOP}
           style={tool(secret)}
           contentStyle={styles.center}
         >
@@ -296,7 +267,7 @@ export function TypeBar({
           accessibilityRole="button"
           accessibilityState={{ expanded: keys }}
           accessibilityLabel={t("mobile.browser.live.keys")}
-          hitSlop={4}
+          hitSlop={FIELD_SLOP}
           style={tool(keys)}
           contentStyle={styles.center}
         >
@@ -308,6 +279,7 @@ export function TypeBar({
           disabled={!text}
           accessibilityRole="button"
           accessibilityLabel={t("mobile.browser.live.send")}
+          hitSlop={FIELD_SLOP}
           style={[styles.send, { backgroundColor: c.ink, opacity: text ? 1 : 0.35 }]}
           contentStyle={styles.center}
         >
@@ -399,6 +371,7 @@ export function AddressBar({
             disabled={!ready}
             accessibilityRole="button"
             accessibilityLabel={t("browser.inCard.go")}
+            hitSlop={FIELD_SLOP}
             style={[styles.send, { backgroundColor: c.ink, opacity: ready ? 1 : 0.35 }]}
             contentStyle={styles.center}
           >
@@ -463,6 +436,11 @@ export interface LiveState {
   unavailable: Unavailable;
   /** The computer's own words with `unavailable` (why it couldn't start the browser). */
   message: string | null;
+  /**
+   * What the computer last said with `unavailable`, kept until a page comes or the person tries again: every watch
+   * that retries gets a status before it is refused again.
+   */
+  refusal: BrowserRefusal | null;
   controllerUserId: string | null;
   /** The handoff the last status carried (undefined until a status arrives). */
   handoff: { controllerUserId: string | null } | null | undefined;
@@ -496,6 +474,7 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
   const [frame, setFrame] = useState<BrowserFrame | null>(null);
   const [unavailable, setUnavailable] = useState<Unavailable>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<BrowserRefusal | null>(null);
   const [controllerUserId, setControllerUserId] = useState<string | null>(null);
   const [handoff, setHandoff] = useState<{ controllerUserId: string | null } | null | undefined>(undefined);
   const [hidden, setHidden] = useState(false);
@@ -523,6 +502,7 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
       open: opens.current,
       onFrame: (f) => {
         setUnavailable(null);
+        setRefusal(null);
         setEndedBy(null);
         setFrame(f);
       },
@@ -533,12 +513,17 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
         setHandoff(st.handoff ? { controllerUserId: st.handoff.controllerUserId } : null);
         setHidden(st.hidden);
         // What the person in control does isn't ours to keep on screen either.
-        if (st.hidden) setFrame(null);
+        if (st.hidden) {
+          setFrame(null);
+          // They hold the page, so it opened, and no frame comes here to say so.
+          setRefusal(null);
+        }
       },
       onPointer: (p) => setPointer((was) => nextPointer(was, p)),
-      onUnavailable: (reason, words) => {
+      onUnavailable: (reason, said) => {
         setUnavailable(reason);
-        setMessage(words ?? null);
+        setMessage(said.message ?? null);
+        setRefusal(said);
       },
       onEnded: (reason, _words, by) => {
         setUnavailable("ended");
@@ -546,9 +531,10 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
         setEndedBy((was) => (reason === "stopped" || was?.reason !== "stopped" ? { reason, ...by } : was));
       },
       onError: (code) => {
-        if (code === "forbidden" || code === "not_found") setUnavailable("forbidden");
-        else if (code === "too_many_browsers") setUnavailable("tooMany");
-        else {
+        if (code === "forbidden" || code === "not_found" || code === "too_many_browsers") {
+          setUnavailable(code === "too_many_browsers" ? "tooMany" : "forbidden");
+          setRefusal(null);
+        } else {
           const words = inputProblem(code);
           if (words) setLost({ words });
         }
@@ -575,6 +561,7 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
       liveRef.current = null;
       // Unwatched, the rest goes stale (the last frame stays as the card's picture).
       setUnavailable(null);
+      setRefusal(null);
       setControllerUserId(null);
       setHandoff(undefined);
       setHidden(false);
@@ -593,12 +580,16 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
   const sendInput = useCallback((events: BrowserInputEvent[]) => {
     liveRef.current?.sendInput(events);
   }, []);
-  const retry = useCallback(() => liveRef.current?.retry(), []);
+  const retry = useCallback(() => {
+    setRefusal(null);
+    liveRef.current?.retry();
+  }, []);
   const nextCopied = useCallback(() => nextCopy(copies), []);
   return {
     frame,
     unavailable,
     message,
+    refusal,
     controllerUserId,
     handoff,
     hidden,
@@ -615,15 +606,15 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
 /** The field's height and its round buttons: the send button sits concentric in its pill end. */
 const FIELD = 44;
 const FIELD_BUTTON = 34;
+/** 44 tall, and sideways up to its neighbour. */
+const FIELD_SLOP = { top: 5, bottom: 5, left: 1, right: 1 };
 /** A key cap's taps reach the 44 pt the finger needs, above and below (beside it are the other keys). */
-const KEY_SLOP = { top: 5, bottom: 5 };
 
 const styles = StyleSheet.create({
   frame: { flex: 1 },
   link: { textDecorationLine: "underline" },
   hintRow: { position: "absolute", top: 8, left: 8, right: 8, alignItems: "center" },
   hint: { maxWidth: "100%", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
-  medium: { fontWeight: "500" },
   semibold: { fontWeight: "600" },
   typeWrap: { gap: 8 },
   field: {
@@ -642,8 +633,6 @@ const styles = StyleSheet.create({
   // What a sized button holds, in its middle.
   center: { alignItems: "center", justifyContent: "center" },
   keys: { flexDirection: "row", gap: 6, justifyContent: "flex-end" },
-  keyCap: { borderRadius: 10 },
-  keyCapIn: { minWidth: 44, alignItems: "center", paddingVertical: 8, paddingHorizontal: 8 },
   band: {
     borderWidth: StyleSheet.hairlineWidth,
     borderTopLeftRadius: BAND.radius,

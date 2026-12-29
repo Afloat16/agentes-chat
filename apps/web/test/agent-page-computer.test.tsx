@@ -6,7 +6,7 @@ setupDom();
 import type { AgentOwnMcp, ComputerSetup, DesktopStatus, Machine } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, createFakeApi, fakeBrowserOf, fakeMachinesOf, meAsAdmin, ORG_ID, seedState } from "./fake-api";
-import { renderApp, screen, settle } from "./render";
+import { agentAppRow, openAgentApp, renderApp, screen, settle } from "./render";
 
 afterEach(() => {
   setSystemTime();
@@ -44,8 +44,14 @@ async function entryOf(o: Options = {}) {
   fake.desktops.set(ADA_ID, o.desktop ?? { available: true, reason: null, running: true });
   await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api });
   await settle(10);
-  return screen().queryByRole("region", { name: "Computador da Ada" });
+  return computerRow();
 }
+
+/** The "Computador" row of the overview's Como trabalha, or null. */
+const computerRow = () =>
+  ([...document.querySelectorAll(".ac-setrow")].find(
+    (r) => r.querySelector(":scope > .ac-setrow__text > .ac-setrow__title")?.textContent === "Computador",
+  ) as HTMLElement | undefined) ?? null;
 
 const line = (row: HTMLElement | null) => row?.querySelector(".cmp-entry__line")?.textContent ?? null;
 
@@ -124,6 +130,26 @@ describe("the agent page's one entry: its status line", () => {
     expect(line(await entryOf({ machine: { paused: { until } } }))).toMatch(/^Pausado no Mac mini até \d\d:\d\d$/);
   });
 
+  test("a computer I see only through a call says nothing of its state and doesn't open, as one I may not watch", async () => {
+    const seen = (row: HTMLElement | null) => [line(row) !== null, !!row?.querySelector('[aria-label^="Abrir"]')];
+    const through = await entryOf({ desktop: { available: true, reason: null, running: true, viaCall: true } });
+    cleanup();
+    expect([seen(through), seen(await entryOf())]).toEqual([
+      [false, false],
+      [true, true],
+    ]);
+  });
+
+  test("who has the agent's browser alone keeps the entry while a call shows them its screen", async () => {
+    const browser = { available: false, reason: "browser_only", controlRefusal: "role" as const };
+    const before = line(await entryOf({ desktop: browser }));
+    cleanup();
+    const shown = await entryOf({
+      desktop: { ...browser, available: true, running: true, controllerUserId: "u-joao" },
+    });
+    expect(line(shown)).toBe(before);
+  });
+
   test("why nothing shows: uses neither, can't show; and no computer yet", async () => {
     const neither = { desktop: { available: false, reason: "no_desktop" } };
     const screens = { available: true, reason: null };
@@ -137,18 +163,24 @@ describe("the agent page's one entry: its status line", () => {
     cleanup();
     // No computer: for who may pick one, the row that picks it says so alone, never a second "Computador" row.
     const noComputer = { machine: null, desktop: { available: false, reason: "no_computer" } } as const;
-    expect(await entryOf(noComputer)).toBeNull();
-    expect(screen().getAllByText("Trabalha no")).toHaveLength(1);
-    expect(screen().queryAllByText("Computador")).toHaveLength(0);
+    expect(line(await entryOf(noComputer))).toBeNull();
+    expect(screen().getAllByText("Computador")).toHaveLength(1);
+    // It opens on what an agent goes without, not on what a computer is for.
+    await act(async () => fireEvent.click(computerRow() as HTMLElement));
+    await settle(4);
+    expect(screen().getByRole("dialog", { name: "Computador" }).textContent).toContain(
+      "Não roda programas nem guarda arquivos",
+    );
     cleanup();
     // It uses neither, with no computer either: still the one row.
-    expect(await entryOf({ ...neither, machine: null })).toBeNull();
+    expect(line(await entryOf({ ...neither, machine: null }))).toBeNull();
     cleanup();
     // Anyone else can't pick one: the line alone, nothing to press and nothing that opens.
     const row = await entryOf({ ...noComputer, role: "member" });
     expect(line(row)).toBe("Sem computador ainda");
     expect(within(row as HTMLElement).queryByRole("button")).toBeNull();
-    expect(row?.classList.contains("agp-cell--ro")).toBe(true);
+    // A row of words, not a button.
+    expect(row?.tagName).toBe("DIV");
     await act(async () => fireEvent.click(row as HTMLElement));
     expect(screen().queryByRole("dialog")).toBeNull();
     cleanup();
@@ -183,7 +215,7 @@ describe("what the agent keeps running (keep_running), under its computer", () =
     fake.holds.set(ADA_ID, { holds: [{ ...HOLD, until: holds.until ?? null }], canStop: holds.canStop });
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api });
     await settle(10);
-    return { fake, row: screen().queryByRole("region", { name: "Mantido rodando" }) };
+    return { fake, row: screen().queryByRole("list", { name: "Mantido rodando" }) };
   }
 
   test("one line per hold: what, which agent, since when, until when; never words about the computer sleeping", async () => {
@@ -205,7 +237,7 @@ describe("what the agent keeps running (keep_running), under its computer", () =
     await act(async () => fireEvent.click(screen().getByRole("menuitem", { name: "Parar" })));
     await settle(10);
     expect(fake.holds.get(ADA_ID)?.holds).toEqual([]);
-    expect(screen().queryByRole("region", { name: "Mantido rodando" })).toBeNull();
+    expect(screen().queryByRole("list", { name: "Mantido rodando" })).toBeNull();
   });
 
   test("the worst case: ten holds, an unbroken name as long as it may be, each line whole with its ⋯", async () => {
@@ -227,7 +259,7 @@ describe("what the agent keeps running (keep_running), under its computer", () =
     fake.holds.set(ADA_ID, { holds, canStop: true });
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api });
     await settle(10);
-    const row = screen().getByRole("region", { name: "Mantido rodando" });
+    const row = screen().getByRole("list", { name: "Mantido rodando" });
     expect(row.querySelectorAll(".cmp-kept__item")).toHaveLength(10);
     expect(within(row).getAllByRole("button")).toHaveLength(10);
   });
@@ -263,6 +295,7 @@ describe("Tool servers on its computer, on its Tools and access tab", () => {
     ...over,
   });
 
+  const SERVERS = "Servidores de ferramentas em Mac mini";
   async function accessWith(machine: Partial<Machine>, tweak?: (api: ReturnType<typeof createFakeApi>) => void) {
     const api = createFakeApi(seedState());
     const m = fakeMachinesOf.get(api)?.pair({ name: "Mac mini", os: "darwin", ...machine }) as Machine;
@@ -270,6 +303,7 @@ describe("Tool servers on its computer, on its Tools and access tab", () => {
     tweak?.(api);
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=access`, { api });
     await settle(8);
+    if (agentAppRow(SERVERS)) await openAgentApp(SERVERS);
     return { api, toggle: screen().queryByRole("switch", { name: TITLE }) };
   }
 
@@ -289,7 +323,7 @@ describe("Tool servers on its computer, on its Tools and access tab", () => {
 
   test("an older program there: every server or none, turned on by whoever connected the computer", async () => {
     const { api, toggle } = await accessWith({});
-    expect(screen().getByRole("region", { name: "Servidores de ferramentas em Mac mini" })).toBeTruthy();
+    expect(agentAppRow(SERVERS)?.querySelector(".ac-setrow__value")?.textContent).toBe("Desligados");
     expect(toggle?.getAttribute("aria-checked")).toBe("false");
     await act(async () => fireEvent.click(toggle as HTMLElement));
     await settle(4);
@@ -300,7 +334,7 @@ describe("Tool servers on its computer, on its Tools and access tab", () => {
   test("another person's computer: no section", async () => {
     const { toggle } = await accessWith({ pairedBy: { id: "u-bia", name: "Bia" } });
     expect(toggle).toBeNull();
-    expect(screen().queryByRole("region", { name: "Servidores de ferramentas em Mac mini" })).toBeNull();
+    expect(agentAppRow(SERVERS)).toBeNull();
   });
 
   test("a saved sign-in: off, can't be turned on, and the line says why and the way out", async () => {

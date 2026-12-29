@@ -3,7 +3,14 @@ import { useAgentSkills, useSkillAction, useSkillSettings, useSkills } from "@ag
 import { cardInstallAgent, cardInstallOf } from "@agenteschat/client/lib/action-cards";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { can } from "@agenteschat/client/lib/permissions";
-import { skillRemovalText, skillScopes, skillsSplit } from "@agenteschat/client/lib/skills";
+import {
+  bySkillUse,
+  searchSkills,
+  skillRemovalText,
+  skillRepo,
+  skillScopes,
+  skillsSplit,
+} from "@agenteschat/client/lib/skills";
 import {
   Button,
   Dialog,
@@ -16,15 +23,16 @@ import {
   MoreMenu,
   PageHeader,
   SearchField,
+  Segmented,
+  type SegmentedOption,
   Select,
-  TabPanel,
-  Tabs,
+  Toolbar,
 } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
-import { LoadingList } from "@/components/Loading";
+import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { InstallSkillDialog } from "@/components/Skills";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -33,24 +41,16 @@ import { usePageTitle } from "@/lib/page-title";
 import { STORAGE_KEYS, sessionStore } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
 import { SkillFaces, SkillMark, skillLine, skillTitle } from "./common";
+import { SkillAgentsDialog } from "./SkillAgentsDialog";
 import { TeachSkillDialog } from "./TeachSkillDialog";
 import "./skills.css";
 
 type Filter = "all" | "agents" | "mine";
 
-/** The GitHub repository a skill was installed from (`owner/repo`), to group the skills of one together. */
-const repoOf = (s: Pick<Skill, "source" | "sourceUrl">) => {
-  if (s.source !== "url" || !s.sourceUrl) return null;
-  const m = /^https:\/\/github\.com\/([^/?#]+)\/([^/?#]+)/i.exec(s.sourceUrl);
-  return m ? `${m[1]}/${m[2]?.replace(/\.git$/, "")}` : null;
-};
-
-const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-
 /**
  * Skills, a page of its own: what the team knows, by how much the agents used it this week, each with who knows it.
  * "For" picks an agent: then each row says whether it already knows the skill, or teaches it in one click. "Teach
- * something new" writes a skill from the person's own words; a GitHub link or a .zip still come in from the footer.
+ * something new" writes a skill from the person's own words; a GitHub link or a .zip come in from its footer or the ⋯.
  * `install`/`connected`/`agent`: back from connecting GitHub while reading a link (the dialog reads it again).
  */
 export function SkillsPage({
@@ -91,6 +91,8 @@ export function SkillsPage({
     cardInstallAgent(cardInstallOf(sessionStore.get(STORAGE_KEYS.skillInstallFor)), install, cardAgent),
   );
   const [removing, setRemoving] = useState<Skill | null>(null);
+  /** "Teach another agent", from a skill's ⋯. */
+  const [sharing, setSharing] = useState<Skill | null>(null);
   /** The repositories whose skills are open in the list. */
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
@@ -115,10 +117,7 @@ export function SkillsPage({
 
   const listed = useMemo(() => {
     const pool = forAgent ? [...scopes.team, ...scopes.mine] : [...scopes.team, ...scopes.mine, ...scopes.others];
-    const query = fold(q.trim());
-    return pool
-      .filter((s) => !query || fold(`${skillTitle(s)} ${s.name} ${s.summary ?? ""} ${s.description}`).includes(query))
-      .sort((a, b) => (b.weekUses ?? 0) - (a.weekUses ?? 0) || skillTitle(a).localeCompare(skillTitle(b)));
+    return searchSkills(pool, q).sort(bySkillUse);
   }, [scopes.team, scopes.mine, scopes.others, q, forAgent]);
   const learned = listed.filter((s) => s.origin === "agent");
   const mine = listed.filter((s) => s.ownerUserId === me.user.id);
@@ -206,7 +205,16 @@ export function SkillsPage({
               </MenuItem>
             </MoreMenu>
           ) : (
-            stateOf(s)
+            <>
+              {stateOf(s)}
+              {!others && (admin || s.ownerUserId) && (
+                <MoreMenu label={t("drive.folderMore", { name: skillTitle(s) })}>
+                  <MenuItem icon="agent" onSelect={() => setSharing(s)}>
+                    {t("skills.one.teachOther")}
+                  </MenuItem>
+                </MoreMenu>
+              )}
+            </>
           )}
         </span>
       </li>
@@ -264,12 +272,12 @@ export function SkillsPage({
   const rows = (items: Skill[]) => {
     const byRepo = new Map<string, Skill[]>();
     for (const s of items) {
-      const repo = repoOf(s);
+      const repo = skillRepo(s);
       if (repo) byRepo.set(repo, [...(byRepo.get(repo) ?? []), s]);
     }
     const done = new Set<string>();
     return items.flatMap((s) => {
-      const repo = repoOf(s);
+      const repo = skillRepo(s);
       const group = repo ? byRepo.get(repo) : undefined;
       if (!repo || !group || group.length < 2 || q.trim()) return [row(s)];
       if (done.has(repo)) return [];
@@ -280,7 +288,11 @@ export function SkillsPage({
 
   const list = (items: Skill[]) =>
     items.length === 0 ? (
-      <p className="small muted sk-none">{q ? t("skills.noResults", { q }) : t("skills.page.noneHere")}</p>
+      <EmptyState
+        size="panel"
+        title={q ? t("common.noMatch", { q }) : t("skills.page.noneHere")}
+        actions={q ? <Button onClick={() => setQ("")}>{t("filters.clearSearch")}</Button> : undefined}
+      />
     ) : (
       <ul className="sk-list" aria-label={t("skills.title")}>
         <li className="sk-colhead" aria-hidden="true">
@@ -298,6 +310,14 @@ export function SkillsPage({
       {t("skills.page.teachNew")}
     </Button>
   );
+  // What there is to choose from: with neither the agents' nor the person's own, every skill is the team's.
+  const views: SegmentedOption<Filter>[] = [
+    { value: "all", label: t("skills.page.all"), hint: listed.length },
+    ...(learned.length > 0 || filter === "agents"
+      ? [{ value: "agents" as const, label: t("skills.page.learned"), hint: learned.length }]
+      : []),
+    ...(split ? [{ value: "mine" as const, label: t("skills.page.mine"), hint: mine.length }] : []),
+  ];
   const agentOptions = [
     { value: "", label: t("skills.page.forEveryone") },
     ...dir.agents.map((a) => ({
@@ -316,28 +336,10 @@ export function SkillsPage({
         }
         actions={
           <>
-            <span className="sk-for">
-              <span className="small muted">{t("skills.page.for")}</span>
-              <Select
-                aria-label={t("skills.page.for")}
-                value={forAgent?.id ?? ""}
-                onValueChange={(id) =>
-                  void navigate({ to: "/org/$orgId/skills", params: { orgId: org.id }, search: id ? { for: id } : {} })
-                }
-                options={agentOptions}
-              />
-            </span>
-            <SearchField
-              className="sk-search"
-              aria-label={t("skills.search")}
-              placeholder={t("skills.search")}
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              onClear={() => setQ("")}
-              clearLabel={t("filters.clearSearch")}
-            />
+            {/* Empty, the page's own Teach is the one way in. */}
+            {!(skills.isSuccess && everything.length === 0) && teachButton}
             {!forAgent && (admin || mayTeach) && (
-              <MoreMenu label={t("agent.moreActions")}>
+              <MoreMenu label={t("agent.moreActions")} plain>
                 {admin && settings.data && (
                   <MenuCheckboxItem
                     icon="bulb"
@@ -361,53 +363,52 @@ export function SkillsPage({
                 )}
               </MoreMenu>
             )}
-            {/* Empty, the page's own Teach is the one way in. */}
-            {!(skills.isSuccess && everything.length === 0) && teachButton}
           </>
         }
       />
 
+      {everything.length > 0 && (
+        <Toolbar
+          search={
+            <SearchField
+              aria-label={t("skills.search")}
+              placeholder={t("skills.search")}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onClear={() => setQ("")}
+              clearLabel={t("filters.clearSearch")}
+            />
+          }
+        >
+          {!forAgent && views.length > 1 && (
+            <Segmented
+              size="sm"
+              label={t("skills.page.filters")}
+              value={filter}
+              onValueChange={setFilter}
+              options={views}
+            />
+          )}
+          <Select
+            size="sm"
+            aria-label={t("skills.page.for")}
+            value={forAgent?.id ?? ""}
+            onValueChange={(id) =>
+              void navigate({ to: "/org/$orgId/skills", params: { orgId: org.id }, search: id ? { for: id } : {} })
+            }
+            options={agentOptions}
+          />
+        </Toolbar>
+      )}
+
       {skills.isLoading && <LoadingList count={5} avatar={false} />}
+      {skills.isError && !skills.data && <ErrorState error={skills.error} onRetry={() => void skills.refetch()} />}
       {skills.isSuccess && everything.length === 0 && (
         <EmptyState size="page" agent={look} title={t("skills.emptyTitle")} actions={teachButton}>
           {t("skills.emptyText")}
         </EmptyState>
       )}
-      {skills.isSuccess &&
-        everything.length > 0 &&
-        (forAgent ? (
-          list(listed)
-        ) : (
-          <Tabs
-            value={filter}
-            onValueChange={setFilter}
-            label={t("skills.page.filters")}
-            items={[
-              { value: "all", label: t("skills.page.all"), count: listed.length },
-              ...(learned.length > 0 || filter === "agents"
-                ? [{ value: "agents" as const, label: t("skills.page.learned"), count: learned.length }]
-                : []),
-              ...(split ? [{ value: "mine" as const, label: t("skills.page.mine"), count: mine.length }] : []),
-            ]}
-          >
-            <TabPanel value={filter}>{list(shown)}</TabPanel>
-          </Tabs>
-        ))}
-      {mayTeach && everything.length > 0 && !forAgent && (
-        <p className="small muted sk-foot">
-          {t("skills.page.haveOne")}{" "}
-          <button type="button" className="ac-link" onClick={() => setInstalling("github")}>
-            {t("skills.page.fromLinkLower")}
-          </button>{" "}
-          {t("skills.page.or")}{" "}
-          <span className="sk-foot__end">
-            <button type="button" className="ac-link" onClick={() => setInstalling("zip")}>
-              {t("skills.page.fromZipLower")}
-            </button>
-            .
-          </span>
-        </p>
-      )}
+      {skills.isSuccess && everything.length > 0 && list(forAgent ? listed : shown)}
 
       <TeachSkillDialog
         open={teaching}
@@ -435,18 +436,23 @@ export function SkillsPage({
           }
         }}
         onInstalled={(id) =>
-          void navigate({ to: "/org/$orgId/skills/$skillId", params: { orgId: org.id, skillId: id } })
+          void navigate({
+            to: "/org/$orgId/skills/$skillId",
+            params: { orgId: org.id, skillId: id },
+            search: { teach: 1 },
+          })
         }
         initialUrl={returned}
         connected={returned !== undefined && returnedConnected}
         forAgentId={returned !== undefined ? returnedFor : forAgent?.id}
         scope={split ? (admin ? "team" : "personal") : undefined}
       />
+      {sharing && <SkillAgentsDialog skill={sharing} onClose={() => setSharing(null)} />}
       <Dialog
         open={removing !== null}
         onOpenChange={(o) => !o && setRemoving(null)}
         title={t("skills.removeTitle", { name: removing ? skillTitle(removing) : "" })}
-        description={skillRemovalText(t, [])}
+        description={skillRemovalText(t, [], { theirs: true })}
         closeLabel={t("common.close")}
         size="sm"
       >

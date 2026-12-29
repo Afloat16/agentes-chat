@@ -1,5 +1,5 @@
 import { type Message, useIssue } from "@agenteschat/client";
-import { type HandedTask, handedTasksOf, type IssueWorkRef, issueTakenOf } from "@agenteschat/client/lib/issues";
+import { type HandedTask, type IssueWorkRef, issueTakenOf } from "@agenteschat/client/lib/issues";
 import { viewRefsOf } from "@agenteschat/client/lib/surface-view";
 import { breaksAfterSlashes } from "@agenteschat/client/lib/text";
 import { memo } from "react";
@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { Disclosure, EventPill, Icon, type IconName, LineIcon, MESSAGE_CARD_X, PressScale, Text, TOUCH } from "@/ui";
 import { router } from "@/ui/navigation";
-import { openComputer } from "../computer/AgentComputerRow";
+import { openComputer } from "../computer/open";
 import { issueState } from "../issues/logic";
 import { StateChip } from "../issues/parts";
 import { chatHref } from "../links/logic";
@@ -97,10 +97,10 @@ export const IssueTakenLine = memo(function IssueTakenLine({ message, gap }: { m
 
 /**
  * The tasks the right hand handed on in this reply (ADR 0137 §13), as on the web: one row each, "#42 Campanha de
- * Natal", its agent and its live state. A tap opens the task's conversation, where the work happens.
+ * Natal", its agent and its live state. A tap opens the task's conversation, where the work happens. `tasks`: the
+ * reply's, but those a hand-off card here follows (`chippedTasksOf`).
  */
-export function HandedTaskChips({ message }: { message: Message }) {
-  const tasks = handedTasksOf(message.meta);
+export function HandedTaskChips({ tasks }: { tasks: readonly HandedTask[] }) {
   if (tasks.length === 0) return null;
   return (
     <View style={styles.chips}>

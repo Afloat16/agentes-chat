@@ -14,6 +14,7 @@ import {
   UNBACKED_NUDGE,
 } from "../src/continuation";
 import type { Judge, JudgeRequest } from "../src/judge";
+import { untrustedBlock } from "../src/untrusted";
 import { type Fixture, setup } from "./fixtures";
 
 /**
@@ -51,7 +52,10 @@ test("a reply claiming an image no call made is not posted; the run is told to d
   await drainOutbox(f.db, f.handlers);
 
   expect(f.provider.calls.length).toBe(2);
-  expect(lastUserText(f.provider.calls[1]?.request as ModelRequest)).toBe(UNBACKED_NUDGE);
+  // Ends with the turn's own language line: the nudge's English never sets the reply's language.
+  expect(lastUserText(f.provider.calls[1]?.request as ModelRequest)).toStartWith(
+    `${UNBACKED_NUDGE}\n\nThe person's app language: pt-BR, Portuguese (Brazil).`,
+  );
   const posted = (await f.db.select().from(schema.messages).orderBy(schema.messages.createdAt)).filter(
     (m) => m.authorType === "agent" && !m.meta.notice,
   );
@@ -166,6 +170,24 @@ test("an unsure unbacked verdict lets the reply stand; a long run's judge is tol
   expect(shownTried(tried.slice(0, 3))).toEqual(tried.slice(0, 3));
 });
 
+test("the judge reads the code a run ran and what it printed, not the envelope around it (#1137)", async () => {
+  f = await setup({ reply: () => ({ chunks: ["ok"] }) });
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body: "@dev oi" });
+  await drainOutbox(f.db, f.handlers);
+  const [run] = await f.db.select().from(schema.agentRuns);
+  if (!run) throw new Error("no run");
+  const toolUseId = crypto.randomUUID();
+  const input = { language: "bash", code: "uname -r" };
+  // As run_code answers: its exit code first, then what the command printed inside the envelope.
+  const printed = untrustedBlock("run_code output", "stdout:\n6.8.0-149-generic");
+  const content = `run_code bash: exit code 0 (0 s)\n${printed}`;
+  await addRunStep(f.db, run, "tool_call", { toolUseId, name: "run_code", input });
+  await addRunStep(f.db, run, "tool_result", { toolUseId, name: "run_code", isError: false, content });
+  expect(shownTried(await triedCalls(f.db, run))).toEqual([
+    "run_code(uname -r) → run_code bash: exit code 0 (0 s) stdout: 6.8.0-149-generic",
+  ]);
+});
+
 test("a permission prompt that let a command run is no call of its own; one that refused it stays", async () => {
   f = await setup({ reply: () => ({ chunks: ["ok"] }) });
   await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body: "@dev oi" });
@@ -186,9 +208,9 @@ test("a permission prompt that let a command run is no call of its own; one that
 
   // Our own rule turning a call down on purpose is final, like a safety refusal.
   const toolUseId = crypto.randomUUID();
-  await addRunStep(f.db, run, "tool_call", { toolUseId, name: "tell_agent", input: { message: "go on" } });
-  const refusal = { content: "You and the other agents did what you may do.", isError: true };
-  await addRunStep(f.db, run, "tool_result", { toolUseId, ...refusal, data: { code: "stretch.limit" } });
+  await addRunStep(f.db, run, "tool_call", { toolUseId, name: "create_skill", input: { name: "deploy" } });
+  const refusal = { content: "A skill can't be made in a turn that read outside content.", isError: true };
+  await addRunStep(f.db, run, "tool_result", { toolUseId, ...refusal, data: { code: "skill.outside_content" } });
   const ruled = (await triedCalls(f.db, run)).filter((l) => l.includes("→ failed: "));
   expect(ruled).toHaveLength(1);
   expect(ruled[0]?.startsWith(RULE_TAG)).toBe(true);

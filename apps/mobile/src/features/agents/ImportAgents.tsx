@@ -1,6 +1,5 @@
-import { useApps, useMe } from "@agenteschat/client";
+import { type AgentGroup, useAgentGroups, useApps, useMe, useNewAgentsStartPrivate } from "@agenteschat/client";
 import { aiAppImport } from "@agenteschat/client/lib/apps";
-import { errorText } from "@agenteschat/client/lib/errors";
 import { stripCodeTags } from "@agenteschat/client/lib/format";
 import {
   bundleOrigin,
@@ -32,7 +31,6 @@ import {
   Button,
   CARD_PAD,
   Card,
-  Disclosure,
   GROUPED_ROW,
   GroupedFooter,
   GroupedHeader,
@@ -41,13 +39,16 @@ import {
   Icon,
   Locked,
   LogoMark,
-  RowPressable,
+  RoleMark,
   Segmented,
   Text,
   useTheme,
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { Note, openPage } from "../ai/parts";
+import { usePersonalView } from "../settings/hooks";
+import { Gap, useUnsavedGuard } from "../settings/parts";
+import { LoadFailed } from "../shared/FirstUse";
 import { copyText, MONO, tapHaptic } from "../shared/parts";
 import { TextArea } from "../shared/TextArea";
 import { fullLook } from "./edit";
@@ -62,7 +63,7 @@ import {
   todoHref,
 } from "./import";
 import { IMPORT_LOGO } from "./import-logos";
-import type { AgentImport } from "./useAgentImport";
+import { type AgentImport, holdAgentImport } from "./useAgentImport";
 
 /** A source's mark in its row: a list row's tile. */
 const MARK = 32;
@@ -117,6 +118,8 @@ export function ImportPicker({ imp, orgId }: { imp: AgentImport; orgId: string }
           ? "prompt"
           : null;
   const [text, setText] = useState("");
+  const leave = useUnsavedGuard(text.trim() !== "");
+  useEffect(() => holdAgentImport(leave), [leave]);
   const [archive, setArchive] = useState(false);
   const busy = imp.busy !== null;
 
@@ -403,9 +406,8 @@ function Arrivals({ imp }: { imp: AgentImport }) {
   }, []);
   if (watchError)
     return (
-      <View style={[styles.arrivals, styles.failure]}>
-        <ErrorText text={errorText(t, watchError)} />
-        <Button variant="secondary" size="sm" label={t("common.retry")} onPress={imp.rewatch} />
+      <View style={styles.arrivals}>
+        <LoadFailed error={watchError} onRetry={imp.rewatch} />
       </View>
     );
   if (arrived.length === 0)
@@ -429,23 +431,17 @@ function Arrivals({ imp }: { imp: AgentImport }) {
       <Text variant="footnote" style={styles.bold} accessibilityLiveRegion="polite">
         {t("onboarding.import.aiApp.arrived", { count: arrived.length })}
       </Text>
-      {arrived.map((a) => (
-        <RowPressable
-          radius={8}
-          hold
-          key={a.id}
-          onPress={() => router.push(`/agent/${a.id}`)}
-          accessibilityRole="link"
-          accessibilityLabel={a.name}
-          style={styles.arrived}
-        >
-          <AgentAvatar agent={fullLook(a.appearance)} size={32} name={a.name} live={false} />
-          <Text variant="body" style={styles.fill}>
-            {a.name}
-          </Text>
-          <Disclosure />
-        </RowPressable>
-      ))}
+      <GroupedList>
+        {arrived.map((a) => (
+          <GroupedRow
+            key={a.id}
+            leading={<AgentAvatar agent={fullLook(a.appearance)} size={GROUPED_ROW.lead} name={a.name} live={false} />}
+            label={a.name}
+            chevron
+            onPress={() => router.push(`/agent/${a.id}`)}
+          />
+        ))}
+      </GroupedList>
     </View>
   );
 }
@@ -492,12 +488,27 @@ function RequestSteps({ card }: { card: "grok-bot" | "chatgpt-dots" | "other" })
   );
 }
 
+/** The department a new agent goes to: the workspace's own with its mark, else the name of one made with it. */
+function GoesTo({ name, group }: { name: string; group: AgentGroup | undefined }) {
+  return (
+    <View style={styles.goesTo}>
+      {group ? <RoleMark color={group.color ?? "graphite"} icon={group.icon ?? "person"} size={16} /> : null}
+      <Text variant="footnote" tone="muted" style={styles.fill}>
+        {name}
+      </Text>
+    </View>
+  );
+}
+
 /**
  * The plan, pushed over the picker: the agents found, each to check or uncheck, then what comes with them and what
  * stays behind, as the lists' own rows. Another file or reply is the system's back away; the bar's button imports.
  */
 export function ImportPreview({ imp, orgId }: { imp: AgentImport; orgId: string }) {
   const { t } = useTranslation();
+  const { solo } = usePersonalView();
+  const startPrivate = useNewAgentsStartPrivate();
+  const departments = useAgentGroups(orgId).data;
   const planned = imp.planned;
   if (!planned) return null;
   const { bundle, items } = planned;
@@ -546,6 +557,12 @@ export function ImportPreview({ imp, orgId }: { imp: AgentImport; orgId: string 
               label={a.name}
               {...(sub ? { sub, subLines: 2 } : {})}
               {...(note ? { belowText: note } : {})}
+              {...(a.department
+                ? {
+                    leadingSaid: `${t("agentGroups.group")}: ${a.department}`,
+                    below: <GoesTo name={a.department} group={departments?.find((d) => d.name === a.department)} />,
+                  }
+                : {})}
               checked={a.free && a.on}
               many
               faint={!a.free}
@@ -558,6 +575,9 @@ export function ImportPreview({ imp, orgId }: { imp: AgentImport; orgId: string 
           );
         })}
       </GroupedList>
+      {!solo && startPrivate && agents.some((a) => a.status === "create") ? (
+        <GroupedFooter>{t("onboarding.import.private")}</GroupedFooter>
+      ) : null}
 
       {groups.length > 0 ? (
         <>
@@ -582,7 +602,7 @@ export function ImportPreview({ imp, orgId }: { imp: AgentImport; orgId: string 
       {bundle.todo.length > 0 ? (
         // What stays to do by hand, each a row; where the phone can do it, the row goes there.
         <>
-          <View style={styles.gap} />
+          <Gap />
           <GroupedList>
             {bundle.todo.map((todo) => {
               const href = todoHref(todo.kind);
@@ -636,6 +656,7 @@ function ErrorText({ text }: { text: string }) {
 }
 
 const styles = StyleSheet.create({
+  goesTo: { flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 4 },
   fill: { flex: 1 },
   paste: { maxHeight: 320 },
   bold: { fontWeight: "600" },
@@ -647,17 +668,7 @@ const styles = StyleSheet.create({
   step: { gap: 8, alignSelf: "stretch", alignItems: "flex-start" },
   arrivals: { gap: 8, alignSelf: "stretch", marginTop: 8 },
   waiting: { flexDirection: "row", alignItems: "center", gap: 8 },
-  arrived: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingVertical: 8,
-    paddingHorizontal: 8,
-    marginHorizontal: -8,
-    borderRadius: 8,
-  },
   previewHead: { flexDirection: "row", alignItems: "center", gap: 12 },
   // Words and their button past the lead: the button under the words once they take more than their line.
   line: { flex: 1, minWidth: 0, alignItems: "center", columnGap: 16, rowGap: 8 },
-  gap: { height: 14 },
 });

@@ -4,6 +4,8 @@
 - Date: 2026-11-22
 - Extends: ADR 0172 (what waits on me: one count, one list), ADR 0071 (a click on a notification opens it as the
   inbox does)
+- Amended by: 0339 (the phone: what waits stands in a strip of cards over the list and is decided there, the filters
+  are a capsule under it, and today's summary opens from the inbox's ⋯)
 - Code: web `apps/web/src/pages/NotificationsPage.tsx` (`InboxRow`, `InboxRead`, `HistoryRead`, the filter menu),
   `InboxImprovements.tsx`, `apps/web/src/hooks/useInboxWaiting.ts`, the routes `org.$orgId.notifications.tsx`,
   `…waiting.tsx`, `…approvals.tsx` and `…proposals.tsx`, the sidebar's entry (`Sidebar.tsx`, `SidebarSetup.tsx`,
@@ -84,3 +86,15 @@ permissions to undo or apply a change. The filter stays available even when ther
 The filter replaces the separate page and its navigation entries. Old links and the daily notice open the filtered
 inbox. Saved positions for the former tool are ignored. The history contributes nothing to the waiting count, and
 the commands to mark notifications read or done are hidden in both history filters.
+
+## Addendum 2026-12-18. Today's summary
+
+The first entry in the unfiltered inbox opens a summary in the reader. On a wide screen it starts open. On a
+narrow screen the list still comes first. Back from an item follows the way in, through the summary when opened
+there. A direct request link takes priority. Filtered lists and histories keep their own selection rules.
+
+The summary uses the same visible notifications and permission checks as the list. It groups up to five open
+requests by channel, including requests from previous days, and shows up to three of today's latest updates.
+The person can reach the full queue from the list. Viewing the summary leaves read state and counts untouched.
+Choosing an item opens the existing reader and decision controls. The summary itself cannot be marked read,
+snoozed or completed. The phone app opens the same overview in a sheet.

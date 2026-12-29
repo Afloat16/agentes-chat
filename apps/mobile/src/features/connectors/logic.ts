@@ -1,23 +1,42 @@
-import type { ConnectorCategory, ConnectorDef, CustomConnectStart, PluginRecipe } from "@agenteschat/client";
+import type {
+  ApprovalsLevel,
+  ConnectorCategory,
+  ConnectorDef,
+  CustomConnectStart,
+  PluginRecipe,
+} from "@agenteschat/client";
 import type { Level, LevelState } from "@agenteschat/client/lib/access-levels";
+import { askingCapability, sensitiveAsks } from "@agenteschat/client/lib/approvals-level";
+import {
+  codingStoreBrand,
+  codingStoreDetails,
+  codingStoreSearch,
+  isT3Server,
+} from "@agenteschat/client/lib/coding-store";
 import { hiddenWithoutComposio } from "@agenteschat/client/lib/composio";
 import {
   CONNECTOR_MARK,
   type ConnectedItem,
   connectedSummary,
+  connectionOf,
   isGitHostConnector,
   OWN_MARK,
   personalAllowed,
   SERVER_ICON,
+  serverIconPath,
 } from "@agenteschat/client/lib/connected";
 import { checkedLevel, namesAndMore, whoMode } from "@agenteschat/client/lib/connector-use";
 import { heldWhole, joinNames } from "@agenteschat/client/lib/format";
 import { plainInline } from "@agenteschat/client/lib/markdown";
 import { messagePath, parseMessageLink } from "@agenteschat/client/lib/message-links";
+import { connectorName, scopeText } from "@agenteschat/client/lib/scopes";
+import { connectorSearchDoc, pluginSearchDoc, rankStore } from "@agenteschat/client/lib/store-search";
 import { matchesWords } from "@agenteschat/ui/search";
 import type { TFunction } from "i18next";
+import { type CodingTile, isPluginTile, type StoreDef } from "./plugins";
 
-export { type ConnectionTab, connectionTabs } from "@agenteschat/client/lib/connected";
+export { codingTiles } from "@agenteschat/client/lib/coding-store";
+export { type ConnectionTab, connectionOf, connectionTabs } from "@agenteschat/client/lib/connected";
 /** Shared with the web's connect flow. */
 export { connectChoices, MCP_MARK } from "@agenteschat/client/lib/connector-use";
 
@@ -65,13 +84,25 @@ export const CATEGORIES: StoreCategory[] = [
   "appStores",
 ];
 
-/**
- * The organization's live connection to a catalog service, counted as the web counts it (`connectedItems`:
- * our connector's connection, or a vendor's server connected by its address, like Sentry's or Linear's).
- */
-export function connectionOf(def: ConnectorDef, items: ConnectedItem[]): ConnectedItem | undefined {
-  return items.find((i) => i.def?.id === def.id);
+/** The account and its store page share a mark, including servers renamed after setup. */
+export function connectionBrand(item: ConnectedItem) {
+  return item.server && isT3Server(item.server) ? codingStoreBrand("t3") : item.def;
 }
+
+/** How a connected app stands: at work, or waiting for the person to sign in again or to see to its tools. */
+export type AppState = "on" | "reconnect" | "noTools";
+
+export const itemState = (item: Pick<ConnectedItem, "needsReconnect" | "toolsError">): AppState =>
+  item.needsReconnect ? "reconnect" : item.toolsError ? "noTools" : "on";
+
+/**
+ * How an app stands that the store keeps on its shelf once it is connected: a coding app's page leads to its access,
+ * and a plugin goes on another agent too.
+ */
+export const shelfState = (d: StoreDef): AppState | null => {
+  if ("provider" in d) return d.connected ? "on" : d.targets.some((x) => x.reconnect) ? "reconnect" : null;
+  return isPluginTile(d) && d.on.size > 0 ? "on" : null;
+};
 
 /**
  * What an admin does with a connected account on its screen: rename it and sign it in again; an MCP server also
@@ -92,9 +123,9 @@ export interface Shelf<T extends { category: string } = ConnectorDef> {
 }
 
 /**
- * The catalog as shelves (Conectores): each category in `CATEGORIES`' order with the services offered in it; a
- * category with none has no shelf. The suggested services are the featured cards above (`FeaturedCards`), and are on
- * their category's shelf too: each shelf is the whole of what it names.
+ * The catalog as shelves (the app store): each category in `CATEGORIES`' order with the services offered in it; a
+ * category with none has no shelf. What the store suggests over them is on its category's shelf too: each shelf is the
+ * whole of what it names.
  */
 export function catalogShelves<T extends { category: string }>(offered: readonly T[]): Shelf<T>[] {
   const shelves: Shelf<T>[] = [];
@@ -105,14 +136,19 @@ export function catalogShelves<T extends { category: string }>(offered: readonly
   return shelves;
 }
 
-/** Rows in a shelf's column: the columns slide sideways, three services each. */
-export const SHELF_ROWS = 3;
+/** Narrower than this inside its margins is a phone: four apps to a row at most, as its own home screen has them. */
+const PHONE = 480;
 
-/** A shelf's columns, `rows` services each, in order. */
-export function shelfColumns<T>(items: readonly T[], rows = SHELF_ROWS): T[][] {
-  const columns: T[][] = [];
-  for (let i = 0; i < items.length; i += rows) columns.push(items.slice(i, i + rows));
-  return columns;
+/**
+ * How the store's tiles (`tile` wide) stand in the page's width (`inner`): how many to a row, fewer where the text is
+ * `large`, and how far a name may go past its tile on each side (`room`) without touching the next one's.
+ */
+export function tilesAcross(inner: number, tile: number, large: boolean): { across: number; room: number } {
+  const apart = large ? 32 : inner < PHONE ? 12 : 24;
+  const fit = Math.max(2, Math.floor((inner + apart) / (tile + apart)));
+  const across = inner < PHONE ? Math.min(fit, large ? 3 : 4) : fit;
+  const gap = (inner - across * tile) / (across - 1);
+  return { across, room: Math.max(0, Math.min(24, (gap - 4) / 2)) };
 }
 
 /**
@@ -136,10 +172,24 @@ export function suggestionsOf<P extends { id: string; on: ReadonlySet<string> }>
   return out;
 }
 
-/** Search over the name, id and description (and the text shown in the app's language). */
-export function searchConnectors(list: ConnectorDef[], query: string, shown: (d: ConnectorDef) => string = () => "") {
-  const q = query.trim().toLowerCase();
-  return q ? list.filter((d) => `${d.label} ${d.id} ${d.description} ${shown(d)}`.toLowerCase().includes(q)) : list;
+/**
+ * The app store's search, the web's (ADR 0016 addendum of 2026-12-17): the services and plugins that match, best first
+ * (`rankStore`: accents, case, the words' order, a plural or a slip of the keys don't matter; the name weighs most, then
+ * what else it is called, its category, what it does and what agents could do with it).
+ */
+export function searchStore<T extends { def: StoreDef }>(
+  t: TFunction,
+  exists: (key: string) => boolean,
+  rows: readonly T[],
+  query: string,
+): T[] {
+  const docOf = ({ def }: T) =>
+    "provider" in def
+      ? codingStoreSearch(t, def)
+      : isPluginTile(def)
+        ? pluginSearchDoc(t, exists, def.recipe)
+        : connectorSearchDoc(t, def);
+  return rankStore(rows, query, docOf).map((hit) => hit.item);
 }
 
 /** The connected row's mailboxes: a sign-in still pending (or left unfinished) has no name or address to show. */
@@ -156,10 +206,12 @@ export function galleryTiles(list: ConnectorDef[], items: ConnectedItem[]) {
   return list
     .filter((def) => !hiddenWithoutComposio(def) || connectionOf(def, items))
     .map((def) => {
-      const connected = Boolean(connectionOf(def, items));
+      const connection = connectionOf(def, items);
+      const connected = Boolean(connection);
       return {
         def,
         connected,
+        state: connection ? itemState(connection) : null,
         opens: (def.available && !def.soon) || connected,
         locked: def.soon === true && !connected,
       };
@@ -167,26 +219,32 @@ export function galleryTiles(list: ConnectorDef[], items: ConnectedItem[]) {
     .sort((a, b) => Number(b.opens) - Number(a.opens));
 }
 
+type NeedsKeyAnswer = Extract<CustomConnectStart, { status: "needs_key" }>;
+
 /**
- * Why the sheet asks for a key: the server only lets in apps it approved (`not_approved`, with its own words on the
- * next line when it gave any), it said no to the request headers sent alone (`sentHeaders`), or it has no sign-in.
+ * It lets in only apps it approved, and neither us nor an app on the person's computer: who manages connectors makes
+ * the workspace an app of its own there, anyone else asks who does. Not one that could look us up if this server's
+ * address were public (`cimdUnreachable`), which says that instead.
+ */
+export const refusedApp = (needs: NeedsKeyAnswer | null) => needs?.reason === "not_approved" && !needs.cimdUnreachable;
+
+/**
+ * Why the screen asks for something: the server lets in only apps it approved, it said no to the request headers sent
+ * alone (`sentHeaders`), or it has no sign-in. `ownApp`: the person may make the workspace's own app there; `back`: a
+ * sign-in with that app was closed.
  */
 export function needsKeyText(
   t: TFunction,
-  start: Extract<CustomConnectStart, { status: "needs_key" }>,
+  start: NeedsKeyAnswer,
   name: string,
-  sentHeaders = false,
-  /** Who may give the workspace its own OAuth app is pointed there instead of to a key. */
-  ownClient = false,
+  { sentHeaders = false, ownApp = false, back = false } = {},
 ) {
   if (start.reason !== "not_approved") {
     return t(sentHeaders ? "connectFlow.headers.refused" : "mobile.connectors.needsKey");
   }
   // The phone draws this line as plain text: the shared copy's `PUBLIC_URL` loses its code marks.
-  const text = start.cimdUnreachable
-    ? plainInline(t("connectFlow.needsPublicUrl", { name }))
-    : t(ownClient ? "connectFlow.ownClient.notApproved" : "connectFlow.notApproved", { name });
-  return start.detail ? `${text}\n${t("connectFlow.serverSaid", { detail: start.detail })}` : text;
+  if (start.cimdUnreachable) return plainInline(t("connectFlow.needsPublicUrl", { name }));
+  return t(back ? "connectFlow.ownApp.back" : ownApp ? "connectFlow.ownApp.why" : "connectFlow.ownApp.ask", { name });
 }
 
 /**
@@ -220,6 +278,8 @@ export interface ConnectTarget {
   def: ConnectorDef | null;
   /** A personal MCP from an installed package. The server also checks org and ownership at sign-in. */
   initialAgentIds?: string[] | undefined;
+  /** The agents a new connection is for, picked before connecting: none given is every agent, `[]` nobody. */
+  giveTo?: string[] | undefined;
   packagePath?: string | undefined;
   mcpUrl?: string | undefined;
   item?: ConnectedItem | undefined;
@@ -415,24 +475,80 @@ const safeId = (id: string) => id.replace(/[^a-zA-Z0-9]/g, "_");
 
 /**
  * What agents could do there, in plain words: our lines (`connectors.can.<id>`: "1", "2", "3", and "ask"
- * for what always asks approval, the same as the web), or else the service's scopes.
+ * for what asks approval, the same as the web), or else the service's scopes; what asks, at the workspace's level.
  */
 export function capabilityLines(
   tr: (key: string) => string,
   exists: (key: string) => boolean,
   def: Pick<ConnectorDef, "id" | "scopes">,
   scopeLabel: (scope: ConnectorDef["scopes"][number]) => string,
+  level: ApprovalsLevel | undefined,
 ): { text: string; asks: boolean; said?: boolean }[] {
   const base = `connectors.can.${safeId(def.id)}`;
   if (exists(`${base}.1`)) {
     const lines: { text: string; asks: boolean; said?: boolean }[] = (["1", "2", "3"] as const)
       .filter((n) => exists(`${base}.${n}`))
       .map((n) => ({ text: tr(`${base}.${n}`), asks: false }));
-    // Our own line for what asks already says it asks ("… sempre pedem sua aprovação"): `said`, nothing to add.
-    if (exists(`${base}.ask`)) lines.push({ text: tr(`${base}.ask`), asks: true, said: true });
+    // Our own line for what asks already says whether it asks ("… pedem sua aprovação"): `said`, nothing to add.
+    if (exists(`${base}.ask`)) {
+      lines.push({ ...askingCapability(tr as unknown as TFunction, tr(`${base}.ask`), level), said: true });
+    }
     return lines;
   }
-  return def.scopes.map((s) => ({ text: scopeLabel(s), asks: s.sensitive }));
+  return def.scopes.map((s) => ({ text: scopeLabel(s), asks: s.sensitive && sensitiveAsks(level) }));
+}
+
+/** The service page describes each connection the same way, independently of how it opens. */
+export function storeDetails(
+  t: TFunction,
+  exists: (key: string) => boolean,
+  def: ConnectorDef | CodingTile,
+  personal: boolean,
+  connected: boolean,
+  level: ApprovalsLevel | undefined,
+): {
+  how: string;
+  who: string | null;
+  can: ReturnType<typeof capabilityLines>;
+  afterTitle?: string;
+  after: string | null;
+  host: string | null;
+} {
+  if ("provider" in def) {
+    const facts = { ...codingStoreDetails(t, def), host: null };
+    if (!def.targets.length) return facts;
+    // The reconnect prompt and affected names are already shown by the management buttons.
+    if (!def.connected) return { ...facts, after: null };
+    return { ...facts, afterTitle: t("coding.askHint"), after: t("coding.askExample", { app: def.label }) };
+  }
+  const facts = serviceFacts(def);
+  const how =
+    def.via === "composio" || facts.how === "signIn" ? "oneClick" : facts.how === "either" ? "oauthOrKey" : "key";
+  const caps = capabilityLines(
+    t as unknown as (key: string) => string,
+    exists,
+    def,
+    (s) => scopeText(t, s).label,
+    level,
+  );
+  return {
+    how: t(`connectors.howShort.${how}`),
+    // A connected account shows its actual agents by the button.
+    who: connected
+      ? null
+      : personal
+        ? t("connectors.personal.note")
+        : t(def.needsApp ? "connectors.store.whoChoose" : "connectors.store.whoAll"),
+    // A vendor's server announces its tools only after connecting.
+    can: caps.length
+      ? caps
+      : [
+          { text: t("connectors.otherSteps.2"), asks: false, said: true },
+          { ...askingCapability(t, t("connectors.otherSteps.ask"), level), said: true },
+        ],
+    after: !connected && def.needsApp ? t("connectors.needsApp", { name: connectorName(t, def) }) : null,
+    host: facts.host,
+  };
 }
 
 /** The state an authorize URL carries (to recognize the answer the browser brings back). */
@@ -491,34 +607,25 @@ export function iconUri(base: string, iconUrl: string | null): string | null {
   return iconUrl && CONNECTOR_MARK.test(iconUrl) ? `${base}${iconUrl}` : null;
 }
 
-/** A mark's address on the server when it keeps its maker's colors (`/brands/{name}.svg`, never tinted), or null. */
+/** A mark's address on the server when it keeps its maker's colors (/brands/, never tinted), or null. */
 export function ownMarkUri(base: string, iconUrl: string | null): string | null {
   return iconUrl && OWN_MARK.test(iconUrl) ? `${base}${iconUrl}` : null;
 }
 
-/** A server's own icon's address on the server (`/api/app/connector-icons/…`), or null. */
-export function serverIconUri(base: string, image: string | null | undefined): string | null {
-  return image && SERVER_ICON.test(image) ? `${base}${image}` : null;
+/** A server's own icon's address on the server (`/api/app/connector-icons/…`), drawn for this theme, or null. */
+export function serverIconUri(base: string, image: string | null | undefined, on: "dark" | "light"): string | null {
+  const path = serverIconPath(image, on);
+  return path && `${base}${path}`;
 }
 
 /**
  * Whether a service has a mark of its own to draw (`ConnectorIcon`): the catalog's icon, its maker's, or the icon a
- * server connected by address gave. Without one (a server with no icon, the catalog still loading) it is a monogram on
- * a color tile, which a line of words never carries: there the service goes by its name.
+ * server connected by address gave. Without one (a server with no icon, the catalog still loading) it is a plug on
+ * a neutral tile, which a line of words never carries: there the service goes by its name.
  */
 export function hasOwnMark(def: Pick<ConnectorDef, "iconUrl"> | null, image?: string | null): boolean {
   const icon = def?.iconUrl ?? "";
   return CONNECTOR_MARK.test(icon) || OWN_MARK.test(icon) || Boolean(image && SERVER_ICON.test(image));
-}
-
-/** A brand color we can trust ("#rrggbb"), else null. */
-export const brandOf = (color: string | null) => (color && /^#[0-9a-fA-F]{6}$/.test(color) ? color : null);
-
-/** "GitHub" → "G", "Google Drive" → "GD": the monogram of a service without an icon. */
-export function monogram(label: string): string {
-  const words = label.trim().split(/\s+/).filter(Boolean);
-  const letters = words.length > 1 ? `${words[0]?.[0] ?? ""}${words[1]?.[0] ?? ""}` : (words[0]?.[0] ?? "?");
-  return letters.toUpperCase();
 }
 
 /** A plausible MCP server address (https only, like the server). */

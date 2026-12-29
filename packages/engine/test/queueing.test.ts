@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { channelTopic } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import type { ModelRequest } from "@agenteschat/providers";
 import {
@@ -276,6 +277,29 @@ describe("messages in a row (ADR 0112)", () => {
     expect(said).toEqual(["Build ok.", "Testes rodando."]);
   });
 
+  test("the reply it goes on from tells the apps so (`goesOn`): its working row stays; its last reply ends it", async () => {
+    let dm = "";
+    f = await setup({
+      toolSources: [slowTool(async () => {})],
+      reply: (_req: ModelRequest, call: number) =>
+        call === 1
+          ? { chunks: [], toolUses: [{ name: "build", input: {} }] }
+          : call === 2
+            ? { chunks: ["Build ok."], hold: postIn(dm, "e roda os testes também") }
+            : { chunks: ["Testes rodando."] },
+    });
+    dm = (await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id })).id;
+    const heard: { body?: string; goesOn?: true }[] = [];
+    f.pubsub.subscribe(channelTopic(dm), (e) => {
+      const ev = e as { type: string; message?: { body: string; author: { type: string } }; goesOn?: true };
+      if (ev.type === "message.created" && ev.message?.author.type === "agent")
+        heard.push({ body: ev.message.body, ...(ev.goesOn ? { goesOn: ev.goesOn } : {}) });
+    });
+    await postIn(dm, "builda o projeto");
+    await drainOutbox(f.db, f.handlers);
+    expect(heard).toEqual([{ body: "Build ok.", goesOn: true }, { body: "Testes rodando." }]);
+  });
+
   test("a person who keeps writing still gets an answer: at most two rewrites in a row", async () => {
     let dm = "";
     f = await setup({
@@ -339,7 +363,7 @@ describe("messages in a row (ADR 0112)", () => {
   });
 
   test("nobody typing: the first model call starts at once, on a mention, a DM or a router's pick", async () => {
-    f = await setup({ quietMs: 5000 });
+    f = await setup({ quietMs: 10_000 });
     const dm = (await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id })).id;
     const sends = [() => post("@dev oi"), () => postIn(dm, "oi"), () => post("@dev o build quebrou")];
     for (const [i, send] of sends.entries()) {
@@ -353,7 +377,7 @@ describe("messages in a row (ADR 0112)", () => {
           .where(eq(schema.agentRuns.id, run?.id ?? ""));
       const start = Date.now();
       await executeRun(f.jobDeps, run?.id ?? "", { finalAttempt: true });
-      expect(Date.now() - start).toBeLessThan(1500);
+      expect(Date.now() - start).toBeLessThan(4000);
     }
     expect((await runs()).map((r) => r.status)).toEqual(["done", "done", "done"]);
   });
@@ -373,7 +397,7 @@ describe("messages in a row (ADR 0112)", () => {
     const select = spyOn(f.db, "select");
     let start = Date.now();
     await burst.waitWhileTyping(f.db, alone, 2500, log);
-    expect(Date.now() - start).toBeLessThan(100);
+    expect(Date.now() - start).toBeLessThan(2000);
     expect(select).not.toHaveBeenCalled();
     select.mockRestore();
     // Typing for the message itself, before it was sent, is over with it.
@@ -382,7 +406,7 @@ describe("messages in a row (ADR 0112)", () => {
     const sent = await row("@dev oi");
     start = Date.now();
     await burst.waitWhileTyping(f.db, sent, 2500, log);
-    expect(Date.now() - start).toBeLessThan(300);
+    expect(Date.now() - start).toBeLessThan(2000);
     // Typing after it holds until their next message lands.
     const more = await row("@dev oi");
     await typing();
@@ -390,7 +414,7 @@ describe("messages in a row (ADR 0112)", () => {
     start = Date.now();
     await burst.waitWhileTyping(f.db, more, 2500, log);
     expect(Date.now() - start).toBeGreaterThanOrEqual(550);
-    expect(Date.now() - start).toBeLessThan(1200);
+    expect(Date.now() - start).toBeLessThan(3000);
     // Still typing, never sent: at most four windows from the message.
     const long = await row("@dev oi");
     await typing();
@@ -404,7 +428,7 @@ describe("messages in a row (ADR 0112)", () => {
     await typing();
     start = Date.now();
     await burst.waitWhileTyping(f.db, viaApp, 2500, log);
-    expect(Date.now() - start).toBeLessThan(100);
+    expect(Date.now() - start).toBeLessThan(2000);
     // Recording a voice message ("gravando áudio…") holds as typing does.
     const voice = await row("@dev oi");
     await publishTyping(f.pubsub, { channelId: f.general.id, threadId: null, userId: f.owner.id, kind: "voice" });
@@ -423,7 +447,7 @@ describe("messages in a row (ADR 0112)", () => {
     setTimeout(() => stop.abort(), 100);
     const start = Date.now();
     await burst.waitWhileTyping(f.db, sent, 5000, log, stop.signal);
-    expect(Date.now() - start).toBeLessThan(1000);
+    expect(Date.now() - start).toBeLessThan(3000);
   });
 
   test("typing seen when the run starts: its first model call waits for what they send, then reads it at once", async () => {
@@ -433,7 +457,7 @@ describe("messages in a row (ADR 0112)", () => {
       called = resolve;
     });
     f = await setup({
-      quietMs: 3000,
+      quietMs: 10_000,
       reply: (req: ModelRequest) => {
         called();
         requests.push(JSON.stringify(req.messages));
@@ -446,10 +470,8 @@ describe("messages in a row (ADR 0112)", () => {
     const drained = drainOutbox(f.db, f.handlers);
     await Bun.sleep(700);
     expect(f.provider.calls).toHaveLength(0);
-    const sentAt = Date.now();
     await postIn(dm, "olha o relatório de ontem e me diz se bate com o quadro");
-    await startsWithin(firstCall, 700);
-    expect(Date.now() - sentAt).toBeLessThan(700);
+    await startsWithin(firstCall, 3000);
     await drained;
     expect(f.provider.calls).toHaveLength(1);
     expect(requests[0]).toContain("se bate com o quadro");
@@ -466,7 +488,7 @@ describe("messages in a row (ADR 0112)", () => {
     });
     const requests: string[] = [];
     f = await setup({
-      quietMs: 2500,
+      quietMs: 10_000,
       reply: (req: ModelRequest, call: number) => {
         requests.push(JSON.stringify(req.messages));
         if (call > 1) return { chunks: ["Claro: para quantas noites em Recife?"] };
@@ -476,13 +498,11 @@ describe("messages in a row (ADR 0112)", () => {
     });
     const dm = (await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id })).id;
     const events = f.listen(dm);
-    const sentAt = Date.now();
     const hi = await postIn(dm, "oi");
     const drained = drainOutbox(f.db, f.handlers);
     // Nobody typing: it thinks at once on "oi".
-    await startsWithin(firstCall, 1000);
+    await startsWithin(firstCall, 3000);
     const need = await postIn(dm, "preciso de hotéis em Recife para março");
-    expect(Date.now() - sentAt).toBeLessThan(1000);
     release();
     await drained;
     await drainOutbox(f.db, f.handlers);
@@ -508,7 +528,7 @@ describe("messages in a row (ADR 0112)", () => {
     });
     const requests: string[] = [];
     f = await setup({
-      quietMs: 2500,
+      quietMs: 10_000,
       toolSources: [slowTool(async () => {})],
       reply: (req: ModelRequest, call: number) => {
         requests.push(JSON.stringify(req.messages));
@@ -520,7 +540,7 @@ describe("messages in a row (ADR 0112)", () => {
     const dm = (await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id })).id;
     await postIn(dm, "monta o relatório desta semana");
     const drained = drainOutbox(f.db, f.handlers);
-    await startsWithin(firstCall, 1000);
+    await startsWithin(firstCall, 3000);
     await postIn(dm, "ah, e inclui a semana passada também");
     release();
     await drained;

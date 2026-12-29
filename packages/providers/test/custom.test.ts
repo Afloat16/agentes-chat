@@ -9,6 +9,7 @@ import {
   customModelOf,
   endpointModelId,
   endpointOutputLimit,
+  estimateTokens,
   isOpenRouterModel,
   listEndpointModels,
   maxCostNanoUsd,
@@ -18,6 +19,7 @@ import {
   ProviderError,
   parseCustomModel,
   parseEndpointModels,
+  providerCause,
   setCustomModels,
 } from "../src";
 import { scripted, sse } from "./scripted";
@@ -262,6 +264,62 @@ describe("calls", () => {
     for (const r of requests.slice(2)) expect(JSON.stringify(r.body)).not.toContain("first second");
   });
 
+  test("streams emitting reasoning_content replay it during tool use even without model-list compatibility metadata", async () => {
+    const deepseek = customModelId(CRED, "deepseek-reasoner");
+    setCustomModels(ORG, { [deepseek]: unpriced });
+    const { fetcher, requests } = scripted(
+      chat([
+        { choices: [{ delta: { reasoning_content: "step one " } }] },
+        {
+          choices: [
+            {
+              delta: {
+                reasoning_content: "step two",
+                tool_calls: [{ index: 0, id: "c1", function: { name: "read", arguments: "{}" } }],
+              },
+              finish_reason: "tool_calls",
+            },
+          ],
+        },
+        { choices: [], usage: { prompt_tokens: 10, completion_tokens: 5 } },
+      ]),
+    );
+    const provider = createCustomProvider({ fetch: fetcher, maxRetries: 0 });
+    const opts = {
+      apiKey: "k-123456789",
+      endpoint: { style: "openai" as const, baseURL: "https://api.deepseek.example/v1" },
+      onDelta: () => {},
+    };
+    const first = { role: "user" as const, content: "check" };
+    const req = {
+      model: deepseek,
+      system: "s",
+      messages: [first],
+      tools: [{ name: "read", description: "read", inputSchema: { type: "object" } }],
+      maxTokens: 100,
+    };
+    const reply = await provider.stream(req, opts);
+    expect(reply.content[0]).toEqual({
+      type: "opaque",
+      provider: deepseek,
+      data: { reasoning_content: "step one step two" },
+    });
+    await provider.stream(
+      {
+        ...req,
+        messages: [
+          first,
+          { role: "assistant", content: reply.content },
+          { role: "user", content: [{ type: "tool_result", toolUseId: "c1", content: "ok" }] },
+        ],
+      },
+      opts,
+    );
+    expect(requests[1]?.body.messages).toContainEqual(
+      expect.objectContaining({ role: "assistant", reasoning_content: "step one step two" }),
+    );
+  });
+
   test("Chat Completions: the endpoint's address and model id, no OpenRouter extras, usage asked, its cost ignored", async () => {
     const { fetcher, requests } = scripted(
       chat([
@@ -504,6 +562,23 @@ describe("calls", () => {
     expect((error as ProviderError).message).toContain("model llama-9 not found");
   });
 
+  // An endpoint that is OpenAI, or a gateway passing its answer on: its codes, not a rate limit to wait out.
+  for (const code of ["insufficient_quota", "credit_balance_exhausted"]) {
+    test(`Chat Completions: an account with no credit is never waited out, on a 429 or in the stream (${code})`, async () => {
+      const body = { error: { code, message: "Add credit." } };
+      for (const answer of [scripted(JSON.stringify(body), 429), scripted(sse([body]))]) {
+        const error = await createCustomProvider({ fetch: answer.fetcher, maxRetries: 0 })
+          .stream(
+            { model: id, system: "s", messages: [{ role: "user", content: "hi" }], maxTokens: 100 },
+            { apiKey: "k-123456789", endpoint: { style: "openai", baseURL: "https://gw.example/v1" }, onDelta() {} },
+          )
+          .catch((e: unknown) => e);
+        expect(error).toMatchObject({ retryable: false, status: 429, said: "Add credit." });
+        expect(providerCause(error as ProviderError)).toBe("no_credit");
+      }
+    });
+  }
+
   test("a tool result's image goes to Claude on an Anthropic-compatible endpoint, never to another company's model", async () => {
     const reply = sse([
       {
@@ -557,6 +632,34 @@ describe("calls", () => {
     expect(other.body).toContain(
       "The picture is not shown to you: this agent's AI (moonshotai.kimi-k2.5) reads text only",
     );
+  });
+
+  test("content streamed as a list of parts: its text is the reply, its thinking is not (Mistral)", async () => {
+    const thinking = (value: string) => ({ type: "thinking", thinking: [{ type: "text", text: value }] });
+    const { fetcher } = scripted(
+      chat([
+        { choices: [{ index: 0, delta: { role: "assistant", content: "" } }] },
+        { choices: [{ index: 0, delta: { content: [thinking("Let me see.")] } }] },
+        // The end of the thinking and the start of the answer share a chunk; the rest comes as plain strings.
+        { choices: [{ index: 0, delta: { content: [thinking(" Done."), { type: "text", text: "Here's the" }] } }] },
+        { choices: [{ index: 0, delta: { content: " draft" } }] },
+        { choices: [{ index: 0, delta: { content: [{ type: "text", text: "." }] }, finish_reason: "stop" }] },
+      ]),
+    );
+    const deltas: string[] = [];
+    const result = await createCustomProvider({ fetch: fetcher, maxRetries: 0 }).stream(
+      { model: id, system: "s", messages: [{ role: "user", content: "hi" }], maxTokens: 100 },
+      {
+        apiKey: "k-123456789",
+        endpoint: { style: "openai", baseURL: "https://gw.example/v1" },
+        onDelta: (delta) => deltas.push(delta),
+      },
+    );
+    expect(result.text).toBe("Here's the draft.");
+    expect(result.content).toEqual([{ type: "text", text: "Here's the draft." }]);
+    expect(deltas).toEqual(["Here's the", " draft", "."]);
+    // No usage came, so the output is estimated: the thinking counts too.
+    expect(result.usage.outputTokens).toBe(estimateTokens("Let me see. Done.Here's the draft.".length));
   });
 
   test("tool calls without an index, or with object arguments, stay apart and readable", async () => {

@@ -81,9 +81,10 @@ describe("one-off times", () => {
     expect(await read("amanhã")).toMatchObject({ ok: false, code: "when.time_missing" });
     expect(await read("quando der")).toMatchObject({ ok: false, code: "when.unreadable" });
     expect(await read("  ")).toMatchObject({ ok: false, code: "when.required" });
-    // Without a reader only ISO is read.
+    // Without a reader only ISO is read, and the agent is told so instead of to try other words.
     expect(await parseWhen(null, { orgId: "org", text: "amanhã às 9h", timezone: sp, now })).toMatchObject({
       code: "when.unreadable",
+      error: expect.stringContaining('"2026-10-16T09:00"'),
     });
   });
 
@@ -100,6 +101,24 @@ describe("one-off times", () => {
     expect(momentFromFields({ status: "time_missing", in_minutes: 0, local_date_time: "" }, sp, now)).toEqual({
       error: "time_missing",
     });
+  });
+
+  test("an hour with no day, read as tomorrow's, says today's has passed", async () => {
+    const said = async (day_said: boolean, local_date_time: string, in_minutes = 0) => {
+      const model = createLlmScheduleReader({
+        gateway: {
+          complete: async () =>
+            ({ text: JSON.stringify({ status: "ok", in_minutes, local_date_time, day_said }) }) as never,
+        },
+        resolveModel: async () => "cheap-model",
+      });
+      const r = await parseWhen(model, { orgId: "org", text: "noon", timezone: sp, now });
+      return r.ok && r.hourPassed === true;
+    };
+    expect(await said(false, "2026-10-16T12:00")).toBe(true);
+    expect(await said(false, "2026-10-15T18:00")).toBe(false);
+    expect(await said(true, "2026-10-16T12:00")).toBe(false);
+    expect(await said(false, "", 24 * 60)).toBe(false);
   });
 
   test("the model reader asks the org's cheap model with today's date, weekday and time in the zone", async () => {
@@ -120,7 +139,10 @@ describe("one-off times", () => {
     });
     const [call] = requests;
     expect(call).toMatchObject({ orgId: "org", model: "cheap-model", kind: "summary" });
-    expect(call?.outputSchema).toMatchObject({ type: "object", required: ["status", "in_minutes", "local_date_time"] });
+    expect(call?.outputSchema).toMatchObject({
+      type: "object",
+      required: ["status", "in_minutes", "local_date_time", "day_said"],
+    });
     const sent = JSON.parse(String(call?.messages[0]?.content));
     expect(sent).toEqual({
       now: { date: "2026-10-15", weekday: "Thursday", time: "12:00", timezone: sp },

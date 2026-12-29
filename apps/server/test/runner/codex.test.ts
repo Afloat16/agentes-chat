@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { RunnerFrame } from "@agenteschat/adapters/machine-protocol";
+import { MCP_READ_ONLY, type RunnerFrame } from "@agenteschat/adapters/machine-protocol";
 import { CODEX_MCP_SERVER, codexMcpOverrides, handleMcpMessage, missionExecutorArgs } from "../../runner/mcp";
 import { agentWorkspace } from "../../runner/paths";
 import { executorCommand, parseOutputLine, TaskManager } from "../../runner/tasks";
@@ -72,7 +72,7 @@ test("Codex command lines: first turn, resume by id (options before resume), pla
   });
   // No one's own rules, and no folder but the agent's, whatever the Codex home's config says.
   expect(first).toBe(
-    "codex exec --json --skip-git-repo-check --ignore-rules -C '/w/my app' --sandbox workspace-write -c 'sandbox_workspace_write.network_access=true' -c 'sandbox_workspace_write.writable_roots=[]' -c 'x=1' -o '/r/tasks/t/last.txt' -",
+    "codex exec --json --skip-git-repo-check --ignore-rules -c 'analytics.enabled=false' -c 'approval_policy=\"never\"' -C '/w/my app' --sandbox workspace-write -c 'sandbox_workspace_write.network_access=true' -c 'sandbox_workspace_write.writable_roots=[]' -c 'x=1' -o '/r/tasks/t/last.txt' -",
   );
   const resumed = executorCommand("codex", {
     platform: "linux",
@@ -102,7 +102,7 @@ test("Codex MCP overrides: a unique server name, env by name, tools approved, ru
     `${key}.env_vars=["AGENTES_MCP_TOKEN","AGENTES_MCP_SOCKET","AGENTES_RUNNER_HOME"]`,
     `${key}.default_tools_approval_mode="approve"`,
     `${key}.startup_timeout_sec=60`,
-    `${key}.tool_timeout_sec=300`,
+    `${key}.tool_timeout_sec=4020`,
     `${key}.required=true`,
   ]);
   const input = {
@@ -119,6 +119,43 @@ test("Codex MCP overrides: a unique server name, env by name, tools approved, ru
   expect(missionExecutorArgs("codex", { ...input, resumed: true }, "linux").join(" ")).not.toContain(
     "developer_instructions",
   );
+});
+
+test("tools/list marks the web's reads as read only: Claude Code and Codex then run them at the same time", async () => {
+  const names = ["web_search", "web_fetch", "image_search", "show_image"];
+  const tools = names.map((name) => ({ name, description: name, inputSchema: { type: "object" } }));
+  const list = (await handleMcpMessage(
+    { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    async () => ({ ok: true, text: "" }),
+    undefined,
+    async () => tools,
+  )) as { result: { tools: { name: string; annotations?: { readOnlyHint?: boolean } }[] } };
+  const marked = list.result.tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name);
+  expect(marked).toEqual(["web_search", "web_fetch", "image_search"]);
+});
+
+test("tools/list marks what the server says only reads, such as a skill: several load at the same time", async () => {
+  const tool = (name: string, _meta?: Record<string, unknown>) => ({
+    name,
+    description: name,
+    inputSchema: { type: "object" },
+    ...(_meta ? { _meta } : {}),
+  });
+  const list = (await handleMcpMessage(
+    { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    async () => ({ ok: true, text: "" }),
+    undefined,
+    async () => [
+      tool("load_skill", { [MCP_READ_ONLY]: true }),
+      tool("run_skill_script"),
+      tool("odd", { [MCP_READ_ONLY]: "yes" }),
+    ],
+  )) as { result: { tools: { name: string; annotations?: { readOnlyHint?: boolean } }[] } };
+  expect(list.result.tools.map((t) => [t.name, t.annotations])).toEqual([
+    ["load_skill", { readOnlyHint: true }],
+    ["run_skill_script", undefined],
+    ["odd", undefined],
+  ]);
 });
 
 test("tools/list marks our read-only tools (Codex runs them without an approval)", async () => {

@@ -7,6 +7,9 @@ const words: CallControlsWords = {
   cameraOff: "Turn off camera",
   share: "Share your screen",
   captions: "Captions",
+  hand: "Raise your hand",
+  record: "Record",
+  stopRecording: "Stop recording",
   invite: "Invite an agent",
   leave: "Leave",
 };
@@ -25,6 +28,8 @@ const meta = {
     onShare: fn(),
     captions: true,
     onCaptions: fn(),
+    recording: "off",
+    onRecord: fn(),
     onInvite: fn(),
     onLeave: fn(),
     start: "12:14",
@@ -49,15 +54,33 @@ export const Default: Story = {
   },
 };
 export const MutedCameraOn: Story = { name: "Muted, camera on", args: { muted: true, cameraOff: false } };
+export const Connecting: Story = {
+  args: { connecting: true },
+  play: async ({ canvasElement, args }) => {
+    const bar = within(canvasElement);
+    await expect(bar.getByRole("button", { name: "Mute" })).toBeDisabled();
+    await userEvent.click(bar.getByRole("button", { name: "Leave" }));
+    await expect(args.onLeave).toHaveBeenCalled();
+  },
+};
 export const Sharing: Story = { args: { sharing: true, captions: false } };
 export const NoAgentInTheCall: Story = {
   name: "No agent in the call",
   args: { onCaptions: undefined, captions: undefined },
 };
-export const Leaving: Story = { args: { leaving: true } };
+export const HandRaised: Story = { name: "Hand raised", args: { hand: true, onHand: fn() } };
+export const Recording: Story = { args: { recording: "on" } };
+export const RecordingStarting: Story = { name: "Recording, starting", args: { recording: "starting" } };
 export const Mini: Story = {
   name: "Mini window",
-  args: { size: "sm", start: undefined, onShare: undefined, onCaptions: undefined, onInvite: undefined },
+  args: {
+    size: "sm",
+    start: undefined,
+    onShare: undefined,
+    onCaptions: undefined,
+    onRecord: undefined,
+    onInvite: undefined,
+  },
   decorators: [
     (Story) => (
       <div style={{ width: 320 }}>

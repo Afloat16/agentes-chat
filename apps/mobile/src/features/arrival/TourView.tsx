@@ -1,3 +1,4 @@
+import { clockHour } from "@agenteschat/client/lib/format";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type LayoutChangeEvent, Platform, StyleSheet, useWindowDimensions, View } from "react-native";
@@ -8,9 +9,9 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
 } from "react-native-reanimated";
-import { Button, GroupedList, GroupedRow, SHEET_X, SheetBar, useTheme } from "@/ui";
+import { Button, GroupedList, GroupedRow, SHEET_X, SheetTitle, useTheme } from "@/ui";
 import { SheetLists } from "@/ui/Grouped";
-import { SHEET_TOP } from "@/ui/Sheet";
+import { SHEET_TOP } from "@/ui/rhythm";
 import { ChannelsArt, ComputerArt, HelloArt, LockArt, MemoryArt, ReadyArt, type TourWords, WikiArt } from "./art";
 import { TOUR_PAGES, type TourPage } from "./logic";
 import { Head } from "./parts";
@@ -99,7 +100,7 @@ export function TourView({
       </Animated.ScrollView>
       {/* × over the sky, where every sheet has its close. */}
       <View style={styles.bar} pointerEvents="box-none">
-        <SheetBar inset onClose={onClose} />
+        <SheetTitle onClose={onClose} />
       </View>
       <View style={styles.foot}>
         <Dots x={x} width={width} label={t("arrival.welcome.stepOf", { n: page + 1, total: TOUR_PAGES.length })} />
@@ -170,8 +171,8 @@ function TourPageView({
       break;
     default: {
       const left = ready.filter((r) => r.state !== "done").length;
-      title = t("arrival.welcome.ready.title");
-      lead = left > 0 ? t("arrival.welcome.ready.left", { count: left }) : "";
+      title = left > 0 ? t("arrival.welcome.ready.left", { count: left }) : t("arrival.welcome.ready.title");
+      lead = "";
       art = <ReadyArt words={words} />;
     }
   }
@@ -189,7 +190,6 @@ function TourPageView({
                 key={row.key}
                 leading={<RowMark state={row.state} color={words.lead.look.color} />}
                 label={row.text}
-                labelLines={2}
                 {...(row.action ? { action: row.action } : {})}
               />
             ))}
@@ -235,7 +235,7 @@ function sampleTimes(locale: string, yesterday: string): Times {
     const d = new Date();
     d.setHours(h, m, 0, 0);
     try {
-      return new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(d);
+      return new Intl.DateTimeFormat(locale, { hour: clockHour(locale), minute: "2-digit" }).format(d);
     } catch {
       return `${h}:${String(m).padStart(2, "0")}`;
     }

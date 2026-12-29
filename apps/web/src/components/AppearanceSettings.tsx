@@ -8,8 +8,7 @@ import {
   listStyleOf,
 } from "@agenteschat/client/lib/chat-look";
 import { SOUND_GROUPS, SOUND_VOLUMES, type SoundVolume } from "@agenteschat/client/lib/sounds";
-import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
-import { Card, CardHeader, Segmented, SettingRow, SettingRows, Switch } from "@agenteschat/ui";
+import { Card, CardHeader, Disclosure, Segmented, SettingRow, SettingRows, Switch } from "@agenteschat/ui";
 import { useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { AppIconDialog, AppIconPicture, useAppIcon, useAppIconName } from "@/components/AppIconPicker";
@@ -77,7 +76,7 @@ function DeviceLook() {
             id="look-app-icon"
             lead={<AppIconPicture pick={icon} className="app-icon-pic--row" />}
             title={t("appIcon.title")}
-            status={iconName}
+            value={iconName}
             onOpen={() => setIconPicker(true)}
           />
         )}
@@ -102,7 +101,7 @@ function DeviceLook() {
 }
 
 /**
- * Sons, kept on this device (ADR 0070): the style (or none), how loud, and each kind on or off. Off, the rest stays in
+ * Sons, kept on this device (ADR 0070): the style (or none), how loud, and, folded, each kind on or off. Off, the rest stays in
  * sight, shown and not changed.
  */
 function SoundSettings() {
@@ -138,16 +137,20 @@ function SoundSettings() {
             options={SOUND_VOLUMES.map((v) => ({ value: v, label: t(VOLUME_LABEL[v]) }))}
           />
         </SettingRow>
-        {SOUND_GROUPS.map((group) => (
-          <SettingRow key={group} id={`look-sound-${group}`} title={t(`settings.sounds.group.${group}`)}>
-            <Switch
-              checked={!off && !prefs.off.includes(group)}
-              disabled={off}
-              onCheckedChange={(on) => setSoundGroupOn(group, on)}
-            />
-          </SettingRow>
-        ))}
       </SettingRows>
+      <Disclosure summary={t("settings.sounds.which")}>
+        <SettingRows>
+          {SOUND_GROUPS.map((group) => (
+            <SettingRow key={group} id={`look-sound-${group}`} title={t(`settings.sounds.group.${group}`)}>
+              <Switch
+                checked={!off && !prefs.off.includes(group)}
+                disabled={off}
+                onCheckedChange={(on) => setSoundGroupOn(group, on)}
+              />
+            </SettingRow>
+          ))}
+        </SettingRows>
+      </Disclosure>
     </Card>
   );
 }
@@ -159,8 +162,8 @@ const VOLUME_LABEL = {
 } as const satisfies Record<SoundVolume, string>;
 
 /**
- * Barra lateral: how its list of people and agents reads (the last message under each name, or one line) and, in a
- * team, where it lists agents. A personal workspace's agents are its list (ADR 0159): nothing to choose there.
+ * Barra lateral: how its list of people and agents reads (the last message under each name, or one line) and where it
+ * lists agents. The same choices in either workspace mode: the mode picks defaults, never takes a look away.
  */
 function SidebarLook() {
   const { t } = useTranslation();
@@ -183,21 +186,19 @@ function SidebarLook() {
             options={CHAT_LIST_STYLES.map((v) => ({ value: v, label: t(`settings.account.chat.list_${v}`) }))}
           />
         </SettingRow>
-        {!isPersonal(org) && (
-          <SettingRow
-            id="look-agents"
-            title={t("settings.account.chat.agents")}
-            hint={t("settings.account.chat.agentsHelp")}
-          >
-            <Segmented
-              size="sm"
-              label={t("settings.account.chat.agents")}
-              value={agentListOf(prefs)}
-              onValueChange={(v) => save({ agentList: v as ChatAgentList })}
-              options={CHAT_AGENT_LISTS.map((v) => ({ value: v, label: t(`settings.account.chat.agents_${v}`) }))}
-            />
-          </SettingRow>
-        )}
+        <SettingRow
+          id="look-agents"
+          title={t("settings.account.chat.agents")}
+          hint={t("settings.account.chat.agentsHelp")}
+        >
+          <Segmented
+            size="sm"
+            label={t("settings.account.chat.agents")}
+            value={agentListOf(prefs)}
+            onValueChange={(v) => save({ agentList: v as ChatAgentList })}
+            options={CHAT_AGENT_LISTS.map((v) => ({ value: v, label: t(`settings.account.chat.agents_${v}`) }))}
+          />
+        </SettingRow>
       </SettingRows>
     </Card>
   );

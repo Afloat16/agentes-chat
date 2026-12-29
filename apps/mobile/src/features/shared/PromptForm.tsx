@@ -1,46 +1,8 @@
 import { type ReactNode, useState } from "react";
-import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
-import { Button, type IconName, InfoHint, Locked, Text } from "@/ui";
+import { StyleSheet } from "react-native";
+import { Button, type IconName, Locked, SheetFoot, SheetTitle, Text } from "@/ui";
+import { useKeptText } from "./kept-text";
 import { overLimit, TextArea, type TextLimit } from "./TextArea";
-
-/**
- * A sheet's title row: an optional face or tile, the title (with an ⓘ, "About <title>", when `hint` says why) and a
- * line under it.
- */
-export function SheetTitle({
-  leading,
-  title,
-  subtitle,
-  hint,
-}: {
-  leading?: ReactNode;
-  title: string;
-  subtitle?: string;
-  hint?: string;
-}) {
-  const { t } = useTranslation();
-  const text = <Text variant="title">{title}</Text>;
-  return (
-    <View style={[styles.title, hint ? styles.top : null]}>
-      {leading}
-      <View style={styles.grow}>
-        {hint ? (
-          <InfoHint name={t("common.about", { label: title })} text={hint} variant="title">
-            {text}
-          </InfoHint>
-        ) : (
-          text
-        )}
-        {subtitle ? (
-          <Text variant="small" tone="muted">
-            {subtitle}
-          </Text>
-        ) : null}
-      </View>
-    </View>
-  );
-}
 
 /**
  * One question in a sheet: a title, a line of help, the text and one button
@@ -53,6 +15,7 @@ export function PromptForm({
   placeholder,
   submitLabel,
   icon,
+  keep,
   initial = "",
   allowEmpty = false,
   limit,
@@ -66,13 +29,15 @@ export function PromptForm({
   placeholder: string;
   submitLabel: string;
   icon?: IconName;
+  /** What the words answer (`useKeptText`): flicked away, the sheet opens on them again until they are sent. */
+  keep?: string;
   initial?: string;
   allowEmpty?: boolean;
   /** How much the answer holds (the server's own limit): Send waits while it is past it. */
   limit?: TextLimit;
   /** Extra rows between the text and the button (who does it, where). */
   children?: ReactNode;
-  /** May return a promise: the button waits for it. */
+  /** May return a promise: the button waits for it. `false`: they didn't go, and are kept. */
   onSubmit: (text: string) => unknown;
   /**
    * Words that shouldn't go as they are (`when`): the first press says `message` and offers `instead`, the button then
@@ -85,7 +50,7 @@ export function PromptForm({
     instead?: { label: string; onPress: (text: string) => void };
   };
 }) {
-  const [text, setText] = useState(initial);
+  const { text, write, forget } = useKeptText(keep, initial);
   const [busy, setBusy] = useState(false);
   const [held, setHeld] = useState<string | null>(null);
   const warned = confirm !== undefined && held === text;
@@ -94,7 +59,7 @@ export function PromptForm({
     if (confirm && !warned && confirm.when(text.trim())) return setHeld(text);
     setBusy(true);
     try {
-      await onSubmit(text.trim());
+      if ((await onSubmit(text.trim())) !== false) forget();
     } finally {
       setBusy(false);
     }
@@ -110,7 +75,7 @@ export function PromptForm({
       <Locked when={busy} style={styles.fields}>
         <TextArea
           value={text}
-          onChangeText={setText}
+          onChangeText={write}
           placeholder={placeholder}
           accessibilityLabel={title}
           autoFocus
@@ -123,32 +88,30 @@ export function PromptForm({
           </Text>
         ) : null}
       </Locked>
-      {warned && confirm.instead ? (
+      <SheetFoot>
+        {warned && confirm.instead ? (
+          <Button
+            variant="primary"
+            wide
+            label={confirm.instead.label}
+            disabled={busy}
+            onPress={() => confirm.instead?.onPress(text.trim())}
+          />
+        ) : null}
         <Button
-          variant="primary"
+          variant={warned && confirm.instead ? "secondary" : "primary"}
           wide
-          label={confirm.instead.label}
-          disabled={busy}
-          onPress={() => confirm.instead?.onPress(text.trim())}
+          {...(icon && !warned ? { icon } : {})}
+          label={warned ? confirm.sendLabel : submitLabel}
+          loading={busy}
+          disabled={(!allowEmpty && !text.trim()) || overLimit(text, limit)}
+          onPress={() => void submit()}
         />
-      ) : null}
-      <Button
-        variant={warned && confirm.instead ? "secondary" : "primary"}
-        wide
-        {...(icon && !warned ? { icon } : {})}
-        label={warned ? confirm.sendLabel : submitLabel}
-        loading={busy}
-        disabled={(!allowEmpty && !text.trim()) || overLimit(text, limit)}
-        onPress={() => void submit()}
-      />
+      </SheetFoot>
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  title: { flexDirection: "row", alignItems: "center", gap: 10 },
-  // The hint opens under the title: the face stays on its first line.
-  top: { alignItems: "flex-start" },
-  grow: { flex: 1 },
   fields: { gap: 12 },
 });

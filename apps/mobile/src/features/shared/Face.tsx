@@ -4,12 +4,20 @@ import { splitAtNames } from "@agenteschat/client/lib/text";
 import type { Expression } from "@agenteschat/ui/agent/engine";
 import { Fragment, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, Text as RNText, StyleSheet, View } from "react-native";
+import { Text as RNText, StyleSheet } from "react-native";
 import type { Gaze } from "@/agent/AgentAvatar";
 import { AuraFace } from "@/agent/AuraFace";
 import type { AgentLookInput } from "@/agent/looks";
-import { type AgentMode, agentLayout, framedByDefault, memberLayout } from "@/agent/poses";
-import { AgentAvatar, type BadgePresence, PersonAvatar, WithPresence } from "@/ui";
+import { type AgentMode, agentLayout, framedByDefault } from "@/agent/poses";
+import {
+  AgentAvatar,
+  type BadgePresence,
+  type ChipLine,
+  InlineMark,
+  PersonAvatar,
+  Pressable,
+  WithPresence,
+} from "@/ui";
 import { router } from "@/ui/navigation";
 import { os } from "@/ui/Text";
 import { weightOn, weights } from "@/ui/type-scale";
@@ -37,10 +45,11 @@ export function Face({
   presence = false,
   ring,
   radius,
+  author = false,
 }: {
   who: { type: string; id: string | null } | null | undefined;
   size: number;
-  /** A person's column in a group tile. */
+  /** A person's block of a group's picture (`GroupFace`), this tall. */
   height?: number;
   mode?: AgentMode;
   live?: boolean;
@@ -50,6 +59,8 @@ export function Face({
   ring?: string;
   /** The tile's corner (default 30% of the side, see AgentAvatar). */
   radius?: number | undefined;
+  /** It stands for who wrote what follows (see AgentAvatar). */
+  author?: boolean;
 }) {
   const dir = useRowDirectory();
   const member = who?.type !== "agent" && who?.id ? dir.memberById.get(who.id) : undefined;
@@ -64,6 +75,7 @@ export function Face({
         framed={framed}
         presence={presence}
         ring={ring}
+        author={author}
         radius={radius}
       />
     );
@@ -167,6 +179,9 @@ export function AgentFace({
   aura = mode === "run" || mode === "think",
   auraSize,
   ground,
+  nodKey,
+  nodAmp,
+  author = false,
 }: {
   agentId: string | null | undefined;
   size: number;
@@ -195,6 +210,11 @@ export function AgentFace({
   auraSize?: number | undefined;
   /** Unframed, what it stands on when that is not the screen (see `AgentAvatar`). */
   ground?: "light" | "dark" | undefined;
+  /** A call's nods (see `AgentAvatar`). */
+  nodKey?: number | undefined;
+  nodAmp?: number | undefined;
+  /** It stands for who wrote what follows (see `AgentAvatar`). */
+  author?: boolean;
 }) {
   const dir = useRowDirectory();
   const look = agentLook(agentId ? dir.anyAgent(agentId) : undefined);
@@ -225,29 +245,12 @@ export function AgentFace({
       {...(expression ? { expression } : {})}
       {...(bodyless ? { bodyless } : {})}
       {...(ground ? { ground } : {})}
+      {...(nodKey ? { nodKey, ...(nodAmp ? { nodAmp } : {}) } : {})}
+      author={author}
       radius={radius}
     />
   );
   return inAura(face, look.color, size, aura, auraSize, isRound(size, radius));
-}
-
-/** A channel or group member stands on its own, with its work aura only while it is busy. */
-export function AgentPortrait({
-  look,
-  size,
-  working = false,
-}: {
-  look: AgentLookInput;
-  size: number;
-  working?: boolean;
-}) {
-  const face = <AgentAvatar agent={look} size={size} framed={false} portrait live={false} />;
-  if (!working) return face;
-  return (
-    <AuraFace color={look.color} size={size} body={memberLayout(size, look.accessory)}>
-      {face}
-    </AuraFace>
-  );
 }
 
 function PresentAgentFace({
@@ -368,25 +371,25 @@ function Badged({
 export function AgentWho({
   agentId,
   name,
-  size = 14,
+  line,
   lead = false,
 }: {
   agentId: string | null | undefined;
   name: string;
-  size?: number;
+  /** The line it stands in, as its `Text` sets it. */
+  line: ChipLine;
   lead?: boolean;
 }) {
   // A view inside a line of text sits on the baseline and iOS drops its margins, so the face touched the name: the
-  // room around it is text (a narrow space before, unless it opens the line, and after), and it is lowered to sit on
-  // the words' middle (its bottom on the baseline put it a little high next to lowercase text).
+  // room around it is text (a narrow space before, unless it opens the line, and after).
   // In its sky tile, standing in its middle: bare, the body sits at its box's foot under the room kept for a hat, so
   // the face read as sunk under the words and smaller than it is.
   return (
     <RNText style={whoStyles.who}>
       {lead ? "" : NARROW}
-      <View style={{ width: size, height: size, transform: [{ translateY: Math.round(size * 0.2) }] }}>
-        <AgentFace agentId={agentId} size={size} live={false} framed />
-      </View>
+      <InlineMark line={line} share={1}>
+        {(size) => <AgentFace agentId={agentId} size={size} live={false} framed />}
+      </InlineMark>
       {NARROW}
       {name}
     </RNText>
@@ -397,7 +400,7 @@ export function AgentWho({
 export function withAgentFaces(
   text: string,
   who: { name: string; agentId: string | null | undefined }[],
-  size?: number,
+  line: ChipLine,
 ) {
   const parts = splitAtNames(
     text,
@@ -410,7 +413,7 @@ export function withAgentFaces(
       <Fragment key={i}>{p}</Fragment>
     ) : (
       // biome-ignore lint/suspicious/noArrayIndexKey: same
-      <AgentWho key={i} agentId={who[p]?.agentId} name={who[p]?.name ?? ""} size={size} lead={i === 0} />
+      <AgentWho key={i} agentId={who[p]?.agentId} name={who[p]?.name ?? ""} line={line} lead={i === 0} />
     ),
   );
 }

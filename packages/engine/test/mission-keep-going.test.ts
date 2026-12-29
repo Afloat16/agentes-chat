@@ -17,9 +17,7 @@ import {
   pauseMission,
   postPersonMessage,
   resumeMission,
-  STRETCH,
   startMission,
-  stretchCardOf,
   updatePlan,
 } from "../src";
 import { type Fixture, setup } from "./fixtures";
@@ -184,6 +182,39 @@ describe("a mission keeps going between people's messages", () => {
     expect((await missionRow()).status).toBe("paused");
   });
 
+  test("sent on after its report, it is told the report was posted, never to write it again", async () => {
+    const HALF = "Metade dos dados lida; agora leio o resto.";
+    const nudged: string[] = [];
+    let said = 0;
+    await agentMission({
+      judge: (kind, _id, state) =>
+        kind === "follow_through" && /Começo pela CLI|Metade/.test(String(state.reply)) ? "continue" : undefined,
+      reply: (req, n) => {
+        if (lastText(req).includes("PLAN MODE"))
+          return { chunks: [], toolUses: [{ name: "update_plan", input: { items: PLAN } }] };
+        if (!said) return { chunks: ["Plano salvo."] };
+        const turn = said++;
+        if (turn === 1) return { chunks: ["Começo pela CLI e depois leio os dados."] };
+        if (turn === 2) return { chunks: [], toolUses: [{ name: "report", input: { summary: HALF } }] };
+        if (turn === 3) return { chunks: [""] };
+        nudged.push(lastText(req));
+        return { chunks: [`Dados lidos (${n}).`] };
+      },
+    });
+    const view = await createMission(md(), f.owner.id, f.org.id, {
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      goal: "Relatório diário",
+      title: "Relatório",
+    });
+    await drainOutbox(f.db, f.handlers);
+    said = 1;
+    await startMission(md(), f.owner.id, f.org.id, view.id);
+    await drainOutbox(f.db, f.handlers);
+    expect(nudged[0]).toContain("Posted: they have read your reply above.");
+    expect(nudged[0]).not.toContain("Not posted");
+  });
+
   test("a run that ends describing what it needs from a person is told to ask in a card; then the mission waits", async () => {
     const MISSING = "O que falta: 1. Uma credencial read-only do banco. 2. Um teste no Teams.";
     await agentMission({
@@ -254,7 +285,7 @@ describe("a mission keeps going between people's messages", () => {
     expect(await keepGoingBlocker(f.db, await missionRow())).toBeNull();
   });
 
-  test("its own wake-ups count in a stretch: past the limit, the pause card instead, even while the plan keeps changing", async () => {
+  test("its own wake-ups go on while the plan keeps changing: no count holds them, no pause card", async () => {
     await agentMission({ reply: () => ({ chunks: ["ok"] }) });
     const view = await createMission(md(), f.owner.id, f.org.id, {
       agentId: f.agent.id,
@@ -266,8 +297,8 @@ describe("a mission keeps going between people's messages", () => {
     await startMission(md(), f.owner.id, f.org.id, view.id);
     await drainOutbox(f.db, f.handlers);
     let woke = 0;
-    for (let i = 0; i < STRETCH.unattendedRuns + 2; i++) {
-      // A plan that changes on every wake resets the stuck guard: only the stretch holds it.
+    for (let i = 0; i < 12; i++) {
+      // A plan that changes on every wake resets the stuck guard.
       await updatePlan(md(), await missionRow(), {
         items: [...PLAN, { id: `again-${i}`, title: `Verificar de novo ${i}`, status: "todo" }],
         source: "executor",
@@ -276,13 +307,13 @@ describe("a mission keeps going between people's messages", () => {
       woke++;
       await drainOutbox(f.db, f.handlers);
     }
-    expect(woke).toBe(STRETCH.unattendedRuns);
+    expect(woke).toBe(12);
     expect((await missionRow()).status).toBe("active");
     await drainOutbox(f.db, f.handlers);
     const cards = (await f.db.select().from(schema.messages).where(eq(schema.messages.threadId, view.threadId))).filter(
-      (m) => stretchCardOf(m.meta)?.state === "paused",
+      (m) => String(m.meta.bodyCode ?? "").startsWith("stretch_paused"),
     );
-    expect(cards).toHaveLength(1);
+    expect(cards).toEqual([]);
   });
 
   test("waiting on a card that already asks the person, it isn't told to ask again", async () => {

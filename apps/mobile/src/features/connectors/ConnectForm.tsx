@@ -8,9 +8,26 @@ import {
 } from "@agenteschat/client";
 import { brandLook } from "@agenteschat/client/lib/brand-look";
 import { composioConnectText } from "@agenteschat/client/lib/composio";
-import { connectedItems, itemName, personalAllowed } from "@agenteschat/client/lib/connected";
+import {
+  accountUnchecked,
+  connectedItems,
+  connectionReplaced,
+  itemName,
+  personalAllowed,
+  replacesText,
+} from "@agenteschat/client/lib/connected";
 import { MCP_ICON, signInUnreachable } from "@agenteschat/client/lib/connector-use";
-import { KEY_GUIDES, type KeyGuideId, keyGuideOf, sameServer } from "@agenteschat/client/lib/custom-tools";
+import {
+  isGitHostAddress,
+  KEY_GUIDES,
+  type KeyGuideId,
+  keyGuideOf,
+  keyPageOf,
+  ownServerUrl,
+  sameServer,
+} from "@agenteschat/client/lib/custom-tools";
+import { useHeldWhile } from "@agenteschat/client/lib/hold";
+import { useOwnApp } from "@agenteschat/client/lib/own-app";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
   BLANK_HEADER,
@@ -22,40 +39,42 @@ import {
   savedHeadersUnreadable,
 } from "@agenteschat/client/lib/request-headers";
 import { connectorBrand, connectorName } from "@agenteschat/client/lib/scopes";
+import { siteHost } from "@agenteschat/client/lib/secret-requests";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import * as Clipboard from "expo-clipboard";
 import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, TextInput, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
   Button,
   CARD_PAD,
+  CODE_INPUT,
   CodeWords,
   EmptyState,
   FacePile,
-  fieldText,
-  GROUPED_ROW,
-  GroupedField,
   GroupedFooter,
   GroupedHeader,
   GroupedList,
   GroupedRow,
+  GroupedTextField,
   Segmented,
   SkeletonList,
   Text,
+  UnderGroup,
   useTheme,
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { NEXT_FIELD, SettingsPage } from "../settings/parts";
+import { useAskAdmin } from "../shared/AdminAsk";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { errorHaptic, goBack } from "../shared/parts";
 import { BrandArt } from "./BrandArt";
-import { ConnectorIcon } from "./ConnectorIcon";
-import { type ConnectEnd, type NeedsKey, useConnectActions } from "./connect";
+import { ConnectorIcon, MARK_SHADOW } from "./ConnectorIcon";
+import { type ConnectEnd, type NeedsKey, NOBODY, useConnectActions } from "./connect";
 import {
   type ConnectTarget,
   connectHow,
@@ -64,17 +83,19 @@ import {
   connectsViaComposio,
   isHttpsUrl,
   needsKeyText,
+  refusedApp,
 } from "./logic";
 import { connectorsHref } from "./nav";
-import { OwnClient } from "./OwnClient";
+import { OwnClient, OwnClientExtras } from "./OwnClient";
 import { Problem } from "./Problem";
 import { RequestHeaders } from "./RequestHeaders";
-import { MARK_SHADOW } from "./ServicePage";
 
 /** The route's params: what to connect (`def`, or the account `id` with its `mode`) and what to say first. */
 export interface ConnectFormParams {
   def?: string;
   initialAgentIds?: string;
+  /** The agents picked before connecting, or `NOBODY`. */
+  giveTo?: string;
   packagePath?: string;
   mcpUrl?: string;
   id?: string;
@@ -154,6 +175,7 @@ export function ConnectFormScreen({ params }: { params: ConnectFormParams }) {
         account: params.account === "1",
         personal: !!initialAgentIds || params.personal === "1",
         initialAgentIds,
+        giveTo: params.giveTo?.split(",").filter((id) => id !== NOBODY),
         packagePath: initialAgentIds ? params.packagePath : undefined,
         mcpUrl: initialAgentIds && !def ? params.mcpUrl : undefined,
       }}
@@ -190,6 +212,7 @@ function Form({
   const { def, item, mode, initialAgentIds } = target;
   const { scheme } = useTheme();
   const directory = useDirectory();
+  const userId = useMeId();
   const admin = can(org, "manage_connectors");
   const members = useMembers(orgId).data?.length ?? 0;
   // For whom: only who may add the team's chooses, and only a new connection (an account keeps its owner).
@@ -206,7 +229,27 @@ function Form({
   const viaApp = appOffered && how === "app";
   // An account of a server by address: its own address, whatever the catalog says.
   const fixed = item?.server?.serverUrl ?? target.mcpUrl ?? null;
-  const serverUrl = fixed ?? def?.serverUrl ?? "";
+  const [address, setAddress] = useState("");
+  // A one-click server that also runs at an address of one's own (a self-hosted copy): typed under advanced settings.
+  const ownAddressOffered = fixed === null && def?.kind === "remote_mcp" && def.address !== undefined && !composio;
+  const ownAddress = ownAddressOffered ? address.trim() : "";
+  const ownUrl = ownAddress && def ? ownServerUrl(def.serverUrl, ownAddress) : null;
+  const serverUrl = fixed ?? ownUrl ?? def?.serverUrl ?? "";
+  // The connection keeps the one-click server it is, so its tools are classed as that server's there too.
+  const preset = ownUrl ? def?.id : item?.server?.preset;
+  // Until the screen leaves: what it connected reaches the list first, and is no sign-in it replaces.
+  const [sent, setSent] = useState(false);
+  const busy = actions.busy || sent;
+  // The sign-in a new one takes the place of: the account's own again, or the one a catalog service keeps.
+  const connections = useConnections(orgId);
+  const replaced = useHeldWhile(
+    mode === "reconnect" && item?.server
+      ? item.server
+      : byAddress
+        ? null
+        : connectionReplaced(connections.data, def?.id, own ? userId : null),
+    busy,
+  );
   const listed =
     fixed === null ? def : (catalog.find((d) => d.kind === "remote_mcp" && sameServer(d.serverUrl, fixed)) ?? null);
   const name = def ? connectorName(t, def) : item ? itemName(t, item) : (serverUrl.split("/")[2] ?? serverUrl);
@@ -214,7 +257,12 @@ function Form({
   const signsIn = byAddress || (def !== null && connectHow(def) !== "key");
   // Nothing connects it here: only the line saying why shows, with no field and no button.
   const unreachable = signInUnreachable(needs, listed);
-  const canKey = !unreachable && !composio && (listed === null || listed.auth.includes("api_key") || needs !== null);
+  // It lets in neither us nor the person's computer: an app of the workspace's own, or asking who can bring one.
+  const refusal = refusedApp(needs);
+  const canKey =
+    !unreachable &&
+    !composio &&
+    (listed === null || listed.auth.includes("api_key") || (needs !== null && needs.reason !== "not_approved"));
   // The workspace's own OAuth app, for a server that lets in only apps it approved: who manages connectors sets it.
   const ownOffered = !unreachable && admin && byAddress && !composio;
   const ways: Way[] = [
@@ -224,16 +272,26 @@ function Form({
   ];
   // The service's page unless a key is what it takes: no page here, an account that signed in with one, or a server
   // that answered it needs one (refused for want of approval, an admin's own app).
+  const wayAfter = (answer: NeedsKey): Way =>
+    answer.reason === "not_approved" && ownOffered ? "own" : refusedApp(answer) ? "auto" : "key";
   const [way, setWay] = useState<Way>(() =>
-    needs?.reason === "not_approved" && ownOffered
-      ? "own"
+    needs?.reason === "not_approved" && !signInUnreachable(needs, listed)
+      ? wayAfter(needs)
       : (needs || (mode && item?.withKey) || !signsIn) && canKey
         ? "key"
         : "auto",
   );
+  const askAdmin = useAskAdmin({ what: "connector", connector: listed?.id ?? serverUrl });
+  // Who can't bring the workspace's app asks who can; a key, where one may work, is the quiet way beside it.
+  const asksAdmin = refusal && !ownOffered;
+  /** A sign-in with the workspace's own app was closed: its page may have shown an error. */
+  const [back, setBack] = useState(false);
+  const ownApp = useOwnApp(orgId, serverUrl, ownOffered && way === "own", name, listed?.id === "meta-ads");
   // Reconectar: the headers the account has, by name. They stay unless new ones are typed or "Remover" drops them.
   const savedHeaders = (mode === "reconnect" && item?.server?.headerNames) || [];
-  const canHeaders = byAddress && !composio && (listed === null || savedHeaders.length > 0);
+  // Refused, they go only with a key: a sign-in, which is what the workspace's own app is, can't carry them.
+  const canHeaders =
+    byAddress && !composio && (!refusal || way === "key") && (listed === null || savedHeaders.length > 0);
   const [headerRows, setHeaderRows] = useState<HeaderRow[]>(savedHeaders.length > 0 ? [] : [BLANK_HEADER]);
   const [dropSaved, setDropSaved] = useState(false);
   const [headersOpen, setHeadersOpen] = useState(savedHeaders.length > 0 || problem !== null);
@@ -243,11 +301,12 @@ function Form({
   const headers = canHeaders ? headersToSend(headerRows, dropSaved) : undefined;
   const sendsHeaders = canHeaders && (headers ? headers.length > 0 : savedHeaders.length > 0);
   // What is assumed, under "Configurações avançadas": for whom, how to sign in, the request headers.
-  const hasAdvanced = !viaApp && (forWhom || ways.length > 1 || canHeaders);
+  const hasAdvanced =
+    !viaApp && !asksAdmin && (refusal || forWhom || ways.length > 1 || canHeaders || ownAddressOffered);
   const [advanced, setAdvanced] = useState(opened || problem !== null);
-  const wayInAdvanced = hasAdvanced && advanced && ways.length > 1;
+  // The steps of an app of one's own, once they are the way in, stay on top.
+  const wayInAdvanced = hasAdvanced && advanced && ways.length > 1 && !(refusal && way === "own");
   const [key, setKey] = useState("");
-  const [address, setAddress] = useState("");
   const [error, setError] = useState<string | null>(problem);
   // A Telegram bot connects with the token @BotFather gives, a Clarity project with its Data Export token: not an API
   // key, and each says where to get its own.
@@ -255,7 +314,10 @@ function Form({
   // A git host (GitLab, Bitbucket, a git server) connects with an access token, and may run at its own address.
   const gitHost = def?.id === "gitlab" || def?.id === "bitbucket" || def?.id === "git" ? def.id : null;
   const keyGuide = keyGuideOf(def?.kind === "remote_mcp" ? def.id : null);
-  const typedAddress = def?.address ? address.trim() : "";
+  // A git host's address goes with its key; a one-click server's own address is its `serverUrl`.
+  const gitAddress = def?.kind === "catalog" ? def.address : undefined;
+  const typedAddress = gitAddress ? address.trim() : "";
+  const keyPage = keyPageOf(def?.id, typedAddress);
   const keyLabel = ownToken
     ? t(`connectFlow.${ownToken}.token`)
     : gitHost
@@ -271,7 +333,7 @@ function Form({
   // What it is asked for, said under the title: the server's answer, or X's consent.
   const lead = needs
     ? needs.reason === "not_approved"
-      ? needsKeyText(t, needs, name, sendsHeaders, way === "own")
+      ? needsKeyText(t, needs, name, { sentHeaders: sendsHeaders, ownApp: ownOffered, back })
       : t(sendsHeaders ? "connectFlow.headers.refused" : "connectorUse.asksKey", { host: name })
     : def?.id === "x"
       ? t("connectFlow.x.consent")
@@ -292,23 +354,26 @@ function Form({
   const landing = {
     item,
     fromPackage: !!initialAgentIds,
+    giveTo: target.giveTo,
     packagePath: target.packagePath,
     onMoved: (id: string) => {
       moved = true;
       router.dismissTo(connectorsHref(`/${encodeURIComponent(id)}`) as never);
     },
   };
-  const ended = (end: ConnectEnd) => {
+  const ended = async (going: Promise<ConnectEnd>) => {
+    setSent(true);
+    const end = await going;
     if (end.kind === "done") {
       if (!moved) goBack();
       return;
     }
-    if (end.kind === "closed") return;
+    setSent(false);
+    if (end.kind === "closed") return setBack(end.ownApp === true);
     if (end.kind === "needsKey") {
       setNeeds(end.needs);
       if (signInUnreachable(end.needs, listed)) return setWay("auto");
-      // Refused for want of approval, an admin's own app is the way in; anyone else gets the key.
-      setWay(end.needs.reason === "not_approved" && ownOffered ? "own" : "key");
+      setWay(wayAfter(end.needs));
       // "Check their values": the headers it sent are in sight.
       if (sendsHeaders) {
         setAdvanced(true);
@@ -330,13 +395,14 @@ function Form({
   const signIn = async () => {
     setError(null);
     setRefused(null);
-    if (viaApp) return ended(await actions.installApp());
+    if (viaApp) return ended(actions.installApp());
+    if (ownAddress && !ownUrl) return oops(t("connectors.serverUrlInvalid"));
     if (byAddress) {
       return ended(
-        await actions.byAddress({ serverUrl, name, label, connectionId, headers, own, initialAgentIds }, landing),
+        actions.byAddress({ serverUrl, name, label, connectionId, headers, own, initialAgentIds, preset }, landing),
       );
     }
-    if (def) ended(await actions.signIn(def, own, landing));
+    if (def) return ended(actions.signIn(def, own, landing));
   };
   const submitKey = async () => {
     // Headers alone connect, and an account's saved ones are removed with no key: with none typed there is none to
@@ -344,30 +410,27 @@ function Form({
     if (canHeaders && connectsWithoutKey(headers, savedHeaders) && key.trim() === "") return signIn();
     setError(null);
     setRefused(null);
-    if (def?.address && (typedAddress ? !isHttpsUrl(typedAddress) : def.address === "required")) {
-      return oops(t("mobile.connectors.addressInvalid"));
+    if (ownAddress && !ownUrl) return oops(t("connectors.serverUrlInvalid"));
+    if (gitAddress && (typedAddress ? !isGitHostAddress(typedAddress) : gitAddress === "required")) {
+      return oops(t("connectFlow.git.addressInvalid"));
     }
     if (key.trim().length < 8) return oops(t("mobile.connectors.keyShort"));
     if (byAddress) {
       return ended(
-        await actions.byAddress(
-          { serverUrl, name, label, apiKey: key.trim(), connectionId, headers, own, initialAgentIds },
+        actions.byAddress(
+          { serverUrl, name, label, apiKey: key.trim(), connectionId, headers, own, initialAgentIds, preset },
           landing,
         ),
       );
     }
     if (!def) return;
-    ended(
-      await actions.signInWithKey(
+    return ended(
+      actions.signInWithKey(
         { def, apiKey: key.trim(), serverUrl: typedAddress, own, again: mode === "reconnect" },
         landing,
       ),
     );
   };
-  const busy = actions.busy;
-  const field = [fieldText("callout"), styles.input, { color: c.ink }];
-  // The one-click server whose vendor's steps we know (Meta Ads, where this server has no Meta app of its own).
-  const guide = listed?.id === "meta-ads" ? t("connectFlow.ownClient.guide.metaAds") : null;
   // The chosen way's fields: under "Como entrar" while the advanced settings show, else in sight on their own.
   const wayFields = viaApp ? null : way === "key" ? (
     <>
@@ -375,34 +438,38 @@ function Form({
       <GroupedHeader>{keyLabel}</GroupedHeader>
       <GroupedList>
         {def?.address && gitHost ? (
-          <GroupedField
+          <GroupedTextField
             label={t("connectFlow.git.address")}
             hint={{
               name: t("common.about", { label: t("connectFlow.git.address") }),
               text: t(`connectFlow.git.addressHelp.${gitHost === "git" ? "git" : "gitlab"}`),
             }}
-          >
-            <TextInput
-              value={address}
-              onChangeText={setAddress}
-              keyboardType="url"
-              autoCapitalize="none"
-              autoCorrect={false}
-              placeholder={def.address === "optional" ? "https://gitlab.com" : "https://"}
-              placeholderTextColor={c.faint}
-              accessibilityLabel={t("connectFlow.git.address")}
-              style={field}
-              {...NEXT_FIELD}
-            />
-          </GroupedField>
+            value={address}
+            onChangeText={setAddress}
+            keyboardType="url"
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder={def.address === "optional" ? "https://gitlab.com" : "https://"}
+            {...NEXT_FIELD}
+          />
         ) : null}
         <KeyField value={key} onChange={setKey} label={keyLabel} onSubmit={() => void submitKey()} />
       </GroupedList>
+      {keyPage ? (
+        <UnderGroup>
+          <Button
+            variant="text"
+            size="card"
+            label={t("secret.items.help", { host: siteHost(keyPage) })}
+            onPress={() => void WebBrowser.openBrowserAsync(keyPage)}
+          />
+        </UnderGroup>
+      ) : null}
       {keyHelp ? <GroupedFooter>{keyHelp}</GroupedFooter> : null}
     </>
   ) : way === "own" ? (
     <View style={styles.block}>
-      <OwnClient serverUrl={serverUrl} guide={guide} busy={busy} onSaved={() => void signIn()} />
+      <OwnClient own={ownApp} service={listed} busy={busy} onSaved={() => void signIn()} />
     </View>
   ) : null;
 
@@ -423,17 +490,20 @@ function Form({
       {...((way === "own" && !viaApp) || unreachable
         ? {}
         : {
-            bottom: (
-              <Button
-                variant="primary"
-                wide
-                label={viaApp ? t("githubApp.install") : t("mobile.connectors.connect")}
-                loading={busy}
-                // Off until a key is typed, as the vault's Connect is.
-                disabled={way === "key" && !viaApp && !key.trim()}
-                onPress={() => void (way === "key" && !viaApp ? submitKey() : signIn())}
-              />
-            ),
+            bottom:
+              asksAdmin && way !== "key" ? (
+                <Button variant="primary" wide icon="send" {...askAdmin} />
+              ) : (
+                <Button
+                  variant="primary"
+                  wide
+                  label={viaApp ? t("githubApp.install") : t("mobile.connectors.connect")}
+                  loading={busy}
+                  // Off until a key is typed, as the vault's Connect is.
+                  disabled={way === "key" && !viaApp && !key.trim()}
+                  onPress={() => void (way === "key" && !viaApp ? submitKey() : signIn())}
+                />
+              ),
           })}
     >
       {initialAgentIds ? (
@@ -502,16 +572,35 @@ function Form({
           {viaApp ? <GroupedFooter>{t("connectFlow.github.appNote")}</GroupedFooter> : null}
         </>
       ) : null}
-      {wayInAdvanced ? null : wayFields}
-      {hasAdvanced ? (
-        <View style={styles.more}>
+      {asksAdmin && canKey ? (
+        <UnderGroup>
           <Button
             variant="text"
             size="sm"
-            label={advanced ? t("connectorUse.advancedHide") : t("connectorUse.advanced")}
+            label={t("connectFlow.withKey")}
+            expanded={way === "key"}
+            onPress={() => setWay(way === "key" ? "auto" : "key")}
+          />
+        </UnderGroup>
+      ) : null}
+      {wayInAdvanced ? null : wayFields}
+      {replaced ? (
+        <GroupedFooter>
+          {byAddress && accountUnchecked([item?.server])
+            ? t("connectFlow.replaceUnchecked")
+            : replacesText(t, replaced.accountLabel)}
+        </GroupedFooter>
+      ) : null}
+      {hasAdvanced ? (
+        <UnderGroup>
+          <Button
+            variant="text"
+            size="sm"
+            label={t("connectorUse.advanced")}
+            expanded={advanced}
             onPress={() => setAdvanced(!advanced)}
           />
-        </View>
+        </UnderGroup>
       ) : null}
       {hasAdvanced && advanced ? (
         <>
@@ -522,7 +611,7 @@ function Form({
                 wide
                 items={[
                   { key: "team", label: t(modeKey(org, "vault.tab.team")) },
-                  { key: "me", label: t("connectorUse.forMe") },
+                  { key: "me", label: t("vault.tab.personal") },
                 ]}
                 value={mine ? "me" : "team"}
                 onChange={(k) => setMine(k === "me")}
@@ -543,7 +632,25 @@ function Form({
               />
             </>
           ) : null}
+          {ownAddressOffered ? (
+            <GroupedList>
+              <GroupedTextField
+                label={t("connectFlow.ownAddress.label")}
+                hint={{
+                  name: t("common.about", { label: t("connectFlow.ownAddress.label") }),
+                  text: t("connectFlow.ownAddress.help", { name }),
+                }}
+                value={address}
+                onChangeText={setAddress}
+                keyboardType="url"
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder={def?.serverUrl}
+              />
+            </GroupedList>
+          ) : null}
           {wayInAdvanced ? wayFields : null}
+          {way === "own" ? <OwnClientExtras own={ownApp} service={listed} detail={needs?.detail} /> : null}
           {canHeaders ? (
             <View style={styles.block}>
               <RequestHeaders
@@ -583,36 +690,35 @@ export function KeyField({
   placeholder?: string;
   onSubmit: () => void;
 }) {
-  const { t } = useTranslation();
-  const c = useColors();
   return (
-    <View style={styles.keyRow}>
-      <TextInput
-        value={value}
-        onChangeText={onChange}
-        secureTextEntry
-        autoCapitalize="none"
-        autoCorrect={false}
-        autoComplete="off"
-        spellCheck={false}
-        textContentType="none"
-        {...(placeholder ? { placeholder, placeholderTextColor: c.faint } : {})}
-        accessibilityLabel={label}
-        returnKeyType="done"
-        onSubmitEditing={onSubmit}
-        style={[fieldText("callout"), styles.input, { color: c.ink }]}
+    <GroupedTextField
+      headed
+      label={label}
+      value={value}
+      onChangeText={onChange}
+      secureTextEntry
+      textContentType="none"
+      {...CODE_INPUT}
+      {...(placeholder ? { placeholder } : {})}
+      returnKeyType="done"
+      onSubmitEditing={onSubmit}
+      end={value ? null : <PasteKey onPaste={onChange} />}
+    />
+  );
+}
+
+/** What the clipboard holds, into the field it stands in. */
+export function PasteKey({ onPaste }: { onPaste: (value: string) => void }) {
+  const { t } = useTranslation();
+  return (
+    // A button keeps to its row's top (`alignSelf: flex-start`): its box holds it on the field's middle.
+    <View>
+      <Button
+        variant="secondary"
+        size="sm"
+        label={t("mobile.connectors.paste")}
+        onPress={() => void Clipboard.getStringAsync().then((v) => onPaste(v.trim()))}
       />
-      {/* A button keeps to its row's top (`alignSelf: flex-start`): its box holds it on the field's middle. */}
-      {value ? null : (
-        <View>
-          <Button
-            variant="secondary"
-            size="sm"
-            label={t("mobile.connectors.paste")}
-            onPress={() => void Clipboard.getStringAsync().then((v) => onChange(v.trim()))}
-          />
-        </View>
-      )}
     </View>
   );
 }
@@ -654,18 +760,7 @@ const styles = StyleSheet.create({
   mark: { borderRadius: 22, marginBottom: 4, boxShadow: MARK_SHADOW },
   center: { textAlign: "center" },
   recipients: { gap: 8, paddingHorizontal: 4 },
-  input: { flex: 1, paddingVertical: 12, paddingHorizontal: 0 },
-  // A row of the list on its own: a grouped row's height and sides (`GROUPED_ROW`), "Colar" at its end.
-  keyRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    minHeight: GROUPED_ROW.minHeight,
-    paddingHorizontal: GROUPED_ROW.padX,
-  },
   // What isn't a grouped list (the headers, the own app's fields, what went wrong) keeps the lists' rhythm.
   block: { paddingTop: 16 },
-  // Its words where the groups' headers and footers start, 16 in from the cards.
-  more: { alignItems: "flex-start", paddingTop: 8, paddingHorizontal: 16 },
-  guide: { gap: 8, paddingHorizontal: 16 },
+  guide: { gap: 8, paddingHorizontal: 4 },
 });

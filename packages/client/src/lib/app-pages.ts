@@ -22,6 +22,12 @@ export const APP_PAGES = {
     label: "deleteAccount.menu",
   },
   account: { web: "/settings/account", phone: "/me/account", may: null, label: "settings.section.account" },
+  appearance: {
+    web: "/settings/appearance",
+    phone: "/me/appearance",
+    may: null,
+    label: "settings.section.appearance",
+  },
   ai_accounts: {
     web: "/settings/usage?tab=accounts",
     phone: "/ai-accounts",
@@ -34,10 +40,10 @@ export const APP_PAGES = {
     may: "configure",
     label: "settings.section.general",
   },
-  members: { web: "/settings/members", phone: "/me/members", may: null, label: "settings.section.members" },
+  members: { web: "/settings/members", phone: "/me/members", may: null, label: "settings.section.membersPersonal" },
   roles: { web: "/settings/roles", phone: "/settings/roles", may: "manage_roles", label: "settings.section.roles" },
   audit: { web: "/settings/audit", phone: "/settings/audit", may: "view_audit", label: "settings.section.audit" },
-  usage: { web: "/settings/usage", phone: "/usage", may: null, label: "settings.section.usage" },
+  usage: { web: "/settings/usage?tab=usage", phone: "/usage", may: null, label: "settings.section.usage" },
   computers: {
     web: "/settings/computers",
     phone: "/settings/computers",
@@ -64,6 +70,12 @@ export const APP_PAGES = {
     may: null,
     label: "settings.section.notifications",
   },
+  linked_accounts: {
+    web: "/settings/links",
+    phone: "/me/linked-accounts",
+    may: null,
+    label: "settings.section.links",
+  },
   right_hand: {
     web: "/settings/right_hand",
     phone: "/settings/right-hand",
@@ -85,6 +97,7 @@ export const APP_PAGES = {
     label: "proposals.title",
   },
   routines: { web: "/routines", phone: "/routines", may: null, label: "shell.routines" },
+  sectors: { web: "/team?view=sectors", phone: "/team", may: null, label: "team.view.sectors" },
   drive: { web: "/drive", phone: "/drive", may: null, label: "shell.drive" },
   wiki: { web: "/wiki", phone: "/wiki", may: null, label: "shell.wiki" },
   issues: { web: "/issues", phone: "/issues", may: null, label: "shell.issues" },

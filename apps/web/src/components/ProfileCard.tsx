@@ -1,4 +1,4 @@
-import type { Actor, Agent, AgentAudience, DmTarget } from "@agenteschat/client";
+import type { Actor, Agent, AgentAudience, Channel, DmTarget } from "@agenteschat/client";
 import {
   agentWorkingIn,
   useAgentDetail,
@@ -66,6 +66,7 @@ import { ModelPickerButton } from "@/components/ai/ModelPicker";
 import { useOpensComputer } from "@/components/computer/facts";
 import { useOpenComputer } from "@/components/computer/open";
 import { MenuEntries } from "@/components/DesktopMenus";
+import { useCopy } from "@/components/machine-bits";
 import { NoAiChip } from "@/components/NoAi";
 import { OpensAgent } from "@/components/OpensAgent";
 import { useOrg } from "@/components/org-context";
@@ -77,6 +78,7 @@ import { colorOf, ProfileSky } from "@/components/Sky";
 import { TextAction } from "@/components/UsagePauseCard";
 import { SeeUsageQueue } from "@/components/UsageQueue";
 import { useDirectory } from "@/hooks/useDirectory";
+import { useNow } from "@/hooks/useNow";
 import { useOpenConversation } from "@/hooks/useOpenConversation";
 import { type AgentShown, agentLine, personLine, useAgentPresence, usePersonPresence } from "@/hooks/usePresence";
 import { type MenuEntry, tidy } from "@/lib/context-menu";
@@ -104,6 +106,7 @@ export function ProfileTrigger({
   decorative,
   describedBy,
   side = "bottom",
+  channelRemove,
 }: {
   actor: Actor;
   /** Accessible name of the button ("Perfil de Ada"). */
@@ -116,6 +119,7 @@ export function ProfileTrigger({
   decorative?: boolean;
   /** Where the card opens: the members column opens it to its left. */
   side?: "bottom" | "left";
+  channelRemove?: { channel: Channel; run: () => void };
 }) {
   const { t } = useTranslation();
   // Hover leaves the focus where it is (the box someone types in), a press or a key brings it in.
@@ -137,7 +141,14 @@ export function ProfileTrigger({
   });
   return (
     <>
-      {menuWanted && <ProfileMenuBuilder actor={actor} build={build} openCard={() => button.current?.click()} />}
+      {menuWanted && (
+        <ProfileMenuBuilder
+          actor={actor}
+          build={build}
+          openCard={() => button.current?.click()}
+          {...(channelRemove ? { channelRemove } : {})}
+        />
+      )}
       <Popover
         hover={card}
         label={t("profile.cardLabel")}
@@ -179,10 +190,12 @@ function ProfileMenuBuilder({
   actor,
   build,
   openCard,
+  channelRemove,
 }: {
   actor: Actor;
   build: RefObject<(() => MenuEntry[]) | null>;
   openCard: () => void;
+  channelRemove?: { channel: Channel; run: () => void };
 }) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
@@ -192,7 +205,7 @@ function ProfileMenuBuilder({
     build.current = () => {
       if (actor.type === "agent") {
         const agent = dir.agentById.get(actor.id);
-        return agent ? agentEntries(agent) : [];
+        return agent ? agentEntries(agent, [], undefined, false, channelRemove) : [];
       }
       const member = dir.memberById.get(actor.id);
       return member ? personEntries(member, openCard) : [];
@@ -348,7 +361,9 @@ function PersonCard({ userId, onDone }: { userId: string; onDone: () => void }) 
   // The roles they hold, top first (ADR 0085); who manages members gives and takes the ones below their own.
   const roleIds = person?.roleIds ?? member?.roleIds ?? [];
   const held = rolesOf({ roleIds }, roles);
-  const gives = can(org, "manage_members") && (!owner || org.role === "owner") && roles.some((r) => r.givable);
+  // Never before their own are here: a role given is saved with the ones they have.
+  const known = (person ?? member) !== undefined;
+  const gives = known && can(org, "manage_members") && (!owner || org.role === "owner") && roles.some((r) => r.givable);
   // A personal workspace's owner learns nothing from their own roles (ADR 0159): their card leaves them out; anyone
   // else's keeps them, and the "+" to give one.
   const ownRoles = isPersonal(org) && owner && userId === me.user.id;
@@ -512,6 +527,33 @@ function AgentCard({ agentId, onDone }: { agentId: string; onDone: () => void })
   return <AgentCardBody agent={agent} onDone={onDone} />;
 }
 
+/** The agent's own email address, while it takes email. */
+function EmailFact({ agent }: { agent: Agent }) {
+  const { t } = useTranslation();
+  const copy = useCopy();
+  if (agent.email?.state !== "on") return null;
+  const { address } = agent.email;
+  return (
+    <>
+      <dt>{t("agentPage.tabs.email")}</dt>
+      <dd className="profile-card__email">
+        <span>{address}</span>
+        <span className="profile-card__copy">
+          <Button
+            size="sm"
+            variant="ghost"
+            iconOnly
+            icon="copy"
+            aria-label={t("agentEmail.copy")}
+            title={t("agentEmail.copy")}
+            onClick={() => void copy(address, t("agentEmail.copied"))}
+          />
+        </span>
+      </dd>
+    </>
+  );
+}
+
 /**
  * The team's right hand (ADR 0137): who it is ("seu braço direito", its one role name everywhere), how it works (acts
  * with your permissions, talks only with you in your DM, replies in channels when called), what thinks for it, then
@@ -558,6 +600,7 @@ function RightHandCardBody({ agent, onDone }: { agent: Agent; onDone: () => void
             {thinks.text || shortModel(model)}
           </span>
         </dd>
+        <EmailFact agent={agent} />
       </dl>
       <div className="profile-card__actions profile-card__actions--split">
         <Button
@@ -602,6 +645,8 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
   const ownerRole = agent.ownerRoleId ? dir.roleName(agent.ownerRoleId) : undefined;
   // Its presence from its work and its line (ADR 0084): its own words or what it is doing now, and where.
   const shown = useAgentPresence(agent.id);
+  // Background work's line counts its minutes, as its card does.
+  useNow(shown?.line?.kind === "work" && 30_000);
   const line = agentLine(t, shown?.line ?? null, i18n.language);
   const workingIn = useStreams((s) => agentWorkingIn(s, agent.id));
   const busy = workingIn !== null;
@@ -752,6 +797,7 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
         )}
         <dt>{t("profile.owner")}</dt>
         <dd>{owner ?? t("profile.noOwner")}</dd>
+        <EmailFact agent={agent} />
       </dl>
       {details && (
         <Disclosure summary={t("common.details")} className="profile-card__more">
@@ -821,13 +867,12 @@ function AudienceEdit({ agent }: { agent: Agent }) {
         <span className="mcard-audience__title">{t("audience.title", g)}</span>
         <Locked when={update.isPending}>
           <AudienceChoice
-            compact
-            layout="rows"
             value={draft}
             onChange={setDraft}
             ownerUserId={agent.ownerUserId}
             ownerRoleId={agent.ownerRoleId}
             agentName={agent.name}
+            agent={agent}
             idPrefix={`mcard-audience-${agent.id}`}
             onPlan={engineOfBrain(agent.brain?.kind) !== "agent"}
           />

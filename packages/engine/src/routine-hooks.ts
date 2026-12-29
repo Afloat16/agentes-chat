@@ -15,7 +15,8 @@ import {
   sql,
 } from "@agenteschat/db";
 import { recordAudit } from "./audit";
-import { routineBriefOfRun } from "./background";
+import { runTrigger } from "./authority";
+import { briefOfMessage } from "./background";
 import { connectorCallPasses, connectorTriggerAllowed, sourceOf } from "./connector-triggers";
 import { openSecret, randomToken, routineHookToken, sealSecret, sha256 } from "./crypto";
 import { ConflictError, NotFoundError, TooManyError, ValidationError } from "./errors";
@@ -31,7 +32,7 @@ import {
   type RoutineEventPayload,
   requeueEventRun,
 } from "./routine-events";
-import { assertCanWork, closedOrg } from "./standing";
+import { assertAgentsOn, assertCanWork, closedOrg } from "./standing";
 import type { ToolContext, ToolDefinition, ToolSource } from "./tools/types";
 import { untrustedBlock } from "./untrusted";
 
@@ -44,7 +45,7 @@ import { untrustedBlock } from "./untrusted";
  * outside-content envelope.
  */
 
-const { routineHooks, routineHookCalls, routines, routineRuns, organizations, agentRuns } = schema;
+const { routineHooks, routineHookCalls, routines, routineRuns, organizations } = schema;
 
 /** The event a webhook routine listens to (`routines.event`): its calls come only through its own address. */
 export const WEBHOOK_EVENT = "webhook.received";
@@ -403,6 +404,7 @@ export async function sendRoutineHookTest(deps: RoutineHookDeps, routine: Routin
   if (!routine.active) throw new ConflictError("Turn the routine on to test it.", "routine.webhook_paused");
   // "Teste enviado" would be false: a slot on hold passes without running.
   await assertCanWork(deps.db, routine.orgId);
+  await assertAgentsOn(deps.db, routine.orgId);
   const hook = await hookRow(deps, routine);
   if (!(await underLimit(deps, hook))) {
     throw new TooManyError("Too many calls to this routine. Try again in a minute.", "routine.webhook_rate_limited");
@@ -890,11 +892,8 @@ export const READ_CALL_TOOL = "read_webhook_call";
 
 /** The calls of the webhook routine run behind this background run; null for any other run. */
 async function callsOfRun(ctx: Pick<ToolContext, "db" | "orgId" | "runId">): Promise<HookCall[] | null> {
-  const [run] = await ctx.db
-    .select({ orgId: agentRuns.orgId, triggerMessageId: agentRuns.triggerMessageId, background: agentRuns.background })
-    .from(agentRuns)
-    .where(and(eq(agentRuns.id, ctx.runId), eq(agentRuns.orgId, ctx.orgId)));
-  const brief = run?.background ? await routineBriefOfRun(ctx.db, run) : null;
+  const run = await runTrigger(ctx.db, ctx.orgId, ctx.runId);
+  const brief = run?.background ? await briefOfMessage(ctx.db, ctx.orgId, run.triggerMessageId) : null;
   if (!brief) return null;
   const [routineRun] = await ctx.db
     .select({ event: routineRuns.event })

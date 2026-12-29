@@ -18,6 +18,7 @@ import {
   withoutModel,
   withTypedModel,
 } from "@agenteschat/client/lib/endpoints";
+import { errorText } from "@agenteschat/client/lib/errors";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -30,13 +31,14 @@ import {
   GroupedHeader,
   GroupedList,
   GroupedRow,
+  GroupedTextField,
   IconButton,
   Locked,
   SearchField,
   Segmented,
-  Text,
   useTheme,
 } from "@/ui";
+import { useUnsavedGuard } from "../settings/parts";
 import { Note } from "./parts";
 
 /**
@@ -64,6 +66,7 @@ export function EndpointForm({
   const [failed, setFailed] = useState(false);
   const [saved, setSaved] = useState<{ key: Credential; checks: EndpointCheck[] } | null>(null);
   const [closing, setClosing] = useState(false);
+  useUnsavedGuard(!saved && (typed.trim() !== "" || JSON.stringify(draft) !== JSON.stringify(emptyEndpointDraft())));
   const [query, setQuery] = useState("");
   const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());
   const search = (next: string) => {
@@ -90,7 +93,7 @@ export function EndpointForm({
       setDraft((d) => ({ ...withListedModels(d, r.models), baseURL: r.baseURL }));
       setListError(r.error ?? null);
     } catch (error) {
-      setListError(error instanceof Error ? error.message : String(error));
+      setListError(errorText(t, error));
     } finally {
       setListing(false);
     }
@@ -167,18 +170,14 @@ export function EndpointForm({
     <View style={styles.gap}>
       <Locked when={locked} style={styles.gap}>
         <GroupedList>
-          <GroupedField label={t("endpoint.name")}>
-            <TextInput
-              value={draft.name}
-              onChangeText={(name) => set({ name })}
-              placeholder={t("endpoint.namePlaceholder")}
-              placeholderTextColor={c.faint}
-              maxLength={80}
-              autoCorrect={false}
-              accessibilityLabel={t("endpoint.name")}
-              style={input}
-            />
-          </GroupedField>
+          <GroupedTextField
+            label={t("endpoint.name")}
+            value={draft.name}
+            onChangeText={(name) => set({ name })}
+            placeholder={t("endpoint.namePlaceholder")}
+            maxLength={80}
+            autoCorrect={false}
+          />
         </GroupedList>
         <View>
           <GroupedHeader>{t("endpoint.style")}</GroupedHeader>
@@ -190,34 +189,25 @@ export function EndpointForm({
           />
         </View>
         <GroupedList>
-          <GroupedField label={t("endpoint.address")}>
-            <TextInput
-              value={draft.baseURL}
-              onChangeText={(baseURL) => set({ baseURL })}
-              placeholder={endpointBaseExample(draft.style)}
-              placeholderTextColor={c.faint}
-              keyboardType="url"
-              autoCapitalize="none"
-              autoCorrect={false}
-              spellCheck={false}
-              accessibilityLabel={t("endpoint.address")}
-              style={input}
-            />
-          </GroupedField>
-          <GroupedField
+          <GroupedTextField
+            label={t("endpoint.address")}
+            value={draft.baseURL}
+            onChangeText={(baseURL) => set({ baseURL })}
+            placeholder={endpointBaseExample(draft.style)}
+            keyboardType="url"
+            autoCapitalize="none"
+            autoCorrect={false}
+            spellCheck={false}
+          />
+          <GroupedTextField
             label={t("endpoint.key")}
             hint={{ name: t("common.about", { label: t("endpoint.key") }), text: t("endpoint.keyHelp") }}
-          >
-            <TextInput
-              value={draft.apiKey}
-              onChangeText={(apiKey) => set({ apiKey })}
-              secureTextEntry
-              autoCapitalize="none"
-              autoCorrect={false}
-              accessibilityLabel={t("endpoint.key")}
-              style={input}
-            />
-          </GroupedField>
+            value={draft.apiKey}
+            onChangeText={(apiKey) => set({ apiKey })}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
         </GroupedList>
         <GroupedFooter>{t("endpoint.addressHelp", { example: endpointBaseExample(draft.style) })}</GroupedFooter>
       </Locked>
@@ -260,13 +250,7 @@ export function EndpointForm({
           </GroupedField>
         </GroupedList>
         {/* Under the field, on the footers' edge: what it said about what was typed. */}
-        {typedWrong ? (
-          <GroupedFooter>
-            <Text variant="footnote" tone="danger" accessibilityLiveRegion="polite">
-              {t("endpoint.modelInvalid")}
-            </Text>
-          </GroupedFooter>
-        ) : null}
+        {typedWrong ? <GroupedFooter wrong>{t("endpoint.modelInvalid")}</GroupedFooter> : null}
         {listError ? (
           <Note icon="x" inset>
             {t("endpoint.listFailed", { error: listError })}
@@ -281,11 +265,10 @@ export function EndpointForm({
                 onChangeText={search}
                 placeholder={t("endpoint.search")}
                 accessibilityLabel={t("endpoint.search")}
-                raised
               />
             ) : null}
             {shown.length === 0 ? (
-              <GroupedFooter>{t("endpoint.noMatch", { query: query.trim() })}</GroupedFooter>
+              <GroupedFooter>{t("common.noMatch", { q: query.trim() })}</GroupedFooter>
             ) : (
               <GroupedList>
                 {shown.map((m) => (
@@ -329,12 +312,19 @@ export function EndpointForm({
                           style={input}
                         />
                       </GroupedField>
+                      <GroupedRow
+                        label={t("endpoint.images")}
+                        hint={{
+                          name: t("common.about", { label: t("endpoint.images") }),
+                          text: t("endpoint.imagesHelp"),
+                        }}
+                        toggle={m.images}
+                        onPress={() => setModel(m.id, { images: !m.images })}
+                      />
                     </GroupedList>
                     {problem ? (
-                      <GroupedFooter>
-                        <Text variant="footnote" tone="danger" accessibilityLiveRegion="polite">
-                          {t(problem === "both" ? "endpoint.priceBoth" : "endpoint.priceInvalid")}
-                        </Text>
+                      <GroupedFooter wrong>
+                        {t(problem === "both" ? "endpoint.priceBoth" : "endpoint.priceInvalid")}
                       </GroupedFooter>
                     ) : null}
                   </View>

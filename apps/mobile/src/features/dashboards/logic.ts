@@ -1,39 +1,52 @@
 import {
   type AppNotification,
   type Dashboard,
-  type DashboardAudience,
-  type DashboardEditPolicy,
   type DashboardList,
   type DashboardSummary,
-  editorsInput,
-  fitEditRoles,
-  type Member,
+  dashboardGroups,
   type NotificationKind,
   type OrgRole,
-  type ShareDashboardInput,
   type Widget,
+  type WidgetDetail,
   type WidgetFormat,
   type WidgetKind,
   type WidgetSpec,
+  type WidgetUpdate,
 } from "@agenteschat/client";
-import type { AgentColorName } from "@agenteschat/ui/agent/engine";
+import type { AgentColorName, SkyPair } from "@agenteschat/ui/agent/engine";
 import { chartAreaTones, chartInk } from "@agenteschat/ui/sky/chart";
 import { bayerAt, parseColor } from "@agenteschat/ui/sky/math";
+import type { CustomAction, CustomButton, CustomWidgetSpec } from "@agenteschat/ui/widgets/custom";
 import {
+  figurePieces,
+  type GroundTones,
+  groundTones,
+  isDarkGround,
+  restTone,
+  WIDGET_GROUNDS,
+  type WidgetGround,
+  type WidgetLook,
+  type WidgetVoice,
+} from "@agenteschat/ui/widgets/look";
+import {
+  BOARD_COLUMNS,
   defaultSize,
   type ExampleWords,
   exampleWidgetSpec,
   kpiText,
   phoneSpan,
   sizeToLayout,
+  WIDGET_HEIGHTS,
   type WidgetHeight,
   type WidgetSize,
   type WidgetWidth,
 } from "@agenteschat/ui/widgets/spec";
+import type { IconName } from "@/ui/icons.data";
+import { CHROME_MAX_SCALE } from "@/ui/type-scale";
 
 /**
  * Dashboards and widgets on the phone (ADR 0135), without React: the agent's tones and the dither the widgets are
- * drawn with, the 2-column board, the thumbnails, the New widget preview, Share's draft, and the notices.
+ * drawn with, the 2-column board, the thumbnails, the New widget preview, and the notices.
  */
 
 // ── Notices ──────────────────────────────────────────────────────────────────
@@ -75,10 +88,16 @@ export function dashboardWaitingCard(
  * A widget's two tones from its agent's color, the same as the web's widgets and the chat's charts: the clean stroke
  * in the deep tone (its light one on a dark page) and the dither fill in the area's near tone.
  */
-export function widgetTones(color: string, dark: boolean): { stroke: string; fill: string } {
-  const c = color as AgentColorName;
+export function widgetTones(color: WidgetTone | string, dark: boolean): { stroke: string; fill: string } {
+  const c = color as WidgetTone;
   return { stroke: chartInk(c, dark), fill: chartAreaTones(c, dark)[0] };
 }
+
+/**
+ * A widget's tone: its agent's color, or the pair a look gives its charts, drawn as is (ADR 0324: its ground's accent
+ * once lit, the tone it keeps at rest on a board).
+ */
+export type WidgetTone = AgentColorName | SkyPair;
 
 /** Points per dither cell in a widget's fill: the 1px Bayer tile, as the web's (ADR 0135 §22). */
 export const WIDGET_CELL = 1;
@@ -186,40 +205,6 @@ export const widgetsInOrder = <T extends { layout: { position: number } }>(widge
   [...widgets].sort((a, b) => a.layout.position - b.layout.position);
 
 /**
- * A board's thumbnail: its first widgets as small tiles on a 2-column grid (`w` 4 or more takes the row), rows `rowH`
- * tall, in a `width` × `height` box with `pad` around and `gap` between. Tiles past the box are left out.
- */
-export function thumbRects<T extends { agentId: string; w: number }>(
-  thumbs: readonly T[],
-  width: number,
-  height: number,
-  { pad = 5, gap = 3, rowH = 12 }: { pad?: number; gap?: number; rowH?: number } = {},
-): { x: number; y: number; w: number; h: number; agentId: string }[] {
-  const col = (width - pad * 2 - gap) / 2;
-  const out: { x: number; y: number; w: number; h: number; agentId: string }[] = [];
-  let row = 0;
-  let at = 0;
-  for (const t of thumbs) {
-    const span = phoneSpan(t.w);
-    if (at + span > 2) {
-      row += 1;
-      at = 0;
-    }
-    const y = pad + row * (rowH + gap);
-    if (y >= height - pad) break;
-    out.push({
-      x: pad + at * (col + gap),
-      y,
-      w: span === 2 ? col * 2 + gap : col,
-      h: Math.min(rowH, height - pad - y),
-      agentId: t.agentId,
-    });
-    at += span;
-  }
-  return out;
-}
-
-/**
  * Number formatters by language and shape, made once: a chart writes a number per bar and tick, and building a
  * formatter costs far more than using one.
  */
@@ -280,32 +265,32 @@ export const goalShare = (pct: number) => Math.max(0, Math.min(1, pct / 100));
 // ── Organize ─────────────────────────────────────────────────────────────────
 
 /**
- * Organize on the phone: a widget moved one place up (`-1`) or down (`1`) among the board's widgets. A home board's
- * tiles stay where they are (the phone doesn't show them): the widget trades places with the widget next to it.
+ * Organize on the phone: the widget at one place among the board's widgets (from 0) put at another. A home board's tiles
+ * stay where they are, as the phone doesn't show them.
  */
-export function moveWidgetItem<T extends { id: string; type: "widget" | "tile" }>(
+export function moveWidgetTo<T extends { id: string; type: "widget" | "tile" }>(
   items: readonly T[],
-  id: string,
-  step: -1 | 1,
+  from: number,
+  to: number,
 ): T[] {
-  const slots = items.flatMap((item, i) => (item.type === "widget" ? [i] : []));
-  const at = slots.findIndex((i) => items[i]?.id === id);
-  const from = slots[at];
-  const to = slots[at + step];
-  if (at < 0 || from === undefined || to === undefined) return [...items];
-  const next = [...items];
-  const a = next[from];
-  const b = next[to];
-  if (!a || !b) return next;
-  next[from] = b;
-  next[to] = a;
-  return next;
+  const widgets = items.filter((item) => item.type === "widget");
+  if (from < 0 || to < 0 || from >= widgets.length || to >= widgets.length) return [...items];
+  const [moved] = widgets.splice(from, 1);
+  if (moved) widgets.splice(to, 0, moved);
+  let next = 0;
+  return items.map((item) => (item.type === "widget" ? (widgets[next++] ?? item) : item));
 }
 
-/** Where a widget stands among the board's widgets (1-based), and how many there are: "2 of 5". */
-export function widgetPlace(items: readonly { id: string; type: "widget" | "tile" }[], id: string) {
-  const widgets = items.filter((item) => item.type === "widget");
-  return { at: widgets.findIndex((item) => item.id === id) + 1, count: widgets.length };
+/** The rows of the tallest widget. */
+const TALLEST = Math.max(...WIDGET_HEIGHTS);
+
+/**
+ * A size drawn small, as the room it takes on the board (ADR 0135 §23): its share of the board's columns and of the
+ * tallest widget's rows, so the nine sizes read apart at a glance.
+ */
+export function footprint(size: WidgetSize): { wide: number; tall: number } {
+  const { w, h } = sizeToLayout(size);
+  return { wide: w / BOARD_COLUMNS, tall: h / TALLEST };
 }
 
 /** Whether Organize changed anything: the order, or a size. */
@@ -351,6 +336,9 @@ export function boardMenuKeys(
 
 // ── New widget ───────────────────────────────────────────────────────────────
 
+/** "New widget" for a board (`home` for My Home). */
+export const newWidgetHref = (dashboardId: string) => `/widget-new?dashboardId=${dashboardId}` as const;
+
 /** The example words of a preview, in the reader's language (`widgets.example.*`). */
 export function exampleWordsOf(say: (key: string) => string): ExampleWords {
   return {
@@ -375,6 +363,12 @@ export function exampleWordsOf(say: (key: string) => string): ExampleWords {
     statusSlow: say("mobile.dashboards.example.statusSlow"),
     funnel: [1, 2, 3, 4].map((i) => say(`mobile.dashboards.example.funnel${i}`)) as [string, string, string, string],
     share: [1, 2, 3, 4].map((i) => say(`mobile.dashboards.example.share${i}`)) as [string, string, string, string],
+    // The custom kind's count: its unit, its caption (`{record}` is the spec's own, filled by the card) and its button.
+    custom: [
+      say("mobile.dashboards.example.customUnit"),
+      say("mobile.dashboards.example.customCaption"),
+      say("mobile.dashboards.example.customButton"),
+    ],
   };
 }
 
@@ -422,22 +416,105 @@ export function widgetPreview(
   };
 }
 
-/** Where a new widget can go: My Home first (`home`), then the boards the person edits, in the list's order. */
-export function destinationsOf(list: DashboardList | undefined): { id: string; title: string | null; home: boolean }[] {
-  const boards = (list?.dashboards ?? []).filter((d) => d.kind === "board" && d.canEdit).sort(byOrder);
-  return [{ id: HOME, title: null, home: true }, ...boards.map((d) => ({ id: d.id, title: d.title, home: false }))];
-}
-
-/** Pinned first, then by position, then by title (the Dashboards list's order). */
-const byOrder = (a: DashboardSummary, b: DashboardSummary) =>
-  Number(b.pinned) - Number(a.pinned) || a.position - b.position || a.title.localeCompare(b.title);
-
 /** The id that stands for My Home in the phone's routes (`/board/home`) and pickers, until its board is known. */
 export const HOME = "home";
 
 /** A board id from a route or a picker: My Home's real id when `HOME` and the home board is loaded. */
 export const realBoardId = (id: string, homeId: string | null | undefined): string | null =>
   id === HOME ? (homeId ?? null) : id;
+
+// ── Which board ──────────────────────────────────────────────────────────────
+
+/** One of the boards a person may look at: `title` is null for My Home, which goes by the app's own word. */
+export interface BoardChoice {
+  id: string;
+  title: string | null;
+  /** Who sees it. */
+  seen: "home" | "workspace" | "roles" | "mine";
+}
+
+/** Who sees a board, as the mark that leads its name wherever one picks among them. */
+export const SEEN_ICON = {
+  home: "home",
+  workspace: "globe",
+  roles: "members",
+  mine: "lock",
+} as const satisfies Record<BoardChoice["seen"], IconName>;
+
+/** The boards of the page's title: My Home, the workspace's, the ones of the person's roles and theirs alone. */
+export function boardChoices(boards: readonly DashboardSummary[]): BoardChoice[] {
+  const groups = dashboardGroups(boards);
+  const of = (seen: "workspace" | "roles" | "mine") => groups[seen].map(({ id, title }) => ({ id, title, seen }));
+  return [{ id: HOME, title: null, seen: "home" }, ...of("workspace"), ...of("roles"), ...of("mine")];
+}
+
+/** Where a new widget can go: the ones among them that the person edits. */
+export const destinationsOf = (list: Pick<DashboardList, "dashboards"> | undefined): BoardChoice[] =>
+  boardChoices((list?.dashboards ?? []).filter((d) => d.canEdit));
+
+/**
+ * The board Dashboards opens on: the one last looked at in this workspace, while the person still sees it, else the one
+ * on Home. Null while the list that says so is on its way. `failed`: it can't be read, and My Home needs none.
+ */
+export function boardToOpen(
+  list: Pick<DashboardList, "dashboards" | "homeDashboardId"> | undefined,
+  last: string | null,
+  failed = false,
+): string | null {
+  if (last === HOME) return HOME;
+  if (!list) return last ?? (failed ? HOME : null);
+  if (last && list.dashboards.some((d) => d.id === last)) return last;
+  return list.homeDashboardId ?? HOME;
+}
+
+/** The board that stands in place of one deleted from its own page: the one on Home, else the workspace's. */
+export const boardAfter = (
+  list: Pick<DashboardList, "homeDashboardId" | "defaultDashboardId"> | undefined,
+  id: string,
+): string => [list?.homeDashboardId, list?.defaultDashboardId].find((other) => other && other !== id) ?? HOME;
+
+/** How much a board's name and what it is for hold (the server's own limits). */
+export const BOARD_NAME = { max: 80 };
+export const BOARD_ABOUT = { max: 280 };
+
+/** Whoever looks after every widget of a board, when that is one agent: they read where the numbers come from. */
+export function boardKeeper(widgets: readonly Pick<Widget, "agentId">[]): string | null {
+  const [first] = widgets;
+  return first && widgets.every((w) => w.agentId === first.agentId) ? first.agentId : null;
+}
+
+// ── One widget ───────────────────────────────────────────────────────────────
+
+/** A widget as its own page shows it. Its updates come with its own answer alone: null until then. */
+export type WidgetHere = Omit<WidgetDetail, "history"> & { history: readonly WidgetUpdate[] | null };
+
+/** A widget as the boards read so far hold it: the page opened from one of them stands at once. */
+export function heldWidget(boards: readonly (Dashboard | undefined)[], id: string): WidgetHere | undefined {
+  for (const board of boards) {
+    const widget = board?.widgets.find((w) => w.id === id);
+    if (!board || !widget) continue;
+    const { kind, title, canEdit } = board;
+    return { ...widget, dashboard: { id: board.id, kind, title }, canEdit, history: null };
+  }
+}
+
+/** The board of a widget in the phone's routes: `home` for My Home. */
+export const boardRoute = ({ id, kind }: Pick<WidgetDetail["dashboard"], "id" | "kind">) =>
+  kind === "home" ? HOME : id;
+
+/**
+ * Whether the page under a widget's own, by its route's name, is the board it stands on: then there is no way to it to
+ * offer. Dashboards shows the board `last` looked at here, whatever route it was opened by.
+ */
+export const overItsBoard = (under: string | undefined, board: string, last: string | null): boolean =>
+  (under === "dashboards" || under === "board/[id]") && last === board;
+
+/** The letters a row of a widget's updates shows for sure on a small phone: two lines of words, and one of notes. */
+const ROW_HOLDS = { words: 64, notes: 40 };
+
+/** Whether an update has more to say than its row shows. */
+export const updateRunsOn = (words: string, notes: string): boolean =>
+  words.length > ROW_HOLDS.words || notes.length > ROW_HOLDS.notes;
 
 // ── Test before creating ─────────────────────────────────────────────────────
 
@@ -486,91 +563,6 @@ export function confirmTitle(edited: string | null, tested: string): string | un
   return next && next !== tested.trim() ? next : undefined;
 }
 
-/** An item of a pick menu as the system's action sheet writes it (one line): "Theo · Sales analyst". */
-export const pickMenuLabel = (label: string, hint?: string | null): string => (hint ? `${label} · ${hint}` : label);
-
-// ── Who sees, who edits ──────────────────────────────────────────────────────
-
-export interface AudienceDraft {
-  audience: DashboardAudience;
-  roleIds: string[];
-  editPolicy: DashboardEditPolicy;
-  /** With `editPolicy` `roles`. */
-  editRoleIds: string[];
-}
-
-/** Share's starting point: the board as it is (a new board starts for the whole workspace, edited by who sees it). */
-export function audienceDraftOf(
-  board?: Pick<DashboardSummary, "audience" | "roleIds" | "editPolicy" | "editRoleIds"> | null,
-): AudienceDraft {
-  if (!board) return { audience: "workspace", roleIds: [], editPolicy: "viewers", editRoleIds: [] };
-  return {
-    audience: board.audience,
-    roleIds: [...board.roleIds],
-    editPolicy: board.editPolicy,
-    editRoleIds: board.editPolicy === "roles" ? [...(board.editRoleIds ?? [])] : [],
-  };
-}
-
-/** Who sees changed: edit roles whose people no longer see the board leave who edits too (`fitEditRoles`). */
-export const withAudience = (draft: AudienceDraft, audience: DashboardAudience): AudienceDraft =>
-  fitEditRoles({ ...draft, audience });
-
-/** The roles that see it, picked on their screen (one taken out also leaves who edits it). */
-export const withRoles = (draft: AudienceDraft, roleIds: readonly string[]): AudienceDraft =>
-  fitEditRoles({ ...draft, roleIds: [...roleIds] });
-
-/** The "Who edits" menu: anyone who sees it, only you and admins, and (with roles to pick) "Some roles". */
-export type EditorsChoice = "viewers" | "owner" | "roles";
-export const editorsChoices = (roleCount: number): EditorsChoice[] =>
-  roleCount > 0 ? ["viewers", "owner", "roles"] : ["viewers", "owner"];
-
-/** A role checked or unchecked on the "Some roles" screen. */
-export const toggledEditRoles = (editRoleIds: readonly string[], roleId: string): string[] =>
-  editRoleIds.includes(roleId) ? editRoleIds.filter((id) => id !== roleId) : [...editRoleIds, roleId];
-
-/** A choice of the "Who edits" menu other than "Some roles" (which opens the roles' screen). */
-export const withEditors = (draft: AudienceDraft, choice: "viewers" | "owner"): AudienceDraft => ({
-  ...draft,
-  editPolicy: choice,
-  editRoleIds: [],
-});
-
-/** Roles need at least one picked. */
-export const audienceReady = (draft: AudienceDraft) => draft.audience !== "roles" || draft.roleIds.length > 0;
-
-/** What Share sends: the roles only for a `roles` audience. */
-export const shareInputOf = (draft: AudienceDraft): ShareDashboardInput => ({
-  audience: draft.audience,
-  roleIds: draft.audience === "roles" ? draft.roleIds : [],
-  ...editorsInput(draft),
-});
-
-/** Whether the draft changes who sees or edits the board. */
-export function audienceChanged(
-  board: Pick<Dashboard, "audience" | "roleIds" | "editPolicy" | "editRoleIds">,
-  draft: AudienceDraft,
-): boolean {
-  const roles = (ids: readonly string[]) => [...ids].sort().join(",");
-  return (
-    board.audience !== draft.audience ||
-    board.editPolicy !== draft.editPolicy ||
-    (draft.audience === "roles" && roles(board.roleIds) !== roles(draft.roleIds)) ||
-    (draft.editPolicy === "roles" && roles(board.editRoleIds ?? []) !== roles(draft.editRoleIds))
-  );
-}
-
-/** A member as Share's access rule needs them: an owner, or someone with an `administrator` role, is an admin. */
-export function accessPerson(
-  member: Pick<Member, "userId" | "role" | "roleIds">,
-  roles: readonly Pick<OrgRole, "id" | "permissions">[],
-): { userId: string; roleIds: string[]; admin: boolean } {
-  const roleIds = member.roleIds ?? [];
-  const admin =
-    member.role === "owner" || roles.some((r) => roleIds.includes(r.id) && r.permissions.includes("administrator"));
-  return { userId: member.userId, roleIds, admin };
-}
-
 /** The names of a board's roles, in the workspace's order (unknown ones left out). */
 export function roleNamesOf(roleIds: readonly string[], roles: readonly Pick<OrgRole, "id" | "name">[]): string[] {
   return roles.filter((r) => roleIds.includes(r.id)).map((r) => r.name);
@@ -596,6 +588,13 @@ export const pinDraftNow = (): PinDraft | null => pinDraft;
 // ── The widget card ──────────────────────────────────────────────────────────
 
 /**
+ * How tall a card on the home's strip is, the same for every widget there: 176, growing with the person's text size as
+ * far as the words in it do (`CHROME_MAX_SCALE`). At one height, larger words pushed the chart at its foot out of it.
+ */
+export const stripCardHeight = (fontScale: number): number =>
+  Math.round(176 * Math.min(Math.max(1, fontScale), CHROME_MAX_SCALE));
+
+/**
  * A widget card's soft surface (ADR 0135): no border and no shadow, only a background a step off the board's
  * (`board`). On the light grouped gray that is the raised white; on the dark board, 78% of the raised tone over it (a
  * quieter card). Opaque `#rrggbb`, so marks drawn on the card can be ringed in it.
@@ -619,6 +618,33 @@ export function mixHex(a: string, b: string, share: number): string {
         .padStart(2, "0"),
     )
     .join("")}`;
+}
+
+/** A refresh notice takes the agent's line. A new run or failure supersedes an older missed run. */
+export function widgetHasNotice(widget: Pick<Widget, "status" | "lastRun">, waits: boolean): boolean {
+  return waits || (widget.status === "ok" && Boolean(widget.lastRun));
+}
+
+/** Keep the agent by the board title. A refresh notice still needs room below the trend for its reason. */
+export function widgetAgentLayout({
+  showAgent,
+  byTitle,
+  hasLook,
+  waiting,
+  speaking,
+}: {
+  showAgent: boolean;
+  byTitle: boolean;
+  hasLook: boolean;
+  waiting: boolean;
+  speaking: boolean;
+}) {
+  const anchored = showAgent && byTitle;
+  return {
+    anchored,
+    rests: showAgent && !speaking && (waiting || (!anchored && !hasLook)),
+    trendLast: !showAgent || speaking || (anchored && !waiting),
+  };
 }
 
 /**
@@ -708,4 +734,124 @@ export function agentsMatching<T extends { name: string; role?: string | null }>
   const q = foldWords(query);
   if (!q) return [...agents];
   return agents.filter((a) => foldWords(a.name).includes(q) || foldWords(a.role ?? "").includes(q));
+}
+
+// ── A widget's look (ADR 0324) ───────────────────────────────────────────────
+
+/**
+ * What a look gives the card now (ADR 0324 §3), as the web's card reads it: its ground's tones in the reader's theme,
+ * whether what is drawn on it draws as on a dark card, and its charts' tone, the ground's accent once lit and the tone
+ * it keeps on the standard card at rest.
+ */
+export function lookShade(
+  look: WidgetLook,
+  lit: boolean,
+  dark: boolean,
+): { tones: GroundTones; dark: boolean; chart: SkyPair } {
+  const tones = groundTones(look.ground, dark);
+  const chart = lit ? tones.accent : restTone(look.ground, dark);
+  return { tones, dark: lit ? isDarkGround(look.ground, dark) : dark, chart: [chart, chart] };
+}
+
+/**
+ * The app's colors on a lit ground (ADR 0324 §1), as the web's lit card remaps the kit's: the ground under everything,
+ * its ink and muted words, its lines, its plates, the status pair, and its main button's fill and words (`go`).
+ */
+export function lookColors<C extends object>(base: C, t: GroundTones): C {
+  return {
+    ...base,
+    bg: t.ground,
+    raised: t.ground,
+    raised2: t.ground,
+    surface: t.ground,
+    surfaceRaised: t.ground,
+    ink: t.ink,
+    ink2: t.ink,
+    muted: t.muted,
+    faint: t.muted,
+    inkMuted: t.muted,
+    label2: t.muted,
+    label3: t.muted,
+    line: t.line,
+    line2: t.line,
+    lineStrong: t.line,
+    separator: t.line,
+    outline: t.line,
+    plate: t.plate,
+    plateSoft: t.plate,
+    sunken: t.plate,
+    surfaceSunken: t.plate,
+    // Secondary actions share the speech bubble’s tint.
+    tonal: mixHex(t.ink, t.ground, 0.11),
+    chip: t.plate,
+    ok: t.good,
+    success: t.good,
+    warn: t.bad,
+    danger: t.bad,
+    action: t.go,
+    onAction: t.goInk,
+  };
+}
+
+/**
+ * A large number in the dots voice: Doto's own comma reads as a cross at its weight, so every separator is its round
+ * dot, as the web draws them (`figurePieces`); a screen reader still hears the number as written.
+ */
+export const dotsFigure = (text: string): string =>
+  figurePieces(text)
+    .map((piece) => (piece.sep ? "." : piece.text))
+    .join("");
+
+/** A look as the picker offers it: Standard (no look of its own) or a ground. */
+export type LookChoice = WidgetGround | "standard";
+
+/**
+ * The look picker's choices in rows of `columns` (ADR 0324 §1): Standard first, then the grounds, the last row filled
+ * with empty places so its swatches keep the others' width.
+ */
+export function lookChoices(columns: number): (LookChoice | null)[][] {
+  const all: LookChoice[] = ["standard", ...WIDGET_GROUNDS];
+  const rows: (LookChoice | null)[][] = [];
+  for (let i = 0; i < all.length; i += columns) {
+    const row: (LookChoice | null)[] = all.slice(i, i + columns);
+    while (row.length < columns) row.push(null);
+    rows.push(row);
+  }
+  return rows;
+}
+
+/**
+ * The picker's names of the types not taken step back to a quieter ink, but Doto's dots are sparse at a label's size:
+ * the dots name not taken stays in full ink, so its dots weigh what the other names' solid strokes do. The chosen one
+ * and a turned-off row keep the row's own colours.
+ */
+export const voiceNameInFullInk = (voice: WidgetVoice, chosen: WidgetVoice, disabled: boolean): boolean =>
+  voice === "dots" && voice !== chosen && !disabled;
+
+/** Whether a custom widget draws its warning tape along its card's foot (ADR 0324 §4). */
+export const hasTape = (spec: WidgetSpec | null | undefined): boolean =>
+  spec?.kind === "custom" && spec.parts.some((part) => part.type === "tape");
+
+/**
+ * A custom widget's buttons this person can carry out here, each with its place in the widget's own list (what a press
+ * names): one they can't (`can` says no) isn't drawn (ADR 0324 §5).
+ */
+export function shownButtons(
+  spec: CustomWidgetSpec,
+  can?: (action: CustomAction) => boolean,
+): { button: CustomButton; index: number }[] {
+  return (spec.buttons ?? [])
+    .map((button, index) => ({ button, index }))
+    .filter(({ button }) => can?.(button.action) !== false);
+}
+
+/** A tape's stripes, 7 wide every 14 and slanting as the web's, as SVG path data over a `width` × `height` band. */
+export function tapeStripes(width: number, height: number): string {
+  if (width <= 0 || height <= 0) return "";
+  const ink = 7 * Math.SQRT2;
+  const period = 14 * Math.SQRT2;
+  const d: string[] = [];
+  for (let x = -height; x < width; x += period)
+    d.push(`M${n2(x)} ${height}L${n2(x + ink)} ${height}L${n2(x + ink + height)} 0L${n2(x + height)} 0Z`);
+  return d.join("");
 }

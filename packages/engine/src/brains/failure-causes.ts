@@ -36,6 +36,18 @@ const unsaid = (cause: string | undefined) => cause === undefined || cause === "
 export const modelUnavailable = (error: { message: string; cause?: string }) =>
   error.cause === "model_unavailable" || (unsaid(error.cause) && MODEL_UNAVAILABLE.test(error.message));
 
+/**
+ * The turn's session can't hold its work: the CLI compacted it and a file or a result filled it again (Claude Code's
+ * "Autocompact is thrashing: …"), or its prompt is over the model's window. Every later turn there ends the same way.
+ */
+export const contextFull = (message: string) => /\b(?:autocompact is thrashing|prompt is too long)\b/i.test(message);
+
+/**
+ * The model's own safeguards stopped the turn, in Claude Code's words ("Sonnet 5.5's safeguards flagged this message").
+ * Its answer to the request, not a failure: the same sent again gets the same.
+ */
+export const modelStopped = (message: string) => /'s safeguards flagged this message\b/.test(message);
+
 /** The CLI ended its turn without an answer and said nothing more. */
 export const emptyAnswer = (error: { message: string; cause?: string }) =>
   error.cause === "empty_answer" || (unsaid(error.cause) && EMPTY_END.test(error.message.trim()));

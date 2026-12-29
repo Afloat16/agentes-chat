@@ -1,11 +1,25 @@
-import { and, count, type Database, type Executor, eq, gt, gte, isNotNull, isNull, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  count,
+  type Database,
+  type Executor,
+  eq,
+  gt,
+  gte,
+  isNotNull,
+  isNull,
+  ne,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { enqueueMemberContacts } from "./account-contacts";
 import { caches } from "./cache";
 import { ConflictError } from "./errors";
 import { formatBytes } from "./format";
-import type { Judge } from "./judge";
+import { type Judge, judgeCallOf } from "./judge";
 import { recordOperatorEvent } from "./operator-events";
 import { can, lockOrgMembers, requirePermission } from "./organizations";
+import { PLATFORM_CAP, PlatformCapRefusedError } from "./platform-cap";
 import { RouterSkip, type RouterStrategy } from "./router";
 import { storedBytes, usesOwnBucket } from "./storage";
 import { monthStartUtc } from "./usage";
@@ -28,6 +42,8 @@ import { monthStartUtc } from "./usage";
  *   null: none to offer.
  * - `biggerDisk`: not a limit either, the disk another plan gives, offered once the computer's disk is almost full;
  *   null: none to offer.
+ * - `mcpCallsPer10Min`: calls one connection of an AI app may make to `/mcp` in 10 minutes; null: the server's
+ *   `APPS_MCP_CALLS_PER_10_MIN`.
  */
 export interface OrgLimits {
   members: number | null;
@@ -39,6 +55,7 @@ export interface OrgLimits {
   connectorUsdPerMonth: number | null;
   biggerComputer: BiggerComputer | null;
   biggerDisk: { gb: number } | null;
+  mcpCallsPer10Min: number | null;
 }
 
 export interface BiggerComputer {
@@ -50,6 +67,7 @@ const {
   organizations,
   organizationMembers,
   artifactVersions,
+  fileUploads,
   skillFiles,
   usageRecords,
   liveAssets,
@@ -69,6 +87,7 @@ const LIMIT_COLUMNS = {
   connectorNanoUsd: organizations.limitConnectorNanoUsd,
   biggerComputer: organizations.limitBiggerComputer,
   biggerDisk: organizations.limitBiggerDisk,
+  mcpCallsPer10Min: organizations.limitMcpCallsPer10Min,
   updatedAt: organizations.limitsUpdatedAt,
 };
 
@@ -82,6 +101,7 @@ const limitsOf = (row: {
   connectorNanoUsd: number | null;
   biggerComputer: BiggerComputer | null;
   biggerDisk: { gb: number } | null;
+  mcpCallsPer10Min: number | null;
   updatedAt: Date | null;
 }) => ({
   members: row.members,
@@ -93,6 +113,7 @@ const limitsOf = (row: {
   connectorUsdPerMonth: row.connectorNanoUsd === null ? null : row.connectorNanoUsd / NANO_PER_USD,
   biggerComputer: row.biggerComputer,
   biggerDisk: row.biggerDisk,
+  mcpCallsPer10Min: row.mcpCallsPer10Min,
   updatedAt: row.updatedAt,
 });
 
@@ -111,6 +132,7 @@ export async function getOrgLimits(db: Executor, orgId: string): Promise<OrgLimi
         connectorUsdPerMonth: null,
         biggerComputer: null,
         biggerDisk: null,
+        mcpCallsPer10Min: null,
         updatedAt: null,
       };
 }
@@ -123,10 +145,11 @@ export async function getOrgLimits(db: Executor, orgId: string): Promise<OrgLimi
 export async function setOrgLimits(
   db: Database,
   orgId: string,
-  limits: Omit<OrgLimits, "connectorUsdPerMonth" | "biggerComputer" | "biggerDisk"> & {
+  limits: Omit<OrgLimits, "connectorUsdPerMonth" | "biggerComputer" | "biggerDisk" | "mcpCallsPer10Min"> & {
     connectorUsdPerMonth?: number | null;
     biggerComputer?: BiggerComputer | null;
     biggerDisk?: { gb: number } | null;
+    mcpCallsPer10Min?: number | null;
   },
 ): Promise<(OrgLimits & { updatedAt: Date | null }) | null> {
   const nanoOf = (usd: number | null | undefined) => (usd == null ? null : Math.round(usd * NANO_PER_USD));
@@ -134,6 +157,7 @@ export async function setOrgLimits(
   const connectorNano = nanoOf(limits.connectorUsdPerMonth);
   const bigger = limits.biggerComputer ?? null;
   const biggerDisk = limits.biggerDisk ?? null;
+  const mcpCalls = limits.mcpCallsPer10Min ?? null;
   const row = await db.transaction(async (tx) => {
     // The lock a join takes: a member joining meanwhile is either among those synced here or reads the new payer.
     await lockOrgMembers(tx, orgId);
@@ -154,15 +178,16 @@ export async function setOrgLimits(
         limitConnectorNanoUsd: connectorNano,
         limitBiggerComputer: bigger,
         limitBiggerDisk: biggerDisk,
+        limitMcpCallsPer10Min: mcpCalls,
         // The right side of SET reads the row as it was.
         limitsUpdatedAt: sql`case when (${organizations.limitMembers}, ${organizations.limitMembersMax},
         ${organizations.payerUserId}, ${organizations.limitStorageBytes}, ${organizations.limitUploadBytesPerDay},
         ${organizations.limitPlatformNanoUsd}, ${organizations.limitConnectorNanoUsd},
-        ${organizations.limitBiggerComputer}, ${organizations.limitBiggerDisk})
+        ${organizations.limitBiggerComputer}, ${organizations.limitBiggerDisk}, ${organizations.limitMcpCallsPer10Min})
         is not distinct from (${limits.members}::integer, ${limits.membersMax}::integer, ${limits.payerUserId}::text,
         ${limits.storageBytes}::bigint, ${limits.uploadBytesPerDay}::bigint, ${nanoUsd}::bigint,
         ${connectorNano}::bigint, ${bigger === null ? null : JSON.stringify(bigger)}::jsonb,
-        ${biggerDisk === null ? null : JSON.stringify(biggerDisk)}::jsonb)
+        ${biggerDisk === null ? null : JSON.stringify(biggerDisk)}::jsonb, ${mcpCalls}::integer)
         then ${organizations.limitsUpdatedAt} else now() end`,
       })
       .where(eq(organizations.id, orgId))
@@ -245,19 +270,30 @@ export async function storageUsage(
   return { usedBytes: stored.platformBytes, uploadBytes24h: day };
 }
 
+/** What files on their way in parts will take of this server's storage (ADR 0328): their room is theirs already. */
+async function uploadsUnderWay(db: Executor, orgId: string) {
+  const [row] = await db
+    .select({ bytes: sql<string>`coalesce(sum(${fileUploads.size}), 0)` })
+    .from(fileUploads)
+    .where(and(eq(fileUploads.orgId, orgId), ne(fileUploads.status, "done"), isNull(fileUploads.storageConfigId)));
+  return Number(row?.bytes ?? 0);
+}
+
 /**
  * Refuses writing `incoming` more bytes to this server's storage past the workspace's limits, before anything is
  * written: `storage.full` or `storage.daily_full` (409), in words an agent can pass on. Its callers skip it for a
  * workspace's own bucket. `daily: false` for files that come back rather than arrive (out of the trash, or copied
  * back from the workspace's own bucket): they keep the day they were first written, so the day never counts them.
  * ponytail: the sums are read without a lock, so uploads at the same moment can pass the line together by at most
- * their own sizes (each at most 256 MB); a lock would serialize every upload of a workspace.
+ * their own sizes (each at most 256 MB). An upload in parts, which may be far bigger, takes one (`startFileUpload`).
  */
 export async function assertStorageRoom(db: Executor, orgId: string, incoming: number, { daily = true } = {}) {
   const { storageBytes, uploadBytesPerDay } = await getOrgLimits(db, orgId);
   const perDay = daily ? uploadBytesPerDay : null;
   if (storageBytes === null && perDay === null) return;
-  const { usedBytes, uploadBytes24h } = await storageUsage(db, orgId);
+  const [usage, coming] = await Promise.all([storageUsage(db, orgId), uploadsUnderWay(db, orgId)]);
+  const usedBytes = usage.usedBytes + coming;
+  const uploadBytes24h = usage.uploadBytes24h + coming;
   if (storageBytes !== null && usedBytes + incoming > storageBytes) {
     throw new ConflictError(
       `The workspace's file storage is full (${formatBytes(usedBytes)} of ${formatBytes(storageBytes)}): nothing was saved. Tell the person who asked: an admin can free space or raise the limit.`,
@@ -274,18 +310,18 @@ export async function assertStorageRoom(db: Executor, orgId: string, incoming: n
   }
 }
 
+/**
+ * Usage billed to the platform, the value written into the query: Postgres reads `usage_records_platform_month_idx`,
+ * partial on it, only when it sees the value, and a prepared statement's reused plan never sees a parameter's.
+ */
+export const billedToPlatform = sql`${usageRecords.billedTo} = 'platform'`;
+
 /** What the platform's own AI (usage billed to the platform) cost for the workspace this UTC month, in nano-US$. */
 async function platformSpendNano(db: Executor, orgId: string, now: Date) {
   const [row] = await db
     .select({ total: sql<string>`coalesce(sum(${usageRecords.costNanoUsd}), 0)` })
     .from(usageRecords)
-    .where(
-      and(
-        eq(usageRecords.orgId, orgId),
-        eq(usageRecords.billedTo, "platform"),
-        gte(usageRecords.createdAt, monthStartUtc(now)),
-      ),
-    );
+    .where(and(eq(usageRecords.orgId, orgId), billedToPlatform, gte(usageRecords.createdAt, monthStartUtc(now))));
   return Number(row?.total ?? 0);
 }
 
@@ -295,8 +331,7 @@ export const platformSpendThisMonth = async (db: Executor, orgId: string, now = 
 
 const cents = (nanoUsd: number) => Math.round(nanoUsd / 1e7) / 100;
 
-/** A routing decision's error past the workspace's platform AI for the month: only @mentions start agents there. */
-export const PLATFORM_CAP = "platform_cap" as const;
+export { isPlatformCapError, PLATFORM_CAP, PlatformCapRefusedError, platformCapWords } from "./platform-cap";
 
 /**
  * Whether the workspace used up its platform AI for this UTC month (`platformUsdPerMonth`), cached a minute per
@@ -351,6 +386,72 @@ export function platformCapJudge(db: Database, jev: Judge): Judge {
     async ask(request) {
       if (await platformCapReached(db, request.orgId)) throw new Error(PLATFORM_CAP);
       return jev.ask(request);
+    },
+  };
+}
+
+/** What the provider said, short enough for one line. */
+const providerReason = (error: unknown) => {
+  const e = error as { said?: unknown; message?: unknown } | null;
+  const said = typeof e?.said === "string" && e.said.trim() ? e.said : typeof e?.message === "string" ? e.message : "";
+  return said.replace(/\s+/g, " ").trim().slice(0, 300) || "no reason given";
+};
+
+/**
+ * A refusal by the workspace's own key, not a slip: the provider answered with an error it won't take back on a retry
+ * (a 4xx: a model blocked by a guardrail, not found, no access). A timeout, overload or rate limit stays the failure
+ * it was, and so does a refusal on the server's own key (`platformKey`: the small model on the platform's key, when
+ * the workspace has none that serves): that one is ours to fix, and nobody in the workspace can.
+ */
+const refusedByOwnKey = (error: unknown) => {
+  const e = error as { retryable?: unknown; status?: unknown; platformKey?: unknown } | null;
+  return (
+    e?.retryable === false &&
+    e.platformKey === false &&
+    typeof e.status === "number" &&
+    e.status >= 400 &&
+    e.status < 500
+  );
+};
+
+/** Each workspace's last refusal of its small model past the cap, in this process: its month, model and reason. */
+const lastRefusal = new Map<string, { month: string; model: string; reason: string }>();
+
+/**
+ * `judge` (Jev with the workspace's small model as its fallback, `withJudgeFallback`) for a workspace past its platform
+ * AI for the month: when the small model's call is refused by the workspace's own key, the error is the cap
+ * (`PlatformCapRefusedError`), so a turn end takes the cap's path once per run and a screen check says why, and
+ * `refused` is told (the admins' notice, once a month). Refused on the server's own key, nothing changes and nobody
+ * in the workspace is told (`refusedByOwnKey`).
+ */
+export function platformCapFallback(
+  db: Database,
+  judge: Judge,
+  refused?: (orgId: string, model: string, reason: string) => Promise<void>,
+): Judge {
+  return {
+    get name() {
+      return judge.name;
+    },
+    async ask(request) {
+      try {
+        return await judge.ask(request);
+      } catch (error) {
+        const month = monthStartUtc(new Date()).toISOString().slice(0, 7);
+        // Jev refused and the small model wasn't asked (a calibrated request, an image): the key's refusal this
+        // month, when there was one, is why nothing else answered.
+        if (error instanceof Error && error.message === PLATFORM_CAP) {
+          const last = lastRefusal.get(request.orgId);
+          throw last?.month === month ? new PlatformCapRefusedError(last.model, last.reason) : error;
+        }
+        const model = judgeCallOf(error).judge_model;
+        if (!model || !refusedByOwnKey(error) || !(await platformCapReached(db, request.orgId).catch(() => false)))
+          throw error;
+        const reason = providerReason(error);
+        lastRefusal.set(request.orgId, { month, model, reason });
+        await refused?.(request.orgId, model, reason).catch(() => {});
+        throw new PlatformCapRefusedError(model, reason);
+      }
     },
   };
 }

@@ -136,6 +136,26 @@ describe("a message link in a message is a pill", () => {
     expect(screen().queryByRole("link", { name: /Mensagem sem acesso/ })).toBeNull();
   });
 
+  test("a file's conversation: the file's title, opening its thread", async () => {
+    const link = at(messagePath(ORG_ID, { id: REPLY, channelId: ENG_ID, threadId: TARGET }));
+    const api = createFakeApi(withLinks(`aprova aqui ${link}`));
+    // As the server names a message in a file's conversation for someone who reads the file.
+    api.chat.messageCard = async () => ({
+      id: REPLY,
+      channelId: ENG_ID,
+      threadId: TARGET,
+      kind: "file",
+      name: "Planilha de metas",
+      author: "Ada",
+    });
+    await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api });
+    await settle(6);
+    const pill = screen().getByRole("link", { name: "Mensagem de Ada na conversa de Planilha de metas" });
+    expect(pill.textContent).toBe("Planilha de metas");
+    expect(pill.getAttribute("href")).toBe(`/org/${ORG_ID}/threads/${TARGET}?m=${REPLY}`);
+    (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
+  });
+
   test("another server's link stays a link out: its site's pill, never a message's", async () => {
     const link = `https://elsewhere.example${messagePath(ORG_ID, { id: TARGET, channelId: ENG_ID })}`;
     await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: createFakeApi(withLinks(link)) });
@@ -460,6 +480,77 @@ describe("an agent's DM opened at a message", () => {
     );
     expect(centered).toContain(IN_DM);
     await draw();
+  });
+});
+
+describe("a DM opened with an unread reply under a root it never draws", () => {
+  const ROOT = "00000000-0000-4000-8000-0000000000f1";
+  const ANSWER = "00000000-0000-4000-8000-0000000000f2";
+  const missing = "Essa mensagem não está disponível. Ela pode ter sido apagada ou não estar visível para você.";
+
+  // An agent's check-in (a notice only it reads) roots the thread its answer goes to: the landing on that root finds
+  // nothing to show, and the person, who pressed nothing, hears nothing of it.
+  test("no toast says a message is gone", async () => {
+    const state = withLinks("");
+    const dm = state.dms.find((d) => d.channelId === DM_ID);
+    const read = Date.now() - 30_000;
+    if (dm) Object.assign(dm, { unread: 1, lastReadAt: new Date(read).toISOString() });
+    const agent = { type: "agent" as const, id: ADA_ID };
+    state.messages.push(
+      {
+        id: ROOT,
+        channelId: DM_ID,
+        threadId: null,
+        author: agent,
+        body: "check-in da tarefa",
+        mentionedAgentIds: [],
+        agentRunId: null,
+        meta: { notice: { kind: "work_check_in", text: "check-in da tarefa" } },
+        createdAt: new Date(read - 10_000).toISOString(),
+      },
+      {
+        id: ANSWER,
+        channelId: DM_ID,
+        threadId: ROOT,
+        author: agent,
+        body: "segue o andamento",
+        mentionedAgentIds: [],
+        agentRunId: null,
+        createdAt: new Date(read + 10_000).toISOString(),
+      },
+    );
+    // Read rows after the root, more than the page read around it and the latest page together: a gap between them.
+    const after = Array.from({ length: 300 }, (_, i) => ({
+      id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+      channelId: DM_ID,
+      threadId: null,
+      author: agent,
+      body: `andamento ${i}`,
+      mentionedAgentIds: [],
+      agentRunId: null,
+      createdAt: new Date(read - 5_000 + i).toISOString(),
+    }));
+    state.messages.push(...after);
+    const api = createFakeApi(state);
+    let asked = false;
+    api.threads.inChannel = async (orgId, channelId) => {
+      if (channelId !== DM_ID) return { threads: [], nextCursor: null };
+      asked = true;
+      return { threads: [await api.threads.get(orgId, ROOT)], nextCursor: null };
+    };
+    let around = false;
+    const messages = api.chat.messages;
+    api.chat.messages = async (orgId, channelId, options = {}) => {
+      if (options.around === ROOT) around = true;
+      return messages(orgId, channelId, options);
+    };
+    await renderApp(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, { api });
+    await waitFor(() => expect(asked).toBe(true), { timeout: 4000 });
+    await settle(10);
+    // The root is older than the latest page: no page is read around it, and the conversation stays at its end.
+    expect(around).toBe(false);
+    expect(document.querySelector(`[data-message-id="${after.at(-1)?.id}"]`)).not.toBeNull();
+    expect(document.body.textContent).not.toContain(missing);
   });
 });
 
