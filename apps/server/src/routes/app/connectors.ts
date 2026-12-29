@@ -5,6 +5,7 @@ import {
   appOAuthRedirect,
   BUILTIN_SCOPES,
   type ConnectorDeps,
+  catalogFor,
   completeOAuth,
   composioConnectorsOf,
   composioUsageOf,
@@ -233,6 +234,7 @@ export function connectorRoutes(deps: AppDeps) {
   const connectorDeps: ConnectorDeps = {
     db,
     inReview,
+    reviewers: config.CONNECTOR_REVIEW_USER_IDS,
     keyWrappers: [adapters.keyWrapper],
     oauthApps,
     publicUrl: config.PUBLIC_URL,
@@ -263,13 +265,19 @@ export function connectorRoutes(deps: AppDeps) {
     (c) =>
       c.json(
         {
-          connectors: connectorListing({
-            oauthApps,
-            mail: adapters.mail,
-            composio,
-            cloud: isAgentesCloud(config.PUBLIC_URL),
-            inReview,
-          }),
+          connectors: connectorListing(
+            catalogFor(
+              {
+                oauthApps,
+                mail: adapters.mail,
+                composio,
+                cloud: isAgentesCloud(config.PUBLIC_URL),
+                inReview,
+                reviewers: config.CONNECTOR_REVIEW_USER_IDS,
+              },
+              c.get("user").id,
+            ),
+          ),
           builtinScopes: Object.entries(BUILTIN_SCOPES).map(([id, s]) => ({
             id,
             label: s.label,

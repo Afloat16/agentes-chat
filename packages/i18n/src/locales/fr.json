@@ -10009,6 +10009,10 @@
       "label": "Lire les publicités",
       "description": "Lister les comptes publicitaires, campagnes, ensembles de publicités et publicités, et lire leurs résultats."
     },
+    "meta_ads_pages_read": {
+      "label": "Lire les Pages",
+      "description": "Lister les Pages Facebook partagées lors de la connexion et lire ce qu'elles ont publié."
+    },
     "meta_ads_ads_write": {
       "label": "Gérer les publicités",
       "description": "Créer des campagnes, ensembles de publicités et publicités (toujours en pause), les modifier et les mettre en pause. Activer, changer un budget, archiver et supprimer demandent une approbation, sauf si l'agent ne demande jamais."
@@ -16802,7 +16806,7 @@
         "2": "Repérer les clics de rage, les clics morts et les erreurs"
       },
       "meta_ads": {
-        "1": "Voir les campagnes et les résultats",
+        "1": "Voir les campagnes, les résultats et vos Pages",
         "2": "Créer et ajuster des campagnes",
         "ask": "Activer des publicités et changer des budgets demande toujours votre approbation"
       },
@@ -18161,6 +18165,8 @@
       "list_campaigns": "Lister les campagnes",
       "list_ad_sets": "Lister les ensembles de publicités",
       "list_ads": "Lister les publicités",
+      "list_pages": "Lister les Pages",
+      "list_page_posts": "Voir les publications d'une Page",
       "create_campaign": "Créer une campagne",
       "create_ad_set": "Créer un ensemble de publicités",
       "create_ad": "Créer une publicité",

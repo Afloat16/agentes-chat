@@ -401,10 +401,15 @@ test("Meta Ads on the Cloud while its own Meta app waits for Meta's review: thro
     expect((await owner("/api/auth/sign-up/email", { json, ...cloud })).status).toBe(200);
     const made = await owner("/api/app/organizations", { json: { name: "Acme" }, ...cloud });
     const { organization } = (await made.json()) as { organization: { id: string } };
-    const { connectors } = (await (await owner("/api/app/connectors/catalog")).json()) as { connectors: Listed[] };
+    const listed = async () => {
+      const { connectors } = (await (await owner("/api/app/connectors/catalog")).json()) as { connectors: Listed[] };
+      return connectors.filter((c) => c.id === "meta-ads");
+    };
+    const { user } = (await (await owner("/api/auth/get-session")).json()) as { user: { id: string } };
     const org = `/api/app/organizations/${organization.id}/connectors`;
     return {
-      listed: connectors.filter((c) => c.id === "meta-ads"),
+      userId: user.id,
+      listed,
       preset: () => owner(`${org}/presets/meta-ads/connect`, { json: {}, ...cloud }),
       atMeta: () => owner(`${org}/meta-ads/oauth/start`, { json: {}, ...cloud }),
     };
@@ -412,7 +417,7 @@ test("Meta Ads on the Cloud while its own Meta app waits for Meta's review: thro
 
   t = await createTestServer({ env });
   const without = await signedIn();
-  expect(without.listed).toMatchObject([{ available: false, soon: true }]);
+  expect(await without.listed()).toMatchObject([{ available: false, soon: true }]);
   expect((await without.preset()).status).toBe(400);
   expect((await without.atMeta()).status).toBe(400);
   await t.close();
@@ -423,11 +428,17 @@ test("Meta Ads on the Cloud while its own Meta app waits for Meta's review: thro
     mail: { composio: { client: composio.client, connector: createFakeMailConnector().connector }, imap: null },
   });
   const through = await signedIn();
-  expect(through.listed).toMatchObject([{ kind: "remote_mcp", via: "composio", available: true, soon: false }]);
+  expect(await through.listed()).toMatchObject([{ kind: "remote_mcp", via: "composio", available: true, soon: false }]);
   const started = (await (await through.preset()).json()) as { status: string; authorizeUrl: string };
   expect(started.status).toBe("oauth");
   expect(started.authorizeUrl.startsWith("https://composio.example/connect/")).toBe(true);
   expect((await through.atMeta()).status).toBe(400);
+
+  // Named in the setting, a person's store and sign-in are this server's own app, the review still open.
+  t.config.CONNECTOR_REVIEW_USER_IDS.push(through.userId);
+  expect(await through.listed()).toMatchObject([{ kind: "catalog", available: true, soon: false }]);
+  const own = (await (await through.atMeta()).json()) as { authorizeUrl: string };
+  expect(new URL(own.authorizeUrl).searchParams.get("client_id")).toBe("fake-app");
 });
 
 test("one-click servers that haven't approved agentes.chat: `soon`, refused by id; by address, they say why", async () => {

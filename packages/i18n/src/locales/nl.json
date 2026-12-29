@@ -9710,6 +9710,10 @@
       "label": "Advertenties lezen",
       "description": "Advertentieaccounts, campagnes, advertentiesets en advertenties tonen en hun resultaten lezen."
     },
+    "meta_ads_pages_read": {
+      "label": "Pagina's lezen",
+      "description": "De Facebook-pagina's tonen die bij het inloggen zijn gedeeld, en lezen wat ze hebben gepubliceerd."
+    },
     "meta_ads_ads_write": {
       "label": "Advertenties beheren",
       "description": "Campagnes, advertentiesets en advertenties maken (altijd gepauzeerd), bewerken en pauzeren. Aanzetten, een budget wijzigen, archiveren en verwijderen vragen om goedkeuring, tenzij de agent nooit vraagt."
@@ -16273,7 +16277,7 @@
         "2": "Woedeklikken, dode klikken en fouten vinden"
       },
       "meta_ads": {
-        "1": "Campagnes en resultaten bekijken",
+        "1": "Campagnes, resultaten en je Pagina's bekijken",
         "2": "Campagnes maken en bijsturen",
         "ask": "Advertenties aanzetten en budgetten wijzigen vraagt altijd om je goedkeuring"
       },
@@ -17628,6 +17632,8 @@
       "list_campaigns": "Campagnes tonen",
       "list_ad_sets": "Advertentiesets tonen",
       "list_ads": "Advertenties tonen",
+      "list_pages": "Pagina's tonen",
+      "list_page_posts": "Berichten van een pagina bekijken",
       "create_campaign": "Campagne maken",
       "create_ad_set": "Advertentieset maken",
       "create_ad": "Advertentie maken",

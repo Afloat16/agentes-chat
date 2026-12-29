@@ -9335,6 +9335,10 @@
       "label": "Baca iklan",
       "description": "Daftar akun iklan, kampanye, set iklan, dan iklan, serta baca hasilnya."
     },
+    "meta_ads_pages_read": {
+      "label": "Baca Halaman",
+      "description": "Menampilkan daftar Halaman Facebook yang dibagikan saat masuk dan membaca apa yang diterbitkannya."
+    },
     "meta_ads_ads_write": {
       "label": "Kelola iklan",
       "description": "Buat kampanye, set iklan, dan iklan (selalu dijeda), ubah dan jeda. Mengaktifkan, mengubah anggaran, mengarsipkan, dan menghapus meminta persetujuan, kecuali agen tidak pernah bertanya."
@@ -15613,7 +15617,7 @@
         "2": "Temukan klik marah, klik mati, dan error"
       },
       "meta_ads": {
-        "1": "Melihat kampanye dan hasilnya",
+        "1": "Melihat kampanye, hasil, dan Halaman kamu",
         "2": "Membuat dan menyesuaikan kampanye",
         "ask": "Mengaktifkan iklan dan mengubah anggaran selalu meminta persetujuan Anda"
       },
@@ -16964,6 +16968,8 @@
       "list_campaigns": "Daftar kampanye",
       "list_ad_sets": "Daftar set iklan",
       "list_ads": "Daftar iklan",
+      "list_pages": "Daftar Halaman",
+      "list_page_posts": "Lihat postingan Halaman",
       "create_campaign": "Buat kampanye",
       "create_ad_set": "Buat set iklan",
       "create_ad": "Buat iklan",

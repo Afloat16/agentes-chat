@@ -10929,6 +10929,10 @@ export const en = {
       label: "Read ads",
       description: "List ad accounts, campaigns, ad sets and ads, and read their results.",
     },
+    meta_ads_pages_read: {
+      label: "Read Pages",
+      description: "List the Facebook Pages shared in the sign-in, and read what they published.",
+    },
     meta_ads_ads_write: {
       label: "Manage ads",
       description:
@@ -17683,7 +17687,7 @@ export const en = {
         "2": "Spot rage clicks, dead clicks and errors",
       },
       meta_ads: {
-        "1": "See campaigns and results",
+        "1": "See campaigns, results and your Pages",
         "2": "Create and adjust campaigns",
         ask: "Turning ads on and changing budgets always ask for your approval",
       },
@@ -18947,6 +18951,8 @@ export const en = {
       list_campaigns: "List campaigns",
       list_ad_sets: "List ad sets",
       list_ads: "List ads",
+      list_pages: "List Pages",
+      list_page_posts: "See a Page's posts",
       create_campaign: "Create campaign",
       create_ad_set: "Create ad set",
       create_ad: "Create ad",

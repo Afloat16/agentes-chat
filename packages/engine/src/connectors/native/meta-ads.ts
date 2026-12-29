@@ -1,22 +1,51 @@
+import type { ToolOutput } from "../../tools/types";
 import type { ConnectionSecret } from "../connections";
 import { graphAnswer, graphFetch } from "./meta";
-import { json, type NativeCall, NativeError, type NativeService, type NativeTool, pageSize, str } from "./types";
+import {
+  json,
+  type NativeCall,
+  NativeError,
+  type NativeService,
+  type NativeTool,
+  PAGE_MAX,
+  pageSize,
+  str,
+} from "./types";
 
 /**
  * Meta Ads (ADR 0170): the ad accounts a business shares with this server's Meta app through Facebook Login for
  * Business (a configuration, `CONNECTOR_META_ADS_CONFIG_ID`), whose system-user token doesn't expire. Nothing spends
  * without a person: campaigns, ad sets and ads are always created paused, `update` never touches status or budget,
- * and `activate` and `set_budget` ask every time.
+ * and `activate` and `set_budget` ask every time. Of the Pages shared there it only reads: their names, and what they
+ * published themselves (never comments or visitors' posts, which need a permission the sign-in doesn't ask for).
  */
 
 export const MARKETING_API_VERSION = "v27.0";
 const API = `https://graph.facebook.com/${MARKETING_API_VERSION}`;
 /** Meta asks apps to say who calls; ours is the product, not a person. */
 const USER_AGENT = "agentes.chat-agent";
-const CAMPAIGN_FIELDS = "id,name,objective,status,effective_status,daily_budget,lifetime_budget,created_time";
+const CAMPAIGN_FIELDS = "id,name,objective,status,effective_status,daily_budget,lifetime_budget";
 const AD_SET_FIELDS =
   "id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget,optimization_goal,billing_event";
 const AD_FIELDS = "id,name,adset_id,campaign_id,status,effective_status,creative{id,name}";
+/**
+ * The action types that are conversions. Meta counts one purchase or lead under several (by source, and all together):
+ * these are the "all together" ones, so none comes twice. An advertiser's own custom conversions come beside them.
+ */
+const CONVERSIONS = new Set([
+  "omni_purchase",
+  "lead",
+  "omni_complete_registration",
+  "omni_app_install",
+  "onsite_conversion.messaging_conversation_started_7d",
+  "contact_total",
+  "schedule_total",
+  "start_trial_total",
+  "submit_application_total",
+  "subscribe_total",
+  "donate_total",
+]);
+const isConversion = (type: string) => CONVERSIONS.has(type) || type.startsWith("offsite_conversion.custom.");
 /** What `update` may change: never status or money. */
 const UPDATABLE = new Set([
   "name",
@@ -96,13 +125,63 @@ const list = (path: string, fields: string) => async (input: Record<string, unkn
   return json(page.data ?? []);
 };
 
-const created = (what: string, answer: { id?: string }) => ({
-  content: `Created the ${what} ${answer.id ?? ""}, paused: nothing spends until a person approves activate.`.replace(
-    "  ",
-    " ",
-  ),
-  data: { id: answer.id ?? null },
-});
+/** The ad account as Meta names it, so an answer never rests on what the agent was told. */
+async function adAccount(call: NativeCall, id: unknown) {
+  const a = await adsCall<{ id?: string; name?: string }>(call, "GET", `/${account(id)}`, { fields: "id,name" });
+  return { id: a.id, name: a.name };
+}
+
+/** The ad account a campaign, an ad set or an ad is in. */
+const accountOf = async (call: NativeCall, id: string) =>
+  account((await adsCall<{ account_id?: string }>(call, "GET", `/${id}`, { fields: "account_id" })).account_id);
+
+/**
+ * An ad account's (or a parent's) campaigns, ad sets or ads, newest first, under the account they are in.
+ * ponytail: Meta documents no order, so these are the newest of the first PAGE_MAX it gives; follow its pages when
+ * accounts hold more.
+ */
+async function adObjects(call: NativeCall, input: Record<string, unknown>, name: string, path: string, fields: string) {
+  const parent = input.campaign_id ?? input.adset_id;
+  const page = await adsCall<{
+    data?: { account_id?: string; created_time?: string }[];
+    paging?: { next?: string };
+  }>(call, "GET", path, { fields: `${fields},account_id,created_time`, limit: String(PAGE_MAX) });
+  const made = (row: { created_time?: string }) => Date.parse(row.created_time ?? "") || 0;
+  const rows = (page.data ?? []).sort((a, b) => made(b) - made(a));
+  const shown = rows.slice(0, pageSize(input.limit));
+  return json({
+    ad_account: await adAccount(
+      call,
+      rows[0]?.account_id ?? (parent ? await accountOf(call, objectId(parent)) : input.account),
+    ),
+    [name]: shown,
+    more: Boolean(page.paging?.next) || rows.length > shown.length,
+  });
+}
+
+/** What was just created, as Meta has it. It exists whatever happens next: a read that fails is no failure to create. */
+async function created(call: NativeCall, what: string, answer: { id?: string }) {
+  if (!answer.id)
+    throw new NativeError(
+      "connector.unknown_result",
+      `Meta didn't say whether it created the ${what}: it may exist. Check the list before creating it again.`,
+    );
+  const read = async () => {
+    const item = await adsCall<{ id: string; name?: string; status?: string; account_id?: string }>(
+      call,
+      "GET",
+      `/${objectId(answer.id)}`,
+      { fields: "id,name,status,account_id" },
+    );
+    const ad_account = await adAccount(call, item.account_id);
+    return { id: item.id, name: item.name, status: item.status, ad_account };
+  };
+  const item = await read().catch(() => ({ id: answer.id }));
+  return {
+    content: `Created the ${what}, paused: nothing spends until a person approves activate. ${JSON.stringify(item)}`,
+    data: { ...item },
+  };
+}
 
 const tools: Record<string, NativeTool> = {
   list_ad_accounts: {
@@ -111,34 +190,42 @@ const tools: Record<string, NativeTool> = {
     run: list("/me/adaccounts", "id,name,account_status,currency,amount_spent,timezone_name"),
   },
   list_campaigns: {
-    description: "An ad account's campaigns, with status and budgets.",
+    description: "An ad account's campaigns, newest first, with status and budgets, under the account's name and id.",
     input: { properties: { account: accountInput, limit: limitInput }, required: ["account"] },
-    run: (input, call) => list(`/${account(input.account)}/campaigns`, CAMPAIGN_FIELDS)(input, call),
+    run: (input, call) => adObjects(call, input, "campaigns", `/${account(input.account)}/campaigns`, CAMPAIGN_FIELDS),
   },
   list_ad_sets: {
-    description: "The ad sets of an ad account, or of one campaign (campaign_id).",
+    description:
+      "The ad sets of an ad account, or of one campaign (campaign_id), newest first, under the account's name and id.",
     input: {
       properties: { account: accountInput, campaign_id: idInput, limit: limitInput },
       required: ["account"],
     },
     run: (input, call) =>
-      list(
+      adObjects(
+        call,
+        input,
+        "ad_sets",
         input.campaign_id ? `/${objectId(input.campaign_id)}/adsets` : `/${account(input.account)}/adsets`,
         AD_SET_FIELDS,
-      )(input, call),
+      ),
   },
   list_ads: {
-    description: "The ads of an ad account, or of one ad set (adset_id).",
+    description:
+      "The ads of an ad account, or of one ad set (adset_id), newest first, under the account's name and id.",
     input: { properties: { account: accountInput, adset_id: idInput, limit: limitInput }, required: ["account"] },
     run: (input, call) =>
-      list(input.adset_id ? `/${objectId(input.adset_id)}/ads` : `/${account(input.account)}/ads`, AD_FIELDS)(
-        input,
+      adObjects(
         call,
+        input,
+        "ads",
+        input.adset_id ? `/${objectId(input.adset_id)}/ads` : `/${account(input.account)}/ads`,
+        AD_FIELDS,
       ),
   },
   get_insights: {
     description:
-      "Results of an ad account, campaign, ad set or ad: spend, impressions, reach, clicks, CTR, CPC and actions, for a period (date_preset: today, yesterday, last_7d, last_30d, this_month, last_month, maximum).",
+      "Results of an ad account, campaign, ad set or ad: spend, impressions, reach, clicks, CTR, CPC, actions and conversions (the actions that are conversions, each counted once; empty: none), under the ad account's name and id, for a period (date_preset: today, yesterday, last_7d, last_30d, this_month, last_month, maximum: the longest Meta keeps).",
     input: {
       properties: {
         id: { type: "string", description: "act_<number>, or a campaign's, ad set's or ad's id." },
@@ -152,14 +239,90 @@ const tools: Record<string, NativeTool> = {
     },
     async run(input, call) {
       const id = str(input.id).startsWith("act_") ? account(input.id) : objectId(input.id);
-      const page = await adsCall<{ data?: unknown[] }>(call, "GET", `/${id}/insights`, {
+      type Action = { action_type: string; value: string };
+      type Row = { account_id?: string; account_name?: string; actions?: Action[]; conversions?: Action[] };
+      const page = await adsCall<{ data?: Row[] }>(call, "GET", `/${id}/insights`, {
         fields:
-          "spend,impressions,reach,clicks,ctr,cpc,cpm,actions,campaign_name,adset_name,ad_name,date_start,date_stop",
+          "account_id,account_name,spend,impressions,reach,clicks,ctr,cpc,cpm,actions,conversions,campaign_name,adset_name,ad_name,date_start,date_stop",
         date_preset: str(input.date_preset) || "last_7d",
         ...(str(input.level) ? { level: str(input.level) } : {}),
         limit: "50",
       });
-      return json(page.data ?? []);
+      const rows = page.data ?? [];
+      return json({
+        ad_account: rows[0]?.account_id
+          ? { id: account(rows[0].account_id), name: rows[0].account_name }
+          : await adAccount(call, id.startsWith("act_") ? id : await accountOf(call, id)),
+        results: rows.map(({ account_id, account_name, ...row }) => ({
+          ...row,
+          // Meta spreads them over its two lists, and may name one in both.
+          conversions: [...(row.actions ?? []), ...(row.conversions ?? [])].filter(
+            (a, i, all) => isConversion(a.action_type) && all.findIndex((b) => b.action_type === a.action_type) === i,
+          ),
+        })),
+      });
+    },
+  },
+  list_pages: {
+    description: "The Facebook Pages shared in the sign-in: id, name, category and followers.",
+    input: { properties: { limit: limitInput } },
+    run: list("/me/accounts", "id,name,category,followers_count"),
+  },
+  list_page_posts: {
+    description:
+      "What one of those Pages published recently, newest first: each post's text, date, link, shares and reactions (absent when Meta doesn't give them), under the Page's name and id.",
+    input: {
+      properties: {
+        page_id: { type: "string", pattern: "^[0-9]{1,30}$", description: "The Page's id (list_pages)." },
+        limit: limitInput,
+      },
+      required: ["page_id"],
+    },
+    external: true,
+    async run(input, call) {
+      const id = objectId(input.page_id);
+      const page = await adsCall<{ id?: string; name?: string; access_token?: string }>(call, "GET", `/${id}`, {
+        fields: "id,name,access_token",
+      });
+      if (!page.access_token)
+        throw new NativeError(
+          "connector.refused",
+          "Meta doesn't let this connection read that Page: only the ones shared in the sign-in (list_pages).",
+        );
+      const asPage = { http: call.http, secret: { ...call.secret, accessToken: page.access_token } };
+      const read = (fields: string) =>
+        adsCall<{
+          data?: {
+            message?: string;
+            created_time?: string;
+            permalink_url?: string;
+            shares?: { count?: number };
+            reactions?: { summary?: { total_count?: number } };
+          }[];
+        }>(asPage, "GET", `/${id}/published_posts`, { fields, limit: String(pageSize(input.limit)) }).catch((error) => {
+          // It is the Page's own token that Meta refused (no role there any more): the sign-in still works.
+          if (error instanceof NativeError && error.code === "connector.needs_reconnect")
+            throw new NativeError(
+              "connector.refused",
+              `Meta doesn't let this connection read the posts of the Page ${id}: check that who signed in still has a role on that Page. The other Pages aren't affected.`,
+            );
+          throw error;
+        });
+      const fields = "message,created_time,permalink_url,shares";
+      const posts = await read(`${fields},reactions.limit(0).summary(total_count)`).catch((error) => {
+        if (error instanceof NativeError && error.code === "connector.refused") return read(fields);
+        throw error;
+      });
+      return json({
+        page: { id: page.id, name: page.name },
+        posts: (posts.data ?? []).map((p) => ({
+          text: p.message ?? "",
+          date: p.created_time,
+          link: p.permalink_url ?? null,
+          shares: p.shares?.count ?? 0,
+          reactions: p.reactions?.summary?.total_count,
+        })),
+      });
     },
   },
   create_campaign: {
@@ -197,10 +360,12 @@ const tools: Record<string, NativeTool> = {
           objective: str(input.objective),
           status: "PAUSED",
           special_ad_categories: Array.isArray(input.special_ad_categories) ? input.special_ad_categories : [],
+          // Wanted from v24 on when the budget is the ad sets' (error 4834011); false: each spends only its own.
+          is_adset_budget_sharing_enabled: false,
         },
         true,
       );
-      return created("campaign", answer);
+      return created(call, "campaign", answer);
     },
   },
   create_ad_set: {
@@ -244,7 +409,7 @@ const tools: Record<string, NativeTool> = {
         },
         true,
       );
-      return created("ad set", answer);
+      return created(call, "ad set", answer);
     },
   },
   create_ad: {
@@ -270,7 +435,7 @@ const tools: Record<string, NativeTool> = {
         { adset_id: objectId(input.adset_id), name: str(input.name), status: "PAUSED", creative },
         true,
       );
-      return created("ad", answer);
+      return created(call, "ad", answer);
     },
   },
   update: {
@@ -348,11 +513,38 @@ const tools: Record<string, NativeTool> = {
   },
 };
 
+/**
+ * Meta answers 190 for a sign-in that ended, and also for one id it won't take (a Page's, which wants the Page's own
+ * token). Only `/me` tells them apart, so one id refused never turns the connection off.
+ */
+async function signInHolds(call: NativeCall, work: () => Promise<ToolOutput>) {
+  try {
+    return await work();
+  } catch (error) {
+    if (!(error instanceof NativeError) || error.code !== "connector.needs_reconnect") throw error;
+    await adsCall(call, "GET", "/me", { fields: "id" });
+    throw new NativeError(
+      "connector.refused",
+      "Meta doesn't take that id here, though the sign-in works. Give an ad account's, campaign's, ad set's or ad's id: a Page's works only in list_page_posts.",
+    );
+  }
+}
+
 export const metaAds: NativeService = {
-  tools,
+  tools: Object.fromEntries(
+    Object.entries(tools).map(([verb, tool]) => [
+      verb,
+      { ...tool, run: (input, call) => signInHolds(call, async () => tool.run(input, call)) } satisfies NativeTool,
+    ]),
+  ),
   async account(secret, http) {
     const me = await adsCall<{ id?: string; name?: string }>({ http, secret }, "GET", "/me", { fields: "id,name" });
     if (!me.id) throw new NativeError("connector.failed", "Meta didn't say which account signed in. Try again.");
-    return { label: me.name ?? me.id, id: me.id };
+    // A business's system user has the app's own name, the same for every customer: the business says whose it is.
+    const read = <T>(id: string, fields: string) => adsCall<T>({ http, secret }, "GET", `/${id}`, { fields });
+    const business = await read<{ client_business_id?: string }>("me", "client_business_id")
+      .then((user) => read<{ name?: string }>(objectId(user.client_business_id), "name"))
+      .catch(() => null);
+    return { label: business?.name ?? me.name ?? me.id, id: me.id };
   },
 };

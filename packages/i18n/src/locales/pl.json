@@ -10360,6 +10360,10 @@
       "label": "Czytanie reklam",
       "description": "Lista kont reklamowych, kampanii, zestawów reklam i reklam oraz ich wyniki."
     },
+    "meta_ads_pages_read": {
+      "label": "Odczyt stron",
+      "description": "Wyświetlanie stron na Facebooku udostępnionych przy logowaniu i czytanie tego, co opublikowały."
+    },
     "meta_ads_ads_write": {
       "label": "Zarządzanie reklamami",
       "description": "Tworzenie kampanii, zestawów reklam i reklam (zawsze wstrzymanych), edycja i wstrzymywanie. Włączenie, zmiana budżetu, archiwizacja i usuwanie pytają o zatwierdzenie, chyba że agent nigdy nie pyta."
@@ -17430,7 +17434,7 @@
         "2": "Wykrywanie gniewnych kliknięć, martwych kliknięć i błędów"
       },
       "meta_ads": {
-        "1": "Podgląd kampanii i wyników",
+        "1": "Podgląd kampanii, wyników i Twoich stron",
         "2": "Tworzenie i dostosowywanie kampanii",
         "ask": "Włączanie reklam i zmiana budżetów zawsze prosi o Twoje zatwierdzenie"
       },
@@ -18793,6 +18797,8 @@
       "list_campaigns": "Lista kampanii",
       "list_ad_sets": "Lista zestawów reklam",
       "list_ads": "Lista reklam",
+      "list_pages": "Lista stron",
+      "list_page_posts": "Zobacz posty strony",
       "create_campaign": "Utwórz kampanię",
       "create_ad_set": "Utwórz zestaw reklam",
       "create_ad": "Utwórz reklamę",

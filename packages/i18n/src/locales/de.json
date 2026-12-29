@@ -9677,6 +9677,10 @@
       "label": "Anzeigen lesen",
       "description": "Werbekonten, Kampagnen, Anzeigengruppen und Anzeigen auflisten und ihre Ergebnisse lesen."
     },
+    "meta_ads_pages_read": {
+      "label": "Seiten lesen",
+      "description": "Die bei der Anmeldung geteilten Facebook-Seiten auflisten und lesen, was sie veröffentlicht haben."
+    },
     "meta_ads_ads_write": {
       "label": "Anzeigen verwalten",
       "description": "Kampagnen, Anzeigengruppen und Anzeigen anlegen (immer pausiert), bearbeiten und pausieren. Einschalten, Budget ändern, Archivieren und Löschen fragen nach Freigabe, außer der Agent fragt nie."
@@ -16210,7 +16214,7 @@
         "2": "Wutklicks, tote Klicks und Fehler finden"
       },
       "meta_ads": {
-        "1": "Kampagnen und Ergebnisse ansehen",
+        "1": "Kampagnen, Ergebnisse und deine Seiten ansehen",
         "2": "Kampagnen erstellen und anpassen",
         "ask": "Anzeigen einschalten und Budgets ändern fragt immer nach deiner Freigabe"
       },
@@ -17565,6 +17569,8 @@
       "list_campaigns": "Kampagnen auflisten",
       "list_ad_sets": "Anzeigengruppen auflisten",
       "list_ads": "Anzeigen auflisten",
+      "list_pages": "Seiten auflisten",
+      "list_page_posts": "Beiträge einer Seite ansehen",
       "create_campaign": "Kampagne anlegen",
       "create_ad_set": "Anzeigengruppe anlegen",
       "create_ad": "Anzeige anlegen",

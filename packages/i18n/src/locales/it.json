@@ -10027,6 +10027,10 @@
       "label": "Leggere gli annunci",
       "description": "Elencare account pubblicitari, campagne, gruppi di inserzioni e inserzioni, e leggerne i risultati."
     },
+    "meta_ads_pages_read": {
+      "label": "Leggere le Pagine",
+      "description": "Elencare le Pagine Facebook condivise durante l'accesso e leggere ciò che hanno pubblicato."
+    },
     "meta_ads_ads_write": {
       "label": "Gestire gli annunci",
       "description": "Creare campagne, gruppi di inserzioni e inserzioni (sempre in pausa), modificarli e metterli in pausa. Attivare, cambiare un budget, archiviare ed eliminare chiedono l'approvazione, a meno che l'agente non chieda mai."
@@ -16825,7 +16829,7 @@
         "2": "Trovare clic di rabbia, clic a vuoto ed errori"
       },
       "meta_ads": {
-        "1": "Vedere campagne e risultati",
+        "1": "Vedere campagne, risultati e le tue Pagine",
         "2": "Creare e regolare campagne",
         "ask": "Attivare inserzioni e cambiare budget chiede sempre la tua approvazione"
       },
@@ -18184,6 +18188,8 @@
       "list_campaigns": "Elencare le campagne",
       "list_ad_sets": "Elencare i gruppi di inserzioni",
       "list_ads": "Elencare le inserzioni",
+      "list_pages": "Elenca le Pagine",
+      "list_page_posts": "Vedi i post di una Pagina",
       "create_campaign": "Creare una campagna",
       "create_ad_set": "Creare un gruppo di inserzioni",
       "create_ad": "Creare un'inserzione",

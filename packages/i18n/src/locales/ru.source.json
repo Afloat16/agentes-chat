@@ -23488,6 +23488,12 @@
   "scopes.meta_ads_ads_read.description": {
     "value": "List ad accounts, campaigns, ad sets and ads, and read their results."
   },
+  "scopes.meta_ads_pages_read.label": {
+    "value": "Read Pages"
+  },
+  "scopes.meta_ads_pages_read.description": {
+    "value": "List the Facebook Pages shared in the sign-in, and read what they published."
+  },
   "scopes.meta_ads_ads_write.label": {
     "value": "Manage ads"
   },
@@ -39246,7 +39252,7 @@
     "value": "Spot rage clicks, dead clicks and errors"
   },
   "connectors.can.meta_ads.1": {
-    "value": "See campaigns and results"
+    "value": "See campaigns, results and your Pages"
   },
   "connectors.can.meta_ads.2": {
     "value": "Create and adjust campaigns"
@@ -42832,6 +42838,12 @@
   },
   "toolNames.label.list_ads": {
     "value": "List ads"
+  },
+  "toolNames.label.list_pages": {
+    "value": "List Pages"
+  },
+  "toolNames.label.list_page_posts": {
+    "value": "See a Page's posts"
   },
   "toolNames.label.create_campaign": {
     "value": "Create campaign"
