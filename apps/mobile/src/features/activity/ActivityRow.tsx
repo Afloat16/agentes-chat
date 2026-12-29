@@ -101,7 +101,7 @@ export const ActivityRow = memo(function ActivityRow({
         : n.kind === "plan_near_limit"
           ? (planNearLimitLine(t, i18n.language, n.latest) ?? "")
           : // What the right hand found (ADR 0177 §1) is the title itself: nothing under it says it again.
-            n.kind === "team_watch" || n.kind === "budget_paused"
+            n.kind === "team_watch" || n.kind === "budget_paused" || n.kind === "department_budget"
             ? ""
             : failed
               ? failed.sub

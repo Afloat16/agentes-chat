@@ -358,7 +358,9 @@ function Title({ n }: { n: AppNotification }) {
 const useLine = (n: AppNotification) => {
   const { t } = useTranslation();
   // What the right hand found is its headline: nothing under it says it again.
-  return n.kind === "team_watch" || n.kind === "budget_paused" ? "" : noticeLine(n, (kind) => mediaWord(t, kind));
+  return n.kind === "team_watch" || n.kind === "budget_paused" || n.kind === "department_budget"
+    ? ""
+    : noticeLine(n, (kind) => mediaWord(t, kind));
 };
 
 /** Closed: the face, who did what and the line; how many more; "Ver" (where it happened) at its end. */

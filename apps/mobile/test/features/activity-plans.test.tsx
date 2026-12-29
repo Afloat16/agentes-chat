@@ -36,6 +36,20 @@ test("a plan almost at its limit says when it resets, after the model it is of, 
   expect(phone.opened).toEqual(["/ai-accounts"]);
 });
 
+const overBudget = notification({
+  id: "dept",
+  kind: "department_budget",
+  actors: [],
+  source: { label: "Engineering" },
+  latest: { percent: 109, text: "Engineering used 109% of this month's budget." },
+});
+
+test("a department near its budget says which and how much, once, in the inbox", async () => {
+  const said = await row(overBudget);
+  expect(said.match(/Engineering used 109% of this month's budget/g)).toHaveLength(1);
+  expect(said).not.toContain("Update the app");
+});
+
 test("routines that wait on one plan say how many and when it is back, while that is still ahead", async () => {
   const waiting = (count: number, resetsAt?: string) =>
     notification({
