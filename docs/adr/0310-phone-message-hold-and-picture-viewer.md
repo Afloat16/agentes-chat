@@ -131,8 +131,7 @@ held by `test/features/message-hold.test.ts`.
   its menu (`ui/list-glide.ts`). Just let go, the list counts as going by until it was seen in two places. Slower than
   60 points a second, about to stop, it answers as at rest: by then the finger lands on what the person went for.
 - A decided request's button goes away under the finger. React Native 0.88.0 never told its own touch system of the end
-  of such a touch, so the next tap, wherever it fell, was lost with it. 0.88.2 tells it: that change alone is brought in
-  (`patches/react-native@0.88.0.patch`). Drop it when the app moves to 0.88.2.
+  of such a touch, so the next tap, wherever it fell, was lost with it. 0.88.2, which the app is on, tells it.
 
 ## Addendum (2026-12-24): the lifted copy's words stand where the message's do
 
