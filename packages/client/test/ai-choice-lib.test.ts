@@ -210,8 +210,11 @@ describe("an account's two lines", () => {
     const theirs = account("w1", { label: "Trabalho", named: true, ownerName: "Walter Silva" });
     expect(lines(theirs)).toEqual(["Trabalho", "Max · de Walter"]);
     expect(lines(theirs, true)).toEqual(["Trabalho", "Claude · Max · de Walter"]);
+    // The computer it signed in on goes last: an account thinks only there.
+    expect(accountFacts(pt, theirs, true, "Notebook")).toBe("Claude · Max · de Walter · Notebook");
     const mine = account("a1", { label: "Claude 2", named: false, mine: true, email: "ana@example.com" });
     expect(lines(mine)).toEqual(["ana@example.com", "Max"]);
+    expect(accountFacts(pt, mine, undefined, "Notebook")).toBe("Max · Notebook");
     // ChatGPT's sign-in never says an email: two unnamed accounts are told apart by their maker, in words.
     const unnamed = account("a2", { label: "ChatGPT", named: false, mine: true, kind: "codex", plan: "plus" });
     expect(lines(unnamed)).toEqual(["Conta sem nome", "ChatGPT · Plus"]);

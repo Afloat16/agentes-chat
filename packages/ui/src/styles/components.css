@@ -4095,6 +4095,11 @@ html:not([data-pointer]) .ac-tab:focus-visible {
 .ac-dialog__titles + .ac-dialog__acts {
   align-self: center;
 }
+/* A lone icon button (a ⋯) always fits beside the title: a long line under the title wraps, and the button never goes to
+   a row of its own. */
+.ac-dialog__titles:has(+ .ac-dialog__acts > .ac-btn--icon:only-child) {
+  flex: 1 1 0%;
+}
 .ac-actline:has(> .ac-dialog__titles > .ac-dialog__sub:not(:empty)) + .ac-dialog__close {
   height: 42px;
 }

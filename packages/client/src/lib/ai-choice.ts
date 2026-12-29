@@ -367,17 +367,19 @@ export const accountShortInLine = (
 /**
  * What goes under that name: its plan and, for someone else's, whose it is ("Max · de João"). "Unnamed account" tells
  * no two apart, so its line starts with its maker ("ChatGPT · Plus"), as every account's does with `maker` (its own
- * page).
+ * page). With `computer`, the computer it signed in on goes last, since an account thinks only there.
  */
 export function accountFacts(
   t: TFunction,
   a: Pick<AiHubAccount, "label" | "plan" | "email" | "mine" | "named" | "keyHint" | "provider" | "kind" | "ownerName">,
   maker = unnamedAccount(a),
+  computer?: string,
 ): string {
   return [
     maker ? (a.provider ? providerLabel(a.provider) : t(`aiAccounts.connect.${a.kind}`)) : null,
     a.plan ? planName(a.plan) : null,
     a.ownerName && !a.mine ? t("aiHub.of", { name: firstName(a.ownerName) }) : null,
+    computer || null,
   ]
     .filter(Boolean)
     .join(" · ");

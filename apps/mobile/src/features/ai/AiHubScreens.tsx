@@ -20,11 +20,13 @@ import {
 } from "@agenteschat/client/lib/ai-accounts";
 import { accountFacts } from "@agenteschat/client/lib/ai-choice";
 import { accountAgentIds } from "@agenteschat/client/lib/ai-hub";
+import { computerNameOf } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { firstName } from "@agenteschat/client/lib/format";
 import { groupUsageAccounts, holderOf, notSharedText } from "@agenteschat/client/lib/plan-usage";
 import { planOf } from "@agenteschat/client/lib/plans";
 import { isEveryone, roleName } from "@agenteschat/client/lib/roles";
+import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { PLAN_TONE } from "@agenteschat/ui/plan-state";
 import { useQueryClient } from "@tanstack/react-query";
 import * as WebBrowser from "expo-web-browser";
@@ -133,7 +135,7 @@ function useHub() {
  */
 export function AiAccountScreen({ accountId }: { accountId: string }) {
   const { t, i18n } = useTranslation();
-  const { orgId } = useOrg();
+  const { orgId, org } = useOrg();
   const toast = useToast();
   const { ai, hub } = useHub();
   const dir = useDirectory();
@@ -232,7 +234,7 @@ export function AiAccountScreen({ accountId }: { accountId: string }) {
   return (
     <SettingsPage
       title={hubTitle(t, a)}
-      subtitle={accountFacts(t, a, true)}
+      subtitle={accountFacts(t, a, true, computerNameOf(t, org?.name ?? "", a.computer, isPersonal(org)))}
       {...(menu.length > 0
         ? {
             actions: [
