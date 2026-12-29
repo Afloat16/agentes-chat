@@ -609,6 +609,7 @@ export {
   watchSight,
 } from "./sight";
 export { workspaceSky } from "./sky/accent";
+export { agentCoverSky, agentLightGround, agentProfileSky } from "./sky/agent";
 export { pixelBurst, pixelVeil } from "./sky/burst";
 export { ditherCells, ditherSvg, ditherTones, ditherUrl } from "./sky/dither";
 export {

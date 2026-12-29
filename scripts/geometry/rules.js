@@ -1025,9 +1025,9 @@
       // where the app draws them on Windows (`.ac-winbtn`, and `.cover__winbtn` on the cover, which loads no kit) are
       // Windows' size, 46 wide and as tall as the bar (ADR 0306).
       // The call card's buttons share its row's width, as a segmented control's parts do (ADR 0260 addendum of
-      // 2026-12-17).
+      // 2026-12-17). A picture picker's tile has its pictures' shape, also with an icon where a picture will be.
       const parts =
-        "[role=combobox],[aria-haspopup=listbox],.ac-select__trigger,.ac-seg__item,[role=tab],[role=radio],.cnv-bar__pick,.sl-tools__pair > .sl-tools__open,.ac-split > .ac-btn--icon:not(:first-child),.ac-voice-toggle__more,.ac-voice-conn__acts > .ac-btn,.ac-winbtn,.cover__winbtn";
+        "[role=combobox],.ac-picture-tile,[aria-haspopup=listbox],.ac-select__trigger,.ac-seg__item,[role=tab],[role=radio],.cnv-bar__pick,.sl-tools__pair > .sl-tools__open,.ac-split > .ac-btn--icon:not(:first-child),.ac-voice-toggle__more,.ac-voice-conn__acts > .ac-btn,.ac-winbtn,.cover__winbtn";
       for (const el of document.querySelectorAll("button,a.ac-btn,[role=button]")) {
         if (!seen(el) || el.matches(parts) || hasWords(el)) continue;
         // One glyph: two side by side (a face and a +) are a pill of their own.
@@ -2042,8 +2042,9 @@
      */
     fieldwidth(out) {
       const LABEL = ".ac-field__label,.ac-field__label-row,.ac-hintline";
+      // A row of pictures to pick one of is as tall as its pictures.
       const TOGGLE =
-        "[role=checkbox],[role=radio],[role=switch],[role=radiogroup],input[type=checkbox],input[type=radio]";
+        "[role=checkbox],[role=radio],[role=switch],[role=radiogroup],input[type=checkbox],input[type=radio],.ac-picture-tile";
       const heightOf = (c) => {
         const h = c.getBoundingClientRect().height;
         if (c.matches("textarea") || c.querySelector("textarea")) return h;

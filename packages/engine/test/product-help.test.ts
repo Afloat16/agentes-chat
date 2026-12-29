@@ -238,6 +238,12 @@ describe("product_help: the help pages for agents", () => {
       "Wie lösche ich den Workspace?",
     ],
     [
+      ["shell.settings", "settings.group.org", "orgLogo.label"],
+      "How do I change the workspace logo?",
+      "Como mudo o logo do workspace?",
+      "Wie ändere ich das Logo des Workspace?",
+    ],
+    [
       ["shell.settings", "settings.group.org", "settings.name"],
       "Where do I change the workspace's name?",
       "Onde mudo o nome do workspace?",

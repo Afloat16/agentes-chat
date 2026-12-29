@@ -1,5 +1,5 @@
 import { hashKey } from "@tanstack/react-query";
-import type { AgentEmailFilter, ScreenKind } from "./types";
+import type { AgentEmailFilter, AgentSignature, ScreenKind, SignatureOf } from "./types";
 
 /** React Query keys. Everything under ["org", orgId] is dropped when switching organizations. */
 export const keys = {
@@ -322,6 +322,8 @@ export const keys = {
     ["org", orgId, "email", "agent", agentId, "thread", threadId] as const,
   agentEmailSettings: (orgId: string, agentId: string) =>
     ["org", orgId, "email", "agent", agentId, "settings"] as const,
+  signaturePreview: (orgId: string, { agentId, everyone }: SignatureOf, signature: AgentSignature | undefined) =>
+    ["org", orgId, "email", "agent", agentId, "signature", everyone, signature] as const,
   /** Every database read (prefix). */
   databases: (orgId: string) => ["org", orgId, "databases"] as const,
   databaseList: (orgId: string) => ["org", orgId, "databases", "list"] as const,

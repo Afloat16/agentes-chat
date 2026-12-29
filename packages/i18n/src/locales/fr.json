@@ -4637,6 +4637,40 @@
       "strangers": "Les réponses aux inconnus peuvent utiliser les instructions de {{name}} et la description de {{org}}. {{name}} peut aussi consulter le wiki, les tâches, les fichiers partagés, la mémoire de l'équipe et les canaux publics qui lui sont accessibles. Dans ce cas, une personne approuve la réponse avant son envoi.",
       "done": "Terminé"
     },
+    "signature": {
+      "title": "Signature",
+      "of": "Signature de {{name}}",
+      "everyones": "Signature de tous les agents",
+      "made": "Faite pour {{name}}",
+      "madeOne": "Faite pour l'agent",
+      "madeEach": "Faite pour chaque agent",
+      "picture": "Votre image",
+      "text": "Texte seul",
+      "workspaces": "Celle de l'espace de travail",
+      "locked": "L'espace de travail utilise la même pour tous les agents",
+      "sample": "Jeudi à 10 h nous convient. Les chaises arrivent la veille.",
+      "sky": {
+        "color": "La couleur de l'agent",
+        "light": "Clair",
+        "day": "Jour",
+        "night": "Nuit"
+      },
+      "line": "Votre ligne",
+      "example": "Commandes et livraisons",
+      "words": "Votre texte",
+      "twoLines": "Deux lignes au maximum.",
+      "choose": "Choisir une image",
+      "change": "Changer l'image",
+      "remove": "Retirer",
+      "size": "Une image large convient mieux, par exemple 800 sur 200 pixels.",
+      "drag": "Faites-la glisser pour choisir la partie visible",
+      "use": "Utiliser cette image",
+      "follow": "Utiliser celle de l'espace de travail",
+      "follows": "{{name}} signe comme l'espace de travail",
+      "everyone": "Tous les agents signent avec",
+      "madeForIt": "Une image faite pour l'agent",
+      "ownAllowed": "Un agent peut avoir la sienne"
+    },
     "addressStays": "L'adresse e-mail de {{name}} reste {{address}}.",
     "workspace": {
       "domain": "Domaine e-mail des agents",
@@ -6888,10 +6922,10 @@
       "browserProfileRequest": "<b>{{name}}</b> demande un profil de navigateur de plus pour <b>{{agent}}</b>",
       "desktopTaken": "<b>{{name}}</b> a pris le contrôle de l'écran de l'ordinateur de <b>{{agent}}</b>",
       "planLent": "<b>{{name}}</b> a connecté votre forfait {{plan}} à <b>{{agent}}</b>",
-      "planNearWeekly": "<b>{{plan}}</b> a utilisé {{percent}} % de sa limite hebdomadaire",
-      "planNearMonthly": "<b>{{plan}}</b> a utilisé {{percent}} % de sa limite mensuelle",
       "planServes": "Votre {{plan}} sert désormais tout le workspace",
       "planModelDropped": "{{model}} a quitté {{plan}}. <b>{{name}}</b> utilise {{runs}} jusqu’à ce que tu choisisses un autre modèle.",
+      "planNearWeekly": "<b>{{plan}}</b> a utilisé {{percent}} % de sa limite hebdomadaire",
+      "planNearMonthly": "<b>{{plan}}</b> a utilisé {{percent}} % de sa limite mensuelle",
       "audienceNarrowed": "Vous êtes désormais seul à pouvoir parler à <b>{{name}}</b> : le forfait d'une autre personne lui a été retiré, et le vôtre ne répond qu'à vous.",
       "routineWaitingPlan": "<b>{{name}}</b> attend la réinitialisation de son abonnement pour exécuter une routine",
       "routineWaitingPlanAt_one": "{{count}} routine attend le retour de {{plan}} {{when}}",
@@ -7497,8 +7531,8 @@
           "waits": "À la limite, attend que le compte se réinitialise.",
           "now": "Continue avec {{account}} en attendant.",
           "waitsNow": "Attend que le compte se réinitialise.",
-          "ownFirst": "Utiliser d'abord le compte de cet ordinateur",
-          "otherMaker": "{{account}} ({{maker}})"
+          "otherMaker": "{{account}} ({{maker}})",
+          "ownFirst": "Utiliser d'abord le compte de cet ordinateur"
         },
         "pinned": "Ce compte uniquement",
         "pinnedHint": "À la limite, attend que ce compte se réinitialise au lieu de passer au suivant.",
@@ -10194,7 +10228,6 @@
     "work": {
       "label": "Travail de {{name}}",
       "label_female": "Travail de {{name}}",
-      "downstream": "Travail délégué",
       "runningTitle": "{{name}} y travaille",
       "runningTitle_female": "{{name}} y travaille",
       "waitingTitle": "{{name}} vous attend",
@@ -10204,6 +10237,7 @@
       "answer": "Répondre",
       "stalledTitle": "{{name}} s'est arrêté {{when}}",
       "stalledTitle_female": "{{name}} s'est arrêtée {{when}}",
+      "downstream": "Travail délégué",
       "stalledText": "La tâche est toujours confiée à {{name}}, mais aucune exécution n'est en cours.",
       "stalledText_female": "La tâche est toujours confiée à {{name}}, mais aucune exécution n'est en cours.",
       "started": "commencé {{when}}",
@@ -13014,14 +13048,14 @@
       "title": "Ordre d'utilisation",
       "sub": "À la limite, les agents passent au compte suivant.",
       "group": "{{maker}} · {{computer}}",
+      "allMakers": "Tous les fournisseurs",
+      "allMakersHint": "À la limite, les agents continuent avec le compte suivant qui a de la marge, quel que soit son fournisseur, et reviennent au premier quand il se réinitialise. Ils ne passent jamais d'un compte Gemini à un autre, car Google ne le permet pas.",
       "signedOut": "Session fermée · ignoré",
       "held": "Suspendu · ignoré",
       "oneAgents": "Un seul agent l'utilise · ignoré",
       "none": "Avec deux comptes sur un ordinateur, leur ordre apparaît ici.",
       "fallback": "Continuer avec la clé d'API quand tous les forfaits sont à leur limite",
-      "fallbackHint": "Désactivé : les agents attendent que le premier forfait se renouvelle. Activé : ils continuent avec la clé d'API de l'espace de travail, payée à l'usage. Jamais pour une mission.",
-      "allMakers": "Tous les fournisseurs",
-      "allMakersHint": "À la limite, les agents continuent avec le compte suivant qui a de la marge, quel que soit son fournisseur, et reviennent au premier quand il se réinitialise. Ils ne passent jamais d'un compte Gemini à un autre, car Google ne le permet pas."
+      "fallbackHint": "Désactivé : les agents attendent que le premier forfait se renouvelle. Activé : ils continuent avec la clé d'API de l'espace de travail, payée à l'usage. Jamais pour une mission."
     },
     "credits": {
       "label": "Utiliser les crédits ChatGPT après la limite",
@@ -13807,6 +13841,28 @@
     "autoApp": "Automatique",
     "autoHint": "{{agent}} choisit parmi les applications autorisées. Pour en utiliser une en particulier, précisez son nom dans le chat.",
     "preference": "Application préférée",
+    "mode": {
+      "title": "Autorisation par défaut des fils",
+      "ask": {
+        "title": "Supervisé",
+        "description": "Demande avant de lancer des commandes et de modifier des fichiers."
+      },
+      "edits": {
+        "title": "Accepter les modifications",
+        "description": "Approuve les modifications et demande avant les autres actions."
+      },
+      "auto": {
+        "title": "Automatique",
+        "description": "L’IA approuve les actions courantes et demande pour celles à risque. Là où ce mode n’est pas disponible, les fils utilisent Accepter les modifications ou Supervisé. OpenCode demande toujours."
+      },
+      "full": {
+        "title": "Accès complet",
+        "description": "Lance des commandes et modifie des fichiers sans demander."
+      },
+      "fullConfirm": "Les fils que les agents ouvrent par cette connexion modifieront des fichiers et lanceront des commandes sans rien demander à personne.",
+      "fullAction": "Donner l’accès complet",
+      "approvals": "Les approbations d’agentes.chat s’appliquent toujours, et les agents réglés sur Toujours demander demandent toujours l’approbation."
+    },
     "storeT3": "Demandez à un agent de travailler sur vos projets T3 Code depuis le chat.",
     "storeOrca": "Travaillez sur des dépôts locaux dans Orca depuis le chat.",
     "storeMaestri": "Depuis le chat, demandez aux agents de vos espaces de travail Maestri d’écrire du code.",
@@ -13992,33 +14048,11 @@
     },
     "audit": {
       "destination_changed": "A modifié l’application de développement ou le projet de l’agent",
+      "mode_changed": "A réglé les autorisations de l’application de développement sur {{mode}}",
       "started": "A lancé une tâche de développement",
       "sent": "A envoyé des instructions pour une tâche de développement",
       "stopped": "A arrêté une tâche de développement",
-      "merged": "A fusionné la PR d'une session de code",
-      "mode_changed": "A réglé les autorisations de l’application de développement sur {{mode}}"
-    },
-    "mode": {
-      "title": "Autorisation par défaut des fils",
-      "ask": {
-        "title": "Supervisé",
-        "description": "Demande avant de lancer des commandes et de modifier des fichiers."
-      },
-      "edits": {
-        "title": "Accepter les modifications",
-        "description": "Approuve les modifications et demande avant les autres actions."
-      },
-      "auto": {
-        "title": "Automatique",
-        "description": "L’IA approuve les actions courantes et demande pour celles à risque. Là où ce mode n’est pas disponible, les fils utilisent Accepter les modifications ou Supervisé. OpenCode demande toujours."
-      },
-      "full": {
-        "title": "Accès complet",
-        "description": "Lance des commandes et modifie des fichiers sans demander."
-      },
-      "fullConfirm": "Les fils que les agents ouvrent par cette connexion modifieront des fichiers et lanceront des commandes sans rien demander à personne.",
-      "fullAction": "Donner l’accès complet",
-      "approvals": "Les approbations d’agentes.chat s’appliquent toujours, et les agents réglés sur Toujours demander demandent toujours l’approbation."
+      "merged": "A fusionné la PR d'une session de code"
     }
   },
   "codeSessions": {
@@ -14551,9 +14585,9 @@
     "change": "Changer la couleur",
     "useDefault": "Utiliser la couleur par défaut",
     "suggested": "Couleurs suggérées",
+    "reset": "Retour à la couleur par défaut.",
     "sampleMention": "@Agent",
-    "sampleLink": "Un lien",
-    "reset": "Retour à la couleur par défaut."
+    "sampleLink": "Un lien"
   },
   "look": {
     "previous": "Précédent",
@@ -19359,7 +19393,15 @@
       "fileHeld": "Cet e-mail est retenu pour le moment, ses fichiers ne peuvent donc pas être ouverts.",
       "fileVirus": "Cet e-mail contient un virus, ses fichiers ne peuvent donc pas être ouverts.",
       "fileTooLarge": "Ce fichier dépasse {{maxMb}} Mo, il est trop volumineux pour être ouvert ici. Demandez un lien à l'expéditeur.",
-      "serviceDown": "Le service d'e-mail ne répond pas pour le moment. Réessayez dans une minute."
+      "serviceDown": "Le service d'e-mail ne répond pas pour le moment. Réessayez dans une minute.",
+      "signature": {
+        "money": "Ceci ressemble à une demande d'argent ou de mot de passe et ne peut donc pas figurer dans une signature. Modifiez-le pour enregistrer.",
+        "poses": "Ceci semble venir d'une autre entreprise ou personne et ne peut donc pas figurer dans une signature. Modifiez-le pour enregistrer.",
+        "link": "Une signature ne peut pas contenir d'adresse web, d'adresse e-mail, de numéro de téléphone ni de code QR. Retirez-le pour enregistrer.",
+        "unsafe": "Ceci pourrait offenser ou nuire à quelqu'un et ne peut donc pas figurer dans une signature. Modifiez-le pour enregistrer."
+      },
+      "signatureUnchecked": "Nous n'avons pas pu vérifier ceci pour le moment, donc rien n'a changé. Réessayez dans une minute.",
+      "signatureLocked": "Cet espace de travail utilise la même signature pour tous les agents."
     },
     "emailDomain": {
       "invalid": "Saisissez un domaine à vous, comme example.com.",
@@ -22704,8 +22746,8 @@
     "postInMain": "Publier l’avancement dans la discussion",
     "moveFailed": "Impossible de déplacer cette tâche pour le moment.",
     "viewQuestion": "Voir la question",
-    "lastSaid": "Dernier message · {{time}}",
     "viewApproval": "Voir la demande",
+    "lastSaid": "Dernier message · {{time}}",
     "openConversation": "Ouvrir la conversation",
     "plan": "Le plan de l'agent",
     "planProgress": "{{done}} sur {{total}}",

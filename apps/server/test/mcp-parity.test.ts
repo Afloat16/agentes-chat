@@ -419,6 +419,8 @@ const EDITOR_HELP =
 const EMAIL_CODE = "needs a code sent by email to the person";
 const AGENT_MAILBOX =
   "what a person has read of an agent's email, and Spam: an email held there is looked at and let out by a person in the app, never by a program (ADR 0333)";
+const SIGNATURE =
+  "a person chooses in the app what stands under an agent's emails, never a program or the agent itself (ADR 0333)";
 const FIRST_AGENTS =
   "the person picks the first agents their AI proposed in the app (ADR 0264); propose_first_agents sends the options";
 const IDENTITY = "proves who the person is: an app acting as them proves nothing";
@@ -480,6 +482,10 @@ const APP_ONLY: Record<string, string> = {
   "POST /agents/:agentId/email/threads/:threadId/spam": AGENT_MAILBOX,
   "DELETE /agents/:agentId/email/threads/:threadId/spam": AGENT_MAILBOX,
   "POST /agents/:agentId/email/threads/:threadId/items/:itemId/release": AGENT_MAILBOX,
+  "POST /agents/:agentId/email/signature/preview": PREVIEW,
+  "POST /agents/:agentId/email/signature/pictures": SIGNATURE,
+  "POST /email/signature/preview": PREVIEW,
+  "POST /email/signature/pictures": SIGNATURE,
   // ANALYTICS
   "POST /api/app/client-vitals": ANALYTICS,
   "PUT /api/app/me/product-analytics": ANALYTICS,

@@ -298,6 +298,8 @@ import type {
   SidebarItems,
   SidebarSection,
   SidebarView,
+  SignatureOf,
+  SignatureShown,
   SignInMethod,
   SignInOptions,
   Skill,
@@ -372,6 +374,8 @@ const filterQuery = (f: SearchFilterInput | undefined) =>
 
 const pageBody = (to: PageTarget) => (typeof to === "string" ? { url: to } : to);
 const org = (orgId: string) => `/api/app/organizations/${enc(orgId)}`;
+const signatureOf = (orgId: string, { agentId, everyone }: SignatureOf) =>
+  `${org(orgId)}${everyone ? "" : `/agents/${enc(agentId)}`}/email/signature`;
 /** Who talks to an agent made from a card, for its body: nothing when the person chose nobody. */
 const withAudience = (audience: AgentAudience | undefined) => (audience ? { audience } : {});
 /** A view page's secret on its request: the page has no session cookie to send. */
@@ -696,6 +700,12 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       workspace: (orgId) => request<WorkspaceEmail>(`${org(orgId)}/email`),
       updateWorkspace: (orgId, input) =>
         request<WorkspaceEmail>(`${org(orgId)}/email`, { method: "PATCH", json: input }),
+      signaturePreview: (orgId, of, signature) =>
+        request<SignatureShown>(`${signatureOf(orgId, of)}/preview`, {
+          json: of.everyone ? { signature, agentId: of.agentId } : { signature },
+        }),
+      signaturePicture: (orgId, of, input) =>
+        request<{ id: string }>(`${signatureOf(orgId, of)}/pictures`, { json: input }),
     },
     agentProxies: {
       list: (orgId) => request<AgentProxies>(`${org(orgId)}/agent-proxies`),

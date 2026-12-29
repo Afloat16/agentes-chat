@@ -3104,6 +3104,8 @@ export interface ApprovalEmail {
   original: { subject: string; from: string | null } | null;
   /** The files that leave with it; absent from an older server. */
   files?: ApprovalEmailFile[];
+  /** The picture an agent's own email leaves with, whose words are in `body`; absent on one that has none. */
+  signature?: SignatureShown;
 }
 
 export interface ApprovalEmailFile {
@@ -11543,6 +11545,8 @@ export interface AgentEmailItem {
   attachments: { n?: number; id?: string; version?: number | null; name: string; size: number }[];
   /** The person who approved it, or `itself`; null for one that came in. */
   sentBy: "itself" | { userId: string } | null;
+  /** The picture it left with, whose words are in `text`; absent on one that had none. */
+  signature?: SignatureShown;
 }
 
 /** The oldest email first. */
@@ -11569,14 +11573,58 @@ export interface AgentEmailSettings {
   health?: AgentEmailHealth;
   /** As on its page. Absent: a server that answers nobody outside such an agent's audience, whoever wrote first. */
   notice?: AgentEmailPage["notice"];
+  /**
+   * `own`: the agent's, null while it follows the workspace's. `used`: the one its emails have. `locked`: the workspace
+   * keeps one for every agent. Absent from a server without signatures.
+   */
+  signature?: { own: AgentSignature | null; used: AgentSignature; locked: boolean };
 }
 
-/** What is left out stays. */
-export type AgentEmailInput = Partial<Pick<AgentEmailSettings, "enabled" | "writers" | "writerRules">>;
+/** Behind the agent of a picture made for it: a sky in its color, a light one, day, night, or an uploaded photo's id. */
+export type SignatureBackground = "color" | "light" | "day" | "night" | { photo: string };
+
+/**
+ * What stands under an agent's emails. `made`: a picture the server draws of the agent, with its name and the
+ * workspace's. `picture`: an uploaded one's id. A picture goes with the first email of a conversation only. The line
+ * that says it is an AI is added to every one of them in words, and is no part of this: nobody can take it out.
+ */
+export type AgentSignature =
+  | { kind: "made"; background: SignatureBackground; logo: boolean; line: string | null }
+  | { kind: "picture"; picture: string; line: string | null }
+  | { kind: "text"; text: string | null };
+
+/** A signature as it leaves. `picture`: a PNG's address, twice the size it is shown at. `lines`: under it, `ai` last. */
+export interface SignatureShown {
+  picture: string | null;
+  lines: string[];
+  ai: string;
+}
+
+/** Whose signature it is: one agent's, or every agent's (`everyone`), shown as `agentId` has it. */
+export interface SignatureOf {
+  agentId: string;
+  everyone: boolean;
+}
+
+/** A picture or a photo for a signature. `x`, `y`: its point of interest, 0 to 1; it is cut to 4:1 around it. */
+export interface SignaturePictureInput {
+  imageBase64: string;
+  contentType: string;
+  x: number;
+  y: number;
+  use: "picture" | "photo";
+}
+
+/** What is left out stays. `signature` null: the workspace's again. */
+export type AgentEmailInput = Partial<Pick<AgentEmailSettings, "enabled" | "writers" | "writerRules">> & {
+  signature?: AgentSignature | null;
+};
 
 export interface WorkspaceEmail extends Omit<OrgAgentMail, "ownDomain"> {
   health?: AgentEmailHealth;
   agents: { agentId: string; address: string | null; enabled: boolean; state: AgentEmailState }[];
+  /** What every agent signs with, and whether one can have its own. Absent from a server without signatures. */
+  signature?: { default: AgentSignature; own: boolean };
 }
 
 /** `agentIds` and `enabled` go together: the switch of those agents, or of all. */
@@ -11584,4 +11632,6 @@ export interface WorkspaceEmailInput {
   newAgents?: boolean;
   agentIds?: string[] | "all";
   enabled?: boolean;
+  signature?: AgentSignature;
+  signatureOwn?: boolean;
 }

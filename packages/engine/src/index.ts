@@ -19,6 +19,8 @@ export * from "./agent-mail/limits";
 export * from "./agent-mail/mailbox";
 export * from "./agent-mail/names";
 export * from "./agent-mail/self";
+export * from "./agent-mail/signature";
+export * from "./agent-mail/signature-check";
 export * from "./agent-mail/status";
 export * from "./agent-mail/sweep";
 export * from "./agent-mail/tools";

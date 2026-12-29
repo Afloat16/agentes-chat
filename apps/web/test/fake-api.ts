@@ -2045,7 +2045,11 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     const canManageRoutines = a.canManageRoutines ?? (canEdit || (holds("manage_routines") && reach));
     return { canManage, canEdit, canManageRoutines };
   };
-  const agentEmail = createFakeAgentEmail(log, () => state.agents.map((a) => ({ ...a, ...rightsOf(a) })));
+  const agentEmail = createFakeAgentEmail(
+    log,
+    () => state.agents.map((a) => ({ ...a, ...rightsOf(a) })),
+    () => state.me?.organizations[0],
+  );
   state.agentEmail = agentEmail;
   /** Its address, to whoever sees it listed; absent while agents have no email. */
   const emailLine = (a: Agent) => {

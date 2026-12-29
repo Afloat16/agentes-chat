@@ -1007,7 +1007,7 @@ ones a self-hosted instance usually touches:
 | `LANDING_URL` | | The agentes.chat landing page's address, which turns on its waiting list. Leave it unset. |
 | `SMTP_URL` | | Email through your SMTP server: `smtps://user:password@smtp.example.com:465`, or `smtp://` for STARTTLS on 587, which is then required (`?requireTLS=false` at the end allows a relay without TLS on a trusted network). |
 | `MILLIONSEND_API_KEY`, `MILLIONSEND_API_URL` | `https://api.millionsend.com` for the URL | Email through a Resend-compatible API instead: MillionSend, your own MillionSend, or Resend (`https://api.resend.com`). |
-| `AGENT_MAIL_API_KEY`, `AGENT_MAIL_API_URL`, `AGENT_MAIL_WEBHOOK_SECRET`, `AGENT_MAIL_DOMAIN` | | Email addresses for agents, through MillionSend: all four or none (below). `AGENT_MAIL_ONLY_ORGS` keeps them to some workspaces, `AGENT_MAIL_NEW_ADDRESSES=off` gives no agent a new one by itself, and `AGENT_MAIL_OWN_DOMAIN_ORGS` says which may use a domain of their own. |
+| `AGENT_MAIL_API_KEY`, `AGENT_MAIL_API_URL`, `AGENT_MAIL_WEBHOOK_SECRET`, `AGENT_MAIL_DOMAIN` | | Email addresses for agents, through MillionSend: all four or none (below). `AGENT_MAIL_ONLY_ORGS` keeps them to some workspaces, `AGENT_MAIL_NEW_ADDRESSES=off` gives no agent a new one by itself, `AGENT_MAIL_OWN_DOMAIN_ORGS` says which may use a domain of their own, and `AGENT_MAIL_SIGNATURE_ORGS` which sign with a picture. |
 | `EMAIL_FROM`, `EMAIL_REPLY_TO` | `agentes.chat <ping@HOST>`, HOST being the host of `PUBLIC_URL` | Sender of the app's emails. Its domain must be verified with your email provider. |
 | `EMAIL_ART` | `auto` | Where emails get their pictures (the logo, agents' faces): from this server's `/email/` when its address is public, else attached to each message. `attach` always attaches them, for a public address people outside still can't open (an access proxy, a VPN, an IP allowlist). |
 | `FILES_DIR` | `/data/files`, set by the compose file | Folder for uploaded files, on the `files` volume. |
@@ -1134,6 +1134,12 @@ name servers, so let it reach port 53 (UDP and TCP) of public addresses, or thro
 on where it can't, which may take hours to see a new record. Each domain is added to your MillionSend team and deleted from it when the workspace removes
 it, or after 30 days without its DNS records, so its emails count for that team like all the others. A domain whose email already goes somewhere else is refused:
 a name under it, such as `agents.example.com`, works.
+
+An agent's emails end with its name and `AI agent at <workspace>`. List a workspace in `AGENT_MAIL_SIGNATURE_ORGS` (ids, or
+`*` for every one) and the first email of each conversation also carries a picture the server draws of the agent, with
+its name and the workspace's. People can pick its background, or have the agent sign with a picture or a text of their
+own. Jev checks what they write or upload before it is saved: without a Jev key the workspace's small model reads the
+text, nothing looks at a picture, and only addresses and phone numbers in the text are always refused.
 
 **Password reset** needs email, so it shows only with `SMTP_URL` or `MILLIONSEND_API_KEY` set: "Forgot
 my password" on the sign-in page emails a link to the web app's reset page (`/reset-password`).

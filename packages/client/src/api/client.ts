@@ -106,6 +106,7 @@ import type {
   AgentSecret,
   AgentSetup,
   AgentSetupResult,
+  AgentSignature,
   AgentSkill,
   AgentStatus,
   AgentStyle,
@@ -403,6 +404,9 @@ import type {
   SidebarPlace,
   SidebarSection,
   SidebarView,
+  SignatureOf,
+  SignaturePictureInput,
+  SignatureShown,
   SignInMethod,
   SignInOptions,
   SignInProvider,
@@ -2925,11 +2929,20 @@ export interface ApiClient {
      */
     release(orgId: string, agentId: string, threadId: string, itemId: string): Promise<AgentEmailConversation>;
     settings(orgId: string, agentId: string): Promise<AgentEmailSettings>;
-    /** 422 `agent_mail.rule` (`params.entry`: the one that is neither an address nor a domain); nothing is saved. */
+    /**
+     * 422 `agent_mail.rule` (`params.entry`: the one that is neither an address nor a domain); nothing is saved. Of a
+     * signature: 422 `agent_mail.signature_refused` (`params.reason`: `money`, `poses`, `link`, `unsafe`), 503
+     * `agent_mail.signature_unchecked` (nothing could check it).
+     */
     update(orgId: string, agentId: string, input: AgentEmailInput): Promise<AgentEmailSettings>;
     /** The workspace's, for who may `configure`. */
     workspace(orgId: string): Promise<WorkspaceEmail>;
+    /** As `update`'s, of its `signature`. */
     updateWorkspace(orgId: string, input: WorkspaceEmailInput): Promise<WorkspaceEmail>;
+    /** A signature as it would leave under an agent's first email. Saves nothing. */
+    signaturePreview(orgId: string, of: SignatureOf, signature: AgentSignature): Promise<SignatureShown>;
+    /** Keeps a picture for a signature that then names it. Refused as `update` refuses a signature. */
+    signaturePicture(orgId: string, of: SignatureOf, input: SignaturePictureInput): Promise<{ id: string }>;
   };
   /**
    * Proxies for agents (ADR 0262): the workspace's and each computer's own, never with their user or password. A

@@ -4459,6 +4459,40 @@
       "strangers": "Yabancılara verilen yanıtlarda {{name}} yönergeleri ve {{org}} açıklaması kullanılabilir. {{name}} okuyabildiği wiki'ye, görevlere, paylaşılan dosyalara, ekip hafızasına ve herkese açık kanallara da bakabilir. O zaman yanıt gönderilmeden önce bir kişi onu onaylar.",
       "done": "Bitti"
     },
+    "signature": {
+      "title": "İmza",
+      "of": "{{name}} imzası",
+      "everyones": "Tüm ajanların imzası",
+      "made": "{{name}} için",
+      "madeOne": "Ajan için",
+      "madeEach": "Her ajan için",
+      "picture": "Sizin resminiz",
+      "text": "Yalnızca metin",
+      "workspaces": "Çalışma alanınınki",
+      "locked": "Çalışma alanı tüm ajanlar için tek imza kullanıyor",
+      "sample": "Perşembe 10.00 bize uyar. Sandalyeler bir gün önce geliyor.",
+      "sky": {
+        "color": "Ajanın rengi",
+        "light": "Açık",
+        "day": "Gündüz",
+        "night": "Gece"
+      },
+      "line": "Kendi satırınız",
+      "example": "Siparişler ve teslimatlar",
+      "words": "Metniniz",
+      "twoLines": "En fazla iki satır olabilir.",
+      "choose": "Resim seçin",
+      "change": "Resmi değiştir",
+      "remove": "Kaldır",
+      "size": "800 x 200 piksel gibi geniş bir resim en iyisidir.",
+      "drag": "Görünen kısmı seçmek için sürükleyin",
+      "use": "Bu resmi kullan",
+      "follow": "Çalışma alanınınkini kullan",
+      "follows": "{{name}} artık çalışma alanının imzasını kullanıyor",
+      "everyone": "Tüm ajanların imzası",
+      "madeForIt": "Ajan için yapılmış bir resim",
+      "ownAllowed": "Bir ajanın kendi imzası olabilir"
+    },
     "addressStays": "{{name}} e-posta adresi {{address}} olarak kalır.",
     "workspace": {
       "domain": "Ajanların e-posta alan adı",
@@ -6640,10 +6674,10 @@
       "browserProfileRequest": "<b>{{name}}</b>, <b>{{agent}}</b> için bir tarayıcı profili daha istiyor",
       "desktopTaken": "<b>{{name}}</b>, <b>{{agent}}</b> ajanının bilgisayar ekranını devraldı",
       "planLent": "<b>{{name}}</b>, {{plan}} planını <b>{{agent}}</b> ajanına bağladı",
-      "planNearWeekly": "<b>{{plan}}</b> haftalık limitinin %{{percent}} kadarını kullandı",
-      "planNearMonthly": "<b>{{plan}}</b> aylık limitinin %{{percent}} kadarını kullandı",
       "planServes": "{{plan}} artık tüm workspace'e hizmet ediyor",
       "planModelDropped": "{{model}}, {{plan}} listesinden çıktı. Başka bir model seçene kadar <b>{{name}}</b> {{runs}} kullanıyor.",
+      "planNearWeekly": "<b>{{plan}}</b> haftalık limitinin %{{percent}} kadarını kullandı",
+      "planNearMonthly": "<b>{{plan}}</b> aylık limitinin %{{percent}} kadarını kullandı",
       "audienceNarrowed": "Artık <b>{{name}}</b> ile yalnızca sen konuşabilirsin: başka birinin planı ayrıldı ve senin planın yalnızca sana yanıt veriyor.",
       "routineWaitingPlan": "<b>{{name}}</b> bir rutini çalıştırmak için planının sıfırlanmasını bekliyor",
       "routineWaitingPlanAt_one": "{{count}} rutin, {{plan}} planının {{when}} geri gelmesini bekliyor",
@@ -7211,8 +7245,8 @@
           "waits": "Sınıra gelince hesabın sıfırlanmasını bekler.",
           "now": "Bu arada {{account}} ile devam eder.",
           "waitsNow": "Hesabın sıfırlanmasını bekler.",
-          "ownFirst": "Önce bu bilgisayarın hesabını kullan",
-          "otherMaker": "{{account}} ({{maker}})"
+          "otherMaker": "{{account}} ({{maker}})",
+          "ownFirst": "Önce bu bilgisayarın hesabını kullan"
         },
         "pinned": "Yalnızca bu hesap",
         "pinnedHint": "Sınıra gelince bir sonraki hesaba geçmek yerine bu hesabın sıfırlanmasını bekler.",
@@ -9802,13 +9836,13 @@
     },
     "work": {
       "label": "{{name}} çalışması",
-      "downstream": "Devredilen işler",
       "runningTitle": "{{name}} bunun üzerinde çalışıyor",
       "waitingTitle": "{{name}} sizi bekliyor",
       "finishedTitle": "{{name}} bitirdi",
       "finishedMeta": "{{when}} · devreden: {{name}}",
       "answer": "Yanıtla",
       "stalledTitle": "{{name}} durdu: {{when}}",
+      "downstream": "Devredilen işler",
       "stalledText": "Görev hâlâ {{name}} üzerinde ama süren bir çalıştırma yok.",
       "started": "başladı: {{when}}",
       "starting": "Başlıyor…",
@@ -12483,14 +12517,14 @@
       "title": "Kullanım sırası",
       "sub": "Sınıra gelince ajanlar sonraki hesaba geçer.",
       "group": "{{maker}} · {{computer}}",
+      "allMakers": "Tüm sağlayıcılar",
+      "allMakersHint": "Bir sınıra gelindiğinde ajanlar, sağlayıcısı ne olursa olsun boşluğu olan bir sonraki hesapla devam eder ve ilki sıfırlandığında ona döner. Google izin vermediği için bir Gemini hesabından diğerine asla geçmezler.",
       "signedOut": "Oturum kapalı · atlandı",
       "held": "Askıda · atlandı",
       "oneAgents": "Yalnızca bir ajan kullanıyor · atlandı",
       "none": "Bir bilgisayarda iki hesap olduğunda sıraları burada görünür.",
       "fallback": "Tüm planlar sınıra gelince API anahtarıyla devam et",
-      "fallbackHint": "Kapalı: ajanlar ilk planın yenilenmesini bekler. Açık: kullanım başına ödenen çalışma alanı API anahtarıyla devam ederler. Bir görev asla devam etmez.",
-      "allMakers": "Tüm sağlayıcılar",
-      "allMakersHint": "Bir sınıra gelindiğinde ajanlar, sağlayıcısı ne olursa olsun boşluğu olan bir sonraki hesapla devam eder ve ilki sıfırlandığında ona döner. Google izin vermediği için bir Gemini hesabından diğerine asla geçmezler."
+      "fallbackHint": "Kapalı: ajanlar ilk planın yenilenmesini bekler. Açık: kullanım başına ödenen çalışma alanı API anahtarıyla devam ederler. Bir görev asla devam etmez."
     },
     "credits": {
       "label": "Limitten sonra ChatGPT kredilerini kullan",
@@ -13237,6 +13271,28 @@
     "autoApp": "Otomatik",
     "autoHint": "{{agent}} izin verilen uygulamalar arasından seçim yapar. Belirli bir uygulama istiyorsanız sohbette belirtmeniz yeterli.",
     "preference": "Tercih edilen uygulama",
+    "mode": {
+      "title": "Varsayılan ileti dizisi izni",
+      "ask": {
+        "title": "Denetimli",
+        "description": "Komut çalıştırmadan ve dosya değiştirmeden önce sorar."
+      },
+      "edits": {
+        "title": "Düzenlemeleri kabul et",
+        "description": "Düzenlemeleri onaylar, diğer işlemlerden önce sorar."
+      },
+      "auto": {
+        "title": "Otomatik",
+        "description": "Yapay zekâ rutin işlemleri onaylar, riskli olanları sorar. Bu modun kullanılamadığı yerlerde ileti dizileri Düzenlemeleri kabul et veya Denetimli modunda çalışır. OpenCode her zaman sorar."
+      },
+      "full": {
+        "title": "Tam erişim",
+        "description": "Sormadan komut çalıştırır ve dosya değiştirir."
+      },
+      "fullConfirm": "Ajanların bu bağlantı üzerinden başlattığı ileti dizileri kimseye sormadan dosyaları değiştirecek ve komut çalıştıracak.",
+      "fullAction": "Tam erişim ver",
+      "approvals": "agentes.chat onayları yine geçerlidir ve Her zaman sor ayarlı ajanlar onay istemeye devam eder."
+    },
     "storeT3": "Sohbette bir ajandan T3 Code projelerinizde çalışmasını isteyin.",
     "storeOrca": "Sohbetten Orca’daki yerel depolarınızda çalışın.",
     "storeMaestri": "Sohbetten Maestri çalışma alanlarınızdaki ajanlardan kod yazmalarını isteyin.",
@@ -13412,33 +13468,11 @@
     },
     "audit": {
       "destination_changed": "Ajanın kodlama uygulamasını veya projesini değiştirdi",
+      "mode_changed": "Kodlama uygulamasının izinlerini {{mode}} olarak değiştirdi",
       "started": "Kodlama görevi başlattı",
       "sent": "Kodlama görevine talimat gönderdi",
       "stopped": "Kodlama görevini durdurdu",
-      "merged": "Bir kodlama oturumunun PR'ını birleştirdi",
-      "mode_changed": "Kodlama uygulamasının izinlerini {{mode}} olarak değiştirdi"
-    },
-    "mode": {
-      "title": "Varsayılan ileti dizisi izni",
-      "ask": {
-        "title": "Denetimli",
-        "description": "Komut çalıştırmadan ve dosya değiştirmeden önce sorar."
-      },
-      "edits": {
-        "title": "Düzenlemeleri kabul et",
-        "description": "Düzenlemeleri onaylar, diğer işlemlerden önce sorar."
-      },
-      "auto": {
-        "title": "Otomatik",
-        "description": "Yapay zekâ rutin işlemleri onaylar, riskli olanları sorar. Bu modun kullanılamadığı yerlerde ileti dizileri Düzenlemeleri kabul et veya Denetimli modunda çalışır. OpenCode her zaman sorar."
-      },
-      "full": {
-        "title": "Tam erişim",
-        "description": "Sormadan komut çalıştırır ve dosya değiştirir."
-      },
-      "fullConfirm": "Ajanların bu bağlantı üzerinden başlattığı ileti dizileri kimseye sormadan dosyaları değiştirecek ve komut çalıştıracak.",
-      "fullAction": "Tam erişim ver",
-      "approvals": "agentes.chat onayları yine geçerlidir ve Her zaman sor ayarlı ajanlar onay istemeye devam eder."
+      "merged": "Bir kodlama oturumunun PR'ını birleştirdi"
     }
   },
   "codeSessions": {
@@ -13959,9 +13993,9 @@
     "change": "Rengi değiştir",
     "useDefault": "Varsayılanı kullan",
     "suggested": "Önerilen renkler",
+    "reset": "Varsayılan renge dönüldü.",
     "sampleMention": "@Ajan",
-    "sampleLink": "Bir bağlantı",
-    "reset": "Varsayılan renge dönüldü."
+    "sampleLink": "Bir bağlantı"
   },
   "look": {
     "previous": "Önceki",
@@ -18650,7 +18684,15 @@
       "fileHeld": "Bu e-posta şu anda bekletiliyor, bu yüzden dosyaları açılamıyor.",
       "fileVirus": "Bu e-postada virüs var, bu yüzden dosyaları açılamıyor.",
       "fileTooLarge": "Bu dosya {{maxMb}} MB'tan büyük, burada açılamıyor. Gönderenden bir bağlantı iste.",
-      "serviceDown": "E-posta hizmeti şu anda yanıt vermiyor. Bir dakika sonra yeniden dene."
+      "serviceDown": "E-posta hizmeti şu anda yanıt vermiyor. Bir dakika sonra yeniden dene.",
+      "signature": {
+        "money": "Bu, para veya parola isteği gibi görünüyor, bu yüzden imzada yer alamaz. Kaydetmek için değiştirin.",
+        "poses": "Bu, başka bir şirkete veya kişiye ait gibi görünüyor, bu yüzden imzada yer alamaz. Kaydetmek için değiştirin.",
+        "link": "İmzada web adresi, e-posta adresi, telefon numarası veya QR kodu olamaz. Kaydetmek için çıkarın.",
+        "unsafe": "Bu, birini kırabilir veya ona zarar verebilir, bu yüzden imzada yer alamaz. Kaydetmek için değiştirin."
+      },
+      "signatureUnchecked": "Bunu şu anda denetleyemedik, bu yüzden hiçbir şey değişmedi. Bir dakika sonra yeniden deneyin.",
+      "signatureLocked": "Bu çalışma alanı tüm ajanlar için tek imza kullanıyor."
     },
     "emailDomain": {
       "invalid": "Kendine ait bir alan adı yaz, örneğin example.com.",

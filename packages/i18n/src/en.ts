@@ -5229,6 +5229,50 @@ export const en = {
         "Answers to strangers can use {{name}}'s instructions and {{org}}'s description. {{name}} can also look things up in the wiki, tasks, shared files, team memory and public channels they can read. Then a person approves the answer before it leaves.",
       done: "Done",
     },
+    /**
+     * What stands under an agent's emails: a picture the server draws of the agent with its name, a picture of the
+     * person's own, or words alone. "AI agent at Acme" is under all three, always in English, and nobody changes it.
+     */
+    signature: {
+      title: "Signature",
+      of: "{{name}}'s signature",
+      /** The same for all of the workspace's agents at once. */
+      everyones: "Every agent's signature",
+      /** Which of the three it is: three tabs side by side, and a line in the settings. */
+      made: "Made for {{name}}",
+      /** The first tab again: for an agent whose name is too long to stand in it, and for all of them at once. */
+      madeOne: "Made for the agent",
+      madeEach: "Made for each agent",
+      picture: "Your picture",
+      text: "Text only",
+      /** The same line when the agent has none of its own, and when the workspace lets none have one. */
+      workspaces: "The workspace's",
+      locked: "The workspace uses one for every agent",
+      /** The end of a made-up email the signature is shown under. */
+      sample: "Thursday at 10:00 works for us. The chairs arrive the day before.",
+      /** What is behind the agent in the picture made for it. */
+      sky: { color: "The agent's color", light: "Light", day: "Day", night: "Night" },
+      /** A line of the person's own under the picture, and an example of one. */
+      line: "Your own line",
+      example: "Orders and deliveries",
+      /** The words of a signature with no picture. */
+      words: "Your text",
+      twoLines: "It can have two lines at most.",
+      choose: "Choose a picture",
+      change: "Change picture",
+      remove: "Remove",
+      /** Where the picture will be, before there is one. */
+      size: "A wide one works best, such as 800 by 200 pixels.",
+      drag: "Drag it to choose the part that shows",
+      use: "Use this picture",
+      /** Leaves the agent's own for the workspace's, then what the toast says. */
+      follow: "Use the workspace's",
+      follows: "{{name}} signs as the workspace does",
+      /** Settings, Workspace, Agents' email: what comes after is `madeForIt`, `picture` or `text`. */
+      everyone: "Every agent signs with",
+      madeForIt: "A picture made for each agent",
+      ownAllowed: "Agents can have their own",
+    },
     /** After the agent's @ changed. */
     addressStays: "{{name}}'s email address stays {{address}}.",
     /** Settings, Workspace, Agents' email. */
@@ -20157,6 +20201,15 @@ export const en = {
       fileVirus: "This email has a virus, so its files can't be opened.",
       fileTooLarge: "This file is over {{maxMb}} MB, too large to open here. Ask the sender for a link to it.",
       serviceDown: "The mail service isn't answering right now. Try again in a minute.",
+      /** Why the words or the picture a person wants under an agent's emails can't be saved. */
+      signature: {
+        money: "This reads like a request for money or a password, so it can't be in a signature. Change it to save.",
+        poses: "This looks like it's from another company or person, so it can't be in a signature. Change it to save.",
+        link: "A signature can't have a web address, an email address, a phone number or a QR code. Take it out to save.",
+        unsafe: "This could offend or harm someone, so it can't be in a signature. Change it to save.",
+      },
+      signatureUnchecked: "We couldn't check this right now, so nothing changed. Try again in a minute.",
+      signatureLocked: "This workspace uses one signature for every agent.",
     },
     /** A workspace's own domain for its agents' email (ADR 0333). */
     emailDomain: {

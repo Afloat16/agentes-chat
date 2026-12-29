@@ -99,6 +99,13 @@ const commaList = (ok: (entry: string) => boolean, message: string, normalize = 
     )
     .refine((entries) => entries.every(ok), message);
 
+/** The ids of some workspaces, or `*` for every one. */
+const workspacesOrAll = commaList(
+  (entry) => entry === "*" || z.uuid().safeParse(entry).success,
+  "must be workspace ids separated by commas, or *",
+  (entry) => entry.toLowerCase(),
+);
+
 /** What a model costs: `input,output` or `input,output,cache read,cache write`, in US dollars per million tokens. */
 const tokenPrices = z
   .string()
@@ -1344,13 +1351,16 @@ export const envVars = {
     section: "Email for agents",
   },
   AGENT_MAIL_OWN_DOMAIN_ORGS: {
-    schema: commaList(
-      (entry) => entry === "*" || z.uuid().safeParse(entry).success,
-      "must be workspace ids separated by commas, or *",
-      (entry) => entry.toLowerCase(),
-    ),
+    schema: workspacesOrAll,
     description:
       "Which workspaces may put their agents' addresses on a domain of their own (`ada@example.com`): their ids, separated by commas, or `*` for every one. Unset (default): none. Each such domain is added to the MillionSend team of `AGENT_MAIL_API_KEY`, and counts toward what that team may have.",
+    section: "Email for agents",
+    example: "*",
+  },
+  AGENT_MAIL_SIGNATURE_ORGS: {
+    schema: workspacesOrAll,
+    description:
+      "Which workspaces' agents sign their emails with a picture drawn of them, or with one or a text of the workspace's own: their ids, separated by commas, or `*` for every one. Unset (default): none, and an email ends with the agent's name and the workspace's. What a person writes or uploads is checked before it is saved, by Jev where this server has it.",
     section: "Email for agents",
     example: "*",
   },

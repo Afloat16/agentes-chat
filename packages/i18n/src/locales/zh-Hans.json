@@ -4296,6 +4296,40 @@
       "strangers": "给陌生人的回复可以使用 {{name}} 的指令和 {{org}} 的描述。{{name}} 还可以在它能读取的 Wiki、任务、共享文件、团队记忆和公开频道中查找信息。这种情况下，回复发出前会先由人审批。",
       "done": "完成"
     },
+    "signature": {
+      "title": "签名",
+      "of": "{{name}} 的签名",
+      "everyones": "所有智能体的签名",
+      "made": "为 {{name}} 制作",
+      "madeOne": "为智能体制作",
+      "madeEach": "为每个智能体制作",
+      "picture": "你的图片",
+      "text": "仅文字",
+      "workspaces": "工作区的签名",
+      "locked": "工作区让所有智能体使用同一个签名",
+      "sample": "周四 10:00 可以。椅子会在前一天送到。",
+      "sky": {
+        "color": "智能体的颜色",
+        "light": "浅色",
+        "day": "白天",
+        "night": "夜晚"
+      },
+      "line": "你自己的一行字",
+      "example": "订单与配送",
+      "words": "你的文字",
+      "twoLines": "最多两行。",
+      "choose": "选择图片",
+      "change": "更换图片",
+      "remove": "移除",
+      "size": "宽图效果最好，例如 800×200 像素。",
+      "drag": "拖动图片，选择显示的部分",
+      "use": "使用这张图片",
+      "follow": "使用工作区的签名",
+      "follows": "{{name}} 现在使用工作区的签名",
+      "everyone": "所有智能体的签名使用",
+      "madeForIt": "为智能体制作的图片",
+      "ownAllowed": "智能体可以有自己的签名"
+    },
     "addressStays": "{{name}} 的邮箱地址仍是 {{address}}。",
     "workspace": {
       "domain": "智能体的邮件域名",
@@ -6397,10 +6431,10 @@
       "browserProfileRequest": "<b>{{name}}</b> 申请为 <b>{{agent}}</b> 再添加一个浏览器配置文件",
       "desktopTaken": "<b>{{name}}</b> 接管了 <b>{{agent}}</b> 的电脑屏幕",
       "planLent": "<b>{{name}}</b> 把你的 {{plan}} 套餐连接到了 <b>{{agent}}</b>",
-      "planNearWeekly": "<b>{{plan}}</b> 已用掉每周额度的 {{percent}}%",
-      "planNearMonthly": "<b>{{plan}}</b> 已用掉每月额度的 {{percent}}%",
       "planServes": "你的 {{plan}} 现在服务整个 workspace",
       "planModelDropped": "{{model}} 已从 {{plan}} 下架。在你选择其他模型之前，<b>{{name}}</b> 会使用 {{runs}}。",
+      "planNearWeekly": "<b>{{plan}}</b> 已用掉每周额度的 {{percent}}%",
+      "planNearMonthly": "<b>{{plan}}</b> 已用掉每月额度的 {{percent}}%",
       "audienceNarrowed": "现在只有你能和 <b>{{name}}</b> 对话：其他人的套餐已移除，你自己的套餐只回应你。",
       "routineWaitingPlan": "<b>{{name}}</b> 正在等待套餐额度重置后运行例行工作",
       "routineWaitingPlanAt_other": "{{count}} 项例行工作在等 {{plan}} {{when}} 恢复",
@@ -6968,8 +7002,8 @@
           "waits": "达到限额时，等账号重置。",
           "now": "在此期间改用 {{account}} 继续。",
           "waitsNow": "等账号重置。",
-          "ownFirst": "先用此电脑的账号",
-          "otherMaker": "{{account}}（{{maker}}）"
+          "otherMaker": "{{account}}（{{maker}}）",
+          "ownFirst": "先用此电脑的账号"
         },
         "pinned": "仅此账号",
         "pinnedHint": "达到限额时，等这个账号重置，而不是改用下一个。",
@@ -9511,7 +9545,6 @@
     "work": {
       "label": "{{name}} 的工作",
       "label_female": "{{name}} 的工作",
-      "downstream": "已委派的工作",
       "runningTitle": "{{name}} 正在处理",
       "runningTitle_female": "{{name}} 正在处理",
       "waitingTitle": "{{name}} 在等你",
@@ -9521,6 +9554,7 @@
       "answer": "回答",
       "stalledTitle": "{{name}} 于 {{when}} 停止",
       "stalledTitle_female": "{{name}} 于 {{when}} 停止",
+      "downstream": "已委派的工作",
       "stalledText": "任务仍由 {{name}} 负责，但目前没有运行。",
       "stalledText_female": "任务仍由 {{name}} 负责，但目前没有运行。",
       "started": "开始于 {{when}}",
@@ -12068,14 +12102,14 @@
       "title": "使用顺序",
       "sub": "达到上限时，智能体会换到下一个账号。",
       "group": "{{maker}} · {{computer}}",
+      "allMakers": "所有提供商",
+      "allMakersHint": "达到限额时，智能体会改用下一个还有余量的账号，不论是哪个提供商，第一个账号重置后再换回来。智能体绝不会从一个 Gemini 账号换到另一个，因为 Google 不允许。",
       "signedOut": "已退出登录 · 跳过",
       "held": "已暂停 · 跳过",
       "oneAgents": "仅一个智能体使用 · 跳过",
       "none": "一台电脑上有两个账号时，它们的顺序会显示在这里。",
       "fallback": "所有套餐都达到上限时继续使用 API 密钥",
-      "fallbackHint": "关闭：智能体等待第一个套餐恢复。开启：它们继续使用工作区按用量付费的 API 密钥。任务从不继续。",
-      "allMakers": "所有提供商",
-      "allMakersHint": "达到限额时，智能体会改用下一个还有余量的账号，不论是哪个提供商，第一个账号重置后再换回来。智能体绝不会从一个 Gemini 账号换到另一个，因为 Google 不允许。"
+      "fallbackHint": "关闭：智能体等待第一个套餐恢复。开启：它们继续使用工作区按用量付费的 API 密钥。任务从不继续。"
     },
     "credits": {
       "label": "达到上限后使用 ChatGPT 额度",
@@ -12840,6 +12874,28 @@
     "autoApp": "自动",
     "autoHint": "{{agent}} 会从已授权的应用中选择。如果想用特定的应用，在聊天中直接说明即可。",
     "preference": "首选应用",
+    "mode": {
+      "title": "话题的默认权限",
+      "ask": {
+        "title": "受监督",
+        "description": "运行命令和更改文件前先询问。"
+      },
+      "edits": {
+        "title": "自动接受编辑",
+        "description": "批准编辑，执行其他操作前先询问。"
+      },
+      "auto": {
+        "title": "自动",
+        "description": "AI 会批准常规操作，遇到有风险的操作会询问。无法使用此模式时，话题会以“自动接受编辑”或“受监督”运行。OpenCode 始终会询问。"
+      },
+      "full": {
+        "title": "完全访问",
+        "description": "不经询问即可运行命令并更改文件。"
+      },
+      "fullConfirm": "智能体通过此连接开启的话题将在不询问任何人的情况下修改文件并运行命令。",
+      "fullAction": "授予完全访问",
+      "approvals": "agentes.chat 的审批仍然适用，设为“始终询问”的智能体仍会请求批准。"
+    },
     "storeT3": "在聊天中请智能体处理你的 T3 Code 项目。",
     "storeOrca": "通过聊天处理 Orca 中的本地仓库。",
     "storeMaestri": "在聊天中请 Maestri 工作区的智能体编写代码。",
@@ -13005,33 +13061,11 @@
     },
     "audit": {
       "destination_changed": "更改了智能体的编程应用或项目",
+      "mode_changed": "已将编程应用的权限设为 {{mode}}",
       "started": "开始了编程任务",
       "sent": "向编程任务发送了指示",
       "stopped": "停止了编程任务",
-      "merged": "合并了代码会话的 PR",
-      "mode_changed": "已将编程应用的权限设为 {{mode}}"
-    },
-    "mode": {
-      "title": "话题的默认权限",
-      "ask": {
-        "title": "受监督",
-        "description": "运行命令和更改文件前先询问。"
-      },
-      "edits": {
-        "title": "自动接受编辑",
-        "description": "批准编辑，执行其他操作前先询问。"
-      },
-      "auto": {
-        "title": "自动",
-        "description": "AI 会批准常规操作，遇到有风险的操作会询问。无法使用此模式时，话题会以“自动接受编辑”或“受监督”运行。OpenCode 始终会询问。"
-      },
-      "full": {
-        "title": "完全访问",
-        "description": "不经询问即可运行命令并更改文件。"
-      },
-      "fullConfirm": "智能体通过此连接开启的话题将在不询问任何人的情况下修改文件并运行命令。",
-      "fullAction": "授予完全访问",
-      "approvals": "agentes.chat 的审批仍然适用，设为“始终询问”的智能体仍会请求批准。"
+      "merged": "合并了代码会话的 PR"
     }
   },
   "codeSessions": {
@@ -13540,9 +13574,9 @@
     "change": "更改颜色",
     "useDefault": "使用默认颜色",
     "suggested": "推荐颜色",
+    "reset": "已恢复默认颜色。",
     "sampleMention": "@智能体",
-    "sampleLink": "一个链接",
-    "reset": "已恢复默认颜色。"
+    "sampleLink": "一个链接"
   },
   "look": {
     "previous": "上一个",
@@ -18096,7 +18130,15 @@
       "fileHeld": "这封邮件目前被拦截，无法打开其中的文件。",
       "fileVirus": "这封邮件带有病毒，无法打开其中的文件。",
       "fileTooLarge": "这个文件超过 {{maxMb}} MB，太大了，无法在这里打开。请向发件人要一个链接。",
-      "serviceDown": "邮件服务暂时没有响应。请一分钟后再试。"
+      "serviceDown": "邮件服务暂时没有响应。请一分钟后再试。",
+      "signature": {
+        "money": "这看起来像在索要钱款或密码，不能放进签名。请修改后保存。",
+        "poses": "这看起来像来自其他公司或个人，不能放进签名。请修改后保存。",
+        "link": "签名中不能有网址、邮箱地址、电话号码或二维码。请去掉后保存。",
+        "unsafe": "这可能冒犯或伤害他人，不能放进签名。请修改后保存。"
+      },
+      "signatureUnchecked": "暂时无法检查，所以没有任何改动。请一分钟后再试。",
+      "signatureLocked": "此工作区让所有智能体使用同一个签名。"
     },
     "emailDomain": {
       "invalid": "请输入你自己的域名，例如 example.com。",
@@ -21329,8 +21371,8 @@
     "moveFailed": "暂时无法移动此任务。",
     "viewQuestion": "查看问题",
     "viewApproval": "查看请求",
-    "openConversation": "打开对话",
     "lastSaid": "最后一条消息 · {{time}}",
+    "openConversation": "打开对话",
     "plan": "智能体的计划",
     "planProgress": "{{done}}/{{total}}",
     "lastUpdate": "最近更新",

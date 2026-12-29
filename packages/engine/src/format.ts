@@ -208,6 +208,10 @@ export function dropRestated(text: string): string {
 /** A person's first name, from their whole name. */
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? "";
 
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+/** A text's graphemes: a cut never splits a letter from its accent, an emoji or a surrogate pair. */
+export const graphemes = (text: string): string[] => Array.from(GRAPHEMES.segment(text), (x) => x.segment);
+
 const WORDS = new Intl.Segmenter(undefined, { granularity: "word" });
 /** How many words `text` has, in any script: Chinese, Japanese or Thai, written without spaces, count theirs too. */
 export function wordCount(text: string) {

@@ -1328,7 +1328,8 @@
       "agentPage.voice.paces.normal",
       "agentEmail.folder.spam",
       "agentEmail.date",
-      "agentEmail.domain.records.type"
+      "agentEmail.domain.records.type",
+      "agentEmail.signature.title"
     ],
     "de": [
       "connectors.store.apps",
