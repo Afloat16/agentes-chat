@@ -335,6 +335,45 @@ export function openPglite(folder: string): { pg: PGlite; ready: Promise<void> }
 }
 
 /**
+ * Whether `bytes` end where a message of PostgreSQL's protocol does. Each is a byte for its kind, then its length, which
+ * counts itself; the first of a connection has no kind, and its length begins with a zero, which is no kind's.
+ */
+function endsWhole(bytes: Uint8Array): boolean {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let at = 0;
+  while (at < bytes.length) {
+    const length = bytes[at] === 0 ? at : at + 1;
+    if (length + 4 > bytes.length) return false;
+    at = length + Math.max(4, view.getUint32(length));
+  }
+  return at === bytes.length;
+}
+
+/**
+ * What `pgDump` asks of a PGlite, a message at a time. `pgDump` sends its write in 8 KiB pieces, and PGlite answers
+ * nothing to a part of a message, so a longer one, as the LOCK of some 300 tables is, was waited for without end.
+ */
+function inWholeMessages(pg: PGlite): PGlite {
+  let held = new Uint8Array(0);
+  const asked: Pick<PGlite, "query" | "exec" | "execProtocolRawStream"> = {
+    query: pg.query.bind(pg),
+    exec: pg.exec.bind(pg),
+    execProtocolRawStream(part, options) {
+      const bytes = new Uint8Array(held.length + part.length);
+      bytes.set(held);
+      bytes.set(part, held.length);
+      if (!endsWhole(bytes)) {
+        held = bytes;
+        return Promise.resolve();
+      }
+      held = new Uint8Array(0);
+      return pg.execProtocolRawStream(bytes, options);
+    },
+  };
+  return asked as PGlite;
+}
+
+/**
  * The whole database as plain SQL, with INSERTs instead of COPY: `restorePglite` and `psql` both run it,
  * so it also moves the data to a Postgres server (the Docker install's). No owners or grants, which name
  * roles that only exist where the dump was made.
@@ -343,7 +382,10 @@ export async function dumpPglite(folder: string): Promise<string> {
   const { pg, ready } = openPglite(folder);
   try {
     await ready;
-    const file = await pgDump({ pg, args: ["--rows-per-insert=100", "--no-owner", "--no-privileges"] });
+    const file = await pgDump({
+      pg: inWholeMessages(pg),
+      args: ["--rows-per-insert=100", "--no-owner", "--no-privileges"],
+    });
     return await file.text();
   } finally {
     await pg.close();

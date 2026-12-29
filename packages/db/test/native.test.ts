@@ -103,6 +103,29 @@ test("a dump restores into a new folder, data and migrations included, and never
   // A dump and a restore of every migration: past 5 s on a shared CI runner.
 }, 30_000);
 
+test("a dump finishes when the tables' names make a statement longer than 8 KiB", async () => {
+  const folder = join(root, "long-names");
+  const names = Array.from(
+    { length: 200 },
+    (_, i) => `long_table_name_for_the_dump_test_${String(i).padStart(4, "0")}`,
+  );
+  const { pg, ready } = openPglite(folder);
+  await ready;
+  await pg.exec(names.map((name) => `CREATE TABLE public.${name} (id integer);`).join("\n"));
+  await pg.close();
+  // pg_dump sends its LOCK TABLE of all of them, past 8 KiB, in pieces: without holding the pieces until a
+  // message is whole, the dump spins without end, so it runs in another process that a timeout can stop.
+  const script = `const { dumpPglite } = await import(${JSON.stringify(join(import.meta.dir, "../src/pglite.ts"))});
+    const names = ${JSON.stringify(names)};
+    const dump = await dumpPglite(${JSON.stringify(folder)});
+    console.log(names.filter((name) => dump.includes(\`CREATE TABLE public.\${name}\`)).length);`;
+  const run = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe", timeout: 30_000 });
+  const out = await new Response(run.stdout).text();
+  const err = await new Response(run.stderr).text();
+  const code = await run.exited;
+  expect({ code, out: out.trim(), err }).toEqual({ code: 0, out: String(names.length), err: "" });
+}, 35_000);
+
 test("back-to-back queries leave room for timers", async () => {
   const { pg, ready } = openPglite(db);
   await ready;
