@@ -13,6 +13,7 @@ import {
   prepareAgentsInBackground,
   rootDecoys,
 } from "../../runner/browser-bind-policy";
+import { SliceFull } from "../../runner/full-slice";
 import type { RunCommand } from "../../runner/service";
 import { launchWorker } from "../../runner/supervisor";
 import { removeDirs, tempDir } from "./helpers";
@@ -295,6 +296,42 @@ test("no worker starts without its isolation: a probe that finds it broken, or c
   } finally {
     removeDirs([dir]);
   }
+});
+
+test("a probe that can't run in a full slice says so, not that the isolation is broken", async () => {
+  const why = "sh: 3: Cannot fork";
+  const said = async (over: Partial<BindPolicyOptions>, code = 2) => {
+    const pc = computer({ probeCode: () => code, why });
+    const opts = { ...pc.opts, ...over };
+    const caught: unknown[] = [];
+    try {
+      ensureBrowserBindPolicy(user, runner, opts);
+    } catch (err) {
+      caught.push(err);
+    }
+    await ensureBrowserBindPolicyAsync(user, runner, { ...opts, runAsync: async (f, a) => pc.run(f, a) }).catch((err) =>
+      caught.push(err),
+    );
+    expect(caught).toHaveLength(2);
+    expect(caught[1]).toEqual(caught[0]);
+    return caught[0] as Error;
+  };
+  const own = { slice: "agents-20001.slice", max: 4096, shared: false };
+  const full = await said({ fullSlice: (uid) => (uid === 20001 ? own : null) });
+  expect(full).toBeInstanceOf(SliceFull);
+  expect(full).toMatchObject({ uid: 20001, full: own });
+  expect(full.message).toBe(
+    `Agent 20001 is at the limit of 4096 processes and threads (agents-20001.slice), so agent 20001's isolation check couldn't run: ${why}`,
+  );
+  const shared = await said({ fullSlice: () => ({ slice: "agents.slice", max: 9000, shared: true }) });
+  expect(shared.message).toBe(
+    `The agents on this computer are together at the limit of 9000 processes and threads (agents.slice), so agent 20001's isolation check couldn't run: ${why}`,
+  );
+  // With room it is what the probe says, and a probe that ran and found another policy has its own way out.
+  const room = await said({ fullSlice: () => null });
+  expect(room).not.toBeInstanceOf(SliceFull);
+  expect(room.message).toBe(`Agent 20001's isolation doesn't hold in agents-20001.slice: ${why}`);
+  expect(await said({ fullSlice: () => own }, 3)).toBeInstanceOf(PolicyNotInForce);
 });
 
 test("in the background: the same commands, each agent probing its own free ports beside the others", async () => {

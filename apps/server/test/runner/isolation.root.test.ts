@@ -34,7 +34,8 @@ import {
 } from "../../runner/browser-bind-policy";
 import { browserBand, browserPortsForUid } from "../../runner/browser-ports";
 import { CallPriority } from "../../runner/call-priority";
-import { Holds } from "../../runner/holds";
+import { freeSlice, fullSlice, SliceFull } from "../../runner/full-slice";
+import { defaultSystem, Holds } from "../../runner/holds";
 import { LoopbackGuard, RUNNER_NFT_TABLE } from "../../runner/loopback-guard";
 import {
   AGENT_DISK_TMP_ROOT,
@@ -326,6 +327,52 @@ function abstractListeners(user: AgentUser): string[] {
     }
   }
   return [...held].sort();
+}
+
+/** logind's locks of ours, each [what, who, why, mode, uid, pid]; null without logind. */
+function ours() {
+  const r = spawnSync(
+    "busctl",
+    [
+      "--json=short",
+      "call",
+      "org.freedesktop.login1",
+      "/org/freedesktop/login1",
+      "org.freedesktop.login1.Manager",
+      "ListInhibitors",
+    ],
+    { encoding: "utf8" },
+  );
+  if (r.status !== 0) return null;
+  const out = JSON.parse(r.stdout) as { data: [[string, string, string, string, number, number][]] };
+  return out.data[0].filter(([, who]) => who === "agentes.chat");
+}
+
+const alive = (pid: number) => existsSync(`/proc/${pid}`);
+
+/** A program `user` left running: a scope of its own, its starter gone. Its pid. */
+async function left(user: AgentUser, command: string) {
+  runAs(user, ["/bin/sh", "-c", `setsid ${command} >/dev/null 2>&1 </dev/null &`]);
+  const found = () => runSync("pgrep", ["-u", String(user.uid), "-x", "-f", command]).output.trim();
+  await until(() => /^\d+$/.test(found()), 10_000);
+  return Number(found());
+}
+
+/** A Python program in the agent's home: the command that runs it. */
+function script(user: AgentUser, name: string, text: string) {
+  const file = path.join(launch(user, []).env.HOME as string, name);
+  writeFileSync(file, text, { mode: 0o644 });
+  return `${PYTHON} ${file}`;
+}
+
+/** Lowers an agent's limit of processes to 300 more than twice what it has; `back` undoes it. */
+function lowerLimit(user: AgentUser) {
+  const slice = agentSlice(user.uid);
+  const limit = runSync("systemctl", ["show", "--property=TasksMax", "--value", slice]).output.trim();
+  const max = 2 * Number(readFileSync(path.join(agentCgroup(user.uid), "pids.current"), "utf8")) + 300;
+  const set = (value: string) => must("systemctl", ["set-property", "--runtime", slice, `TasksMax=${value}`]);
+  set(String(max));
+  return { max, back: () => set(limit) };
 }
 
 describe.if(ROOT)("the agents' isolation on this computer, as root", () => {
@@ -1006,24 +1053,6 @@ describe.if(ROOT)("the agents' isolation on this computer, as root", () => {
   });
 
   test("an agent's hold (ADR 0176): root's idle lock in a scope in its slice named after it, gone with its program", async () => {
-    /** logind's locks of ours, each [what, who, why, mode, uid, pid]; null without logind. */
-    const ours = () => {
-      const r = spawnSync(
-        "busctl",
-        [
-          "--json=short",
-          "call",
-          "org.freedesktop.login1",
-          "/org/freedesktop/login1",
-          "org.freedesktop.login1.Manager",
-          "ListInhibitors",
-        ],
-        { encoding: "utf8" },
-      );
-      if (r.status !== 0) return null;
-      const out = JSON.parse(r.stdout) as { data: [[string, string, string, string, number, number][]] };
-      return out.data[0].filter(([, who]) => who === "agentes.chat");
-    };
     if (!has("/usr/bin/systemd-inhibit") || ours() === null) {
       console.log("no logind here");
       return;
@@ -1084,6 +1113,133 @@ describe.if(ROOT)("the agents' isolation on this computer, as root", () => {
       await until(() => ours()?.length === 0, 10_000);
     } finally {
       holds.close();
+    }
+  });
+
+  test("an agent at its limit of processes is freed of what it left running, and of nothing else", async () => {
+    // Known by its command line, as a real task's is (`isTaskWrapper`; tasks.test.ts holds the two together).
+    const wrapper = script(A, "wrap.mjs", "import time\ntime.sleep(900)\n");
+    const kept = [
+      await left(A, `${wrapper} /task`),
+      // Smaller than what fills the slice: with that gone there is room, so it stays.
+      await left(A, "sleep 901"),
+      await left(B, "sleep 902"),
+    ];
+    const { max, back } = lowerLimit(A);
+    try {
+      expect(fullSlice(A.uid)).toBeNull();
+      // The second time they ignore SIGTERM, so only SIGKILL ends them.
+      for (const trap of ["", "trap '' TERM; "]) {
+        const fill = `${trap}while :; do sleep 900 >/dev/null 2>&1 </dev/null & done`;
+        expect(runAs(A, ["/bin/sh", "-c", fill]).out).toContain("Cannot fork");
+        const full = fullSlice(A.uid);
+        expect(full).toEqual({ slice: agentSlice(A.uid), max, shared: false });
+        if (!full) return;
+        expect(runAs(A, ["/bin/sh", "-c", "/bin/echo works; :"]).out).not.toContain("works");
+        expect(runAs(B, ["/bin/echo", "works"]).out).toBe("works");
+        if (BPF) expect(() => ensureBrowserBindPolicy(A, RUNNER, policy)).toThrow(SliceFull);
+
+        const lines: string[] = [];
+        const started = performance.now();
+        const why = await freeSlice(new SliceFull(A.uid, full, ""), {
+          kept: () => ({}),
+          idle: () => true,
+          log: (line) => lines.push(line),
+        });
+        console.log(`freed in ${Math.round(performance.now() - started)} ms: ${lines.join(" | ")}`);
+        expect(why).toBeNull();
+        expect(lines).toEqual([
+          expect.stringMatching(/ending what it left in \S+\.scope \(\d+ of them, mostly sleep\)$/),
+        ]);
+        expect(runAs(A, ["/bin/sh", "-c", "/bin/echo works; :"]).out).toBe("works");
+        if (BPF) ensureBrowserBindPolicy(A, RUNNER, policy);
+        expect(kept.map(alive)).toEqual([true, true, true]);
+        expect(existsSync(wrapper.slice(PYTHON.length + 1))).toBe(true);
+      }
+    } finally {
+      back();
+      for (const pid of kept) if (alive(pid)) process.kill(pid, "SIGKILL");
+      runSync("pkill", ["-KILL", "-u", String(A.uid), "-x", "-f", "sleep 900"]);
+    }
+  });
+
+  test("a program kept running stays so in a full slice, where its lock can't look at it: never ended, its lock taken again with room", async () => {
+    if (!has("/usr/bin/systemd-inhibit") || ours() === null) {
+      console.log("no logind here");
+      return;
+    }
+    // The biggest there: the first to end, were it not kept.
+    const threads =
+      "import threading, time\nfor _ in range(200): threading.Thread(target=time.sleep, args=(900,)).start()\n";
+    // Refused, it goes on asking: it takes the process a look of the lock's needs.
+    const filler = `import os
+while True:
+    try:
+        os.posix_spawn("/bin/sleep", ["sleep", "900"], {})
+    except OSError:
+        pass
+`;
+    const { max, back } = lowerLimit(A);
+    const system = defaultSystem();
+    const locks: number[] = [];
+    let ahead = 0;
+    const holds = new Holds({
+      home: HOME,
+      log: (line) => console.log(`holds: ${line}`),
+      system: {
+        ...system,
+        now: () => Date.now() + ahead,
+        spawn: (argv) => {
+          const pid = system.spawn(argv);
+          if (pid) locks.push(pid);
+          return pid;
+        },
+      },
+    });
+    const lockGone = (i: number) => !alive(locks[i] ?? 0);
+    const id = "c0000000-0000-4000-8000-0000000000a4";
+    let program = 0;
+    let fill = 0;
+    try {
+      program = await left(A, script(A, "kept.py", threads));
+      await holds.start({ id: A.id, handle: "a" }, A, { op: "keep.start", holdId: id, pid: program });
+      fill = await left(A, script(A, "fill.py", filler));
+      const started = performance.now();
+      await until(() => lockGone(0), 60_000);
+      console.log(`the lock was lost ${Math.round(performance.now() - started)} ms into a full slice`);
+      const full = fullSlice(A.uid);
+      expect(full).toEqual({ slice: agentSlice(A.uid), max, shared: false });
+      if (!full) return;
+      // Taken again there, it goes again.
+      holds.sweep();
+      expect(locks).toHaveLength(2);
+      await until(() => lockGone(1), 40_000);
+      holds.sweep();
+      expect(holds.report().live).toEqual([id]);
+      const lines: string[] = [];
+      const why = await freeSlice(new SliceFull(A.uid, full, ""), {
+        kept: () => ({ held: holds.keeps(A.id) }),
+        idle: () => true,
+        log: (line) => lines.push(line),
+      });
+      expect(why).toBeNull();
+      expect(lines[0]).toMatch(/\(\d+ of them, mostly sleep\)$/);
+      expect([alive(program), alive(fill)]).toEqual([true, false]);
+      // With room its lock stays, past its next look, and ends with the program as any other.
+      ahead = 60_000;
+      holds.sweep();
+      expect(locks).toHaveLength(3);
+      await Bun.sleep(6_000);
+      expect(lockGone(2)).toBe(false);
+      process.kill(program, "SIGKILL");
+      await until(() => lockGone(2), 10_000);
+      holds.sweep();
+      expect(holds.report().live).toEqual([]);
+    } finally {
+      holds.close();
+      back();
+      for (const pid of [fill, program]) if (pid && alive(pid)) process.kill(pid, "SIGKILL");
+      runSync("pkill", ["-KILL", "-u", String(A.uid), "-x", "-f", "sleep 900"]);
     }
   });
 
