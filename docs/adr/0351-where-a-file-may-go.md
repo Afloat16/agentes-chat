@@ -43,10 +43,15 @@ connected app answers isn't enough for that: most answers hold what people outsi
 6. **Any other address is a person's decision.** The card says the file's name and the whole host, as the server reads
    it, never the rest of the address or the form's values (`shownInput`), and a yes is for that version of the file and
    that address. No "Always approve" covers such an address. In a routine or a run nobody is behind, the card goes where
-   that run's other cards go.
+   that run's other cards go. An address in a routine's instructions is one of these: whoever may edit the routine, an
+   agent included, wrote them, and no person wrote it in the room the routine works in. So such a routine asks on each
+   run, unless the app's own tool gives it the address.
 7. **"Never" stays absolute**: nothing is asked, so such an address is refused, and the answer says what to do: give the
-   file to the app through its own tool, or have a person write the address or let this agent ask. "Always" asks for
-   every address.
+   file to the app through its own tool, or have a person write the address or let this agent ask. Where no person
+   writes (a routine's room, an email thread's, a conversation between agents), it leaves out having one write the
+   address there. A request that was already waiting when its agent was set to "Never" stays, since a person's yes on it
+   is the only way it goes; one whose address needs no question is released, as any other. "Always" asks for every
+   address.
 
 ## What is trusted
 

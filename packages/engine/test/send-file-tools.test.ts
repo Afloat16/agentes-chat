@@ -25,9 +25,11 @@ import {
   postPersonMessage,
   SEND_FILE_MAX_BYTES,
   type ToolContext,
+  updateAgent,
   uploadAddressesOf,
 } from "../src";
 import { type Fixture, setup } from "./fixtures";
+import { agentRunRow, channelRoutine, fire } from "./routine-fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -516,8 +518,21 @@ describe("handsOutUploadAddress", () => {
         "visit_upload_url",
         "get_file_from_upload_link",
         "get_upload_url_comments",
+        "follow_upload_url",
+        "resolve_upload_link",
+        "expand_upload_url",
+        "unfurl_upload_link",
+        "unshorten_upload_url",
+        "unwrap_upload_url",
+        "look_up_upload_url",
+        "peek_upload_url",
+        "probe_upload_url",
+        "examine_upload",
+        "verify_upload_url",
+        "validate_upload_link",
       ].map((name) => ({ name, description: about, outputFields: ["id", "upload_url", "status"] })),
       { name: "file_upload", description: "Retrieve an upload: its note and its upload URL." },
+      { name: "link_upload", description: "Follow a link to its upload URL." },
       { name: "photo_upload", description: "Use this tool to list what people uploaded, each with its upload URL." },
       { name: "scrape_upload_url" },
       { name: "scrape_page", description: `Turns a page into JSON. ${about}` },
@@ -808,7 +823,50 @@ describe("send_file_to_url through the gateway", () => {
     expect(out.isError).toBe(true);
     for (const way of ["Calling the same tool again won't change that", "through its own tool", "alone on its line"])
       expect(out.content).toContain(way);
+    expect(out.content).toContain("a person can write the address here");
     expect([w.calls.length, await f.db.$count(schema.approvals)]).toEqual([0, 0]);
+  });
+
+  for (const level of ["risky", "never"] as const)
+    test(`"${level}": an address in a routine's instructions is no person's word in the room it works in`, async () => {
+      const w = await world(level);
+      const routine = await channelRoutine(f, { prompt: `Send the week's picture to ${DROP}` });
+      const run = await agentRunRow(f, (await fire(f, routine.id, new Date())).agentRunId);
+      const { channelId, threadRootId, triggerMessageId } = run;
+      const ctx = { ...w.ctx, runId: run.id, channelId, threadRootId, triggerMessageId };
+      const out = await w.use("send_file_to_url", { file_id: w.file.id, url: DROP, why: WHY }, ctx);
+      expect(w.calls).toHaveLength(0);
+      if (level === "risky") return void card(out);
+      // Nobody can write the address there: the agent isn't told to ask for that.
+      expect(answer(out)).toMatchObject({ isError: true });
+      expect(answer(out).content).toContain("No person writes in this conversation");
+      expect(answer(out).content).not.toContain("write the address here");
+      expect(await f.db.$count(schema.approvals)).toBe(0);
+    });
+
+  test("set to never ask: a waiting request stays when only a yes lets the file go, and goes when nothing asks", async () => {
+    const w = await world("risky");
+    const written = "https://person.example.org/in";
+    const asks = async (url: string) => card(await w.use("send_file_to_url", { file_id: w.file.id, url, why: WHY })).id;
+    const [stays, goes] = [await asks(DROP), await asks(written)];
+    // Written after the agent asked: the same call needs no question now.
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: f.owner.id },
+      body: `send it to ${written}`,
+    });
+    const deps = { db: f.db, pubsub: f.pubsub };
+    await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { approvalsLevel: "never" }, { pubsub: f.pubsub });
+    const row = async (id: string) => {
+      const [found] = await f.db.select().from(schema.approvals).where(eq(schema.approvals.id, id));
+      if (!found) throw new Error("no approval");
+      return found;
+    };
+    expect([(await row(stays)).status, (await row(goes)).status]).toEqual(["pending", "canceled"]);
+    await decideApproval(deps, f.owner.id, f.org.id, stays, { decision: "approve" });
+    expect((await w.gateway.executeApproved(w.ctx, await row(stays))).content).toContain('Sent "ref.jpg"');
+    expect(w.calls.map((c) => c.url)).toEqual([DROP]);
   });
 
   test("code run in Composio's workbench gives an address only from Composio's own server", async () => {

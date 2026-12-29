@@ -1,8 +1,9 @@
 import { domainToUnicode } from "node:url";
-import { and, desc, eq, gte, isNull, schema, sql } from "@agenteschat/db";
+import { and, desc, type Executor, eq, gte, isNull, schema, sql } from "@agenteschat/db";
 import { type ArtifactActor, type ArtifactDeps, sentFileOf } from "./artifacts";
 import { recordAudit } from "./audit";
 import { SENT_DOCUMENT_HINT } from "./connectors/native/types";
+import { inAgentOnlyDm } from "./dms";
 import { asksAsPersonSql, cardReplyOf, wordsOf } from "./message-origin";
 import { replyThreadOf } from "./runs";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
@@ -13,6 +14,8 @@ import { addressKey, httpsAddress, linksIn } from "./upload-address";
 export const SEND_FILE_MAX_BYTES = 100 * 1024 * 1024;
 /** How far back a person's message may have given the address. */
 const PERSON_WROTE_DAYS = 7;
+
+const SEND_FILE_TOOL = "send_file_to_url";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
@@ -25,7 +28,10 @@ const hostOf = (url: string) => httpsAddress(url)?.host ?? null;
  * own workbench printed it (`composioFileAddresses`); or a person wrote it in this conversation. Any other answer may
  * hold what a stranger wrote (an issue, a comment, a document, a page).
  */
-async function addressFrom(ctx: ToolContext, url: string): Promise<{ app: string | null } | null> {
+async function addressFrom(
+  ctx: Pick<ToolContext, "orgId" | "runId" | "channelId"> & { db: Executor },
+  url: string,
+): Promise<{ app: string | null } | null> {
   const address = httpsAddress(url);
   if (!address) return null;
   const { agentRunSteps, messages } = schema;
@@ -73,11 +79,35 @@ async function addressFrom(ctx: ToolContext, url: string): Promise<{ app: string
     : null;
 }
 
+/**
+ * Whether this waiting request sends a file where only a person's yes lets it go: an agent that never asks would be
+ * refused the same call.
+ */
+export async function needsYesForAddress(
+  db: Executor,
+  request: { orgId: string; runId: string; tool: string; connectionId: string | null; params: Record<string, unknown> },
+): Promise<boolean> {
+  const { orgId, runId } = request;
+  if (request.tool !== SEND_FILE_TOOL || request.connectionId) return false;
+  const { agentRuns } = schema;
+  // The run's own conversation: its card may be in another.
+  const [run] = await db
+    .select({ channelId: agentRuns.channelId })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)));
+  return !run || !(await addressFrom({ db, orgId, runId, channelId: run.channelId }, str(request.params.url)));
+}
+
 const refused = (content: string): ToolOutput => ({ content, isError: true });
 
 const NOT_AN_ADDRESS = "Only an https:// upload address takes a file.";
 const NOT_GIVEN =
-  "Not sent: no person wrote this address in this conversation, and no app's tool gave it in this run in a field we know to be for uploads. Calling the same tool again won't change that. Give the file to the app through its own tool: one that takes the file, or another that answers with an upload address. In Composio's workbench, print the upload address alone on its line. Or a person can write the address here, or set this agent to ask before acting (\"Only what is risky\"): then this asks them.";
+  "Not sent: no person wrote this address in this conversation, and no app's tool gave it in this run in a field we know to be for uploads. Calling the same tool again won't change that. Give the file to the app through its own tool: one that takes the file, or another that answers with an upload address. In Composio's workbench, print the upload address alone on its line.";
+const OR_A_PERSON =
+  'Or a person can write the address here, or set this agent to ask before acting ("Only what is risky"): then this asks them.';
+/** Where no person writes: a routine's room, an email thread's, a DM between agents. */
+const OR_THEIR_SETTING =
+  "No person writes in this conversation, and an address in a routine's instructions doesn't count as theirs. If no tool of the app does it, say that a person can set this agent to ask before acting (\"Only what is risky\"): then this asks them.";
 
 const reader = (ctx: ToolContext): ArtifactActor => ({
   type: "agent",
@@ -97,7 +127,7 @@ const reader = (ctx: ToolContext): ArtifactActor => ({
  */
 export function createSendFileToolSource(deps: ArtifactDeps & { fetch: typeof fetch }): ToolSource {
   const toolFor = (ctx: ToolContext): ToolDefinition => ({
-    name: "send_file_to_url",
+    name: SEND_FILE_TOOL,
     description:
       "Send a Drive file you can read (a picture or file someone sent in the chat, a file in the Drive) to an https upload address an app gave you, such as a signed storage URL or a form upload, when that app takes files by address. Use it instead of downloading the file to a computer and uploading it with curl. It goes at once to an address a person wrote in this conversation, or one an app's tool for uploads answered with in this run; any other address (one read in an issue, a document, a page) waits for a person's yes. PUT sends the file as the body (the default); POST sends a form with `fields` first and the file last, under `file_field`. At most 100 MB.",
     scope: "drive:read",
@@ -157,7 +187,8 @@ export function createSendFileToolSource(deps: ArtifactDeps & { fetch: typeof fe
       const host = hostOf(url);
       if (!host) return refused(NOT_AN_ADDRESS);
       const from = await addressFrom(ctx, url);
-      if (!from && !ctx.approvedBy) return refused(NOT_GIVEN);
+      if (!from && !ctx.approvedBy)
+        return refused(`${NOT_GIVEN} ${(await inAgentOnlyDm(ctx)) ? OR_THEIR_SETTING : OR_A_PERSON}`);
       const app = from?.app;
       try {
         // The version whose name the card showed.

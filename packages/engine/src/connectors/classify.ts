@@ -189,6 +189,9 @@ const TELLS = new Set([
   ...SENSITIVE_VERBS,
   ..."retrieve load inspect review open visit extract analyze parse browse summary detail history status".split(" "),
   ..."scrape crawl translate transcribe convert export snapshot screenshot navigate".split(" "),
+  ..."follow resolve expand unfurl unshorten shorten unwrap redirect look peek probe examine verify validate".split(
+    " ",
+  ),
   ..."response answer submission message thread inbox row record table page".split(" "),
   ..."comment report confirm complete finish finalize commit update edit sync from data".split(" "),
   ..."run execute exec call use sandbox workbench shell bash command script".split(" "),

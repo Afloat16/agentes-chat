@@ -78,6 +78,7 @@ import { quietEnd, withMootRequest } from "./parked-asks";
 import { maySql, type RolePermission } from "./permissions";
 import { keysOfCall, RUN_CODE_TOOL, routineOwnsActions } from "./routine-keys";
 import { ACTIVE_RUN_STATUSES } from "./run-inbox";
+import { needsYesForAddress } from "./send-file-tools";
 import { accountInUse, agentsOn } from "./standing";
 import { fileConversationReaderSql, taskReaderSql } from "./task-access";
 import { redactCredentials, shownInput } from "./tool-detail";
@@ -1901,8 +1902,9 @@ const RELEASED = {
  * reads that it may call it again, now without a card. Never auto-approved: the agent redoes the call as things are
  * now. `agentIds`: runs' requests of those agents, if they now never ask, except what still asks or is refused at
  * "never" (`unaskedAtNever`): a tool whose job is asking, a write outside text asked for, a stranger's email, a step
- * the browser stopped at. `connectionId`: a person's runs' requests of those tools (`tools`, under the connection's
- * `prefix`) whose agent asks only for what is marked to ask, except one sensitive by its name.
+ * the browser stopped at, a file for an address only a person's yes lets it go to (`needsYesForAddress`).
+ * `connectionId`: a person's runs' requests of those tools (`tools`, under the connection's `prefix`) whose agent asks
+ * only for what is marked to ask, except one sensitive by its name.
  */
 export async function releaseUnasked(
   deps: { db: Database; pubsub?: PubSub },
@@ -1941,8 +1943,8 @@ export async function releaseUnasked(
         continue;
       }
       // One still asked for or refused at "never" stays: a person's yes on this card is the only way it runs.
-      if (isHeldStep(a)) continue;
-      if (a.runId && unaskedAtNever("never", tool, await runAuthorityById(tx, orgId, a.runId))) free.push(a.id);
+      if (!a.runId || isHeldStep(a) || (await needsYesForAddress(tx, { ...a, runId: a.runId }))) continue;
+      if (unaskedAtNever("never", tool, await runAuthorityById(tx, orgId, a.runId))) free.push(a.id);
     }
     if (free.length === 0) return [];
     const canceled = await tx
