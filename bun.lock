@@ -319,7 +319,7 @@
         "@electric-sql/pglite": "0.5.8",
         "@electric-sql/pglite-pgvector": "0.0.9",
         "@electric-sql/pglite-tools": "0.4.8",
-        "drizzle-orm": "^0.45.3",
+        "drizzle-orm": "0.45.4",
         "postgres": "^3.4.9",
       },
       "devDependencies": {
@@ -443,6 +443,7 @@
     "react-native-keyboard-controller@1.22.9": "patches/react-native-keyboard-controller@1.22.9.patch",
     "react-native-screens@4.30.0": "patches/react-native-screens@4.30.0.patch",
     "i18next@26.4.5": "patches/i18next@26.4.5.patch",
+    "drizzle-orm@0.45.4": "patches/drizzle-orm@0.45.4.patch",
     "@lodev09/react-native-true-sheet@4.1.0": "patches/@lodev09%2Freact-native-true-sheet@4.1.0.patch",
     "react-native-pdf-light@3.2.1": "patches/react-native-pdf-light@3.2.1.patch",
     "@legendapp/list@3.9.2": "patches/@legendapp%2Flist@3.9.2.patch",
