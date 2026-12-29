@@ -149,6 +149,7 @@ async function world(
   const warms: Warm[] = [];
   const woken: string[] = [];
   const ended: string[] = [];
+  const processes = new Set<string>();
   let script: Script = answers;
   const hub = {
     status: async () => ({ ...status }),
@@ -161,9 +162,14 @@ async function world(
       await assertMayStart(fx.db, fx.org.id, request, opts);
       if (request.op === "brain.warm") {
         warms.push(request);
-        return { open: request.voice?.end !== true, started: true };
+        const end = request.voice?.end === true;
+        const started = !end && !processes.has(request.session.id);
+        if (end) processes.delete(request.session.id);
+        else processes.add(request.session.id);
+        return { open: !end, started };
       }
       if (request.op !== "brain.turn") throw new Error(`no ${request.op} here`);
+      processes.add(request.session.id);
       const n = turns.push(request) - 1;
       const signal = opts.signal ?? new AbortController().signal;
       const event = (e: WireBrainEvent) =>
@@ -288,6 +294,8 @@ async function world(
     warms,
     woken,
     ended,
+    /** The processes its computer keeps open, by session: cleared, they closed with nobody told. */
+    processes,
     voice,
     room,
     ask,
@@ -879,6 +887,32 @@ test("a process that has to open first has longer to its first word, an open one
     w.status.online = true;
     w.status.standby = false;
   }, 100);
+  expect(await w.ask()).toMatchObject({ said: "On it." });
+});
+
+test("a process opened again as the agent is warmed has the longer wait again, one still open the short one", async () => {
+  const w = await world();
+  const warm = async () => {
+    const n = w.warms.length;
+    await voiceWarm(w.calls, { callId: w.call.id, agentId: w.agentId, system: "You talk in a call." });
+    await w.until(() => w.warms.length > n);
+    await Bun.sleep(20);
+  };
+  const slow: Script = async (turn, io, n) => {
+    await Bun.sleep(400);
+    return answers(turn, io, n);
+  };
+  expect(await w.ask()).toMatchObject({ said: "On it." });
+  // The one that answered is still there.
+  await warm();
+  w.run(slow);
+  expect(await w.ask()).toMatchObject({ ai: "failing" });
+  w.run(answers);
+  expect(await w.ask()).toMatchObject({ said: "On it." });
+  // Its computer's program started again: the next warm finds none, and starts one.
+  w.processes.clear();
+  await warm();
+  w.run(slow);
   expect(await w.ask()).toMatchObject({ said: "On it." });
 });
 

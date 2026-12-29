@@ -1563,7 +1563,7 @@ async function openProcess(
   // It left meanwhile: nothing would close what opens now.
   if (seen.get(`${call.id}:${agentId}`) !== s) return;
   starts(deps, s, call.id, agentId, ai, request, standing);
-  await deps.hub.call<"brain.warm">(
+  const reply = await deps.hub.call<"brain.warm">(
     ai.machineId,
     {
       op: "brain.warm",
@@ -1572,6 +1572,9 @@ async function openProcess(
     },
     { timeoutMs: WARM_CALL_MS },
   );
+  // It had to start one: the one that answered is gone.
+  const process = s.open.get(request.session.id);
+  if (process && reply.started) process.ready = false;
 }
 
 /**
