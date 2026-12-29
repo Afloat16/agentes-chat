@@ -795,6 +795,8 @@ export async function voiceReply(
   const line = said?.as === "unknown" ? JSON.stringify(input.messages) : null;
   const again = Boolean(said && input.speaker) && asksAgain(call.id, agent.id, line);
   const speaker = ours?.userId ?? (!outside && input.speaker?.startsWith("u:") ? input.speaker.slice(2) : null);
+  if (speaker && !ours && !(await seated(deps.db, call.id, speaker)))
+    throw new ForbiddenError("That person isn't in the call", "call.speaker");
   const guests = call.freshAt ? await guestsHere(deps.db, call.id, nowOf(deps)) : [];
   const guested = guests.length > 0;
   if (guested && speaker && (await guestRefusal(deps.db, call, agent, speaker)))
@@ -1058,12 +1060,25 @@ async function screenSeen(
   // Everyone in an outside meeting is one member of its call: the service says whose window it is.
   if (meeting && screen.speaker === meetingIdentity(meeting.id))
     return { ...screen, name: tileName(screen.name ?? "") || MEETING_NAME };
-  const [row] = await deps.db
+  const row = await seated(deps.db, call.id, who.id);
+  return row ? { ...screen, name: row.name } : null;
+}
+
+/** Who sits, or sat, in this call: the voice service names its speakers, and only these can have been heard there. */
+async function seated(db: BridgeDeps["db"], callId: string, userId: string) {
+  const [row] = await db
     .select({ name: users.name })
     .from(callParticipants)
     .innerJoin(users, eq(users.id, callParticipants.userId))
-    .where(and(eq(callParticipants.callId, call.id), eq(callParticipants.userId, who.id)));
-  return row ? { ...screen, name: row.name } : null;
+    .where(
+      and(
+        eq(callParticipants.callId, callId),
+        eq(callParticipants.userId, userId),
+        // Rung again after leaving, their state says only that: `joinedAt` keeps that they were there.
+        or(isNotNull(callParticipants.joinedAt), notInArray(callParticipants.state, ["ringing", "declined", "missed"])),
+      ),
+    );
+  return row;
 }
 
 /**
@@ -1220,13 +1235,7 @@ export async function voiceHandoff(
   const { call, agent } = await liveCallWith(deps, input.callId, input.agentId);
   const { who, member, meeting } = await whoAsks(deps, call, input);
   if (who?.kind !== "person") throw new ForbiddenError("Only a person hands work over", "call.speaker");
-  const [p] = member
-    ? [member]
-    : await deps.db
-        .select({ name: users.name })
-        .from(callParticipants)
-        .innerJoin(users, eq(users.id, callParticipants.userId))
-        .where(and(eq(callParticipants.callId, call.id), eq(callParticipants.userId, who.id)));
+  const p = member ?? (await seated(deps.db, call.id, who.id));
   if (!p) throw new ForbiddenError("That person isn't in the call", "call.speaker");
   const refusal = await guestRefusal(deps.db, call, agent, who.id);
   if (refusal) throw refusal;
@@ -1405,6 +1414,8 @@ export async function voiceControl(
   const { call } = await liveCallWith(deps, input.callId, input.agentId);
   const { who, member } = await whoAsks(deps, call, input);
   if (who?.kind !== "person") throw new ForbiddenError("Only a person's ask moves the call's controls", "call.speaker");
+  if (!member && !(await seated(deps.db, call.id, who.id)))
+    throw new ForbiddenError("That person isn't in the call", "call.speaker");
   if (member && input.action !== "stop_work" && input.action !== "show")
     throw new ForbiddenError("That isn't possible in an outside meeting.", "meeting.no_controls");
   if (input.action === "show") {
@@ -1441,6 +1452,8 @@ export async function voicePace(
   if (await outsideMeetingOf(deps.db, call)) return false;
   const who = identityOf(input.speaker);
   if (who?.kind !== "person") throw new ForbiddenError("Only a person's ask moves the call's controls", "call.speaker");
+  if (!(await seated(deps.db, call.id, who.id)))
+    throw new ForbiddenError("That person isn't in the call", "call.speaker");
   return keepPace(deps, who.id, { orgId: call.orgId, agentId: input.agentId, pace: input.pace }, call.id);
 }
 
