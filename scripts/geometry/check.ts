@@ -14,7 +14,7 @@
  * needs no browser library.
  */
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { constants, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
 const HERE = import.meta.dir;
@@ -253,6 +253,22 @@ const POINTER = {
   touch: "primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1",
 };
 
+/** Every Chrome `launch` started, by its profile. */
+const launched = new Map<string, { kill: (signal: number) => void }>();
+
+/** A signal ends a script without its `finally`: its Chromes end here, and the profiles they would leave behind. */
+function endOnSignals() {
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP", "SIGALRM"] as const) {
+    process.on(signal, () => {
+      for (const chrome of launched.values()) chrome.kill(9);
+      // Its helpers end a moment after it, and write to the profile until then.
+      Bun.sleepSync(300);
+      for (const profile of launched.keys()) rmSync(profile, { recursive: true, force: true, maxRetries: 10 });
+      process.exit(128 + constants.signals[signal]);
+    });
+  }
+}
+
 /**
  * Headless Chrome with a mouse, or with a finger (`touch`): a phone's, whose tabs also turn touch emulation on for its
  * touch events and `navigator.maxTouchPoints`. `wholeFrames`: see its switch; only pictures compared pixel by pixel
@@ -265,6 +281,9 @@ export async function launch(bin: string, profile: string, touch = false, wholeF
       "--headless=new",
       `--blink-settings=${touch ? POINTER.touch : POINTER.mouse}`,
       "--remote-debugging-port=0",
+      // Nothing is said over it: Chrome ends itself when its debugging pipe closes, as this one does with this process,
+      // however it ends (SIGKILL too).
+      "--remote-debugging-pipe",
       `--user-data-dir=${profile}`,
       "--allow-file-access-from-files",
       // Chrome on Linux downloads its hyphenation dictionaries a minute or two after it starts, and a page that asked
@@ -290,8 +309,10 @@ export async function launch(bin: string, profile: string, touch = false, wholeF
       "--no-sandbox",
       "about:blank",
     ],
-    { stderr: "pipe", stdout: "ignore" },
+    { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] },
   );
+  if (!launched.size) endOnSignals();
+  launched.set(profile, chrome);
   let log = "";
   const reader = chrome.stderr.getReader();
   const decoder = new TextDecoder();
