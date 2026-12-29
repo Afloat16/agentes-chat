@@ -155,6 +155,24 @@ test("a request in pieces is taken in piece by piece, and another asked meanwhil
   ]);
 });
 
+test("a request whose end comes twice runs once", async () => {
+  const service = voiceService();
+  const held = Promise.withResolvers<Response>();
+  const { links, reached } = serverSide(service.url, () => held.promise);
+  links.open(CALL);
+  await service.tell({ t: "req", id: 1, method: "POST", path: "/who" });
+  const end = { t: "body", id: 1, text: JSON.stringify({ callId: CALL }), last: true };
+  await service.tell(end);
+  await service.tell({ ...end, text: "" });
+  await service.tell({ t: "req", id: 2, method: "POST", path: "/who" });
+  await service.tell({ ...end, id: 2 });
+  await until(() => reached.length > 1);
+  expect(await Promise.all(reached.map((r) => r.text()))).toEqual([end.text, end.text]);
+  held.resolve(new Response("{}"));
+  await until(async () => (await service.of(1, "res")).length);
+  expect(reached.length).toBe(2);
+});
+
 test("a request about another call, or about none, is a 400 the bridge never sees", async () => {
   const service = voiceService();
   const { links, reached } = serverSide(service.url);

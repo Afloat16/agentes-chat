@@ -32,7 +32,7 @@ const HELD_CHARS = 32 * 1024 * 1024;
 const ASKS_MAX = 32;
 
 type Frame = { t?: unknown; id?: unknown; method?: unknown; path?: unknown; text?: unknown; last?: unknown } | null;
-type Ask = { method: string; path: string; text: string; tooLarge?: boolean; stop: AbortController };
+type Ask = { method: string; path: string; text: string; whole?: boolean; tooLarge?: boolean; stop: AbortController };
 
 const refusal = (status: number, code: string, message: string) =>
   Response.json({ error: { code, message } }, { status });
@@ -212,14 +212,16 @@ export function createServerLinks(options: {
         if (frame.t === "cancel") {
           asks.delete(id);
           ask.stop.abort();
-        } else if (frame.t === "body") {
+        } else if (frame.t === "body" && !ask.whole) {
           send({ t: "more", id });
           if (typeof frame.text === "string" && !ask.tooLarge) {
             const held = [...asks.values()].reduce((sum, { text }) => sum + text.length, frame.text.length);
             ask.tooLarge = held > HELD_CHARS;
             ask.text = ask.tooLarge ? "" : ask.text + frame.text;
           }
-          if (frame.last) void answer(callId, ask, (piece) => send({ id, ...piece })).finally(() => asks.delete(id));
+          if (!frame.last) return;
+          ask.whole = true; // a second end would run it twice
+          void answer(callId, ask, (piece) => send({ id, ...piece })).finally(() => asks.delete(id));
         }
       });
     };
