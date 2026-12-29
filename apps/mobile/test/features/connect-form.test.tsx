@@ -126,6 +126,13 @@ describe("connecting a server by its address", () => {
     expect(words()).toContain("Type a value for X-Tenant");
   });
 
+  test("a header refused before the form was open: it opens on why, with the headers in sight to correct", async () => {
+    const why = "Type a value for X-Tenant, or remove that header.";
+    await form({ mcpUrl: ADDRESS, initialAgentIds: ADA_ID, problem: why }, { state: mine() });
+    expect(words()).toContain(why);
+    expect(field("Name of header 1").value).toBe("");
+  });
+
   test("a server that wants a key too says to check the headers it was sent, which are in sight", async () => {
     await form(forAda, { state: mine(), answer: () => ({ status: "needs_key" }) });
     await press("Request headers");

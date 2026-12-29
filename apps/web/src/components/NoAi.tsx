@@ -348,8 +348,9 @@ function KeptCard({ message, card, hold }: { message: Message; card: NoAiCardMet
     sessionStore.set(asked, "1");
     void connect?.answer(message.id);
   }, [starts, message.id]);
-  // Not known yet: no moment of "Plano ativo" on a card an AI has long answered.
-  if (state === "connect" && !status.data) return null;
+  // Not known yet, or it can't be read: no moment of "Plano ativo" on a card an AI has long answered. Its row leaves
+  // the message's words to this card, so it always says the one thing that is true of it.
+  if (state === "connect" && !status.data) return <RequestNote title={t("noAi.kept.title")} />;
   if (state === "answer") {
     const answering = !replied && (starts || answer === "answering" || answer === "pending");
     const title = t(answering ? "noAi.card.answering" : "noAi.card.connected", { name });

@@ -311,8 +311,9 @@ function KeptCard({ message: m, card, hold }: { message: Message; card: NoAiCard
     start(false);
   }, [state, mayAnswer, replied]);
   const answering = !replied && answer !== null;
-  // Not known yet: no moment of "Plano ativo" on a card an AI has long answered.
-  if (state === "connect" && !status.data) return null;
+  // Not known yet, or it can't be read: no moment of "Plano ativo" on a card an AI has long answered. Its row leaves
+  // the message's words to this card, so it always says the one thing that is true of it.
+  if (state === "connect" && !status.data) return <AskNote agentId={card.agentId} title={t("noAi.kept.title")} />;
   const code = hold ?? "payment";
   // With no team yet, the way to one needs no model.
   const noTeam = isRightHand(agent) && can(org, "create_agents") && dir.agents.every(isRightHand);

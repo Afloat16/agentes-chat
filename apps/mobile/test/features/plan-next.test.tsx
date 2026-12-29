@@ -83,6 +83,17 @@ describe("a message kept for after the plan says what comes next to its reader",
   });
 });
 
+test("a kept message is never a name with nothing under it: while the AI's state can't be read it says so alone", async () => {
+  const state = seedState();
+  state.messages = [{ ...kept, body: "Kept." }];
+  const server = (api: ApiClient) => {
+    api.agents.aiStatus = () => Promise.reject(new Error("offline"));
+  };
+  await openChat({ state, server, channelId: GENERAL_ID });
+  expect(words()).toContain("I kept your message");
+  expect(words()).not.toContain("Plan active");
+});
+
 describe("the first run's plan step", () => {
   /** A workspace waiting for its first plan, its agent met: the plan is the step left. */
   const settingUp = () => {
