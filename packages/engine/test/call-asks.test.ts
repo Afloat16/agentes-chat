@@ -789,6 +789,19 @@ test("a step says what the tool does and on which site: never an address, what i
   );
   expect(await stepOf({ name: "web_search", scope: "" }, { query: "red chairs" })).toBe("Searching the web");
   expect(await stepOf({ name: "web_fetch", scope: "" }, { url: address })).toBe("Reading a page in shop.example.com");
+  // Every other tool of ours by the name people read, and nothing of what it was asked.
+  expect(await stepOf({ name: "search_context", scope: "context:read" }, { query: "Ana's pay" })).toBe(
+    "Search what the team knows",
+  );
+  expect(await stepOf({ name: "ask_agent", scope: "" }, { agent: "Ada", question: "how many?" })).toBe(
+    "Ask another agent",
+  );
+  // The Vault keeps contacts too: nobody hears of a password that isn't one.
+  expect(await stepOf({ name: "vault_save", scope: "vault:write" }, { title: "Ana's address" })).toBe(
+    "Save to the Vault",
+  );
+  expect(await stepOf({ name: "post_update", scope: "" }, {})).toBeUndefined();
+  expect(await stepOf({ name: "share_call_screen", scope: "" }, {})).toBeUndefined();
   const app = { name: "acme_list_orders", scope: "custom:1", connectionId: "c1", connectorLabel: "Acme" };
   expect(await stepOf(app, { customer: "Ana" })).toBe("Using Acme: acme list orders");
   expect(await stepOf({ ...app, ownerUserId: f.owner.id }, {})).toBeUndefined();
