@@ -26,6 +26,7 @@ import { createAgentRuns, eligibleChannelAgents } from "./dispatch";
 import { publishChannelEvent, publishMessageCreated } from "./events";
 import { cutText } from "./format";
 import { routineDeliveryBlock } from "./hand-off";
+import { isLiveTaskRow, LIVE_TASK_STATUSES, liveTaskSqlAs, liveTaskWhere } from "./live-tasks";
 import { taskEndLine, taskEndText } from "./machine-task-text";
 import {
   getMachineById,
@@ -82,20 +83,9 @@ export const RESUME_PROMPT =
   "You were interrupted (the computer went offline). Look at your folder (git status when it is a git repository) and continue where you stopped.";
 export const TASK_TEXT_LIMITS = { title: 120, command: 2000, prompt: 20_000, wakeResult: 4000 } as const;
 
-/**
- * A live task: it runs or may (queued, in our queue or being started;
- * running; interrupted and may come back) and hasn't ended. The one
- * predicate for "a task of the mission is live" (ADR 0044): rows
- * (`isLiveTaskRow`), Drizzle queries (`liveTaskWhere`) and raw SQL over an
- * alias (`liveTaskSqlAs`).
- */
-export const LIVE_TASK_STATUSES: readonly MachineTaskStatus[] = ["queued", "running", "interrupted"];
+export { isLiveTaskRow, LIVE_TASK_STATUSES, liveTaskSqlAs, liveTaskWhere };
+
 const ACTIVE = LIVE_TASK_STATUSES as MachineTaskStatus[];
-export const isLiveTaskRow = (t: Pick<MachineTaskRow, "status" | "endedAt"> | null | undefined) =>
-  Boolean(t && LIVE_TASK_STATUSES.includes(t.status) && !t.endedAt);
-export const liveTaskWhere = () => and(isNull(machineTasks.endedAt), inArray(machineTasks.status, ACTIVE));
-export const liveTaskSqlAs = (alias: string) =>
-  sql.raw(`${alias}.ended_at is null and ${alias}.status in (${ACTIVE.map((s) => `'${s}'`).join(", ")})`);
 /** Its start was cut by a drop (`launchTask`): never seen running, it may run there or may never have started. */
 export const isCutStart = (t: Pick<MachineTaskRow, "status" | "startedAt" | "endedAt">) =>
   t.status === "interrupted" && !t.startedAt && !t.endedAt;

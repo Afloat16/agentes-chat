@@ -1158,6 +1158,8 @@ export function teamTools(deps: {
           return {
             content:
               "Posted your question with its answers to tap. Write nothing else now and end your turn: their answer comes as their next message.",
+            // The question is its answer: an empty final reply posts nothing (`ToolSideEffects.mediaSent`).
+            data: { mediaSent: { messageId: message.id, kind: "answers" } },
           };
         } catch (error) {
           return failed(error);

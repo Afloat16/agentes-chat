@@ -3,6 +3,7 @@ import { and, count, desc, eq, isNotNull, isNull, or, schema, sql } from "@agent
 import { type ArtifactDeps, shareArtifact } from "./artifacts";
 import { recordAudit } from "./audit";
 import { channelNameIs, typedChannelName } from "./channels";
+import { POST_MESSAGE_TOOL, SEND_DM_TOOL } from "./chat-tool-names";
 import { answersAgentsOnly, answersQuestion, askerSpeaksIn } from "./consultations";
 import { addAgentReaction, isValidReaction, normalizeReaction } from "./context/feedback";
 import { openPersonAgentDm } from "./dms";
@@ -48,8 +49,8 @@ import { withWikiLinks } from "./wiki-links";
 import { movableRun, moveRun } from "./works";
 import { inWorkspaceWords } from "./workspace-mode";
 
-export const POST_MESSAGE_TOOL = "post_message";
-export const SEND_DM_TOOL = "send_dm";
+export { POST_MESSAGE_TOOL, SEND_DM_TOOL };
+
 /** DMs one run may send: enough to tell a few people, never a mailing. */
 const MAX_DMS_PER_RUN = 5;
 export const REACT_TOOL = "react";

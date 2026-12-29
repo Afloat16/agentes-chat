@@ -11,7 +11,7 @@ import { plainWords } from "./format";
 import { insertMessage, messageView } from "./messages";
 import { missionOfThread } from "./missions";
 import { runReadOutside } from "./outside";
-import { endsWithSentinel, isSentinelOnly } from "./reply-policy";
+import { endsWithSentinel, isSentinelOnly, PASS_TOOL } from "./reply-policy";
 import { personAmong } from "./run-inbox";
 import { type RunRow, runColumns } from "./run-state";
 import { type AgentRun, isTerminal, replyThreadOf } from "./runs";
@@ -35,6 +35,13 @@ export const SAY_NOW_MAX = 200;
 
 /** A call of `say_now`, by its name as a computer brain's bridge or the gateway records it. */
 export const isSayNow = (name: string) => name === SAY_NOW_TOOL || name.endsWith(`__${SAY_NOW_TOOL}`);
+
+/**
+ * A call that did some of the run's work. Its line on the way (`say_now`) is talk, and a `pass` says it has nothing to
+ * do: refused because a person wrote meanwhile, it found nothing the people weren't told.
+ */
+export const isWorkCall = (name: string) =>
+  !isSayNow(name) && name !== PASS_TOOL && name !== `mcp__agentes__${PASS_TOOL}`;
 
 /** What a run told them on the way (`Transcript.saidNow`): the line, its message, and its assistant turn (model loop). */
 export interface SaidNow {

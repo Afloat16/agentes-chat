@@ -147,6 +147,34 @@ const taskRow = async (id: string) =>
   (await f.db.select().from(schema.machineTasks).where(eq(schema.machineTasks.id, id)))[0];
 
 describe("background tasks (ADR 0029)", () => {
+  test("its promise went to a task still running: it ends without a word and nothing failed", async () => {
+    const PROMISE = "Vou montar o app e te aviso.";
+    f = await setup({
+      machines: true,
+      judge: (kind, _id, state) => (kind === "follow_through" && state.reply === PROMISE ? "continue" : undefined),
+      reply: (_req, n) =>
+        n === 1
+          ? { chunks: [PROMISE] }
+          : n === 2
+            ? {
+                chunks: [],
+                toolUses: [{ name: "start_task", input: { title: "Build the app", prompt: "Build the mobile app" } }],
+              }
+            : { chunks: [""] },
+    });
+    const paired = await pairedMachine();
+    const runner = taskRunner(f.machineHub as MachineHub);
+    await runner.hello(paired.token);
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev build the app",
+    });
+    await drainOutbox(f.db, f.handlers);
+    expect(runner.started).toHaveLength(1);
+    expect(f.provider.calls).toHaveLength(3);
+    const [run] = await f.db.select().from(schema.agentRuns);
+    expect([run?.status, run?.error]).toEqual(["done", null]);
+  });
+
   test("start_task returns at once; events and done update the row; the end wakes the conversation", async () => {
     f = await setup({
       machines: true,

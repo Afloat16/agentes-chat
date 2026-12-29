@@ -32,7 +32,7 @@ import { isMailRoomKey } from "./routine-brief";
 import { RUN_CODE_TOOL } from "./routine-keys";
 import { deliverNoticeToRun } from "./run-resume";
 import type { AgentRun } from "./runs";
-import { isSayNow } from "./say-now";
+import { isSayNow, isWorkCall } from "./say-now";
 import { runStretchOf } from "./stretch";
 import { handOverStep } from "./tools/directory";
 import { type PolicyTool, toolKind } from "./tools/run-policy";
@@ -1101,6 +1101,7 @@ export async function repeatedCalls(db: Database, run: { id: string; orgId: stri
   const done = new Set<string>();
   let repeated = 0;
   for (const call of await runCalls(db, run)) {
+    if (!isWorkCall(call.name)) continue;
     const { why: _, ...input } = (
       call.input && typeof call.input === "object" ? call.input : { value: call.input }
     ) as Record<string, unknown>;
@@ -1187,6 +1188,10 @@ export interface TurnEnd {
   readReturns?: ((returns: RunReturn[]) => Promise<ReturnRead>) | null;
   /** Whatever run set it, something brings it back to this conversation (`comesBackHere`), read on a promise. */
   comesBack?(): Promise<boolean>;
+  /** A task it started is still at work, and its end wakes it here (`taskStillRuns`), read on work it owes. */
+  taskRuns?(): Promise<boolean>;
+  /** What it did since its last message shows somewhere else (`shownSinceLastMessage`), read before failing it. */
+  shownElsewhere?(): Promise<boolean>;
   /** The judgment; null when the workspace has no judge. */
   verdict: (() => Promise<ContinuationVerdict>) | null;
   /** Starts what the judgment reads, called beside `wakesLater` once the judgment may run. */
@@ -1228,6 +1233,7 @@ export async function decideTurnEnd(t: TurnEnd): Promise<TurnEndDecision> {
 const UNPOSTED = new Set([
   "owed",
   "owed_cap",
+  "owed_shown",
   "pause",
   "stuck",
   "widget",
@@ -1269,18 +1275,20 @@ async function answerTurnEnd(t: TurnEnd): Promise<TurnEndDecision> {
   if (t.quiet) return { outcome: "done", rule: "quiet" };
   if (t.decided && canNudge) return { outcome: "continue", rule: "decision", nudge: decisionNudge(t.decided) };
   // Its work went on past its promise and reached nobody. Asked once for the answer, whatever nudges it had before: each
-  // of them needed new work, and this is where that work is told. Still none, the run failed, never done.
+  // of them needed new work, and this is where that work is told. Still none, the run failed, never done, unless people
+  // see what it did somewhere else (a message it sent, a reminder it set).
   if (t.owed && !t.waitsForChoice) {
-    const [wakes, returns, comesBack] = await Promise.all([
+    const [wakes, returns, comesBack, taskRuns] = await Promise.all([
       t.wakesLater().catch(() => false),
       t.returns ? t.returns().catch(() => []) : [],
       t.comesBack ? t.comesBack().catch(() => false) : false,
+      t.taskRuns ? t.taskRuns().catch(() => false) : false,
     ]);
     if (wakes || returns.length > 0) return { outcome: "waiting", rule: "wakes_later" };
-    if (comesBack) return { outcome: "waiting", rule: "comes_back" };
-    return t.state.owedNudged || t.lastTurn
-      ? { outcome: "done", rule: "owed_cap" }
-      : { outcome: "continue", rule: "owed", nudge: owedNudge(t.owed) };
+    if (comesBack || taskRuns) return { outcome: "waiting", rule: "comes_back" };
+    if (!t.state.owedNudged && !t.lastTurn) return { outcome: "continue", rule: "owed", nudge: owedNudge(t.owed) };
+    const shown = t.shownElsewhere ? await t.shownElsewhere().catch(() => false) : false;
+    return { outcome: "done", rule: shown ? "owed_shown" : "owed_cap" };
   }
   if (t.unanswered && canNudge) return { outcome: "continue", rule: "answer", nudge: ANSWER_NUDGE };
   if (t.openRequest && !t.state.requestNudged)
