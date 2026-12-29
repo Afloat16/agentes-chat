@@ -14,8 +14,8 @@ import {
 } from "@agenteschat/client";
 import { codingTiles } from "@agenteschat/client/lib/coding-store";
 import {
-  connectedIds,
   connectedItems,
+  connectionOf,
   connectionReplaced,
   personalAllowed,
   replacesText,
@@ -205,7 +205,7 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
   const { entries, categories, composioOff } = useCatalogEntries({
     // GitHub connects for the team only.
     connectors: personal ? defs.filter((d) => personalAllowed(d.id)) : defs,
-    connected: connectedIds(items),
+    connected: new Set(defs.filter((d) => connectionOf(d, items)).map((d) => d.id)),
     replaces: (id) => {
       const current = connectionReplaced(connections.data, id, personal ? me.user.id : null);
       return current && replacesText(t, current.accountLabel);
@@ -235,7 +235,7 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
       // Connected already: a server by address takes another account, a catalog connector a new sign-in. GitHub
       // through the agentes.chat app alone has no sign-in: it offers the app on another account, or an account.
       // The pick holds for another account too: someone else may have connected the service while its dialog was open.
-      const item = items.find((i) => i.def?.id === def.id);
+      const item = connectionOf(def, items);
       setFlow(
         item && !item.viaGithubApp
           ? { step: 0, def, item, ...(item.custom ? { mode: "add", giveTo } : { mode: "reconnect" }) }

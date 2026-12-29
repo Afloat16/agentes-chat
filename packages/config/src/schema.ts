@@ -1088,7 +1088,7 @@ export const envVars = {
   CONNECTOR_META_ADS_APPROVED: {
     schema: z.stringbool().default(false),
     description:
-      "On the agentes.chat Cloud, Meta Ads is listed as coming soon until Meta approves the app. Set to true once it is approved.",
+      "On the agentes.chat Cloud, until Meta approves the app, Meta Ads connects through Composio (`COMPOSIO_API_KEY`), or is listed as coming soon without it. Set to true once it is approved.",
     section: "Connectors",
   },
   CONNECTOR_TIKTOK_CLIENT_KEY: {

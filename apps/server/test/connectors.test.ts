@@ -387,6 +387,49 @@ test("catalog on the Cloud: no API key for Intercom's servers (US and EU), whose
   expect(["intercom", "intercom-eu", "linear"].map(auth)).toEqual([["oauth"], ["oauth"], ["oauth", "api_key"]]);
 });
 
+test("Meta Ads on the Cloud while its own Meta app waits for Meta's review: through Composio, or coming soon without it", async () => {
+  const cloud = { origin: "https://app.agentes.chat" };
+  const env = {
+    PUBLIC_URL: cloud.origin,
+    CONNECTOR_META_ADS_APP_ID: "fake-app",
+    CONNECTOR_META_ADS_APP_SECRET: "fake-secret",
+    CONNECTOR_META_ADS_CONFIG_ID: "fake-config",
+  };
+  const signedIn = async () => {
+    const owner = browser(t);
+    const json = { email: "owner@example.com", password: "correct horse battery", name: "owner" };
+    expect((await owner("/api/auth/sign-up/email", { json, ...cloud })).status).toBe(200);
+    const made = await owner("/api/app/organizations", { json: { name: "Acme" }, ...cloud });
+    const { organization } = (await made.json()) as { organization: { id: string } };
+    const { connectors } = (await (await owner("/api/app/connectors/catalog")).json()) as { connectors: Listed[] };
+    const org = `/api/app/organizations/${organization.id}/connectors`;
+    return {
+      listed: connectors.filter((c) => c.id === "meta-ads"),
+      preset: () => owner(`${org}/presets/meta-ads/connect`, { json: {}, ...cloud }),
+      atMeta: () => owner(`${org}/meta-ads/oauth/start`, { json: {}, ...cloud }),
+    };
+  };
+
+  t = await createTestServer({ env });
+  const without = await signedIn();
+  expect(without.listed).toMatchObject([{ available: false, soon: true }]);
+  expect((await without.preset()).status).toBe(400);
+  expect((await without.atMeta()).status).toBe(400);
+  await t.close();
+
+  const composio = createFakeComposioClient();
+  t = await createTestServer({
+    env,
+    mail: { composio: { client: composio.client, connector: createFakeMailConnector().connector }, imap: null },
+  });
+  const through = await signedIn();
+  expect(through.listed).toMatchObject([{ kind: "remote_mcp", via: "composio", available: true, soon: false }]);
+  const started = (await (await through.preset()).json()) as { status: string; authorizeUrl: string };
+  expect(started.status).toBe("oauth");
+  expect(started.authorizeUrl.startsWith("https://composio.example/connect/")).toBe(true);
+  expect((await through.atMeta()).status).toBe(400);
+});
+
 test("one-click servers that haven't approved agentes.chat: `soon`, refused by id; by address, they say why", async () => {
   const asked: string[] = [];
   // Asana's MCP OAuth, as it answered on 2026-10-31: its registration refuses our redirect URI.

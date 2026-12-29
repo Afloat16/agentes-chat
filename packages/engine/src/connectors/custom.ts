@@ -411,6 +411,7 @@ function view(c: ConnectorConnection, tools: ToolRow[], whole = true, actorId?: 
   }
   const mine = tools.filter((t) => t.connectionId === c.id);
   const prefix = sharedPrefix(mine.map((t) => t.name));
+  const kept = c.preset ?? composioServiceOf(c.serverUrl)?.preset.id;
   return {
     id: c.id,
     serverUrl: whole ? c.serverUrl : serverUrlShown(c.serverUrl),
@@ -420,7 +421,7 @@ function view(c: ConnectorConnection, tools: ToolRow[], whole = true, actorId?: 
     headerNames: whole ? (c.headerNames ?? []) : [],
     iconUrl: c.icon,
     ...(composioToolkitOf(c.serverUrl) ? { via: "composio" as const } : {}),
-    ...(c.preset ? { preset: c.preset } : {}),
+    ...(kept ? { preset: kept } : {}),
     status: c.status === "needs_reconnect" ? "needs_reconnect" : "active",
     toolsError: c.status === "needs_reconnect" ? null : c.lastError,
     tools: mine.map((t) => toolView(t, prefix)),
@@ -711,7 +712,7 @@ export async function storeCustomConnection(
         // oldest one, whatever it is called now.
         const base = live[0] ? prefixService(toolPrefixOfConnection(live[0])) : toolPrefixOf(service);
         const label = await freeLabel(tx, input.orgId, named ? accountName(service, named) : service, owner);
-        const toolPrefix = await freeToolPrefix(tx, input.orgId, base, deps.oauthApps);
+        const toolPrefix = await freeToolPrefix(tx, input.orgId, base, deps);
         const [row] = await tx
           .insert(connectorConnections)
           .values({

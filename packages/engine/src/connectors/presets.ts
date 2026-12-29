@@ -1153,8 +1153,8 @@ export const MCP_PRESETS: readonly McpPreset[] = [
     description: "Meta (Facebook and Instagram) ad campaigns and results.",
     icon: "meta",
     // Meta's server takes only apps a business made in Meta for Developers. Without this server's own Meta app (the
-    // native connector, ADR 0170) it connects through Composio's own Meta app when this server has Composio, else an
-    // admin pastes theirs (`setOwnOAuthClient`).
+    // native connector, ADR 0170), or while Meta reviews it (`connectorsInReview`), it connects through Composio's own
+    // Meta app when this server has Composio, else an admin pastes theirs (`setOwnOAuthClient`).
     serverUrl: "https://mcp.facebook.com/ads",
     ownAppOnly: true,
     account: { tool: "METAADS_GET_USER", args: { fields: "id,name" }, id: ["id"], name: "name" },

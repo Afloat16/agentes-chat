@@ -1236,7 +1236,7 @@ export function createSetupToolSource(deps: {
             const { surfaceConnectView } = await import("./surfaces/views");
             const personal = acts !== "person" && own;
             const app = { connector: known.id, label: known.label, personal };
-            const byKey = !signsInByOAuth(known.id, deps.catalog?.oauthApps);
+            const byKey = !signsInByOAuth(known.id, deps.catalog);
             const onSurface = await surfaceConnectView(ctx, { kind: "connect", app, byKey });
             if (onSurface) return onSurface;
           }

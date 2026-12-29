@@ -1,19 +1,30 @@
 import { afterEach, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
+import { createFakeComposioClient } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import {
+  acceptCustomSuggestion,
   addAgentRule,
   type ConnectorDeps,
+  type CustomDeps,
   completeOAuth,
+  composioToolkitUrl,
+  connectCustomServer,
   connectorMediaLinks,
+  createConnectorToolSource,
   createFileArtifact,
   createNativeConnectorToolSource,
+  createToolGateway,
   getAgentAccess,
   handleMetaCallback,
+  listCustomServers,
+  mcpPreset,
   openConnectorMedia,
   refreshNativeTokens,
   startOAuth,
+  syncCustomTools,
   type ToolContext,
+  withComposio,
 } from "../src";
 import { type Fixture, setup } from "./fixtures";
 import { runContext } from "./mail-fixtures";
@@ -226,6 +237,84 @@ test("Meta Ads: Login for Business by its configuration; created paused; spend a
   expect((await call(ctx, "meta_ads_archive", { id: "123", why })).type).toBe("approval");
   await addAgentRule(f.db, f.owner.id, f.org.id, f.agent.id, { connectionId, tool: "archive" });
   expect((await call(ctx, "meta_ads_archive", { id: "124", why })).type).toBe("result");
+});
+
+test("Meta Ads while this server's own Meta app waits for its review: through Composio, and both ways side by side once it is approved", async () => {
+  const v = fakeVendors();
+  const ctx = await world(v.http);
+  const fake = createFakeComposioClient();
+  const tool = (slug: string, tags: string[] = []) => ({
+    slug,
+    description: slug,
+    inputSchema: { type: "object" },
+    tags,
+  });
+  fake.addTools("metaads", mcpPreset("meta-ads")?.composio?.version ?? "", [
+    tool("METAADS_LIST_CAMPAIGNS", ["readOnlyHint"]),
+    tool("METAADS_CREATE_CAMPAIGN"),
+  ]);
+  fake.answer("METAADS_GET_USER", { id: "42", name: "Acme Ads" });
+  fake.answer("METAADS_LIST_CAMPAIGNS", { data: [] });
+  const composio = { client: fake.client };
+  const noServer = async () => {
+    throw new Error("no MCP server in this test");
+  };
+  const approved: CustomDeps = {
+    ...deps(v.http),
+    composio,
+    connect: withComposio(noServer, composio),
+    composioPollMs: 0,
+  };
+  const waiting: CustomDeps = { ...approved, inReview: ["meta-ads"] };
+  const throughComposio = async (d: CustomDeps, connectionId?: string) => {
+    const serverUrl = composioToolkitUrl("metaads");
+    const started = await connectCustomServer(d, f.owner.id, f.org.id, { serverUrl, connectionId });
+    if (started.status !== "oauth") throw new Error(`expected oauth, got ${started.status}`);
+    const state = new URL(started.authorizeUrl).searchParams.get("state") ?? "";
+    const code = fake.state.links.at(-1)?.connectedAccountId ?? "";
+    fake.activate(code, "", null);
+    const { connection } = await completeOAuth(d, { id: f.owner.id }, { state, code });
+    await syncCustomTools(d, connection);
+    await acceptCustomSuggestion(d, f.owner.id, f.org.id, connection.id);
+    return connection;
+  };
+
+  // No sign-in starts at Meta with an app it would refuse: "coming soon" only where Composio isn't there.
+  const atMeta = (d: CustomDeps) => startOAuth(d, f.owner.id, f.org.id, "meta-ads");
+  await expect(atMeta({ ...waiting, composio: null })).rejects.toThrow("coming soon");
+  await expect(atMeta(waiting)).rejects.toThrow("not configured");
+  const before = await throughComposio(waiting);
+  expect(before).toMatchObject({ toolPrefix: "meta_ads", accountId: "42" });
+  // The apps know its service by its id: its address isn't the catalog's once the app is approved.
+  expect(await listCustomServers(f.db, f.owner.id, f.org.id)).toMatchObject([
+    { id: before.id, via: "composio", preset: "meta-ads" },
+  ]);
+
+  // Approved: a new sign-in is Meta's own, and its tools' names never meet those of the connection from before.
+  const { authorizeUrl, connection: own } = await connect(v.http, "meta-ads");
+  expect(authorizeUrl.searchParams.get("client_id")).toBe(APPS["meta-ads"].clientId);
+  const custom = createConnectorToolSource(approved);
+  const named = await custom.tools(ctx);
+  expect(named.map((x) => x.name).sort()).toEqual(["meta_ads_create_campaign", "meta_ads_list_campaigns"]);
+  const native = (await createNativeConnectorToolSource(approved).tools(ctx)).filter((x) => x.connectionId === own.id);
+  expect(native.map((x) => x.name)).toContain("meta_ads_2_list_campaigns");
+  const gateway = createToolGateway({ sources: [custom] });
+  const ask = (name: string) =>
+    gateway.invoke(ctx, {
+      toolUseId: `tu_${name}`,
+      name,
+      input: { why: "The person asked for the spring campaign to be set up in this account today." },
+    });
+  expect((await ask("meta_ads_list_campaigns")).type).toBe("result");
+  expect((await ask("meta_ads_create_campaign")).type).toBe("approval");
+
+  // Reconectar signs in again where it was made: the same connection, its name and its tools.
+  expect(await throughComposio(approved, before.id)).toMatchObject({
+    id: before.id,
+    label: before.label,
+    toolPrefix: "meta_ads",
+    serverUrl: composioToolkitUrl("metaads"),
+  });
 });
 
 test("Meta's deauthorize callback drops that account's connections; an unsigned one is nobody", async () => {

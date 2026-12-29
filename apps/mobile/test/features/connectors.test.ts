@@ -39,6 +39,7 @@ import {
   connectHow,
   connectionBrand,
   connectionOf,
+  connectsViaComposio,
   doneFinishing,
   galleryTiles,
   iconUri,
@@ -341,6 +342,25 @@ describe("connectors gallery", () => {
     expect(galleryTiles([drive], items).map((x) => [x.def.id, x.connected, x.opens])).toEqual([["drive", true, true]]);
     // Its account shows no address: Composio's means nothing to people.
     expect(items[0]?.account).toBeNull();
+  });
+
+  test("Meta Ads through Composio until the server's own Meta app is approved, then that app, with the account from before kept", () => {
+    const url = "https://backend.composio.dev/api/v3.1/toolkits/metaads";
+    const before = { ...server(url), label: "Meta Ads (Acme Ads)", via: "composio" as const, preset: "meta-ads" };
+    const waiting = def("meta-ads", { kind: "remote_mcp", via: "composio", auth: ["oauth"], serverUrl: url });
+    expect(galleryTiles([waiting], []).map((x) => [x.opens, x.locked])).toEqual([[true, false]]);
+    expect(connectsViaComposio({ def: waiting, item: undefined })).toBe(true);
+    expect(galleryTiles([waiting], connectedItems([], [before], [waiting])).map((x) => x.connected)).toEqual([true]);
+
+    const own = def("meta-ads", { auth: ["oauth"], serverUrl: "https://graph.facebook.com" });
+    const [item] = connectedItems([], [before], [own]);
+    if (!item) throw new Error("the account from before is gone");
+    // The store offers the server's own app; the account from before signs in again where it was made.
+    expect(galleryTiles([own], [item]).map((x) => [x.opens, x.connected])).toEqual([[true, false]]);
+    expect(connectsViaComposio({ def: own, item: undefined })).toBe(false);
+    expect([item.label, accountActions(item).includes("reconnect")]).toEqual(["Meta Ads (Acme Ads)", true]);
+    expect(connectsViaComposio({ def: item.def, item })).toBe(true);
+    expect(connectionBrand(item)).toMatchObject({ id: "meta-ads", iconUrl: own.iconUrl });
   });
 
   test("a vendor that keeps services like agentes.chat out, and a sign-in back from another server: said plainly, in the phone's words", async () => {

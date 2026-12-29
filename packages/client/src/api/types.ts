@@ -4086,7 +4086,7 @@ export interface CustomServer {
   iconUrl?: string | null;
   /** A service through Composio (ADR 0107): its address means nothing to people. */
   via?: "composio";
-  /** The one-click server it is at an address of one's own: its catalog id. */
+  /** The catalog id of the one-click server it is at an address of one's own, or of its service through Composio. */
   preset?: string;
   /** `needs_reconnect`: its Composio account stopped working; no tools until Reconectar. Older servers leave it out. */
   status?: "active" | "needs_reconnect";

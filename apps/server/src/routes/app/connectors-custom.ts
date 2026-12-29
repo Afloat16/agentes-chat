@@ -98,7 +98,8 @@ const CustomServer = z
       description: "A service through Composio (ADR 0107): its address means nothing to people, so the apps hide it.",
     }),
     preset: z.string().optional().openapi({
-      description: "The one-click server it is at an address of one's own (`address` in the catalog): its id.",
+      description:
+        "The catalog id of the one-click server it is at an address of one's own (`address` in the catalog), or of its service through Composio.",
     }),
     status: z.enum(["active", "needs_reconnect"]).openapi({
       description:
@@ -425,7 +426,7 @@ export function customConnectorRoutes(deps: AppDeps) {
       const { orgId, presetId } = c.req.valid("param");
       const preset = mcpPreset(presetId);
       if (!preset) throw new NotFoundError("Unknown connector");
-      const way = connectorListing({ oauthApps: custom.oauthApps ?? {}, composio }).find((e) => e.id === preset.id);
+      const way = connectorListing({ ...custom, oauthApps: custom.oauthApps ?? {} }).find((e) => e.id === preset.id);
       if (way?.soon) {
         throw new ValidationError(`${preset.label} hasn't approved agentes.chat yet`, "connector.not_approved", {
           connector: preset.id,

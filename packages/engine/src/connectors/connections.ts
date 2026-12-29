@@ -37,7 +37,7 @@ import {
   forgetComposioAccount,
 } from "./composio";
 import { beginMcpOAuth, isCustom, storeCustomConnection } from "./custom";
-import { offersCatalog } from "./listing";
+import { type CatalogOffer, offersCatalog } from "./listing";
 import type { McpConnect } from "./mcp";
 import { NATIVE_SERVICES } from "./native/services";
 import { NativeError } from "./native/types";
@@ -97,7 +97,7 @@ export const nativeToolPrefix = (c: Parameters<typeof toolPrefixOfConnection>[0]
  * catalog connector this server offers is kept for it (`own`: that connector's own connection), so tool names never
  * collide; one it doesn't offer (Linear without its OAuth app) is free for the one-click server standing in for it.
  */
-export async function freeToolPrefix(tx: Executor, orgId: string, base: string, oauthApps?: OAuthApps, own?: string) {
+export async function freeToolPrefix(tx: Executor, orgId: string, base: string, server?: CatalogOffer, own?: string) {
   const rows = await tx
     .select({
       connector: connectorConnections.connector,
@@ -107,11 +107,13 @@ export async function freeToolPrefix(tx: Executor, orgId: string, base: string, 
     .from(connectorConnections)
     // The prefix index covers every active connection, including a paired app's reserved prefix.
     .where(activeConnection(orgId));
-  const kept = Object.keys(CONNECTOR_CATALOG).filter((id) => id !== own && offersCatalog(id, oauthApps));
-  const taken = new Set([...rows.map(toolPrefixOfConnection), ...kept]);
-  if (!taken.has(base)) return base;
+  const kept = Object.keys(CONNECTOR_CATALOG).filter((id) => id !== own && offersCatalog(id, server));
+  // As tool names read them: `meta-ads` and `meta_ads` start the same ones (`exposedToolName`).
+  const said = (prefix: string) => prefix.replace(/-/g, "_");
+  const taken = new Set([...rows.map(toolPrefixOfConnection), ...kept].map(said));
+  if (!taken.has(said(base))) return base;
   let n = 2;
-  while (taken.has(`${base}_${n}`)) n++;
+  while (taken.has(said(`${base}_${n}`))) n++;
   return `${base}_${n}`;
 }
 
@@ -330,7 +332,7 @@ export interface ConnectorDeps {
    * the Connect cards waiting for it (`settleConnectCards`). Never awaited.
    */
   onConnected?: (connection: ConnectorConnection) => void;
-  /** Catalog connectors listed as coming soon here (`connectorsInReview`): no sign-in starts for them. */
+  /** Catalog connectors whose app waits for its vendor's review (`connectorsInReview`): no sign-in starts with it. */
   inReview?: readonly string[];
 }
 
@@ -480,7 +482,7 @@ async function storeConnection(
         label: previous?.label ?? (await freeLabel(tx, input.orgId, input.label?.trim() || def.label, owner)),
         toolPrefix: previous
           ? toolPrefixOfConnection(previous)
-          : await freeToolPrefix(tx, input.orgId, def.id, deps.oauthApps, def.id),
+          : await freeToolPrefix(tx, input.orgId, def.id, deps, def.id),
         serverUrl: input.serverUrl,
         authType: input.authType,
         secretCiphertext: sealed?.ciphertext ?? null,
@@ -989,7 +991,7 @@ export async function syncGitHubAppConnection(
         orgId,
         connector: def.id,
         label: await freeLabel(tx, orgId, def.label, null),
-        toolPrefix: await freeToolPrefix(tx, orgId, def.id, oauthApps, def.id),
+        toolPrefix: await freeToolPrefix(tx, orgId, def.id, { oauthApps }, def.id),
         serverUrl: def.serverUrl,
         authType: GITHUB_APP_AUTH,
         accountLabel: label,
@@ -1062,9 +1064,11 @@ export async function startOAuth(
   const personal = options.personal === true;
   await requireConnect(deps.db, actorId, orgId, personal);
   const def = connectorDefinition(connector);
-  if (deps.inReview?.includes(connector))
+  // Not offered: its one-click preset connects it here, through the preset's own way.
+  const offered = offersCatalog(connector, deps);
+  if (offered && deps.inReview?.includes(connector))
     throw new ValidationError(`${def.label} is coming soon on this server`, "connector.unavailable");
-  const app = deps.oauthApps?.[connector];
+  const app = offered ? deps.oauthApps?.[connector] : undefined;
   const serverUrl = checkServerUrl(def.serverUrl);
   if (!def.oauth || !app) {
     // A catalog entry without a fixed OAuth app uses the server's own MCP OAuth (discovery + registration).

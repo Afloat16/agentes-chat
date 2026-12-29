@@ -18,6 +18,7 @@ import {
   CONNECTOR_MARK,
   type ConnectedItem,
   connectedSummary,
+  connectionOf,
   isGitHostConnector,
   OWN_MARK,
   personalAllowed,
@@ -35,7 +36,7 @@ import type { TFunction } from "i18next";
 import { type CodingTile, isPluginTile, type StoreDef } from "./plugins";
 
 export { codingTiles } from "@agenteschat/client/lib/coding-store";
-export { type ConnectionTab, connectionTabs } from "@agenteschat/client/lib/connected";
+export { type ConnectionTab, connectionOf, connectionTabs } from "@agenteschat/client/lib/connected";
 /** Shared with the web's connect flow. */
 export { connectChoices, MCP_MARK } from "@agenteschat/client/lib/connector-use";
 
@@ -82,14 +83,6 @@ export const CATEGORIES: StoreCategory[] = [
   "messaging",
   "appStores",
 ];
-
-/**
- * The organization's live connection to a catalog service, counted as the web counts it (`connectedItems`:
- * our connector's connection, or a vendor's server connected by its address, like Sentry's or Linear's).
- */
-export function connectionOf(def: ConnectorDef, items: ConnectedItem[]): ConnectedItem | undefined {
-  return items.find((i) => i.def?.id === def.id);
-}
 
 /** The account and its store page share a mark, including servers renamed after setup. */
 export function connectionBrand(item: ConnectedItem) {

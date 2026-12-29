@@ -6,7 +6,7 @@ import { CONNECTOR_CATALOG, type ConnectorCategory } from "./catalog";
 import type { ComposioConnectors } from "./composio";
 import { activeConnections } from "./connections";
 import { isCustom } from "./custom";
-import { composioToolkitUrl, MCP_PRESETS, type McpPreset, presetOf } from "./presets";
+import { composioToolkitUrl, MCP_PRESETS, type McpPreset, mcpPreset, presetOf } from "./presets";
 import { CONNECTOR_NAMES } from "./sites";
 
 /**
@@ -152,7 +152,10 @@ export interface ConnectorListingEntry {
   oauthConfigured: boolean;
   /** Can be connected on this server (an OAuth app, an API key, or Composio). */
   available: boolean;
-  /** A one-click server whose vendor hasn't approved agentes.chat yet, which Composio doesn't serve here, or a catalog connector whose app waits for its vendor's review ("Em breve"). */
+  /**
+   * A one-click server whose vendor hasn't approved agentes.chat yet, or a catalog connector whose app waits for its
+   * vendor's review, which Composio doesn't serve here ("Em breve").
+   */
   soon: boolean;
   /**
    * A connector of ours that signs in only through a developer app, on a self-hosted server that hasn't registered it:
@@ -197,22 +200,30 @@ const brand = (key: string) => {
 /** A connector's mark as the connectors store shows it: our catalog's by its id, a one-click preset's by its icon. */
 export const connectorMark = (id: string) => brand(MCP_PRESETS.find((p) => p.id === id)?.icon ?? id);
 
+/** What decides whether a service in both lists is our connector here or its one-click preset. */
+export type CatalogOffer = Partial<Pick<ServerCatalog, "oauthApps" | "composio" | "inReview">>;
+
 /**
  * Whether this server offers our catalog connector: always, except one a one-click preset stands in for (Linear,
- * Sentry), which only with its OAuth app.
+ * Sentry), which only with its OAuth app. While that app waits for its vendor's review (Meta Ads), the preset stands in
+ * for it where Composio connects it.
  */
-export const offersCatalog = (id: string, oauthApps: Record<string, unknown> = {}) =>
-  !MCP_PRESETS.some((p) => p.id === id) || Boolean(CONNECTOR_CATALOG[id]?.oauth && oauthApps[id]);
+export function offersCatalog(id: string, server: CatalogOffer = {}): boolean {
+  const preset = mcpPreset(id);
+  if (!preset) return true;
+  if (!CONNECTOR_CATALOG[id]?.oauth || !server.oauthApps?.[id]) return false;
+  return !(server.inReview?.includes(id) && preset.composio && server.composio);
+}
 
 /**
  * Whether connecting `id` here is a sign-in (as `startOAuth` and `connectCustomServer` start one): our catalog connector
  * with this server's OAuth app or the server's own MCP OAuth, or a one-click preset standing in for it. False for one
  * that takes only a key.
  */
-export function signsInByOAuth(id: string, oauthApps: Record<string, unknown> = {}): boolean {
+export function signsInByOAuth(id: string, server: CatalogOffer = {}): boolean {
   const def = CONNECTOR_CATALOG[id];
-  if (!def || !offersCatalog(id, oauthApps)) return MCP_PRESETS.some((p) => p.id === id);
-  return Boolean(def.oauth && oauthApps[id]) || (def.auth.includes("oauth") && !def.oauth);
+  if (!def || !offersCatalog(id, server)) return mcpPreset(id) !== null;
+  return Boolean(def.oauth && server.oauthApps?.[id]) || (def.auth.includes("oauth") && !def.oauth);
 }
 
 /**
@@ -225,7 +236,10 @@ export interface ServerCatalog {
   composio?: ComposioConnectors | null;
   /** The agentes.chat Cloud: a one-click server marked `cloudOAuthOnly` takes no key there. */
   cloud?: boolean;
-  /** Catalog connectors whose app on this server waits for its vendor's review: listed as soon, not connectable. */
+  /**
+   * Catalog connectors whose app on this server waits for its vendor's review: through Composio meanwhile, else listed
+   * as soon, not connectable.
+   */
   inReview?: readonly string[];
 }
 
@@ -258,7 +272,7 @@ function presetWay(p: McpPreset, composio: ComposioConnectors | null | undefined
  * both (Linear, Sentry) is our connector when this server has its OAuth app, else the preset, which connects by the way
  * `presetWay` picks.
  */
-/** Catalog connectors this server lists as coming soon: on the Cloud, Meta Ads until Meta approves its app. */
+/** Catalog connectors whose app nobody can sign in with here yet: on the Cloud, Meta Ads until Meta approves its app. */
 export function connectorsInReview(
   oauthApps: Record<string, unknown> | undefined,
   cloud: boolean,
@@ -267,12 +281,19 @@ export function connectorsInReview(
   return cloud && !metaAdsApproved && oauthApps?.["meta-ads"] ? ["meta-ads"] : [];
 }
 
+const catalogTools = (d: (typeof CONNECTOR_CATALOG)[string]) =>
+  Object.entries(d.tools).map(([name, t]) => ({
+    name,
+    scope: `${d.id}:${t.scope}`,
+    sensitive: t.sensitive === true,
+  }));
+
 export function connectorListing(server: ServerCatalog): ConnectorListingEntry[] {
   const { oauthApps } = server;
   const builtinWins = new Set<string>();
   const builtins: ConnectorListingEntry[] = [];
   for (const d of Object.values(CONNECTOR_CATALOG)) {
-    if (!offersCatalog(d.id, oauthApps)) continue;
+    if (!offersCatalog(d.id, server)) continue;
     const oauthConfigured = Boolean(d.oauth && oauthApps[d.id]);
     const inReview = Boolean(server.inReview?.includes(d.id));
     builtinWins.add(d.id);
@@ -297,15 +318,12 @@ export function connectorListing(server: ServerCatalog): ConnectorListingEntry[]
         description: s.description,
         sensitive: sensitiveScopes.has(id),
       })),
-      tools: Object.entries(d.tools).map(([name, t]) => ({
-        name,
-        scope: `${d.id}:${t.scope}`,
-        sensitive: t.sensitive === true,
-      })),
+      tools: catalogTools(d),
     });
   }
   const presets = MCP_PRESETS.filter((p) => !builtinWins.has(p.id)).map((p): ConnectorListingEntry => {
     const way = presetWay(p, server.composio);
+    const own = CONNECTOR_CATALOG[p.id];
     return {
       id: p.id,
       label: p.label,
@@ -324,7 +342,8 @@ export function connectorListing(server: ServerCatalog): ConnectorListingEntry[]
       ...(p.composio && !server.composio && !server.cloud ? { composioOffers: true as const } : {}),
       ...brand(p.icon),
       scopes: [],
-      tools: [],
+      // A connection made with our app before its review keeps its tools: the apps list them from here.
+      tools: own && server.inReview?.includes(p.id) ? catalogTools(own) : [],
     };
   });
   return [...builtins, ...presets];
