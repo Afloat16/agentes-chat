@@ -1157,7 +1157,7 @@ export const en = {
         howTo: "How to connect, app by app",
         paste: "Paste this request into the app:",
         prompt:
-          "Use the agentes.chat MCP server you just connected ({{url}}) to move what you have to agentes.chat. First call import_summary to see what is already there, so nothing is duplicated. Then, for every agent, instruction, skill and routine you have, create the equivalent with create_agent, create_skill and create_routine, and save what each agent should remember with add_memory.",
+          "Use the agentes.chat MCP server you just connected ({{url}}) to move what you have to agentes.chat. First call import_summary to see what is already there, so nothing is duplicated. Then, for every agent, instruction, skill and routine you have, create the equivalent with create_agent, create_skill and create_routine, and save what each agent should remember with add_memory. Keep who can use each agent, with the audience of create_agent: everyone if my whole team can use the agent today, people for the ones who can, each found by their whole email with list_people, and owner if only I can or you can't tell. Never guess it. If two agents have the same name, add each one's department to the name, because create_agent makes only one agent of each name. At the end, tell me which agents were already there, and who could use an agent and isn't in the workspace yet.",
         promptLabel: "Request for your AI app",
         copy: "Copy the request",
         copied: "Now paste it into your AI app.",
@@ -1370,6 +1370,8 @@ export const en = {
         invalid: "It came incomplete, or in a shape we can't use here.",
         failed: "Couldn't be created right now. Try again.",
         too_many_routines: "Arrives paused: its agent is at the limit of active routines.",
+        /** On an agent already here, under who uses them now: the file has them for fewer people, so they aren't ticked. */
+        wider_here: "The file leaves out people who use them now.",
       },
       whyExists: {
         skill: "A skill with this name already exists here. It stays as it is.",
@@ -1566,6 +1568,24 @@ export const en = {
       never: "Keys, passwords and chat history never come along.",
       /** Under the preview, when it makes new agents. */
       private: "New agents answer only you until you share each one on their page.",
+      /** Who will be able to use each agent, kept from the other app. */
+      access: {
+        /** The switch under the agents. */
+        keep: "Keep who could use each agent",
+        /** On a line of its own under an agent's role, after an icon for it. */
+        onlyYou: "Only you",
+        /** Same place: the whole workspace. */
+        everyone: "Everyone here",
+        /** Same place: {{count}} is the other people. */
+        people_one: "You and {{count}} person",
+        people_other: "You and {{count}} people",
+        /** People the other app lists who aren't in this workspace. {{names}}: their emails. */
+        notHere: "Not here yet: {{names}}",
+        /** {{names}}: "Finance (Otis)", a role and the agent it could use, or an owner (`asOwner`). */
+        left: "Doesn't come: {{names}}",
+        /** One of the names above, an owner: "Nina (Otis) as owner". */
+        asOwner: "{{name}} as owner",
+      },
       go_one: "Import {{count}} item",
       go_other: "Import {{count}} items",
       nothingNew: "All of this is already here.",

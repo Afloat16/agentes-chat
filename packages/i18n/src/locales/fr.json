@@ -1061,7 +1061,7 @@
         "leadDots": "MCP permet à votre dot d'accéder à cet espace de travail par un plugin que vous ajoutez dans ChatGPT, pour qu'il y crée les agents tout seul.",
         "howTo": "Comment se connecter, app par app",
         "paste": "Collez cette demande dans l'app :",
-        "prompt": "Utilise le serveur MCP d'agentes.chat que tu viens de connecter ({{url}}) pour transférer ce que tu as vers agentes.chat. Appelle d'abord import_summary pour voir ce qui existe déjà, afin de ne rien dupliquer. Ensuite, pour chaque agent, instruction, compétence et routine que tu as, crée l'équivalent avec create_agent, create_skill et create_routine, et enregistre ce que chaque agent doit retenir avec add_memory.",
+        "prompt": "Utilise le serveur MCP d'agentes.chat que tu viens de connecter ({{url}}) pour transférer ce que tu as vers agentes.chat. Appelle d'abord import_summary pour voir ce qui existe déjà, afin de ne rien dupliquer. Ensuite, pour chaque agent, instruction, compétence et routine que tu as, crée l'équivalent avec create_agent, create_skill et create_routine, et enregistre ce que chaque agent doit retenir avec add_memory. Garde qui peut utiliser chaque agent, avec l'audience de create_agent : everyone si toute mon équipe peut utiliser l'agent aujourd'hui, people pour les personnes qui le peuvent, chacune trouvée par son adresse e-mail complète avec list_people, et owner si je suis le seul à le pouvoir ou si tu ne peux pas le savoir. Ne devine jamais. Si deux agents ont le même nom, ajoute au nom le département de chacun, car create_agent ne crée qu'un agent par nom. À la fin, dis-moi quels agents existaient déjà et qui pouvait utiliser un agent et n'est pas encore dans l'espace de travail.",
         "promptLabel": "Demande pour votre app d'IA",
         "copy": "Copier la demande",
         "copied": "Collez-la maintenant dans votre app d'IA.",
@@ -1282,7 +1282,8 @@
         "channel_not_picked": "Son canal ne vient pas.",
         "invalid": "Il est arrivé incomplet, ou sous une forme inutilisable ici.",
         "failed": "Impossible de le créer pour le moment. Réessayez.",
-        "too_many_routines": "Arrive en pause : son agent a atteint la limite de routines actives."
+        "too_many_routines": "Arrive en pause : son agent a atteint la limite de routines actives.",
+        "wider_here": "Le fichier laisse de côté des personnes qui utilisent cet agent aujourd’hui."
       },
       "whyExists": {
         "skill": "Une compétence du même nom existe déjà ici. Elle reste telle quelle.",
@@ -1478,6 +1479,16 @@
       "systemFilesHelp": "Dépendances, caches et dossiers comme node_modules et .git. Nous ne lisons que ce qui appartient aux agents.",
       "never": "Les clés, les mots de passe et l'historique des discussions ne viennent jamais avec.",
       "private": "Les nouveaux agents ne répondent qu'à vous tant que vous n'avez pas partagé chacun depuis sa page.",
+      "access": {
+        "keep": "Garder qui pouvait utiliser chaque agent",
+        "onlyYou": "Toi uniquement",
+        "everyone": "Tout le monde ici",
+        "people_one": "Toi et {{count}} personne",
+        "people_other": "Toi et {{count}} personnes",
+        "notHere": "Pas encore ici : {{names}}",
+        "left": "Ne vient pas : {{names}}",
+        "asOwner": "{{name}} comme responsable"
+      },
       "go_one": "Importer {{count}} élément",
       "go_many": "Importer {{count}} éléments",
       "go_other": "Importer {{count}} éléments",

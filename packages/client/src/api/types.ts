@@ -7592,8 +7592,11 @@ export interface MigrationBundle {
   notes: BundleNote[];
   /** What the person does afterwards: connect an app, add a key, sign in. */
   todo: BundleTodo[];
-  /** What doesn't come along: labels, with why when our export knows (`reason`, a code such as `private_or_archived_channel`). */
-  leftOut: { kind: string; label: string; reason?: string }[];
+  /**
+   * What doesn't come along: labels, with why when our export knows (`reason`, a code such as
+   * `private_or_archived_channel`) and the key of the agent it was about (`agent`: an owner or a role).
+   */
+  leftOut: { kind: string; label: string; reason?: string; agent?: string }[];
 }
 
 export interface BundleAgent {
@@ -7616,6 +7619,8 @@ export interface BundleAgent {
   approvals?: "always" | "never";
   /** Its department's name there, when it is made: the plan says which one it goes to (`ImportItemResult.department`). */
   department?: string;
+  /** Who could use it there: everyone, only the person, or these people by email. None: the source doesn't say. */
+  access?: "everyone" | "private" | string[];
 }
 
 export interface BundleSkill {
@@ -7687,7 +7692,9 @@ export type ImportSkipReason =
   | "invalid"
   | "failed"
   /** A note on a created routine: its agent already had the most active routines, so it arrived paused. */
-  | "too_many_routines";
+  | "too_many_routines"
+  /** An agent here is used by somebody the bundle leaves out (`wider`), and the person didn't accept it. */
+  | "wider_here";
 
 export interface ImportItemResult {
   kind: ImportItemKind;
@@ -7709,6 +7716,18 @@ export interface ImportItemResult {
   approvals?: "always" | "never";
   /** The department a new agent goes to: the workspace's own of that name (as it writes it), else one made with it. */
   department?: string;
+  /**
+   * With `keepAccess`, who will be able to use a new agent: `owner` is only the importer, `people` the ones named and
+   * the importer. `missing`: who the bundle lists and isn't here. None: only the importer. On an update, always: who
+   * can use the agent here now.
+   */
+  access?: { mode: AudienceMode; people: string[]; missing: string[] };
+  /**
+   * On an update: somebody who can use the agent here now isn't among those the bundle says, who would get its new
+   * instructions, or its routines and notes alone. The server applies it only when `ImportInput.acceptWider` names it.
+   * None from an older server.
+   */
+  wider?: true;
 }
 
 export interface ImportInput {
@@ -7720,6 +7739,10 @@ export interface ImportInput {
    * in the plan's order (each call is safe to repeat).
    */
   pick?: string[];
+  /** New agents take who could use them from the bundle, as the plan says. Off: only the importer uses them. */
+  keepAccess?: boolean;
+  /** `agent:key` of the `wider` agents the person chose to update all the same. */
+  acceptWider?: string[];
 }
 
 export interface ImportPlan {

@@ -764,6 +764,8 @@ export interface FakeState {
   githubFiles?: Record<string, { path: string; text: string }[]>;
   /** Each item an applied import brought, as the server keeps them (`imports.sources`). */
   imported?: { app: string; ref: string; kind: ImportItemKind }[];
+  /** Agents an earlier import brought, by key, and who uses each now: another import updates them. */
+  importedAgents?: Record<string, NonNullable<ImportItemResult["access"]>>;
   /** My newest first-agent proposal (`firstAgents.latest`, ADR 0264): none until a test seeds one or pastes one. */
   firstAgents?: FirstAgents | null;
   /**
@@ -4334,6 +4336,14 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         };
         for (const s of bundle.skills) add("skill", s.key, /^name:\s*(.+)$/m.exec(s.markdown)?.[1]?.trim() ?? s.key);
         const taken = new Set(state.agents.map((a) => a.handle));
+        const importAccess = (said: (typeof bundle.agents)[number]["access"]): ImportItemResult["access"] => {
+          if (said === "everyone") return { mode: "everyone", people: [], missing: [] };
+          const emails = Array.isArray(said) ? said : [];
+          const here = state.members.filter((m) => emails.includes(m.email));
+          const people = here.filter((m) => m.userId !== state.me?.user.id).map((m) => m.name);
+          const missing = emails.filter((e) => !here.some((m) => m.email === e));
+          return { mode: people.length > 0 ? "people" : "owner", people, missing };
+        };
         for (const a of bundle.agents) {
           let handle = a.handle;
           for (let i = 2; taken.has(handle); i++) handle = `${a.handle}${i}`;
@@ -4341,9 +4351,20 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           const wanted = a.department?.toLowerCase();
           const department =
             (state.agentGroups ?? []).find((g) => g.name.toLowerCase() === wanted)?.name ?? a.department;
+          const now = state.importedAgents?.[a.key];
+          if (now) {
+            const wider = !!a.access && a.access !== "everyone" && now.mode !== "owner";
+            const kept = input.dryRun || !wider || input.acceptWider?.includes(`agent:${a.key}`);
+            const step = kept
+              ? { action: "update" as const }
+              : { action: "skip" as const, reason: "wider_here" as const };
+            add("agent", a.key, a.name, { ...step, access: now, ...(wider ? { wider } : {}) });
+            continue;
+          }
           add("agent", a.key, a.name, {
             ...(handle === a.handle ? {} : { renamedTo: handle }),
             ...(department ? { department } : {}),
+            ...(input.keepAccess ? { access: importAccess(a.access) } : {}),
           });
           const created = items.at(-1);
           if (input.dryRun || created?.kind !== "agent" || created.key !== a.key) continue;

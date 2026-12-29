@@ -1100,7 +1100,7 @@ export const ptBR = {
         howTo: "Como conectar, app por app",
         paste: "Cole este pedido no app:",
         prompt:
-          "Use o servidor MCP do agentes.chat que você acabou de conectar ({{url}}) para trazer o que você tem para o agentes.chat. Primeiro chame import_summary para ver o que já existe lá e não duplicar nada. Depois, para cada agente, instrução, skill e rotina que você tem, crie o equivalente com create_agent, create_skill e create_routine, e guarde o que cada agente deve lembrar com add_memory.",
+          "Use o servidor MCP do agentes.chat que você acabou de conectar ({{url}}) para trazer o que você tem para o agentes.chat. Primeiro chame import_summary para ver o que já existe lá e não duplicar nada. Depois, para cada agente, instrução, skill e rotina que você tem, crie o equivalente com create_agent, create_skill e create_routine, e guarde o que cada agente deve lembrar com add_memory. Mantenha quem pode usar cada agente, com o audience do create_agent: everyone se hoje meu time todo pode usar o agente, people para as pessoas que podem, cada uma achada pelo e-mail inteiro com list_people, e owner se só eu posso ou se não dá para saber. Nunca adivinhe. Se dois agentes têm o mesmo nome, junte ao nome o setor de cada um, porque o create_agent só cria um agente de cada nome. No fim, me diga quais agentes já existiam lá e quem podia usar um agente e ainda não está no workspace.",
         promptLabel: "Pedido para o seu app de IA",
         copy: "Copiar o pedido",
         copied: "Agora é só colar no seu app de IA.",
@@ -1312,6 +1312,7 @@ export const ptBR = {
         invalid: "Veio incompleto ou num formato que não dá para usar aqui.",
         failed: "Não deu para criar agora. Tente de novo.",
         too_many_routines: "Chega pausada: o agente já está no limite de rotinas ativas.",
+        wider_here: "O arquivo deixa de fora gente que usa este agente hoje.",
       },
       whyExists: {
         skill: "Já existe uma skill com esse nome aqui. Ela fica como está.",
@@ -1505,6 +1506,16 @@ export const ptBR = {
       systemFilesHelp: "Dependências, caches e pastas como node_modules e .git. Só lemos o que é dos agentes.",
       never: "Chaves, senhas e histórico de conversa nunca vêm.",
       private: "Os agentes novos atendem só você até você compartilhar cada um na página dele.",
+      access: {
+        keep: "Manter quem podia usar cada agente",
+        onlyYou: "Só você",
+        everyone: "Todos daqui",
+        people_one: "Você e {{count}} pessoa",
+        people_other: "Você e {{count}} pessoas",
+        notHere: "Ainda não estão aqui: {{names}}",
+        left: "Não vem junto: {{names}}",
+        asOwner: "{{name}} como responsável",
+      },
       go_one: "Importar {{count}} item",
       go_other: "Importar {{count}} itens",
       nothingNew: "Tudo isso já está aqui.",

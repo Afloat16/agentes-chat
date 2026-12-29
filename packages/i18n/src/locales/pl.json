@@ -1080,7 +1080,7 @@
         "leadDots": "Dzięki MCP twoja kropka ma dostęp do tej przestrzeni roboczej przez wtyczkę dodaną w ChatGPT i sama utworzy tu agentów.",
         "howTo": "Jak połączyć, aplikacja po aplikacji",
         "paste": "Wklej tę prośbę do aplikacji:",
-        "prompt": "Użyj serwera MCP agentes.chat, który właśnie połączyłeś ({{url}}), aby przenieść to, co masz, do agentes.chat. Najpierw wywołaj import_summary, aby zobaczyć, co już tam jest, i niczego nie zduplikować. Potem dla każdego agenta, instrukcji, umiejętności i rutyny, które masz, utwórz odpowiednik za pomocą create_agent, create_skill i create_routine, a to, co każdy agent ma zapamiętać, zapisz za pomocą add_memory.",
+        "prompt": "Użyj serwera MCP agentes.chat, który właśnie połączyłeś ({{url}}), aby przenieść to, co masz, do agentes.chat. Najpierw wywołaj import_summary, aby zobaczyć, co już tam jest, i niczego nie zduplikować. Potem dla każdego agenta, instrukcji, umiejętności i rutyny, które masz, utwórz odpowiednik za pomocą create_agent, create_skill i create_routine, a to, co każdy agent ma zapamiętać, zapisz za pomocą add_memory. Zachowaj to, kto może używać każdego agenta, za pomocą audience w create_agent: everyone, jeśli dziś agenta może używać cały mój zespół, people dla osób, które mogą, każda znaleziona po pełnym adresie e-mail przez list_people, i owner, jeśli mogę tylko ja albo nie da się tego ustalić. Nigdy nie zgaduj. Jeśli dwóch agentów ma tę samą nazwę, dodaj do nazwy dział każdego z nich, bo create_agent tworzy tylko jednego agenta o danej nazwie. Na koniec powiedz mi, którzy agenci już tam byli i kto mógł używać agenta, a nie ma go jeszcze w przestrzeni roboczej.",
         "promptLabel": "Prośba do twojej aplikacji AI",
         "copy": "Kopiuj prośbę",
         "copied": "Teraz wklej ją do swojej aplikacji AI.",
@@ -1314,7 +1314,8 @@
         "channel_not_picked": "Jego kanał nie jest przenoszony.",
         "invalid": "Przyszło niekompletne lub w formie, której nie możemy tu użyć.",
         "failed": "Nie udało się teraz utworzyć. Spróbuj ponownie.",
-        "too_many_routines": "Przyjdzie wstrzymana: jej agent ma już limit aktywnych rutyn."
+        "too_many_routines": "Przyjdzie wstrzymana: jej agent ma już limit aktywnych rutyn.",
+        "wider_here": "Plik pomija osoby, które teraz korzystają z tego agenta."
       },
       "whyExists": {
         "skill": "Umiejętność o tej nazwie już tu istnieje. Zostaje bez zmian.",
@@ -1532,6 +1533,18 @@
       "systemFilesHelp": "Zależności, pamięć podręczna i foldery takie jak node_modules i .git. Czytamy tylko to, co należy do agentów.",
       "never": "Klucze, hasła i historia czatów nigdy nie są przenoszone.",
       "private": "Nowi agenci odpowiadają tylko tobie, dopóki nie udostępnisz każdego z nich na jego stronie.",
+      "access": {
+        "keep": "Zachowaj, kto mógł używać każdego agenta",
+        "onlyYou": "Tylko ty",
+        "everyone": "Wszyscy tutaj",
+        "people_one": "Ty i {{count}} osoba",
+        "people_few": "Ty i {{count}} osoby",
+        "people_many": "Ty i {{count}} osób",
+        "people_other": "Ty i {{count}} osoby",
+        "notHere": "Jeszcze ich tu nie ma: {{names}}",
+        "left": "Nie zostanie przeniesione: {{names}}",
+        "asOwner": "{{name}} jako osoba odpowiedzialna"
+      },
       "go_one": "Importuj {{count}} element",
       "go_few": "Importuj {{count}} elementy",
       "go_many": "Importuj {{count}} elementów",

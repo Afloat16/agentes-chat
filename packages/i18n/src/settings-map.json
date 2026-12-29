@@ -311,6 +311,7 @@
   {"screen":"storage","path":["settings.section.storage"],"may":["configure"],"page":"storage","card":"storage.computer.agents"},
   {"screen":"import","path":["settings.section.import"],"may":["create_agents"],"page":"import","hint":"settings.sectionText.import"},
   {"screen":"import","path":["settings.section.import"],"may":["create_agents"],"page":"import","card":"settings.import.title"},
+  {"screen":"import","path":["settings.section.import"],"may":["create_agents"],"page":"import","card":"settings.import.title","title":"onboarding.import.access.keep"},
   {"screen":"import","path":["settings.section.import"],"may":["create_agents"],"page":"import","card":"settings.import.exportTitle"},
   {"screen":"audit","path":["settings.section.audit"],"may":["view_audit"],"page":"audit","hint":"settings.sectionText.audit"},
   {"screen":"about","path":["settings.section.about"],"edition":"selfhost","hint":"settings.sectionText.about"},

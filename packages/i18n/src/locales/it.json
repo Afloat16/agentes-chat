@@ -1061,7 +1061,7 @@
         "leadDots": "MCP permette al tuo dot di accedere a questo spazio di lavoro con un plugin che aggiungi in ChatGPT, così crea gli agenti qui da solo.",
         "howTo": "Come collegarla, app per app",
         "paste": "Incolla questa richiesta nell'app:",
-        "prompt": "Usa il server MCP di agentes.chat che hai appena collegato ({{url}}) per portare quello che hai su agentes.chat. Prima chiama import_summary per vedere cosa esiste già, così non duplichi nulla. Poi, per ogni agente, istruzione, skill e routine che hai, crea l'equivalente con create_agent, create_skill e create_routine, e salva quello che ogni agente deve ricordare con add_memory.",
+        "prompt": "Usa il server MCP di agentes.chat che hai appena collegato ({{url}}) per portare quello che hai su agentes.chat. Prima chiama import_summary per vedere cosa esiste già, così non duplichi nulla. Poi, per ogni agente, istruzione, skill e routine che hai, crea l'equivalente con create_agent, create_skill e create_routine, e salva quello che ogni agente deve ricordare con add_memory. Mantieni chi può usare ogni agente, con l'audience di create_agent: everyone se oggi tutto il mio team può usare l'agente, people per le persone che possono, ognuna trovata con la sua email completa tramite list_people, e owner se posso solo io o se non riesci a saperlo. Non tirare mai a indovinare. Se due agenti hanno lo stesso nome, aggiungi al nome il reparto di ciascuno, perché create_agent crea un solo agente per ogni nome. Alla fine, dimmi quali agenti esistevano già e chi poteva usare un agente e non è ancora nel workspace.",
         "promptLabel": "Richiesta per la tua app di IA",
         "copy": "Copia la richiesta",
         "copied": "Ora incollala nella tua app di IA.",
@@ -1282,7 +1282,8 @@
         "channel_not_picked": "Il suo canale non viene importato.",
         "invalid": "È arrivato incompleto, o in una forma che qui non possiamo usare.",
         "failed": "Non è stato possibile crearlo adesso. Riprova.",
-        "too_many_routines": "Arriva in pausa: il suo agente è al limite di routine attive."
+        "too_many_routines": "Arriva in pausa: il suo agente è al limite di routine attive.",
+        "wider_here": "Il file lascia fuori persone che oggi usano questo agente."
       },
       "whyExists": {
         "skill": "Qui esiste già una skill con questo nome. Resta com'è.",
@@ -1478,6 +1479,16 @@
       "systemFilesHelp": "Dipendenze, cache e cartelle come node_modules e .git. Leggiamo solo ciò che appartiene agli agenti.",
       "never": "Chiavi, password e cronologia delle chat non vengono mai portate.",
       "private": "I nuovi agenti rispondono solo a te finché non condividi ognuno dalla sua pagina.",
+      "access": {
+        "keep": "Mantieni chi poteva usare ogni agente",
+        "onlyYou": "Solo tu",
+        "everyone": "Tutti qui",
+        "people_one": "Tu e {{count}} persona",
+        "people_other": "Tu e {{count}} persone",
+        "notHere": "Non ancora qui: {{names}}",
+        "left": "Non arriva: {{names}}",
+        "asOwner": "{{name}} come responsabile"
+      },
       "go_one": "Importa {{count}} elemento",
       "go_many": "Importa {{count}} elementi",
       "go_other": "Importa {{count}} elementi",

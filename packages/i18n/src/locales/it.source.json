@@ -2514,7 +2514,7 @@
     "value": "Paste this request into the app:"
   },
   "onboarding.import.aiApp.prompt": {
-    "value": "Use the agentes.chat MCP server you just connected ({{url}}) to move what you have to agentes.chat. First call import_summary to see what is already there, so nothing is duplicated. Then, for every agent, instruction, skill and routine you have, create the equivalent with create_agent, create_skill and create_routine, and save what each agent should remember with add_memory."
+    "value": "Use the agentes.chat MCP server you just connected ({{url}}) to move what you have to agentes.chat. First call import_summary to see what is already there, so nothing is duplicated. Then, for every agent, instruction, skill and routine you have, create the equivalent with create_agent, create_skill and create_routine, and save what each agent should remember with add_memory. Keep who can use each agent, with the audience of create_agent: everyone if my whole team can use the agent today, people for the ones who can, each found by their whole email with list_people, and owner if only I can or you can't tell. Never guess it. If two agents have the same name, add each one's department to the name, because create_agent makes only one agent of each name. At the end, tell me which agents were already there, and who could use an agent and isn't in the workspace yet."
   },
   "onboarding.import.aiApp.promptLabel": {
     "value": "Request for your AI app"
@@ -3020,6 +3020,9 @@
   "onboarding.import.why.too_many_routines": {
     "value": "Arrives paused: its agent is at the limit of active routines."
   },
+  "onboarding.import.why.wider_here": {
+    "value": "The file leaves out people who use them now."
+  },
   "onboarding.import.whyExists.skill": {
     "value": "A skill with this name already exists here. It stays as it is."
   },
@@ -3469,6 +3472,30 @@
   },
   "onboarding.import.private": {
     "value": "New agents answer only you until you share each one on their page."
+  },
+  "onboarding.import.access.keep": {
+    "value": "Keep who could use each agent"
+  },
+  "onboarding.import.access.onlyYou": {
+    "value": "Only you"
+  },
+  "onboarding.import.access.everyone": {
+    "value": "Everyone here"
+  },
+  "onboarding.import.access.people": {
+    "value": {
+      "one": "You and {{count}} person",
+      "other": "You and {{count}} people"
+    }
+  },
+  "onboarding.import.access.notHere": {
+    "value": "Not here yet: {{names}}"
+  },
+  "onboarding.import.access.left": {
+    "value": "Doesn't come: {{names}}"
+  },
+  "onboarding.import.access.asOwner": {
+    "value": "{{name}} as owner"
   },
   "onboarding.import.go": {
     "value": {

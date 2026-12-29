@@ -1042,7 +1042,7 @@
         "leadDots": "MCP lässt deinen Dot über ein Plugin, das du in ChatGPT hinzufügst, auf diesen Workspace zugreifen, damit er die Agenten hier selbst anlegt.",
         "howTo": "So verbindest du jede App",
         "paste": "Füge diese Anfrage in die App ein:",
-        "prompt": "Nutze den MCP-Server von agentes.chat, den du gerade verbunden hast ({{url}}), um das, was du hast, zu agentes.chat zu übertragen. Rufe zuerst import_summary auf, um zu sehen, was dort schon existiert, damit nichts doppelt angelegt wird. Lege dann für jeden Agenten, jede Anweisung, jeden Skill und jede Routine, die du hast, das Gegenstück mit create_agent, create_skill und create_routine an, und speichere mit add_memory, was sich jeder Agent merken soll.",
+        "prompt": "Nutze den MCP-Server von agentes.chat, den du gerade verbunden hast ({{url}}), um das, was du hast, zu agentes.chat zu übertragen. Rufe zuerst import_summary auf, um zu sehen, was dort schon existiert, damit nichts doppelt angelegt wird. Lege dann für jeden Agenten, jede Anweisung, jeden Skill und jede Routine, die du hast, das Gegenstück mit create_agent, create_skill und create_routine an, und speichere mit add_memory, was sich jeder Agent merken soll. Behalte bei, wer jeden Agenten nutzen kann, über audience von create_agent: everyone, wenn heute mein ganzes Team den Agenten nutzen kann, people für die Personen, die es können, jede über ihre vollständige E-Mail-Adresse mit list_people gefunden, und owner, wenn nur ich es kann oder du es nicht erkennen kannst. Rate nie. Wenn zwei Agenten denselben Namen haben, ergänze im Namen die Abteilung, denn create_agent legt pro Namen nur einen Agenten an. Sag mir am Ende, welche Agenten schon da waren und wer einen Agenten nutzen konnte und noch nicht im Workspace ist.",
         "promptLabel": "Anfrage für deine KI-App",
         "copy": "Anfrage kopieren",
         "copied": "Füge sie jetzt in deine KI-App ein.",
@@ -1250,7 +1250,8 @@
         "channel_not_picked": "Der zugehörige Kanal kommt nicht mit.",
         "invalid": "Kam unvollständig oder in einer Form, die wir hier nicht nutzen können.",
         "failed": "Konnte gerade nicht erstellt werden. Versuch es noch einmal.",
-        "too_many_routines": "Kommt pausiert an: Der zugehörige Agent hat das Limit aktiver Routinen erreicht."
+        "too_many_routines": "Kommt pausiert an: Der zugehörige Agent hat das Limit aktiver Routinen erreicht.",
+        "wider_here": "In der Datei fehlen Personen, die diesen Agenten derzeit nutzen."
       },
       "whyExists": {
         "skill": "Hier gibt es schon einen Skill mit diesem Namen. Er bleibt, wie er ist.",
@@ -1426,6 +1427,16 @@
       "systemFilesHelp": "Abhängigkeiten, Caches und Ordner wie node_modules und .git. Wir lesen nur, was den Agenten gehört.",
       "never": "Schlüssel, Passwörter und Chatverläufe kommen nie mit.",
       "private": "Neue Agenten antworten nur dir, bis du jeden auf seiner Seite freigibst.",
+      "access": {
+        "keep": "Beibehalten, wer jeden Agenten nutzen konnte",
+        "onlyYou": "Nur du",
+        "everyone": "Alle hier",
+        "people_one": "Du und {{count}} Person",
+        "people_other": "Du und {{count}} Personen",
+        "notHere": "Noch nicht hier: {{names}}",
+        "left": "Kommt nicht mit: {{names}}",
+        "asOwner": "{{name}} als verantwortliche Person"
+      },
       "go_one": "{{count}} Element importieren",
       "go_other": "{{count}} Elemente importieren",
       "nothingNew": "Das alles ist schon hier.",

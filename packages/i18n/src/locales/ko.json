@@ -1023,7 +1023,7 @@
         "leadDots": "MCP로 dot이 ChatGPT에서 추가한 플러그인을 통해 이 워크스페이스에 접근해 여기에 에이전트를 직접 만들어요.",
         "howTo": "앱별 연결 방법",
         "paste": "이 요청을 앱에 붙여넣으세요:",
-        "prompt": "방금 연결한 agentes.chat MCP 서버({{url}})를 사용해 가지고 있는 것을 agentes.chat으로 옮겨 주세요. 먼저 import_summary를 호출해 이미 있는 것을 확인하고 중복되지 않게 하세요. 그다음 가지고 있는 각 에이전트, 지침, 스킬, 루틴마다 create_agent, create_skill, create_routine으로 같은 것을 만들고, 각 에이전트가 기억해야 할 내용은 add_memory로 저장하세요.",
+        "prompt": "방금 연결한 agentes.chat MCP 서버({{url}})를 사용해 가지고 있는 것을 agentes.chat으로 옮겨 주세요. 먼저 import_summary를 호출해 이미 있는 것을 확인하고 중복되지 않게 하세요. 그다음 가지고 있는 각 에이전트, 지침, 스킬, 루틴마다 create_agent, create_skill, create_routine으로 같은 것을 만들고, 각 에이전트가 기억해야 할 내용은 add_memory로 저장하세요. 각 에이전트를 쓸 수 있는 사람은 create_agent의 audience로 그대로 유지하세요. 지금 우리 팀 전체가 쓸 수 있으면 everyone, 일부만 쓸 수 있으면 people(각 사람은 전체 이메일로 list_people에서 찾기), 나만 쓸 수 있거나 알 수 없으면 owner로 하세요. 절대 추측하지 마세요. 이름이 같은 에이전트가 둘이면 각 이름에 부서를 덧붙이세요. create_agent는 이름마다 에이전트를 하나만 만듭니다. 마지막에 이미 있던 에이전트와, 에이전트를 쓸 수 있었지만 아직 워크스페이스에 없는 사람을 알려 주세요.",
         "promptLabel": "AI 앱에 보낼 요청",
         "copy": "요청 복사",
         "copied": "이제 AI 앱에 붙여넣으세요.",
@@ -1218,7 +1218,8 @@
         "channel_not_picked": "해당 채널을 가져오지 않아요.",
         "invalid": "불완전하거나 여기서 쓸 수 없는 형태로 왔어요.",
         "failed": "지금은 만들 수 없어요. 다시 시도하세요.",
-        "too_many_routines": "일시 중지된 상태로 와요. 해당 에이전트가 활성 루틴 한도에 도달했어요."
+        "too_many_routines": "일시 중지된 상태로 와요. 해당 에이전트가 활성 루틴 한도에 도달했어요.",
+        "wider_here": "지금 이 에이전트를 사용하는 사람 중 일부가 파일에 없습니다."
       },
       "whyExists": {
         "skill": "이 이름의 스킬이 이미 여기 있어요. 그대로 유지돼요.",
@@ -1373,6 +1374,15 @@
       "systemFilesHelp": "의존성, 캐시, node_modules와 .git 같은 폴더예요. 에이전트의 것만 읽어요.",
       "never": "키, 비밀번호, 채팅 기록은 절대 가져오지 않아요.",
       "private": "새 에이전트는 각 페이지에서 공유하기 전까지 나에게만 답해요.",
+      "access": {
+        "keep": "각 에이전트를 쓸 수 있던 사람 유지",
+        "onlyYou": "나만",
+        "everyone": "여기 있는 모두",
+        "people_other": "나 외 {{count}}명",
+        "notHere": "아직 여기에 없음: {{names}}",
+        "left": "가져오지 않음: {{names}}",
+        "asOwner": "담당자 {{name}}"
+      },
       "go_other": "항목 {{count}}개 가져오기",
       "nothingNew": "모두 이미 여기 있어요.",
       "nothingToBring": "가져올 수 있는 게 없어요. 항목마다 이유가 나와 있어요.",
