@@ -633,6 +633,31 @@ test("pins that come while the start's look is running are due at the first wake
   expect(fetched).toHaveLength(1);
 });
 
+test("a newer pin that comes while a look is past its CLI is fetched right after that look, not at the next timed one", async () => {
+  const made = tarball("antigravity", "10.0.0");
+  const [past, held] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const { cli, fetched } = copies({
+    bytes: made.bytes,
+    sha256: made.sha256,
+    own: async (name) => {
+      if (name === "devin") {
+        past.resolve();
+        await held.promise;
+      }
+      return null;
+    },
+  });
+  await cli.setPins(pinsFor(made, "10.0.0"));
+  const first = cli.check();
+  await past.promise;
+  await cli.setPins(pinsFor(made, "10.0.1"));
+  held.resolve();
+  await first;
+  await (cli as unknown as { running: Promise<void> | null }).running;
+  expect(fetched).toHaveLength(2);
+  expect(pickedCli("agy")).toContain("antigravity-10.0.1");
+});
+
 test("a newer pin at each wake doesn't put off a computer that slept past its moment; an awake one waits anew", async () => {
   const { at, fetched, sent } = sleeper();
   await sent("10.0.0");

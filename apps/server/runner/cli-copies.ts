@@ -287,7 +287,7 @@ export class CliCopies {
     if (samePins && follow.size === this.released.size) {
       // Sent again at each reconnect, so also as a computer wakes: a download whose moment passed meanwhile is due now,
       // not at the next timed look, which a computer awake for a few minutes may never get to.
-      if (this.waits && this.now() >= this.fetchFrom) void this.check();
+      if (this.waits && this.now() >= this.fetchFrom) this.lookAgain();
       return;
     }
     if (follow.size !== this.released.size) {
@@ -307,11 +307,13 @@ export class CliCopies {
     const slept = this.fetchFrom > this.lookedAt && this.now() >= this.fetchFrom;
     const wait = slept ? 0 : (this.opts.jitterMs?.() ?? 0);
     this.fetchFrom = this.now() + wait;
-    // A look already running (the start's, as the list comes) may have passed the CLI that moved: only one that begins
-    // after this tells whether a download is left.
-    this.waits = true;
-    void this.check();
-    if (wait > 0) setTimeout(() => void this.check(), wait).unref?.();
+    this.lookAgain();
+    if (wait > 0) setTimeout(() => this.lookAgain(), wait).unref?.();
+  }
+
+  /** A look that begins after this: one already running may have passed the CLI that moved. */
+  private lookAgain() {
+    void (this.running ? this.running.then(() => this.check()) : this.check());
   }
 
   /** The runner's copy at `cli`'s pin is on this disk. */
