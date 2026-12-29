@@ -58,6 +58,17 @@ export async function enqueue(db: Executor, input: EnqueueInput): Promise<void> 
   await db.insert(outbox).values(rowOf(input)).onConflictDoNothing();
 }
 
+/**
+ * In the payload of a job woken into an earlier place in its line (`wakeNextRoutine`), so due at an earlier time: when
+ * it was. Until then it waited for something else, never for a slot.
+ */
+export const WOKEN_AT = "wokenAt";
+/** Since when a due job waits for a slot, in SQL. */
+export const waitsSinceSql = sql`greatest(${outbox.nextAttemptAt}, (${outbox.payload}->>'${sql.raw(WOKEN_AT)}')::timestamptz)`;
+/** `waitsSinceSql` for a loaded job. */
+const waitsSince = (job: OutboxJob) =>
+  Math.max(job.nextAttemptAt.getTime(), Date.parse(String(job.payload[WOKEN_AT])) || 0);
+
 const ENQUEUE_BATCH = 500;
 
 /** `enqueue` for many jobs, `ENQUEUE_BATCH` a statement. Returns how many it queued: a key already taken isn't. */
@@ -331,7 +342,7 @@ export async function claimJobs(db: Database, options: ProcessOptions): Promise<
       options.onError?.(job, new Error(LEASE_LOST), "failed");
     } else {
       runnable.push(job);
-      options.onTiming?.("queue_wait_ms", Math.max(0, now.getTime() - job.nextAttemptAt.getTime()), {
+      options.onTiming?.("queue_wait_ms", Math.max(0, now.getTime() - waitsSince(job)), {
         jobId: job.id,
         kind: job.kind,
         attempt: job.attempts,
@@ -858,7 +869,7 @@ async function oldestDueMs(
 ): Promise<Record<Lane, number>> {
   const at = sql`${now.toISOString()}::timestamptz`;
   const age = (lane: SQL) =>
-    sql<number | null>`1000 * extract(epoch from ${at} - min(${outbox.nextAttemptAt}) filter (where ${lane}))::float8`;
+    sql<number | null>`1000 * extract(epoch from ${at} - min(${waitsSinceSql}) filter (where ${lane}))::float8`;
   const [row] = await db
     .select({ quick: age(lanes.quick), long: age(lanes.long), background: age(lanes.background) })
     .from(outbox)

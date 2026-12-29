@@ -98,6 +98,7 @@ import {
 } from "./routine-brief";
 import { enqueueRoutineJob, queueEventRun, startGatheredRun, wakeHeldRuns } from "./routine-events";
 import {
+  behindAsItStarts,
   claimRoutineRun,
   endAiWait,
   haltRoutineRuns,
@@ -121,6 +122,7 @@ import {
 } from "./routine-hooks";
 import { inboundOfRun } from "./routine-inbound";
 import { afterRoutineRunEnded, endRoutineRun, slotOf } from "./routine-ledger";
+import { wakeNextRoutine } from "./routine-line";
 import { normalizeRoutineModel, type RoutineModelView, routineModelShown, routineModelView } from "./routine-model";
 import { startRoutineRun } from "./routine-room";
 import { hasPreparedAction, scriptWork } from "./routine-scripts/guards";
@@ -155,6 +157,7 @@ import {
   assertCanWork,
   closedRefusal,
   deletionPending,
+  heldSlotSql,
   operatorRefusal,
   orgStanding,
   standingRefusal,
@@ -187,6 +190,7 @@ const {
   machines,
   messages,
   organizationMembers,
+  organizations,
   users,
   webhookEndpoints,
   dashboards,
@@ -2949,39 +2953,75 @@ const fireSpread = sql`case
  */
 export const routineFiresAt = sql`${routines.nextRunAt} + ((hashtext(${routines.id}::text) & 2147483647) % ${fireSpread}) * interval '1 second'`;
 
+/** Whether a routine is a plain reminder, in SQL (`fireClaimedRun`): no agent works on it. */
+const plainReminder = sql`coalesce(${routines.target}->>'type' = 'conversation' and ${routines.target}->>'reminder' = 'true', false)`;
+
 /**
  * Worker tick: fires every scheduled routine whose slot has come (`routineFiresAt`). Each
  * routine is taken with `FOR UPDATE SKIP LOCKED` and a transaction-level
  * advisory lock, and `(routine_id, at)` is unique, so two replicas never
  * fire the same slot. The next slot is computed from now: a routine that
  * missed several slots while the server was down runs once, not in a burst.
+ *
+ * A slot whose agent may not work passes here, as its job would pass it (`fireClaimedRun`, which still finds a hold put
+ * on after the slot was queued), and takes no turn in the jobs' line. Returns how many it fired.
  */
 export async function fireDueRoutines(deps: RoutineDeps, now = new Date()) {
   return deps.db.transaction(async (tx) => {
+    const at = sql`${now.toISOString()}::timestamptz`;
+    const held = heldSlotSql(plainReminder);
     const due = await tx
-      .select()
+      .select({ routine: routines, held })
       .from(routines)
+      .innerJoin(organizations, eq(organizations.id, routines.orgId))
+      .leftJoin(agents, eq(agents.id, routines.agentId))
       .where(
         and(
           eq(routines.active, true),
           inArray(routines.triggerType, ["schedule", "once"]),
           isNotNull(routines.nextRunAt),
           lte(routines.nextRunAt, now),
-          sql`${routineFiresAt} <= ${now.toISOString()}::timestamptz`,
+          sql`${routineFiresAt} <= ${at}`,
         ),
       )
       .orderBy(routineFiresAt)
       .limit(100)
-      .for("update", { skipLocked: true });
+      .for("update", { of: routines, skipLocked: true });
+    const nextOf = (r: RoutineRow) => (r.triggerType === "schedule" ? nextRoutineTime(r, now) : null);
+    const passed = due.filter((d) => d.held !== null);
+    if (passed.length > 0) {
+      const ids = passed.map((d) => d.routine.id);
+      const runIds = passed.map(() => Bun.randomUUIDv7());
+      const next = passed.map((d) => nextOf(d.routine)?.toISOString() ?? "NULL");
+      // Reads the hold again in the statement that writes the record: a slot whose hold was just lifted stays due.
+      await tx.execute(sql`
+        with slot as materialized (
+          select ${routines.id} as id, ${routines.orgId} as org_id, ${routines.nextRunAt} as at, v.run_id, v.next, ${held} as code
+          from unnest(${`{${ids.join(",")}}`}::uuid[], ${`{${runIds.join(",")}}`}::uuid[], ${`{${next.join(",")}}`}::timestamptz[])
+            as v(id, run_id, next)
+          join ${routines} on ${routines.id} = v.id
+          join ${organizations} on ${organizations.id} = ${routines.orgId}
+          left join ${agents} on ${agents.id} = ${routines.agentId}
+        ), moved as (
+          update ${routines} r set next_run_at = slot.next, updated_at = ${at}
+          from slot where r.id = slot.id and slot.code is not null
+        )
+        insert into ${routineRuns} (id, org_id, routine_id, at, trigger, status, code, finished_at)
+        select run_id, org_id, id, at, 'schedule', 'skipped', code, now() from slot where code is not null
+        on conflict do nothing`);
+    }
     let fired = 0;
-    for (const r of due) {
+    for (const { routine: r, held: code } of due) {
+      if (code !== null) continue;
       const lock = rowsOf<{ ok: boolean }>(
         await tx.execute(sql`select pg_try_advisory_xact_lock(hashtextextended(${`routine:${r.id}`}, 0)) as ok`),
       );
       if (lock[0]?.ok === false) continue;
       const slot = r.nextRunAt as Date;
-      const next = r.triggerType === "schedule" ? nextRoutineTime(r, now) : null;
-      await tx.update(routines).set({ nextRunAt: next, updatedAt: now }).where(eq(routines.id, r.id));
+      await tx
+        .update(routines)
+        .set({ nextRunAt: nextOf(r), updatedAt: now })
+        .where(eq(routines.id, r.id));
       const [run] = await tx
         .insert(routineRuns)
         .values({ orgId: r.orgId, routineId: r.id, at: slot, trigger: "schedule" })
@@ -3063,7 +3103,7 @@ export async function executeRoutineRun(deps: RoutineDeps, routineRunId: string)
   const { db } = deps;
   if (await holdForAi(deps, routineRunId)) return;
   const run = await claimRoutineRun(db, routineRunId);
-  if (!run) return;
+  if (!run) return leaveLine(db, routineRunId);
   try {
     await fireClaimedRun(deps, run);
   } catch (error) {
@@ -3084,6 +3124,22 @@ export async function executeRoutineRun(deps: RoutineDeps, routineRunId: string)
       { status: "failed", code: "error", detail: reason.slice(0, 300) },
     );
   }
+  await leaveLine(db, run.id);
+}
+
+/**
+ * A scheduled run that ended with no agent run (stopped, skipped, failed as it started) may be the one its agent's line
+ * woke: the next one takes its turn.
+ */
+async function leaveLine(db: Database, routineRunId: string) {
+  const [ended] = await db
+    .select({ orgId: routines.orgId, agentId: routines.agentId })
+    .from(routineRuns)
+    .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+    .where(
+      and(eq(routineRuns.id, routineRunId), eq(routineRuns.trigger, "schedule"), isNotNull(routineRuns.finishedAt)),
+    );
+  if (ended) await wakeNextRoutine(db, ended.orgId, ended.agentId);
 }
 
 /**
@@ -3303,19 +3359,28 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
       ? { scripts: true as const, scriptWork: scriptWork(routine) }
       : {}),
   };
-  // The widget shows it is being redone (its last data stays on screen).
-  if (widget) await widgetRunStarting(deps, routine.orgId, widget.widgetId);
-  const started = await startRoutineRun(deps, {
-    orgId: routine.orgId,
-    agentId: agent.id,
-    brief,
-    // A widget's words and whose they are, read together (`widgetFiring`).
-    body: widget?.prompt?.trim() || routine.prompt,
-    brain: brainOf(agent.brain),
-  });
-  // Stopped while it was being started: nothing ran.
-  if (!started) return;
+  let tellWidget: (() => Promise<void>) | undefined;
+  const started = await startRoutineRun(
+    deps,
+    {
+      orgId: routine.orgId,
+      agentId: agent.id,
+      brief,
+      // A widget's words and whose they are, read together (`widgetFiring`).
+      body: widget?.prompt?.trim() || routine.prompt,
+      brain: brainOf(agent.brain),
+    },
+    async (tx) => {
+      if (await behindAsItStarts(tx, routine, run)) return true;
+      // The widget shows it is being redone (its last data stays on screen).
+      if (widget) tellWidget = await widgetRunStarting(tx, deps.pubsub, routine.orgId, widget.widgetId);
+      return false;
+    },
+  );
   await publishRoutineRuns(deps.pubsub, routine.orgId, routine.id);
+  // Stopped while it was being started, or back in line: nothing ran.
+  if (!started) return;
+  await tellWidget?.();
   await ran();
 }
 

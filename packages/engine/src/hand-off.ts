@@ -34,6 +34,7 @@ import { holdPastedError } from "./pasted-errors";
 import { locksTurn } from "./right-hand";
 import type { RoutineBrief } from "./routine-brief";
 import { WEBHOOK_EVENT } from "./routine-hooks";
+import { wakeNextRoutine } from "./routine-line";
 import { commitScriptReport, lockScriptDelivery } from "./routine-scripts/guards";
 import { personCanPost, type RoutinePausedReason } from "./routine-state";
 import type { RoutineDeps } from "./routines";
@@ -177,6 +178,8 @@ export async function deliverRoutineReport(
     )
     .returning({ id: routineRuns.id });
   if (!open) return null;
+  // Its report is out: what is left of its turn holds none of its agent's other routines.
+  await wakeNextRoutine(tx, run.orgId, run.agentId);
   const relays = await runReadOutsideById(tx, run.orgId, run.id);
   if (!input.wake) {
     // Agents and people it names outside that conversation: its mention reaches nobody, and the tool's result says so.
