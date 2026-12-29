@@ -249,6 +249,7 @@ test("each turn keeps its trace with the claim: the server's marks, its runner's
         timings: {
           warm: false,
           cold: "new_session",
+          cli: "2.1.352",
           initMs: 9100,
           firstTokenMs: 9600,
           evidence: ["+412ms [DEBUG] [API REQUEST] /v1/messages"],
@@ -268,6 +269,8 @@ test("each turn keeps its trace with the claim: the server's marks, its runner's
 
   const [run] = await f.db.select().from(schema.agentRuns);
   expect(run?.status).toBe("done");
+  // The version its own process said, whatever the computer's list says.
+  expect(run?.cli).toBe("claude 2.1.352");
   const [claim] = (run?.profiles ?? []) as { turns: Record<string, unknown>[]; slow: unknown[] }[];
   const [turn] = claim?.turns ?? [];
   expect(turn).toMatchObject({ brain: "claude_code", end: "done", tools: { count: 1 } });

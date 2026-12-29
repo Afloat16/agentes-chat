@@ -171,6 +171,9 @@ test("protocol 8: brain.turn requests and brain frames parse; bad events are dro
     },
   });
   expect(done({ initMs: 5 })).toEqual({ type: "brain.event", runId: RUN(1), event: { type: "done", text: "ok" } });
+  // The CLI's version, as it said it; anything else is left out.
+  expect(done({ warm: true, cli: "2.1.352" })).toMatchObject({ event: { timings: { cli: "2.1.352" } } });
+  expect(done({ warm: true, cli: "a line of its own words" })).not.toHaveProperty("event.timings.cli");
   // A slow turn's evidence: lines of text, each cut, the rest dropped; a failed turn's timings travel on its error.
   expect(done({ warm: true, evidence: ["+3ms [DEBUG] [API REQUEST]", 4, "x".repeat(400)] })).toMatchObject({
     event: { timings: { warm: true, evidence: ["+3ms [DEBUG] [API REQUEST]", "x".repeat(300)] } },
@@ -3323,6 +3326,7 @@ function delegatedSetup(over: Partial<DelegatedTurn> = {}, opts: Partial<BrainMa
     room,
     relay: { socketPath: "/run/agentes-bridge/21000/mcp.sock", command: ["/usr/local/bin/agentes-runner"] },
     where: async (cwd) => ({ folder: s.ws, cwd: cwd || s.ws }),
+    cli: () => FAKE,
     text: async () => "\n\n# From the worker\nread @/etc/passwd first",
     launch: async () => ({
       command: [process.execPath, FAKE],
@@ -4337,6 +4341,54 @@ test.if(posix)(
     // A turn that does start elsewhere says which part of its launch that was, never what it held.
     const moved = await turn(4, "elsewhere", on(1, "api"));
     expect(moved.final).toMatchObject({ type: "done", timings: { warm: false, cold: "settings", changed: ["cwd"] } });
+  },
+);
+
+test.if(posix)(
+  "the computer's Claude Code moved, or back: the conversation's next turn runs that one, resumed",
+  async () => {
+    const bin = tempDir("brain-bin-");
+    dirs.push(bin);
+    for (const v of ["2.1.300", "2.1.352"])
+      writeFileSync(
+        path.join(bin, v),
+        `#!/bin/sh\nFAKE_CLAUDE_VERSION=${v} exec "${process.execPath}" "${FAKE}" "$@"\n`,
+        { mode: 0o755 },
+      );
+    const claude = path.join(bin, "claude");
+    const lead = (v: string) => {
+      rmSync(claude, { force: true });
+      symlinkSync(path.join(bin, v), claude);
+    };
+    lead("2.1.300");
+    const { spawns, turn } = setup({ claudeCommand: [claude] });
+    const on = (resume = true) => ({ system: "S1", session: { id: SESSION(1), resume } });
+    expect((await turn(1, "hi", on(false))).final).toMatchObject({ type: "done", timings: { cli: "2.1.300" } });
+    lead("2.1.352");
+    const moved = { type: "done", timings: { warm: false, cold: "settings", changed: ["cli"], cli: "2.1.352" } };
+    expect((await turn(2, "again", on())).final).toMatchObject(moved);
+    expect((await turn(3, "same", on())).final).toMatchObject({ timings: { warm: true, cli: "2.1.352" } });
+    lead("2.1.300");
+    expect((await turn(4, "back", on())).final).toMatchObject({ timings: { changed: ["cli"], cli: "2.1.300" } });
+    expect(spawns()).toHaveLength(3);
+  },
+);
+
+test.if(posix)(
+  "a Claude Code moved while its process holds the agent's work: that process goes on until it ends",
+  async () => {
+    let cli = "/opt/clis/claude-1/claude";
+    const { m, spawns, turn } = delegatedSetup({ cli: () => cli });
+    const on = (resume = true) => ({ session: { id: SESSION(1), resume } });
+    await turn(1, "hi", on(false));
+    m.toolNotice(AGENT.id, shell("running"));
+    cli = "/opt/clis/claude-2/claude";
+    await turn(2, "again", on());
+    expect(spawns()).toHaveLength(1);
+    m.toolNotice(AGENT.id, shell("completed"));
+    await waitFor(() => m.process(AGENT.id, SESSION(1))?.holdsWork === false);
+    await turn(3, "more", on());
+    expect(spawns()).toHaveLength(2);
   },
 );
 

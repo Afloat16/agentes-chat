@@ -84,9 +84,10 @@ import {
 } from "./account-check";
 import { AccountManager, grokSandboxFails, lchownTree, SYSTEM_ACCOUNTS_ROOT } from "./accounts";
 import { ActivityLog } from "./activity";
-import { agentsCopy, agentsProgram, agentsReach, type RunAs } from "./agent-reach";
+import { agentsCopy, agentsFile, agentsProgram, agentsReach, agentsStart, type RunAs } from "./agent-reach";
 import {
   AccountUsers,
+  AGENT_PATH,
   type AgentUser,
   AgentUsers,
   agentGid,
@@ -208,7 +209,7 @@ import { ParkedClis, parkedClis } from "./parked-clis";
 import { agentWorkspace } from "./paths";
 import { iphonesWifiFileOf, PhoneManager, type PhoneManagerOptions } from "./phones";
 import { agentSecrets, secretValue } from "./secrets";
-import { AGENTS_CGROUP, systemdBooted } from "./service";
+import { AGENT_CLIS, AGENT_CLIS_PROFILE, AGENTS_CGROUP, systemdBooted } from "./service";
 import {
   ensureSingleShared,
   ensureSystemShared,
@@ -814,8 +815,10 @@ export class RunnerDaemon implements RequestObserver {
                 ...(opts.executorRun && !opts.agentsRun
                   ? {}
                   : {
-                      reach: (found: NonNullable<RunnerInfo["executors"]>) =>
-                        agentsReach(found, opts.home, opts.agentsRun),
+                      reach: (
+                        found: NonNullable<RunnerInfo["executors"]>,
+                        prev: NonNullable<RunnerInfo["executors"]>,
+                      ) => agentsReach(found, opts.home, opts.agentsRun, prev),
                     }),
               }
             : { before: () => addUsualDirs() }),
@@ -879,7 +882,15 @@ export class RunnerDaemon implements RequestObserver {
           home: system ? SYSTEM_RUNNER_DIR : opts.home,
           ...(system
             ? {
-                shared: { bin: path.dirname(SYSTEM_LAUNCHER) },
+                shared: {
+                  bin: path.dirname(SYSTEM_LAUNCHER),
+                  agents: {
+                    dir: AGENT_CLIS,
+                    profile: AGENT_CLIS_PROFILE,
+                    starts: (file: string) => agentsStart(file, opts.agentsRun),
+                    own: (command: string) => agentsFile(command, AGENT_PATH.split(":")),
+                  },
+                },
                 own: async (cli: PinCli, pinned: string, released: boolean) =>
                   systemCopy(
                     await agentsCopy(CLI_COMMAND[cli], opts.home, opts.agentsRun),
@@ -2232,7 +2243,7 @@ export class RunnerDaemon implements RequestObserver {
       log,
       observer: this,
       onAgents: (raw, deleted) => this.setAgents(raw, deleted),
-      onPins: (pins, released) => void this.copies?.setPins(pins, released),
+      onPins: (pins, released, agentClis) => void this.copies?.setPins(pins, released, agentClis),
       onBrowserHandoff: (frame) =>
         supervisor ? supervisor.handoff(frame) : browser.setHandoff(frame.agentId, frame.handoff),
       onState: (state) => {

@@ -1168,8 +1168,8 @@ export function createMachineHub(deps: MachineHubDeps) {
     // Unread, nothing is sent: the runner keeps the list it was sent last.
     const rows = follows ? await releases.rows().catch(() => null) : [];
     if (!rows) return;
-    const { pins, released } = effectivePins(rows, deps.cliReleases);
-    send(conn, { type: "clis.pins", pins: pins as unknown as Record<string, unknown>, released });
+    const { pins, released, agentClis } = effectivePins(rows, deps.cliReleases);
+    send(conn, { type: "clis.pins", pins: pins as unknown as Record<string, unknown>, released, agentClis });
   };
 
   const sendText = (conn: MachineConnection, text: string) => {

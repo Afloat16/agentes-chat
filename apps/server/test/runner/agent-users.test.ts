@@ -327,7 +327,7 @@ test("the launcher: the agent's slice, its own temporary folders, its user, abso
     // The shared folder's bin/ (ADR 0115) is named, never on the PATH: every agent can write there. Its own
     // ~/.local/bin is: only it writes there, and its subagents find what it installed by name. Then its plugins'
     // launchers ahead of their programs, so `gplay` and `heygen` run by name (heygen through its launcher).
-    PATH: "/usr/local/bin:/usr/bin:/bin:/home/ag-a1b2c3d4/.local/bin:/home/ag-a1b2c3d4/.local/share/agentes-plugins/run:/home/ag-a1b2c3d4/.local/share/agentes-plugins/bin",
+    PATH: "/opt/agentes-clis:/usr/local/bin:/usr/bin:/bin:/home/ag-a1b2c3d4/.local/bin:/home/ag-a1b2c3d4/.local/share/agentes-plugins/run:/home/ag-a1b2c3d4/.local/share/agentes-plugins/bin",
     AGENTES_SHARED_BIN: "/home/ag-a1b2c3d4/shared/bin",
     LANG: "C.UTF-8",
     ANDROID_ADB_SERVER_PORT: "31627",

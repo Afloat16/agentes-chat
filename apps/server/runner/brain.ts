@@ -103,7 +103,7 @@ import { DELEGATED_RESULT_CHARS, type DelegatedBridge } from "./delegated-tools"
 import { hostMemAvailable, MIN_FREE_BYTES } from "./desktop-session";
 import { RunnerError } from "./errors";
 import { descendantPids, killTree } from "./exec";
-import { cliSpawn, endedNotFound, envValue } from "./executors";
+import { cliSpawn, endedNotFound, envValue, realFile, resolveCommand } from "./executors";
 import { HARDENED_GIT_ARGS } from "./git-guard";
 import { readJson, writeJson } from "./json-file";
 import { firstDifference } from "./lines";
@@ -2349,6 +2349,11 @@ interface Live {
    * plugin then. A turn that finds others starts a new process (resumed) unless this one holds the agent's work.
    */
   repoPrint?: string;
+  /**
+   * The program it was started from (`cliProgram`). A turn that finds another there (the computer's Claude Code moved
+   * to another version, or back) starts a new process (resumed) unless this one holds the agent's work.
+   */
+  program: string;
   /** The model and effort it runs on now: started with, or switched to since (`switchLive`). */
   model?: string;
   effort?: BrainEffort;
@@ -2425,6 +2430,8 @@ export interface DelegatedTurn {
   where(cwd?: string): Promise<TurnContext>;
   /** What the folder says for the system text, read by the worker. */
   text(cwd: string): Promise<string>;
+  /** The CLI's file a turn starts now, behind its launcher. */
+  cli(): string;
   /** How the CLI starts at `cwd`: command, the whole environment and spawn's own folder. */
   launch(cwd: string): Promise<{ command: string[]; env: NodeJS.ProcessEnv; cwd: string }>;
   /** A transcript into another folder's project (`carryClaudeSession`), by the sign-in's user: root opens none. */
@@ -3126,6 +3133,11 @@ export class BrainManager {
     });
   }
 
+  /** The Claude Code program a turn starts now, its links followed: each version is a file of its own. */
+  private cliProgram(ctx: BrainTurnContext) {
+    return realFile(ctx.delegated?.cli() ?? resolveCommand(this.opts.claudeCommand?.[0] ?? "claude"));
+  }
+
   private async runTurn(
     key: string,
     session: string,
@@ -3180,6 +3192,7 @@ export class BrainManager {
         warm,
         ...(cold ? { cold } : {}),
         ...(changed ? { changed } : {}),
+        ...(used.proc.cliVersion ? { cli: used.proc.cliVersion } : {}),
         ...Object.fromEntries(kept),
       };
       const evidence =
@@ -3225,9 +3238,15 @@ export class BrainManager {
     // process (resumed) loads them, unless this one holds the agent's work (a dev server), which a restart would kill.
     const repoChanged =
       live?.repoPrint !== undefined && !live.proc.holdsWork && repoPluginPrint(cwd) !== live.repoPrint;
-    if (live && (live.proc.exited || live.sig !== sig || repoChanged || !(await this.switchLive(live, req, ctx)))) {
+    const cliChanged = live !== undefined && !live.proc.holdsWork && this.cliProgram(ctx) !== live.program;
+    const changes = repoChanged || cliChanged;
+    if (live && (live.proc.exited || live.sig !== sig || changes || !(await this.switchLive(live, req, ctx)))) {
       if (!live.proc.exited) {
-        const parts = [...launchChanges(live.sig, sig), ...(repoChanged ? ["repo"] : [])];
+        const parts = [
+          ...launchChanges(live.sig, sig),
+          ...(repoChanged ? ["repo"] : []),
+          ...(cliChanged ? ["cli"] : []),
+        ];
         changed = parts.length > 0 ? parts : ["switch"];
       }
       this.drop(live, live.proc.exited ? "exited" : warmed ? "warm_settings" : "settings");
@@ -3957,6 +3976,7 @@ export class BrainManager {
     });
     // Claimed before it starts: a CLI that dies in its first turn still left a transcript that is this agent's.
     if (delegated && !resume) claimSession(delegated.room, session, ctx.agent.id, String(req.account));
+    const program = this.cliProgram(ctx);
     const proc = new ClaudeProcess(
       launched?.command ?? this.opts.claudeCommand ?? ["claude"],
       args,
@@ -3991,6 +4011,7 @@ export class BrainManager {
       account: ctx.accountHome && typeof req.account === "string" ? req.account : null,
       sig,
       ...(repoPrint !== undefined ? { repoPrint } : {}),
+      program,
       model: turnModel(req),
       effort: isBrainEffort(req.effort) ? req.effort : undefined,
       acts,

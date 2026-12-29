@@ -41,7 +41,7 @@ import {
   unwrapShell,
 } from "./brain-codex";
 import { exitWithin, type IdleCli, YIELD_EXIT_MS } from "./brain-route";
-import { CodexPluginWatch, emptyDirectory, openPlugins } from "./codex-plugins";
+import { CodexPluginWatch, openPlugins } from "./codex-plugins";
 import { type CodexWindowsSandbox, codexLaunch, codexWindowsConfig } from "./codex-windows";
 import { ConsoleDecoder } from "./console-text";
 import { killTree } from "./exec";
@@ -90,6 +90,8 @@ import type { Spawn } from "./scope-gate";
  *   list, secrets, plain reads, a `plan` turn's refusals, then the server's
  *   rules or a person), `accept` or `decline`. A decline carries no reason in
  *   the protocol: the reason is steered into the turn (`DECLINED_PREFIX`).
+ *   An accepted command that then fails in the sandbox is asked about again
+ *   from Codex 0.179.0 on: the same answer, once (`commandAsked`).
  * - Notifications → the same events exec gives: `item/agentMessage/delta`
  *   streamed as text deltas (batched), a completed `commandExecution` /
  *   `fileChange` as an executed `tool_call`, `thread/tokenUsage/updated`
@@ -820,6 +822,25 @@ export function approvalCalls(
   return null;
 }
 
+/** How Codex marks the second question about a command (`approvalId`): it failed in the sandbox, run it without? */
+const SANDBOX_RETRY = "sandbox-retry:";
+
+/**
+ * Of a command's approval, what one `accept` covers: that very command of that item, in that turn and folder. Null for
+ * any other question, which is always decided: a host the network rules hold back (it names no command, and Codex never
+ * took an earlier answer for it), a subcommand (an id of its own), input to a terminal, a person's own checkpoint
+ * (`kind`), a file change.
+ */
+export function commandAsked(method: string, params: Record<string, unknown>): { key: string; retry: boolean } | null {
+  if (method !== "item/commandExecution/requestApproval" || params.networkApprovalContext) return null;
+  if (params.kind !== undefined && params.kind !== "command") return null;
+  const { turnId, itemId, command, cwd } = params;
+  if (!str(turnId) || !str(itemId) || !str(command)) return null;
+  const retry = str(params.approvalId).startsWith(SANDBOX_RETRY);
+  if (params.approvalId && !retry) return null;
+  return { key: JSON.stringify([turnId, itemId, params.environmentId ?? null, cwd ?? null, command]), retry };
+}
+
 /**
  * `accept` only when the policy allows every call of the approval (`permissionPrompt`, as Claude Code's prompt).
  * `onDecline` gets why, the words Claude Code's prompt would have answered.
@@ -1054,12 +1075,14 @@ export class CodexAppServers implements CodexAppRunner {
     if (!handled) await viaExec();
   }
 
-  private signature(input: CodexTurnInput, opts: CodexTurnOptions) {
+  private signature(input: CodexTurnInput & { version: string }, opts: CodexTurnOptions) {
     return JSON.stringify({
       cwd: input.cwd,
       roots: input.writableRoots ?? [],
       account: input.account?.home ?? null,
       bin: opts.bin ?? "codex",
+      // Another Codex on this computer (or the one before it again) is another process.
+      version: input.version,
       mcp: opts.mcpCommand ?? null,
       socket: opts.socketPath ?? null,
       env: opts.env ?? {},
@@ -1162,10 +1185,7 @@ export class CodexAppServers implements CodexAppRunner {
       this.log(`codex app-server didn't start: ${launch.error}`);
       return null;
     }
-    if (input.account) {
-      openPlugins(input.account.home);
-      emptyDirectory(input.account.home);
-    }
+    if (input.account) openPlugins(input.account.home);
     const plugins = new CodexPluginWatch({
       home: codexHomeOf(input.account),
       account: !!input.account,
@@ -1393,6 +1413,8 @@ export class CodexAppServers implements CodexAppRunner {
       let timer: ReturnType<typeof setTimeout> | null = null;
       /** Commands and changes Codex started (an approval names its item; a change's files are only here). */
       const items = new Map<string, Record<string, unknown>>();
+      /** The commands accepted here whose retry outside the sandbox Codex hasn't asked about (`commandAsked`). */
+      const accepted = new Set<string>();
       /** Approvals end with the turn: one still waiting for a person is refused then. */
       const approvals = new AbortController();
       /**
@@ -1686,6 +1708,10 @@ export class CodexAppServers implements CodexAppRunner {
           this.log(`codex approval declined on Windows: ${redact(JSON.stringify(calls)).slice(0, 300)}`);
           return Promise.resolve({ result: { decision: "decline" } });
         }
+        // Accepting a command also covers running it without the sandbox if it fails there: Codex did so by itself
+        // until 0.179.0, which asks again. One `accept`, one retry.
+        const asked = commandAsked(method, params);
+        if (asked?.retry && accepted.delete(asked.key)) return Promise.resolve({ result: { decision: "accept" } });
         return decideApproval(calls, ask, {
           scope,
           profile: input.profile ?? "work",
@@ -1695,6 +1721,7 @@ export class CodexAppServers implements CodexAppRunner {
         }).then((decision) => {
           if (decision === "decline")
             this.log(`codex approval declined: ${redact(JSON.stringify(calls)).slice(0, 300)}`);
+          else if (asked && !asked.retry) accepted.add(asked.key);
           return { result: { decision } };
         });
       });

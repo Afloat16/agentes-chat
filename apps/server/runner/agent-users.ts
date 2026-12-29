@@ -21,6 +21,7 @@ import { NO_MCP_RESULT_FILES_ENV } from "./mcp";
 import { validateNetworkMark } from "./network-mark";
 import { agentId8 } from "./paths";
 import {
+  AGENT_CLIS,
   AGENT_DISK_TMP_ROOT,
   AGENT_RAM_ROOT,
   AGENT_TMP_POOL,
@@ -717,7 +718,7 @@ export function systemLauncher(
     // Its plugins' launchers ahead of their programs (its own home's too), so a plugin runs by its name. Here and not
     // in `agentEnv`: the containers service's command is hashed (`ensureContainers`), and a new one restarts every
     // agent's containers.
-    PATH: `${AGENT_PATH}:${home}/.local/bin:${home}/${PLUGIN_RUN}:${home}/${PLUGIN_BIN}`,
+    PATH: `${AGENT_CLIS}:${AGENT_PATH}:${home}/.local/bin:${home}/${PLUGIN_RUN}:${home}/${PLUGIN_BIN}`,
     ...(containers ? { CONTAINER_HOST: socket, DOCKER_HOST: docker ? dockerSocket(u.uid) : socket } : {}),
   };
   if (!systemd) return { prefix: command, env, home };

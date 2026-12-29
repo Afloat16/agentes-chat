@@ -10,7 +10,10 @@
 // refuses the steer as the real CLI does), "LIMIT" (usage limit), "ROUTING_401"
 // (ChatGPT refuses the sign-in before the model request), "CRASH"
 // (exits mid-turn), "APPROVE <command>" (asks the runner to approve the
-// command, answers with the decision), "APPROVE_FILE <path>" (the same for a
+// command, answers with the decision), "RETRY:<how>[,<how>] APPROVE <command>" (as Codex 0.179.0 and later: the
+// accepted command failed in its sandbox, so each <how> asks again, `sandbox-retry:`, until one is declined; "same" the
+// same command, "other" another one, "item" another item's, "turn" another turn's, "network" for a host, "human" for a
+// person alone, "alone" the same with no first question), "APPROVE_FILE <path>" (the same for a
 // change of that file), "RATE" (the plan's windows moved:
 // `account/rateLimits/updated`), "LEAK" (quotes $FAKE_SECRET in two deltas apart), "FAST_REFUSED" (a turn with
 // `serviceTier: "fast"` fails as the provider's refusal comes back); anything else answers "pong".
@@ -290,24 +293,48 @@ function appServer() {
           item("item/started", it);
           const turnId = active.id;
           active.asking = true;
-          return askRunner(
-            file ? "item/fileChange/requestApproval" : "item/commandExecution/requestApproval",
-            {
-              threadId: THREAD,
-              turnId,
-              itemId: it.id,
-              reason: null,
-              ...(file ? { grantRoot: null } : { command: it.command, cwd: it.cwd }),
-            },
-            (answer) => {
-              const decision = answer.result?.decision ?? "none";
-              log({ approval: { item: it.id, what, decision } });
-              item("item/completed", { ...it, status: decision === "accept" ? "completed" : "declined" });
-              message("m-ask", `decision: ${decision}`, true);
-              usage(10, 0, 3);
-              complete("completed");
-            },
-          );
+          const question = {
+            threadId: THREAD,
+            turnId,
+            itemId: it.id,
+            reason: null,
+            ...(file ? { grantRoot: null } : { command: it.command, cwd: it.cwd }),
+          };
+          const retries = (/\bRETRY:([a-z,]+)/.exec(prompt)?.[1] ?? "").split(",").filter(Boolean);
+          const again = (how) => ({
+            ...question,
+            kind: how === "human" ? "humanCommand" : "command",
+            approvalId: `sandbox-retry:${askedIds}`,
+            reason: "command failed; retry without sandbox?",
+            ...(how === "other" ? { command: '/bin/zsh -lc "npm install other"' } : {}),
+            ...(how === "item" ? { itemId: "c-other" } : {}),
+            ...(how === "turn" ? { turnId: "t-other" } : {}),
+            ...(how === "network"
+              ? {
+                  command: undefined,
+                  cwd: undefined,
+                  networkApprovalContext: { host: "example.com", protocol: "https" },
+                }
+              : {}),
+          });
+          const questions = retries[0] === "alone" ? [again("same")] : [question, ...retries.map(again)];
+          const decisions = [];
+          const ask = () =>
+            askRunner(
+              file ? "item/fileChange/requestApproval" : "item/commandExecution/requestApproval",
+              questions.shift(),
+              (answer) => {
+                const decision = answer.result?.decision ?? "none";
+                decisions.push(decision);
+                log({ approval: { item: it.id, what, decision } });
+                if (decision === "accept" && questions.length) return ask();
+                item("item/completed", { ...it, status: decision === "accept" ? "completed" : "declined" });
+                message("m-ask", `decision: ${decisions.join(", ")}`, true);
+                usage(10, 0, 3);
+                complete("completed");
+              },
+            );
+          return ask();
         }
         if (/\bRATE\b/.test(prompt)) {
           note("account/rateLimits/updated", {

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { accessSync, constants, readFileSync, statSync } from "node:fs";
+import { accessSync, constants, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join, win32 } from "node:path";
 import {
@@ -156,6 +156,15 @@ export const pickedLaunch = (command: string): string[] => [...(cliLaunch.get(co
  * doubled. `%NAME%` still expands there, so what a person typed goes through its own check first.
  */
 export const winQuote = (arg: string) => `"${arg.replace(/(\\*)"/g, '$1$1""').replace(/(\\+)$/, "$1$1")}"`;
+
+/** `file` with its links followed; itself when it isn't there. */
+export const realFile = (file: string) => {
+  try {
+    return realpathSync(file);
+  } catch {
+    return file;
+  }
+};
 
 /** A file that is there (a folder isn't). */
 export const isFile = (file: string) => {
@@ -798,15 +807,28 @@ export function setCodexForAgents(system: boolean) {
  * The `codex` the last look chose (`detectCodex`): `resolveCommand` starts this one, so a turn runs the Codex whose
  * version was reported, never an older copy earlier on the PATH.
  */
-let codexPick: string | undefined;
+let codexPick: { path: string; first: string | undefined } | undefined;
 
-/** The `codex` the last look chose, while it is still there. */
+/** The program the PATH's first `codex` leads to. */
+const firstCodex = () => {
+  const file = ownCommand("codex");
+  return file ? realFile(file) : undefined;
+};
+
+/**
+ * The `codex` the last look chose, while it is still there and the PATH's first one leads where it did: root puts the
+ * agents' link to another copy ahead of all others while their workers run (`CliCopies.linkForAgents`), and what
+ * starts before the next look starts that one.
+ */
 export function pickedCodex(): string | undefined {
-  return codexPick && isExecutable(codexPick) ? codexPick : undefined;
+  if (!codexPick || !isExecutable(codexPick.path)) return undefined;
+  const first = firstCodex();
+  return first && first !== codexPick.first ? undefined : codexPick.path;
 }
 
 /** Each copy's `--version`; the newest that answers wins (the first on the PATH among equals), with its path. */
 async function detectCodex(run: Run, bins: string[]): Promise<Probe> {
+  const first = firstCodex();
   const looks = await Promise.all(bins.map(async (path) => ({ path, r: await run(path, ["--version"]) })));
   const ok = looks
     .filter(({ r }) => !r.error && r.status === 0)
@@ -815,7 +837,7 @@ async function detectCodex(run: Run, bins: string[]): Promise<Probe> {
     (a, b) => (!a || newerVersion(b.version, a.version) ? b : a),
     undefined,
   );
-  codexPick = best?.path;
+  codexPick = best && { path: best.path, first };
   if (best) return { entry: best };
   return looks[0] ? versionFailed(looks[0].r) : detectVersion(run, "codex");
 }
@@ -1084,8 +1106,8 @@ export function cachedExecutors(
     homeOnly?: (bin: string) => boolean;
     /** How the computer's own Codex is signed in (`readCodexAccount`); left out, only its version. */
     codexSignIn?: CodexSignInProbe;
-    /** System mode: each look as the agents reach it (`agentsReach`), never what root alone can start. */
-    reach?: (found: Executors) => Promise<Executors>;
+    /** System mode: each look as the agents reach it (`agentsReach`), never what root alone can start; `prev`: the last. */
+    reach?: (found: Executors, prev: Executors) => Promise<{ found: Executors; unsure: boolean }>;
   } = {},
 ): ExecutorsCache {
   const now = opts.now ?? Date.now;
@@ -1104,7 +1126,11 @@ export function cachedExecutors(
       .then(() =>
         detectExecutors(opts.run, value, strikes, opts.gitMissing, undefined, opts.homeOnly, opts.codexSignIn),
       )
-      .then(async (look) => (opts.reach ? { ...look, found: await opts.reach(look.found) } : look))
+      .then(async (look) => {
+        if (!opts.reach) return look;
+        const theirs = await opts.reach(look.found, value);
+        return { found: theirs.found, unsure: look.unsure || theirs.unsure };
+      })
       .then(({ found, unsure }) => {
         at = now();
         retry = unsure ? Math.min(retry ? retry * 2 : EXECUTORS_RETRY_MS, EXECUTORS_TTL_MS) : 0;
@@ -1152,12 +1178,15 @@ export function cachedCodexVersion(
   now: () => number = Date.now,
   codexBins: () => string[] = run === defaultRun ? codexCandidates : () => [],
 ) {
-  let kept: { version?: string; at: number } | undefined;
+  let kept: { version?: string; at: number; files: string } | undefined;
   return async (): Promise<string | undefined | null> => {
-    if (kept && now() - kept.at < EXECUTORS_TTL_MS) return kept.version;
-    const p = await detectCodex(run, codexBins()).catch((): Probe => ({ unsure: true }));
+    const bins = codexBins();
+    // What each leads to: root moves an agents' link to another copy, or takes it away, while their worker runs.
+    const files = bins.map(realFile).join("\n");
+    if (kept && kept.files === files && now() - kept.at < EXECUTORS_TTL_MS) return kept.version;
+    const p = await detectCodex(run, bins).catch((): Probe => ({ unsure: true }));
     if (p.unsure) return null;
-    kept = { ...(p.entry ? { version: p.entry.version } : {}), at: now() };
+    kept = { ...(p.entry ? { version: p.entry.version } : {}), at: now(), files };
     return kept.version;
   };
 }

@@ -53,7 +53,7 @@ import {
   withoutContainers,
 } from "../../runner/accounts";
 import { RunnerError } from "../../runner/errors";
-import { claudePlan } from "../../runner/executors";
+import { claudePlan, setCliPick } from "../../runner/executors";
 import { describeRequest, type HandlerContext, handleRequest } from "../../runner/handlers";
 import { probeClaudeUsage } from "../../runner/plan-usage";
 import { errorCode, removeDirs, tempDir, waitFor } from "./helpers";
@@ -2061,6 +2061,19 @@ test.if(posix)("whether a turn may run on a shared CLI login, from root's marker
   state.ready = false;
   expect(m.cliSharedState(ACCOUNT_ID)).toBe("off");
   expect(m.sharedCommand(["/usr/bin/env"]).length).toBeGreaterThan(0);
+});
+
+test.if(posix)("a shared login's turns start the runner's own copy where the agents have no link to another", () => {
+  const { m, root } = sharedLoginSetup(true, { commands: {} });
+  const copy = path.join(root, "claude-copy");
+  mkdirSync(root, { recursive: true });
+  writeFileSync(copy, "#!/bin/sh\n", { mode: 0o755 });
+  setCliPick("claude", copy);
+  try {
+    expect(m.sharedCommand(["/usr/bin/env"])).toEqual(["/usr/bin/env", copy]);
+  } finally {
+    setCliPick("claude", undefined);
+  }
 });
 
 test.if(posix)(

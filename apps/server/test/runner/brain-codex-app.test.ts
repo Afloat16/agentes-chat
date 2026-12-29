@@ -1117,6 +1117,49 @@ test.skipIf(!posix)(
   },
 );
 
+test.skipIf(!posix)(
+  "an accepted command that failed in the sandbox is asked once: its retry gets the same answer",
+  async () => {
+    const asked: unknown[] = [];
+    let answer: unknown = { behavior: "allow" };
+    const t = await setup({
+      ask: async (_process, _tool, args): Promise<IpcReply> => {
+        if (!args.refused) asked.push((args.input as { command: string }).command);
+        return { ok: true, text: JSON.stringify(answer) };
+      },
+    });
+    let n = 0;
+    const turn = async (prompt: string) => {
+      asked.length = 0;
+      const { events, done } = start(t.ctx, request(++n, prompt));
+      await done;
+      return { said: answerOf(events), asked: [...asked] };
+    };
+    const [install, other] = ["npm install left-pad", "npm install other"];
+    expect(await turn(`RETRY:same APPROVE ${install}`)).toEqual({ said: "decision: accept, accept", asked: [install] });
+    // One the computer decides by itself: asked of nobody, either time.
+    expect(await turn("RETRY:same APPROVE git status")).toEqual({ said: "decision: accept, accept", asked: [] });
+    // One acceptance covers one retry; and only that very command's, of the same item, in the same turn.
+    expect(await turn(`RETRY:same,same APPROVE ${install}`)).toEqual({
+      said: "decision: accept, accept, accept",
+      asked: [install, install],
+    });
+    expect((await turn(`RETRY:other APPROVE ${install}`)).asked).toEqual([install, other]);
+    for (const how of ["item", "turn"])
+      expect((await turn(`RETRY:${how} APPROVE ${install}`)).asked).toEqual([install, install]);
+    // Nor a host the network rules hold back, nor a checkpoint only a person passes: Codex took no earlier yes for these.
+    for (const how of ["network", "human"])
+      expect((await turn(`RETRY:${how} APPROVE ${install}`)).asked).toEqual([install, install]);
+    // A turn's acceptance is none for the next turn's.
+    expect((await turn(`RETRY:alone APPROVE ${install}`)).asked).toEqual([install]);
+
+    // Never accepted before: decided as any first question, a refusal included.
+    answer = { behavior: "deny", message: "A person said no." };
+    expect(await turn(`RETRY:alone APPROVE ${install}`)).toEqual({ said: "decision: decline", asked: [install] });
+    expect(await turn("RETRY:alone APPROVE gh pr merge 1")).toEqual({ said: "decision: decline", asked: [] });
+  },
+);
+
 test.skipIf(!posix)("a plan turn's approvals are refused on the computer, never asked of anyone", async () => {
   const asked: unknown[] = [];
   const told: Array<Record<string, unknown>> = [];
@@ -1163,6 +1206,24 @@ test.skipIf(!posix)(
     // A server that sends no names: nothing to compare, the process stays.
     await turn(25);
     expect(t.starts()).toHaveLength(2);
+    expect(t.app.size).toBe(1);
+  },
+  20_000,
+);
+
+test.skipIf(!posix)(
+  "an app-server of another version than the computer's Codex now is replaced at the next turn, resumed",
+  async () => {
+    const t = await setup();
+    let version = "codex-cli 0.172.0";
+    const ctx = { ...t.ctx, codexVersion: () => version };
+    await start(ctx, request(26, "hi")).done;
+    await start(ctx, request(27, "hi")).done;
+    expect(t.starts()).toHaveLength(1);
+    version = "codex-cli 0.180.0";
+    await start(ctx, request(28, "hi")).done;
+    expect(t.starts()).toHaveLength(2);
+    expect(t.rpcs("thread/resume")).toEqual([expect.objectContaining({ threadId: THREAD })]);
     expect(t.app.size).toBe(1);
   },
   20_000,

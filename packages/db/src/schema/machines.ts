@@ -748,6 +748,13 @@ export const cliReleases = pgTable(
     /** When it took its state: a canary's soak counts from here. */
     stateAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     /**
+     * Since when the agents of system-mode computers run it too, past their image's copy: from when a person sent it to
+     * every computer (the job, on a server with no operator API to do so), or from when it took over from one they
+     * already ran. Null: they run the image's. Any release of a CLI with it, one held since included, says the CLI is
+     * named: its later releases are the agents' too.
+     */
+    agentsAt: timestamp({ withTimezone: true }),
+    /**
      * When its hashes held: at once for a vendor's own hash, after a second download for one taken here (Cursor's,
      * Grok Build's). Null: sent to no computer yet.
      */

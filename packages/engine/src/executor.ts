@@ -142,6 +142,7 @@ import {
   paidUsageOpen,
   reachUnavailable,
   recordRunBrain,
+  recordRunCli,
   regionRefusal,
   resolveBrain,
   storedPlanLimit,
@@ -8070,7 +8071,11 @@ async function executeRunInner(
                   cacheWriteTokens: u.cacheWrite ?? 0,
                 }),
               ),
-            onEvent: (event) => trace?.event(event),
+            onEvent: (event) => {
+              trace?.event(event);
+              const ran = event.type === "done" || event.type === "error" ? event.timings?.cli : undefined;
+              if (ran) later(() => recordRunCli(db, run.id, turnPlan.kind, ran));
+            },
             refusedByPlan: (message) =>
               regionRefusal(turnPlan.account?.provider, turnPlan.model, message) ||
               offRefusal(turnPlan.account?.provider, turnPlan.model, message),

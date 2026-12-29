@@ -285,6 +285,7 @@ export interface EngineOptions {
 export const cliReleaseSettingsOf = (config: Config): CliReleaseSettings => ({
   on: config.CLI_RELEASES,
   channel: config.CLI_CHANNEL,
+  agentsFollow: !config.OPERATOR_API_TOKEN,
 });
 
 /** The embeddings servers the settings name; undefined when they name none, and search goes on words alone. */
