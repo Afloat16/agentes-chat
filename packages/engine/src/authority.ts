@@ -1,4 +1,5 @@
 import { and, type Executor, eq, gte, inArray, schema, sql } from "@agenteschat/db";
+import { briefOfMessage } from "./background";
 import { caches, cachesEnabled } from "./cache";
 import { threadIsConfidential } from "./confidential";
 import { asksAsPerson } from "./message-origin";
@@ -239,8 +240,8 @@ export async function rootMessageId(db: Executor, orgId: string, messageId: stri
   return (root && "at" in root && root.at?.messageId) || null;
 }
 
-/** The message that started a run and whether it works in the background: neither ever changes. */
-async function runTrigger(db: Executor, orgId: string, runId: string) {
+/** The message that started a run and whether it works in the background, read once (`caches.runTriggers`). */
+export async function runTrigger(db: Executor, orgId: string, runId: string) {
   return caches.runTriggers.getOrLoad(
     `${orgId}:${runId}`,
     async () => {
@@ -604,13 +605,8 @@ async function steeredAuthority(
 /** Who is behind a run (see `RunAuthority`). `trigger`: its trigger message, when the caller has read it. */
 export async function runAuthority(db: Executor, run: AuthorityRun, trigger?: MessageLink): Promise<RunAuthority> {
   if (run.background) {
-    const [brief] = trigger
-      ? [trigger]
-      : await db
-          .select({ meta: messages.meta })
-          .from(messages)
-          .where(and(eq(messages.orgId, run.orgId), eq(messages.id, run.triggerMessageId)));
-    return { kind: "routine", personId: null, brief: routineBriefOf(brief?.meta) };
+    const brief = trigger ? routineBriefOf(trigger.meta) : await briefOfMessage(db, run.orgId, run.triggerMessageId);
+    return { kind: "routine", personId: null, brief };
   }
   const root = await messageRoot(db, run.orgId, run.triggerMessageId, trigger);
   if (root.kind === "person") {
@@ -675,21 +671,10 @@ export async function feedingBrief(
   orgId: string,
   root: Extract<MessageRoot, { kind: "routine" | "routine_report" }>,
 ): Promise<RoutineBrief | null> {
-  if (root.kind === "routine") {
-    if (!root.briefMessageId) return null;
-    const [m] = await db
-      .select({ meta: messages.meta })
-      .from(messages)
-      .where(and(eq(messages.orgId, orgId), eq(messages.id, root.briefMessageId)));
-    return routineBriefOf(m?.meta);
-  }
+  if (root.kind === "routine") return root.briefMessageId ? briefOfMessage(db, orgId, root.briefMessageId) : null;
   if (!root.backgroundRunId || !UUID.test(root.backgroundRunId)) return null;
-  const [row] = await db
-    .select({ meta: messages.meta })
-    .from(agentRuns)
-    .innerJoin(messages, and(eq(messages.orgId, agentRuns.orgId), eq(messages.id, agentRuns.triggerMessageId)))
-    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, root.backgroundRunId), eq(agentRuns.background, true)));
-  return routineBriefOf(row?.meta);
+  const run = await runTrigger(db, orgId, root.backgroundRunId);
+  return run?.background ? briefOfMessage(db, orgId, run.triggerMessageId) : null;
 }
 
 /**
@@ -753,15 +738,15 @@ export const watchFed = (authority: RunAuthority | null): boolean =>
 /** The one outside conversation a run an app's message started relays (`MessageRoot` `app`); null for any other run. */
 export async function appConversationOfRun(db: Executor, orgId: string, runId: string): Promise<string | null> {
   if (!UUID.test(runId)) return null;
-  const [run] = await db
-    .select({ triggerMessageId: agentRuns.triggerMessageId })
-    .from(agentRuns)
-    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)));
+  const run = await runTrigger(db, orgId, runId);
   const root = run ? await messageRoot(db, orgId, run.triggerMessageId) : null;
   return root?.kind === "app" ? root.conversation : null;
 }
 
-/** `runAuthorityById` of a run already read: its trigger and `background` never change, who wrote into it is read now. */
+/**
+ * `runAuthorityById` of a run already read: its trigger, `background` and brief never change while it lives; who wrote
+ * into it, and whether whoever wrote its email is still a member, are read now.
+ */
 export async function authorityOfRun(
   db: Executor,
   { id, orgId, triggerMessageId, background }: Pick<AuthorityRun, "id" | "orgId" | "triggerMessageId" | "background">,
@@ -784,16 +769,10 @@ export async function authorityOfRun(
 /** Who is behind a run, by its id (the tool context's `runId`); unattended when the run is gone. */
 export async function runAuthorityById(db: Executor, orgId: string, runId: string): Promise<RunAuthority> {
   if (!UUID.test(runId)) return { kind: "unattended", personId: null, reason: "agent" };
-  const [run] = await db
-    .select({
-      id: agentRuns.id,
-      orgId: agentRuns.orgId,
-      triggerMessageId: agentRuns.triggerMessageId,
-      background: agentRuns.background,
-    })
-    .from(agentRuns)
-    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)));
-  return run ? authorityOfRun(db, run) : { kind: "unattended", personId: null, reason: "agent" };
+  const run = await runTrigger(db, orgId, runId);
+  return run
+    ? authorityOfRun(db, { id: runId, orgId, ...run })
+    : { kind: "unattended", personId: null, reason: "agent" };
 }
 
 /**

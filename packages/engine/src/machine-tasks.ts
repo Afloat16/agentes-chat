@@ -21,6 +21,7 @@ import { autoPlanModel, claudeCodeModel, planOf } from "@agenteschat/providers/p
 import { getAgentCached } from "./agents";
 import { recordAudit } from "./audit";
 import { UUID } from "./authority";
+import { briefOfMessage } from "./background";
 import { WRITE_HOLDING_STATUSES } from "./code-session-write";
 import { createAgentRuns, eligibleChannelAgents } from "./dispatch";
 import { publishChannelEvent, publishMessageCreated } from "./events";
@@ -46,7 +47,6 @@ import { enqueue } from "./outbox";
 import { place } from "./places";
 import { lineLocale, personBehindCall } from "./requester";
 import { seatLive } from "./right-hand-seats";
-import { routineBriefOf } from "./routine-brief";
 import { issueRunToolToken } from "./run-tool-tokens";
 import { runnerUpdateWay } from "./runner-update";
 import { replyThreadOf } from "./runs";
@@ -1521,9 +1521,7 @@ export async function wakeConversationForTask(deps: TaskDeps, taskId: string, op
   // A routine's task ends where the routine reports, like its approval cards: nobody reads its room (ADR 0053 §4).
   // Only while the routine may still speak there (deleted, paused, or its creator can't post there: its room keeps
   // the record and nobody is woken), and the run it wakes follows the routine's report policy.
-  const brief = origin?.background
-    ? routineBriefOf((await getMessage(deps.db, row.orgId, origin.triggerMessageId))?.meta)
-    : null;
+  const brief = origin?.background ? await briefOfMessage(deps.db, row.orgId, origin.triggerMessageId) : null;
   const blocked = brief ? await routineDeliveryBlock(deps.db, brief) : null;
   const report = brief && !blocked ? brief.deliverTo : undefined;
   const channelId = report?.channelId ?? row.channelId;
