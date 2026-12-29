@@ -135,6 +135,8 @@ export interface CallsDeps {
   recordings?: RecordingDeps;
   /** Who has the app open: a device of theirs that rings. Absent: only the devices that take pushes are known. */
   presence?: Pick<Presence, "online"> | undefined;
+  /** The switch, read already: a transaction never waits for it, as reading it may take another connection. */
+  config?: VoiceServiceConfig;
 }
 
 type CallRow = typeof calls.$inferSelect;
@@ -191,9 +193,10 @@ const UNREAD_CONFIG: VoiceServiceConfig = { calls: "off", orgs: [], ownAiOrgs: "
  * Never read yet, it is off and every agent is on its own AI: the server's key answers only where the switch says so.
  */
 export async function voiceConfig(
-  deps: Pick<CallsDeps, "voice" | "now">,
+  deps: Pick<CallsDeps, "voice" | "now" | "config">,
   { current = false } = {},
 ): Promise<VoiceServiceConfig> {
+  if (deps.config) return deps.config;
   const { voice } = deps;
   const last = configCache?.voice === voice ? configCache : null;
   const at = nowOf(deps).getTime();
@@ -218,7 +221,7 @@ async function readVoiceConfig(voice: VoiceService, at: number): Promise<VoiceSe
 export const voiceConfigUnread = async (deps: Pick<CallsDeps, "voice" | "now">) =>
   (await voiceConfig(deps)) === UNREAD_CONFIG;
 
-/** Forgets the switch read last (tests). */
+/** Forgets the switch read last: the next look reads it again. */
 export function forgetVoiceConfig() {
   configCache = null;
   configRead = null;
@@ -243,11 +246,18 @@ export async function callsOnOwnAi(deps: Pick<CallsDeps, "voice" | "now">, orgId
   return ownAiOrgs === "all" || !!ownAiOrgs?.includes(orgId);
 }
 
-/** Whether people of this workspace may start calls now: the service lists it, and the workspace may work. */
-export async function callsAvailable(deps: Pick<CallsDeps, "db" | "voice" | "now">, orgId: string): Promise<boolean> {
+/**
+ * Whether people of this workspace may start calls now: the service lists it, and the workspace may work. `live`: or come
+ * into one going on, which some services leave open to its people once calls are off (`rejoins`).
+ */
+export async function callsAvailable(
+  deps: Pick<CallsDeps, "db" | "voice" | "now">,
+  orgId: string,
+  live = false,
+): Promise<boolean> {
   const config = await voiceConfig(deps);
-  if (config.calls !== "on") return false;
-  if (config.orgs !== "all" && !config.orgs.includes(orgId)) return false;
+  const listed = config.calls === "on" && (config.orgs === "all" || config.orgs.includes(orgId));
+  if (!listed && !(live && config.rejoins)) return false;
   return !(await standingRefusal(deps.db, orgId));
 }
 
@@ -264,8 +274,8 @@ export async function agentCallsOn(deps: Pick<CallsDeps, "db" | "voice" | "now">
 export const callUnavailable = () =>
   new ConflictError("Calls can't be started in this workspace now", "call.unavailable");
 
-async function requireAvailable(deps: Pick<CallsDeps, "db" | "voice" | "now">, orgId: string) {
-  if (!(await callsAvailable(deps, orgId))) throw callUnavailable();
+async function requireAvailable(deps: Pick<CallsDeps, "db" | "voice" | "now">, orgId: string, live = false) {
+  if (!(await callsAvailable(deps, orgId, live))) throw callUnavailable();
 }
 
 /** When someone first came into the call: kept as they come back from a drop, for the direct call's clock. */
@@ -973,7 +983,11 @@ export async function startOrJoinCall(
   }
   const { channel, membership } = await requireCaller(db, userId, orgId, channelId);
   const kind = callableKind(channel);
-  await requireAvailable(deps, orgId);
+  let [call] = await db
+    .select()
+    .from(calls)
+    .where(and(eq(calls.channelId, channelId), eq(calls.state, "live")));
+  await requireAvailable(deps, orgId, !!call);
   const dmAgentId =
     kind === "dm"
       ? (channel.dmKey ?? "")
@@ -986,10 +1000,6 @@ export async function startOrJoinCall(
   if (kind === "dm") for (const other of dmPeople(channel.dmKey)) await requireContact(db, orgId, userId, other);
   const dmAgent = dmAgentId && (await requireAgentCaller(deps, channel, membership, userId, dmAgentId));
   const now = nowOf(deps);
-  let [call] = await db
-    .select()
-    .from(calls)
-    .where(and(eq(calls.channelId, channelId), eq(calls.state, "live")));
   let started = false;
   let called = false;
   const others = kind === "dm" ? dmPeople(channel.dmKey).filter((id) => id !== userId) : [];
@@ -1289,7 +1299,7 @@ export async function callToken(deps: CallsDeps, userId: string, orgId: string, 
   }
   if (call.state !== "live") throw new ConflictError("This call has ended", "call.ended");
   mayPost(here);
-  await requireAvailable(deps, orgId);
+  await requireAvailable(deps, orgId, true);
   await takeSeat(deps, call, userId, nowOf(deps), here.guest);
   await stopRinging(deps, call, userId, "answered");
   await publishCall(deps, call, "call.updated");

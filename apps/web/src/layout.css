@@ -4464,6 +4464,18 @@ html:not([data-pointer]) .settings__link:focus-visible {
   text-underline-offset: 3px;
 }
 
+/* The server's ID, whole, and its Copy: under it where the row has no room for both. A press on it selects it all. */
+.about-server-id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.about-server-id__value {
+  -webkit-user-select: all;
+  user-select: all;
+}
+
 /* Settings › About's update: each way to update (Docker, without it), its name 4 above its command, 16 between. */
 .about-update {
   display: flex;

@@ -113,6 +113,7 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "sidebarColumn.settingsServer",
     // Settings › About's newer release and computers ahead: self-hosted servers only (`useServerUpdate`).
     "settings.about.update.",
+    "settings.about.callsUpdate",
     "settings.about.computersAhead_one",
     "settings.about.computersAhead_other",
     // A server that sends no e-mail can't confirm a new address: only there (`email.no_mail`).

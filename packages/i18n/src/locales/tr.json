@@ -20931,6 +20931,8 @@
       "rolesPersonal": "Buradaki her kişinin neler yapabileceği. Sahip her şeyi yapabilir."
     },
     "about": {
+      "serverId": "Sunucu kimliği",
+      "callsUpdate": "Aramaları kullanmak için bu sunucuyu güncelleyin.",
       "basedOn": "AGENTESCHAT, LLC tarafından geliştirilen <site>agentes.chat</site> tabanlı",
       "version": "Sürüm",
       "license": "<license>GNU Affero General Public License v3</license> kapsamında özgür yazılım, garantisi yoktur.",

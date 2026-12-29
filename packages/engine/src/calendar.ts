@@ -18,7 +18,7 @@ import { localeInfo } from "@agenteschat/i18n/locale";
 import { eventMeeting, LOCATION_MAX } from "@agenteschat/ui/meeting-link";
 import { currentHandles, getAgent } from "./agents";
 import type { CallsEngine } from "./calls/bridge";
-import { callUnavailable, requireCallPlace } from "./calls/calls";
+import { callUnavailable, requireCallPlace, voiceConfig } from "./calls/calls";
 import { meetingForbidden, meetingPlatforms } from "./calls/meetings";
 import { heldHere } from "./calls/seats";
 import { publicChannelIds } from "./channels";
@@ -824,11 +824,15 @@ export async function updateCalendarEvent(
   const row = await requireEventEditor(db, userId, orgId, eventId);
   const scope = patch.scope ?? "all";
   const repeating = !row.overrideOf && storedRule(row) !== null;
+  // Only an edit of its place or its guests asks about calls. A rename never waits for the voice service.
+  const asks = [patch.call, patch.channelId, patch.location, patch.participants].some((given) => given !== undefined);
+  const within =
+    asks && deps.calls ? { ...deps, calls: { ...deps.calls, config: await voiceConfig(deps.calls) } } : deps;
   const { result, invited } = await db.transaction(async (tx) => {
     const finish = async (result: EventRow, before: EventRow) => {
       const added = patch.participants ? await changeGuests(tx, result, patch.participants, userId) : [];
       if (result.channelId !== before.channelId || (result.call && !before.call))
-        await requirePlace(deps, tx, userId, orgId, result);
+        await requirePlace(within, tx, userId, orgId, result);
       const moved = heldAt(result) !== heldAt(before);
       if (moved) {
         // Held elsewhere now, by this person's word: its agents go there with their rights, and anew.
@@ -842,7 +846,7 @@ export async function updateCalendarEvent(
           .select({ type: calendarAttendees.attendeeType, id: calendarAttendees.attendeeId })
           .from(calendarAttendees)
           .where(eq(calendarAttendees.eventId, result.id));
-        await requireMaySend(deps, tx, userId, orgId, result.location, guests as CalendarActor[]);
+        await requireMaySend(within, tx, userId, orgId, result.location, guests as CalendarActor[]);
       }
       return { result, invited: added.flatMap((g) => (g.type === "person" ? [g.id] : [])) };
     };

@@ -21662,6 +21662,8 @@
       "rolesPersonal": "Ce que chaque personne ici peut faire. Les propriétaires peuvent tout faire."
     },
     "about": {
+      "serverId": "ID du serveur",
+      "callsUpdate": "Mettez à jour ce serveur pour utiliser les appels.",
       "basedOn": "Basé sur <site>agentes.chat</site> de AGENTESCHAT, LLC",
       "version": "Version",
       "license": "Logiciel libre sous la <license>GNU Affero General Public License v3</license>, sans garantie.",

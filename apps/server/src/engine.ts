@@ -190,6 +190,7 @@ import {
   resolveSummaryModel,
   type SandboxDeps,
   type ScheduleReader,
+  type ServerCalls,
   type ServerModel,
   type SiteIcons,
   type SkillDeps,
@@ -277,6 +278,8 @@ export interface EngineOptions {
   };
   /** Error reports (ADR 0104) for failures nothing logs: learning's (`reportLearnFailure`). */
   errors?: ErrorReporter;
+  /** Calls through agentes.chat's voice service (`serverCallsOf`); absent: this server has no id to ask with. */
+  serverCalls?: ServerCalls;
   /** Tests: where integration apps' webhooks are sent (default: `outboundFetch`). */
   integrationFetch?: typeof fetch;
 }
@@ -326,6 +329,7 @@ export function buildEngine(o: EngineOptions) {
     keyWrappers,
     providers: o.modelProviders,
     platformCredentials: adapters.platformCredentials,
+    platformKeysAreOwn: !isAgentesCloud(config.PUBLIC_URL),
     onBudgetThreshold: async (e) => {
       await notifyOwnerOnBudget(adapters.pubsub, db)(e);
       await queueBudgetEmail(db, config.PUBLIC_URL, e);
@@ -1210,6 +1214,7 @@ export function buildEngine(o: EngineOptions) {
     : undefined;
   const jobDeps: JobDeps = {
     calls,
+    serverCalls: o.serverCalls,
     feedbackBlobs: adapters.platformBlobs,
     feedbackFetch: o.http,
     accountEmails: adapters.email.delivers ? { publicUrl: config.PUBLIC_URL, support: config.SUPPORT_EMAIL } : null,

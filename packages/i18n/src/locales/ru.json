@@ -22292,6 +22292,8 @@
       "rolesPersonal": "Что может делать каждый здесь. Владелец может всё."
     },
     "about": {
+      "serverId": "ID сервера",
+      "callsUpdate": "Обновите этот сервер, чтобы пользоваться звонками.",
       "basedOn": "Основано на <site>agentes.chat</site> от AGENTESCHAT, LLC",
       "version": "Версия",
       "license": "Свободное ПО по лицензии <license>GNU Affero General Public License v3</license>, без гарантий.",

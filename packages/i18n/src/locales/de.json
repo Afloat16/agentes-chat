@@ -21006,6 +21006,8 @@
       "rolesPersonal": "Was jede Person hier tun kann. Inhaber können alles."
     },
     "about": {
+      "serverId": "Server-ID",
+      "callsUpdate": "Aktualisiere diesen Server, um Anrufe zu nutzen.",
       "basedOn": "Basiert auf <site>agentes.chat</site> von AGENTESCHAT, LLC",
       "version": "Version",
       "license": "Freie Software unter der <license>GNU Affero General Public License v3</license>, ohne Gewährleistung.",

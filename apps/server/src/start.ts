@@ -165,6 +165,7 @@ import { takeRouteTimes } from "./route-times";
 import type { AppDeps } from "./routes/app/context";
 import { workerHealth } from "./routes/health";
 import { reportRunProfile } from "./run-reports";
+import { serverCallsOf } from "./server-calls";
 import { startTelemetry } from "./telemetry";
 import { releaseOf, version } from "./version";
 import { type BootTask, startWorkers } from "./workers";
@@ -337,6 +338,7 @@ async function boot(
   // say on the key wrappers; the GIF provider asks it on every call.
   let gifKey: GifKey | null = null;
   const agentMail = agentMailOf(config);
+  const serverCalls = serverCallsOf(config, { db: database.db, keyWrappers, log });
   const defaults: Adapters = {
     search: createPostgresSearchResolver(database.db),
     // PGlite (native mode) is one process: nothing to tell other replicas. A break in delivery stops every app's live
@@ -411,12 +413,14 @@ async function boot(
     ),
     // Product analytics' collector (ADR 0274): the apps' events and the workspaces' own, only with `ANALYTICS_API_URL`.
     productAnalytics: createProductAnalyticsSender(productAnalyticsOf(config)),
-    // Calls with agents (ADR 0298), only with `VOICE_SERVICE_URL` and its token.
-    voice: createVoiceService({
-      url: config.VOICE_SERVICE_URL,
-      token: config.VOICE_SERVICE_TOKEN,
-      onFailure: (failure) => log.warn("voice service didn't answer", failure),
-    }),
+    // Calls with agents (ADR 0298): the voice service of `VOICE_SERVICE_URL` with its token, else agentes.chat's.
+    voice:
+      serverCalls?.voice ??
+      createVoiceService({
+        url: config.VOICE_SERVICE_URL,
+        token: config.VOICE_SERVICE_TOKEN,
+        onFailure: (failure) => log.warn("voice service didn't answer", failure),
+      }),
   };
   // Product analytics is optional (ADR 0274 §5): a value it can't use is named here, never a refusal to start.
   const unusedAnalytics = unusedAnalyticsSettings(process.env, config);
@@ -595,6 +599,7 @@ async function boot(
     emailArt,
     log,
     errors,
+    serverCalls: serverCalls?.calls,
   });
   // The saved Jev key, before anything calls Jev (vision reads it synchronously); the saved GitHub App likewise.
   await engine.jevKey.ready();
@@ -876,6 +881,7 @@ async function boot(
       speechLocal: engine.speechLocal,
       voice: engine.voice,
       calls: engine.calls,
+      serverCalls: serverCalls?.calls,
       gitProxy: engine.gitProxy,
       pushRelaySender: relayServeSender(direct),
       live: engine.live,
@@ -1013,6 +1019,7 @@ async function boot(
         calls: engine.calls,
         jev: engine.jevKey,
       });
+  const callLinks = engine.calls && (await serverCalls?.answer(engine.calls));
   if (operator && config.OPERATOR_API_TOKEN) {
     log.info("operator API listening", { url: `http://${config.HOST}:${operator.port}${OPERATOR_API_PREFIX}` });
   }
@@ -1091,6 +1098,7 @@ async function boot(
     // Browser tabs, left open so they saw those runs finish, reconnect to the next instance.
     // Their close frames get a moment to leave before the forced stop cuts the sockets.
     if (realtime.closeForRestart() > 0) await Bun.sleep(100);
+    callLinks?.stop();
     await server?.stop(true);
     for (const module of modules) await module.onStop?.();
     await adapters.pubsub.close?.();

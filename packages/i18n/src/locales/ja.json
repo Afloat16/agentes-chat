@@ -20289,6 +20289,8 @@
       "rolesPersonal": "ここで各メンバーができること。オーナーはすべてできます。"
     },
     "about": {
+      "serverId": "サーバー ID",
+      "callsUpdate": "通話を使うには、このサーバーを更新してください。",
       "basedOn": "AGENTESCHAT, LLC の <site>agentes.chat</site> をもとにしています",
       "version": "バージョン",
       "license": "<license>GNU Affero General Public License v3</license> のもとで提供される自由ソフトウェアです。保証はありません。",

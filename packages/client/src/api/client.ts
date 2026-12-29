@@ -393,6 +393,7 @@ import type {
   SecretBox,
   SecretRequest,
   SeriesScope,
+  ServerId,
   ServerTelemetry,
   SetupStep,
   SharedLocationInput,
@@ -508,6 +509,12 @@ export interface ApiClient {
     /** `null` unless I am the installation's owner (and not on agentes.chat itself). */
     telemetry(): Promise<ServerTelemetry | null>;
     setTelemetry(enabled: boolean): Promise<ServerTelemetry>;
+    /** `null` unless I am the installation's owner on a self-hosted server whose calls can go through agentes.chat. */
+    serverId(): Promise<ServerId | null>;
+    /** I copied it: from here the server asks agentes.chat whether it has calls. */
+    copiedServerId(): Promise<ServerId>;
+    /** The server asks now; nothing unless `waiting`. */
+    checkServerId(): Promise<ServerId>;
     /** How fast this app ran (`ClientVitalsReport`); absent from fakes that don't take it. */
     reportVitals?(report: ClientVitalsReport): Promise<void>;
     /** A problem report to show in full before it's sent (self-hosted servers; 404 on agentes.chat itself). */

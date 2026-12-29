@@ -29,11 +29,12 @@ and passes on. The first version also let the service host a room that devices j
 client and a token; that path is gone, and a join of any other kind from the service is refused as the service being
 down (503 `call.service_down`).
 
-**Off by default.** Calls exist only with `VOICE_SERVICE_URL`, `VOICE_SERVICE_TOKEN` and `VOICE_BRIDGE_TOKEN` set
-(all three or none). Even then, a workspace may call only when the service's switch lists it (`GET /v1/config`, read
-at most once a minute per process, its last answer kept while it is read again or away; only letting a guest in waits
-for a current one) and it may work (`standingRefusal`). Otherwise `GET /calls/available` answers false, the apps show no
-call button, and every call route answers 409 `call.unavailable`.
+**Off by default.** Calls exist only with `VOICE_SERVICE_URL`, `VOICE_SERVICE_TOKEN` and `VOICE_BRIDGE_TOKEN` set (all
+three or none), or on a self-hosted server that agentes.chat turned them on for (below). Even then, a workspace may
+call only when the service's switch lists it (`GET /v1/config`, read at most once a minute per process, its last
+answer kept while it is read again or away; only letting a guest in waits for a current one) and it may work
+(`standingRefusal`). Otherwise `GET /calls/available` answers false, the apps show no call button, and every call
+route answers 409 `call.unavailable`.
 
 **Calls.** At most one live call per conversation (a partial unique index); starting one where a call is live joins
 it. Regular channels and DMs only; a voice channel is a regular channel with `voice` set, whose page is its call. A
@@ -704,6 +705,52 @@ decided once across devices. No audio is recorded.
 `VOICE_BRIDGE_TOKEN`; no other token opens it and it opens nothing else. Every route is bounded, and its OpenAPI
 document is a committed contract (`apps/server/test/voice-bridge-openapi.json`). Each call is logged with its method,
 route and status, never its content.
+
+**A self-hosted server's calls through agentes.chat.** A server with no voice service of its own can use agentes.chat's
+(`CALLS_SERVICE_URL`, `packages/adapters/src/voice-server.ts`), once calls are turned on for it there. Nothing is
+registered, and nobody who doesn't ask for it sends anything.
+
+- **Its id.** The server makes a secret of 32 random bytes the first time its owner (the installation's first account)
+  opens Settings › About, and keeps it sealed (`instance_telemetry.server_secret`). The Server ID shown there is the
+  first 16 bytes of the secret's SHA-256, as a UUID of version 8: whoever sees it proves nothing with it, and the
+  service checks a request by hashing the secret it shows. It is neither the usage report's id nor the push relay's,
+  and never goes into a usage or problem report. It stays through updates, a restored backup and a move with its data.
+  An emptied column gives another secret, so another id, for which calls have to be turned on again.
+- **When something leaves.** Nothing until the owner copies the id, with the button or by hand (the page hears the
+  text's own `copy`): not at start, nor when About opens. From then the server asks `GET /v1/config` with its id, its
+  proof, its version and its protocol's number (below): at once, each minute for an hour, every 15 minutes after, for
+  7 days at most, stopping at a yes (`packages/engine/src/server-id.ts`, in the calls' minute sweep). An open About
+  page has it ask each minute too. A question that failed waits for the next turn. Copying again starts the 7 days
+  again.
+- **A yes** is kept (`calls_granted`) and the call buttons come by themselves, with no restart: the adapter is there from
+  the start and says "off" until then. From there it asks as with any voice service, at most once a minute per
+  process while people use the app or agents work, and 15 seconds after a question that failed at the soonest. Calls
+  taken back turn the buttons off, and a running call goes on to its end: who drops out of it comes back in.
+- **A server too old** for the protocols the service serves (below) hears "off" with their range. That counts as a yes
+  for the asking, so once updated it has its calls with no other copy, and until then About says "Update this server to
+  use calls." under the id (`outdated` in `GET /api/app/server-id`, from the switch as last read). The call buttons
+  don't show meanwhile.
+- **One link per call.** The service can't reach a server at home, so the server opens a WebSocket to it for each live
+  call (`apps/server/src/voice-bridge/link.ts`), opens it again when it drops, and answers over it what the bridge
+  above answers, from the same app in the same process. A request that names another call, or none, is refused before
+  the bridge. The operator API is never within its reach. Four closes are final, each a line in the log with its
+  reason: 1000 (nothing of the call is there any more), 4400 (a frame of the server broke the link's rules: the call
+  takes no other link, its agents fall silent and its people go on), 4401 (the proof isn't taken) and 4426 (nor is the
+  protocol). After any other the server opens the link again.
+- **The protocol's number.** Every request and every link's opening carries `x-agentes-protocol`
+  (`SERVICE_PROTOCOL`, 1 today), a number apart from the app's version. It goes up only with a change of the link's
+  frames, or of what is asked or answered, that an older or newer service couldn't take. The service serves a range of
+  them and tells it with `GET /v1/config` (`protocol: {oldest, newest}`) to a server it has calls for. To one outside
+  the range it says calls are off, and answers anything else with 426, which is a failure like any other here.
+- **What a call sends** is what any voice service gets: its media, the names of who is in it, what is said, and for each
+  agent its instructions, the workspace's context, the last messages of the conversation, its answers and, while it
+  works for the call, what it is doing, its browser page's title and site, and what it waits for. Models are called
+  from the server, with the workspace's own AI: their keys never leave. An AI key set in the server's `.env` counts as
+  the workspace's own there. With no call at all, an agent's settings or page asks for the list of voices, and a
+  sample played there sends the voice, the language and the pace.
+- **Not there:** recordings and outside meetings, which need the service to open the server's page from outside.
+- **Off** with `CALLS_SERVICE_URL=` (empty), with `VOICE_SERVICE_URL` set, and on agentes.chat itself: no id, no
+  question.
 
 **Live work on the stage.** When an agent in a call comes into a live file (a spreadsheet, a presentation, a canvas
 or a document; its presence from `setAgentPresence` or an edit, ADR 0196 §5), the live files tell `callStageChanged`

@@ -51179,6 +51179,12 @@
   "settings.sectionText.rolesPersonal": {
     "value": "What each person here can do. The owner can do everything."
   },
+  "settings.about.serverId": {
+    "value": "Server ID"
+  },
+  "settings.about.callsUpdate": {
+    "value": "Update this server to use calls."
+  },
   "settings.about.basedOn": {
     "value": "Based on <site>agentes.chat</site> by AGENTESCHAT, LLC"
   },

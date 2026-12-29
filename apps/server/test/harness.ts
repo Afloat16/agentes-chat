@@ -19,6 +19,7 @@ import {
   type HumanCheck,
   type MailAdapters,
   noPlatformCredentials,
+  type PlatformCredentials,
   type S3Fetch,
   TURNSTILE_SCRIPT_URL,
   type VoiceService,
@@ -54,6 +55,7 @@ import { createMachineSockets } from "../src/realtime/machines";
 import { createStreamSockets } from "../src/realtime/streams";
 import { createRealtime, type SocketData } from "../src/realtime/ws";
 import type { AppDeps } from "../src/routes/app/context";
+import { serverCallsOf } from "../src/server-calls";
 
 export const ORIGIN = "http://localhost:3000";
 
@@ -150,6 +152,12 @@ export async function createTestServer(
     analyticsFetch?: typeof fetch;
     /** The voice service for calls (ADR 0298), as `createFakeVoiceService`; absent = no calls. */
     voice?: VoiceService;
+    /** agentes.chat's voice service, as a self-hosted server reaches it (`CALLS_SERVICE_URL`): a fake fetch; absent = none. */
+    callsFetch?: typeof fetch;
+    /** Where the calls' links to that service open (a server on this machine); absent = none opens. */
+    callsLinksAt?: string;
+    /** The AI keys in the server's environment (`PLATFORM_*_API_KEY`); absent = none. */
+    platformCredentials?: PlatformCredentials;
   } = {},
 ) {
   const { db, close } = await createTestDatabase();
@@ -178,13 +186,22 @@ export async function createTestServer(
   });
   let gifs: GifProvider | null = options.gifs === undefined ? createFakeGifs() : options.gifs;
   if (giphyFetch) gifs = createKeyedGifs({ key: () => gifKey.key(), fetch: giphyFetch });
+  const serverCalls = options.callsFetch
+    ? serverCallsOf(config, {
+        db,
+        keyWrappers: () => [keyWrapper],
+        log,
+        fetch: options.callsFetch,
+        linksAt: options.callsLinksAt,
+      })
+    : null;
   const adapters: Adapters = {
     search: createPostgresSearchResolver(db),
     pubsub: createMemoryPubSub(),
     presence: createMemoryPresence(),
     rateLimiter: createMemoryRateLimiter(),
     keyWrapper,
-    platformCredentials: noPlatformCredentials,
+    platformCredentials: options.platformCredentials ?? noPlatformCredentials,
     email,
     platformBlobs,
     push,
@@ -193,7 +210,7 @@ export async function createTestServer(
     databases: options.databases ?? null,
     humanCheck: options.humanCheck ?? null,
     gifs,
-    voice: options.voice ?? null,
+    voice: serverCalls?.voice ?? options.voice ?? null,
     productAnalytics: createProductAnalyticsSender(
       productAnalyticsOf(config),
       options.analyticsFetch ??
@@ -225,11 +242,13 @@ export async function createTestServer(
     emailArt: options.emailArt,
     jevFetch: options.jevFetch,
     routerQuietMs: 0,
+    serverCalls: serverCalls?.calls,
   });
   // As at boot: the saved Jev and GIPHY keys and GitHub App are read before anything serves.
   await engine.jevKey.ready();
   await gifKey.ready();
   await engine.githubApp.ready();
+  const callLinks = options.callsLinksAt && engine.calls ? await serverCalls?.answer(engine.calls) : null;
   const { handlers } = engine;
   const auth = createAuth({
     db,
@@ -268,6 +287,7 @@ export async function createTestServer(
       speechLocal: engine.speechLocal,
       voice: engine.voice,
       calls: engine.calls,
+      serverCalls: serverCalls?.calls,
       live: engine.live,
       liveDeps: engine.liveDeps,
     },
@@ -317,6 +337,7 @@ export async function createTestServer(
   return {
     db,
     close: async () => {
+      callLinks?.stop();
       await engine.machineHub.stop();
       engine.streams.stop();
       live.stop();

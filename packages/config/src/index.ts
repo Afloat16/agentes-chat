@@ -1,6 +1,6 @@
 import { createECDH } from "node:crypto";
 import type { z } from "zod";
-import { type Config, configSchema, envVars } from "./schema";
+import { type Config, configSchema, type EnvVarDefinition, envVars } from "./schema";
 
 export { composioAuthConfigs, connectorOAuthApps, githubAppConfig, mcpCallerIdentity } from "./connectors";
 export { type Config, type EnvVarDefinition, type EnvVarName, envVars } from "./schema";
@@ -32,8 +32,13 @@ export class ConfigError extends Error {
  * their `.env` in a single pass.
  */
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
-  // Treat empty strings as unset so `FOO=` in a .env file falls back to the default.
-  const raw = Object.fromEntries(Object.keys(envVars).map((key) => [key, env[key] === "" ? undefined : env[key]]));
+  // Treat empty strings as unset so `FOO=` in a .env file falls back to the default, but where empty means off.
+  const raw = Object.fromEntries(
+    Object.entries<EnvVarDefinition>(envVars).map(([key, def]) => [
+      key,
+      env[key] === "" && !def.offWhenEmpty ? undefined : env[key],
+    ]),
+  );
   const result = configSchema.safeParse(raw);
   if (!result.success) {
     throw new ConfigError(

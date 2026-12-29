@@ -102,6 +102,11 @@ export interface ModelGatewayDeps {
   keyWrappers: KeyWrapper[];
   providers: Record<string, ModelProvider>;
   platformCredentials: PlatformCredentials;
+  /**
+   * The platform's keys are the workspace's own too (`GatewayCall.ownKeyOnly`): on a self-hosted server they are its
+   * operator's, set for its workspaces. Absent (agentes.chat Cloud): they never are.
+   */
+  platformKeysAreOwn?: boolean;
   now?: () => Date;
   /** Embeddings for search (optional: without it search is full-text only). */
   embeddings?: GatewayEmbeddings;
@@ -194,7 +199,10 @@ export interface GatewayCall {
   signal?: AbortSignal;
   /** `voice`: a spoken answer in a call on the agent's own AI (ADR 0298), recorded apart; absent: `agent`. */
   kind?: "agent" | "voice";
-  /** Only the workspace's own keys: with none for the model, no AI, and never the platform's key. */
+  /**
+   * Only the workspace's own keys: with none for the model, no AI, and never the platform's key (but where that counts
+   * as its own, `platformKeysAreOwn`).
+   */
   ownKeyOnly?: boolean;
   /** What no agent acts on goes on while an admin has every agent paused (ADR 0340): what is written of a call that ended. */
   whilePaused?: boolean;
@@ -481,6 +489,9 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         }
       : null;
 
+  /** Whether the platform's key may stand in for a call: never for the workspace's own keys alone, unless it is one. */
+  const platformKeyFor = (ownKeyOnly: boolean) => !ownKeyOnly || deps.platformKeysAreOwn === true;
+
   /**
    * One resolution order for every call: the agent's own credential → the
    * org's default for that provider (the default credential when it is of
@@ -510,7 +521,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       const credential = await decryptCredential(db, deps.keyWrappers, orgId, defaultId);
       if (credential && credential.provider === provider) return keyOf(credential, defaultId) as Key;
     }
-    const platform = ownKeyOnly ? null : await deps.platformCredentials.resolve(orgId, provider);
+    const platform = platformKeyFor(ownKeyOnly) ? await deps.platformCredentials.resolve(orgId, provider) : null;
     if (!platform) throw noKey(provider);
     return { apiKey: platform.apiKey, workspaceId: platform.workspaceId, credentialId: null };
   }
@@ -1156,7 +1167,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
      * own, neither of them "no AI". Used by the computer brains' fallback
      * (ADR 0032 §5 "Fallback, by what exists") and the AI status (`ai-status.ts`).
      * No call is made and no key is decrypted: a page load must not unwrap every
-     * key (a network call per key with a KMS wrapper). `ownKeyOnly`: as the call's, never the platform's key.
+     * key (a network call per key with a KMS wrapper). `ownKeyOnly`: as the call's.
      */
     async hasModelCredential(
       agent: Pick<Agent, "orgId" | "model" | "credentialId">,
@@ -1170,7 +1181,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         if (own) return await usable(own);
         const defaultId = await orgDefaultCredentialId(agent.orgId, provider);
         if (defaultId && (await usable(defaultId))) return true;
-        if (ownKeyOnly) return false;
+        if (!platformKeyFor(ownKeyOnly)) return false;
         // An estimated model never runs on the platform's key (`infoFor`), nor a learned one since withdrawn.
         await freshInfo(agent.model);
         if (!isKnownModel(agent.model) && !isOpenRouterModel(agent.model)) return false;

@@ -192,6 +192,7 @@ import { type AgentRun, NO_AI } from "./runs";
 import type { SandboxDeps } from "./sandbox";
 import { indexSource, reindexOrg } from "./search";
 import { activateDeliveredSecret, discardClosedSecret } from "./secrets";
+import type { ServerCalls } from "./server-id";
 import { describeSkill, SKILL_DESCRIBE_JOB } from "./skill-library";
 import { runSkillUpdates, SKILL_UPDATES_JOB } from "./skill-updates";
 import type { SkillDeps } from "./skills";
@@ -284,6 +285,8 @@ export interface JobDeps extends RunExecutorDeps {
   storage?: StorageDeps;
   /** Skills that update by themselves from their links (job `skills.update`). */
   skills?: SkillDeps;
+  /** Calls through agentes.chat's voice service: job `call.sweep` asks whether this server has them, when that is due. */
+  serverCalls?: Pick<ServerCalls, "askWhenDue">;
   /** Voice messages (job `voice.transcribe`, ADR 0100). */
   voice?: VoiceDeps;
   /** The Vault's sources (job `vault.sync`, ADR 0144); absent: connections aren't read again. */
@@ -1171,7 +1174,11 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
       try {
         await sweepMeetings(deps.calls);
       } finally {
-        await sweepCalls(deps.calls);
+        try {
+          await sweepCalls(deps.calls);
+        } finally {
+          await deps.serverCalls?.askWhenDue();
+        }
       }
     },
     [MEETING_INVITES_JOB]: async (job) => {

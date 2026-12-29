@@ -12,6 +12,7 @@ import {
   callsRinging,
   callToken,
   callTranscript,
+  callUnavailable,
   closeAgentCall,
   declineCall,
   ForbiddenError,
@@ -105,7 +106,13 @@ export function callRoutes(deps: AppDeps) {
   app.use("/calls/ringing", requireSession(deps.auth));
   const engine = (): CallsEngine => {
     const calls = deps.extras?.calls;
-    if (!calls) throw new ConflictError("Calls can't be started in this workspace now", "call.unavailable");
+    if (!calls) throw callUnavailable();
+    return calls;
+  };
+  /** The same, where this workspace has calls now. */
+  const engineOn = async (orgId: string): Promise<CallsEngine> => {
+    const calls = engine();
+    if (!(await callsAvailable(calls, orgId))) throw callUnavailable();
     return calls;
   };
   // A phone app from before the forwarding unit's call client hears of no calls, and is told to update if it asks.
@@ -654,7 +661,7 @@ export function callRoutes(deps: AppDeps) {
       const user = c.get("user");
       if (!(await allowed("read", user.id, READS))) return slow(c);
       await requireMember(user.id, orgId);
-      return c.json(await engine().voice.voices(orgId), 200);
+      return c.json(await (await engineOn(orgId)).voice.voices(orgId), 200);
     },
   );
 
@@ -681,7 +688,7 @@ export function callRoutes(deps: AppDeps) {
       const user = c.get("user");
       if (!(await allowed("read", user.id, READS))) return slow(c);
       await requireMember(user.id, orgId);
-      const sample = await engine().voice.preview(orgId, voiceId, lang, pace);
+      const sample = await (await engineOn(orgId)).voice.preview(orgId, voiceId, lang, pace);
       if (!sample) throw new NotFoundError("No such voice", "call.voice_not_found");
       return new Response(sample.body, {
         headers: { "content-type": sample.contentType, "cache-control": "private, max-age=86400" },

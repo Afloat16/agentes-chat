@@ -22357,6 +22357,8 @@
       "rolesPersonal": "Co może robić każda osoba tutaj. Właściciel może wszystko."
     },
     "about": {
+      "serverId": "ID serwera",
+      "callsUpdate": "Zaktualizuj ten serwer, aby korzystać z rozmów.",
       "basedOn": "Oparte na <site>agentes.chat</site> od AGENTESCHAT, LLC",
       "version": "Wersja",
       "license": "Wolne oprogramowanie na licencji <license>GNU Affero General Public License v3</license>, bez gwarancji.",

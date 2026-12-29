@@ -353,6 +353,8 @@ const LODI_APP_ONLY: Record<string, string> = {
   "POST /api/app/t/h": PLUMBING,
   "POST /api/app/t/i": PLUMBING,
   "PUT /api/app/telemetry": PLUMBING,
+  "POST /api/app/server-id/copied": INSTALL,
+  "POST /api/app/server-id/check": INSTALL,
   "POST /api/app/problem-reports/preview": PLUMBING,
   "POST /api/app/problem-reports/send": PLUMBING,
   "POST /api/app/feedback": PLUMBING,

@@ -317,6 +317,7 @@
   {"screen":"about","path":["settings.section.about"],"edition":"selfhost","card":"settings.about.update.title","hint":"settings.about.notes"},
   {"screen":"about","path":["settings.section.about"],"edition":"selfhost","card":"settings.about.basedOn","hint":"settings.about.license"},
   {"screen":"about","path":["settings.section.about"],"edition":"selfhost","card":"settings.about.basedOn","title":"settings.about.version"},
+  {"screen":"about","path":["settings.section.about"],"edition":"selfhost","card":"settings.about.basedOn","title":"settings.about.serverId"},
   {"screen":"about","path":["settings.section.about"],"edition":"selfhost","card":"settings.about.basedOn","title":"settings.about.source"},
   {"screen":"about","path":["settings.section.about"],"edition":"selfhost","card":"settings.about.basedOn","title":"settings.about.computers"},
   {"screen":"right_hand","path":["settings.section.right_hand"],"page":"right_hand","hint":"settings.sectionText.right_hand"},

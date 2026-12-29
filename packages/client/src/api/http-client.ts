@@ -292,6 +292,7 @@ import type {
   SearchFilterInput,
   SearchHit,
   SecretRequest,
+  ServerId,
   ServerTelemetry,
   SidebarItem,
   SidebarItems,
@@ -824,6 +825,9 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       serverRelease: () => fetchServerRelease(options.fetch ?? ((input, init) => fetch(input, init))),
       telemetry: () => nullOn(404, () => request<ServerTelemetry>("/api/app/telemetry")),
       setTelemetry: (enabled) => request<ServerTelemetry>("/api/app/telemetry", { method: "PUT", json: { enabled } }),
+      serverId: () => nullOn(404, () => request<ServerId>("/api/app/server-id")),
+      copiedServerId: () => request<ServerId>("/api/app/server-id/copied", { json: {} }),
+      checkServerId: () => request<ServerId>("/api/app/server-id/check", { json: {} }),
       reportVitals: (report) => request<void>("/api/app/client-vitals", { json: report }),
       previewProblemReport: (input) =>
         request<ProblemReportPreview>("/api/app/problem-reports/preview", { json: input }),

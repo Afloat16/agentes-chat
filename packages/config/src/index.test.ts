@@ -277,6 +277,14 @@ describe("loadConfig", () => {
     );
   });
 
+  test("agentes.chat's voice service: its own address by default, over https alone, and off when set empty", () => {
+    expect(loadConfig(valid).CALLS_SERVICE_URL).toBe("https://calls.agentes.chat");
+    expect(loadConfig({ ...valid, CALLS_SERVICE_URL: "" }).CALLS_SERVICE_URL).toBe("");
+    expect(() => loadConfig({ ...valid, CALLS_SERVICE_URL: "http://calls.example.com" })).toThrow("CALLS_SERVICE_URL");
+    // Anywhere else empty still means the default.
+    expect(loadConfig({ ...valid, PUSH_SENDER: "" }).PUSH_SENDER).toBe("auto");
+  });
+
   test("calls' reply model: all four settings or none, its prices two numbers", () => {
     const reply = {
       VOICE_REPLY_URL: "https://api.example.com/v1",

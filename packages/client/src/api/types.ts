@@ -94,6 +94,15 @@ export interface ServerTelemetry {
   report: Record<string, unknown>;
 }
 
+/** This server's id at agentes.chat's voice service, for the installation's owner (`GET /api/app/server-id`, ADR 0298). */
+export interface ServerId {
+  id: string;
+  /** The id was copied in the last 7 days and calls aren't on: a page showing it asks again (`checkServerId`). */
+  waiting: boolean;
+  /** agentes.chat turned calls on for this server, which has to be updated to use them. */
+  outdated: boolean;
+}
+
 /** Where a problem report comes from (`POST /api/app/problem-reports/preview`). */
 export type ProblemReportPlace = "browser" | "computer" | "run" | "settings";
 

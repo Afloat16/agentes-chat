@@ -55,6 +55,8 @@ export interface EnvVarDefinition {
   example?: string;
   /** Secret values are never logged and are masked in diagnostics. */
   secret?: boolean;
+  /** `NAME=` turns it off instead of giving it its default: the schema takes an empty string. */
+  offWhenEmpty?: boolean;
 }
 
 /** A Sentry DSN: `https://<public key>@<host>/<project id>`. */
@@ -1641,6 +1643,15 @@ export const envVars = {
     section: "Chat",
     example: "<output of openssl rand -base64 48>",
     secret: true,
+  },
+  CALLS_SERVICE_URL: {
+    schema: z
+      .union([z.literal(""), z.url().refine((u) => u.startsWith("https://"), "must be an https URL")])
+      .default("https://calls.agentes.chat"),
+    description:
+      "agentes.chat's voice service (ADR 0298), where a server it has turned calls on for makes them with no voice service of its own. Nothing is sent there until the server's owner copies the Server ID in Settings › About: the server then asks for up to 7 days whether it has calls, with that ID, the secret that proves it, its version and the number of the protocol it speaks, nothing else. Set it empty (`CALLS_SERVICE_URL=`) to turn this off: no Server ID, and nothing asked. Unused with `VOICE_SERVICE_URL`.",
+    section: "Chat",
+    offWhenEmpty: true,
   },
   VOICE_REPLY_URL: {
     schema: z.url().optional(),
