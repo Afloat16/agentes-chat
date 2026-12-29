@@ -67929,10 +67929,10 @@
     "value": "What you ask me in the meeting, I answer here."
   },
   "call.outside.hello": {
-    "value": "Hi, I'm {{name}}, an AI, here for {{sender}}. I'm listening to this meeting and will write {{sender}} a summary of it. I stay quiet unless you call me: say \"{{name}}\" and ask. To send me away, say \"{{name}}, leave the meeting\"."
+    "value": "Hi, I'm {{name}}, an AI, here for {{sender}}. I'm taking notes and will write {{sender}} a summary."
   },
   "call.outside.helloNoSender": {
-    "value": "Hi, I'm {{name}}, an AI. I'm listening to this meeting and will write a summary of it for whoever sent me. I stay quiet unless you call me: say \"{{name}}\" and ask. To send me away, say \"{{name}}, leave the meeting\"."
+    "value": "Hi, I'm {{name}}, an AI. I'm taking notes and will write a summary for whoever sent me."
   },
   "call.record": {
     "value": "Record"

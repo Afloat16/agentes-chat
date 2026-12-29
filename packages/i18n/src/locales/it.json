@@ -28924,8 +28924,8 @@
       "asks": "A quello che mi chiedi in riunione rispondo qui."
     },
     "outside": {
-      "hello": "Ciao, sono {{name}}, un'IA, e sono qui per {{sender}}. Ascolto questa riunione e ne scrivo un riassunto per {{sender}}. Resto in silenzio a meno che non mi chiamiate: dite «{{name}}» e chiedete. Per mandarmi via, dite «{{name}}, esci dalla riunione».",
-      "helloNoSender": "Ciao, sono {{name}}, un'IA. Ascolto questa riunione e ne scrivo un riassunto per chi mi ha mandato. Resto in silenzio a meno che non mi chiamiate: dite «{{name}}» e chiedete. Per mandarmi via, dite «{{name}}, esci dalla riunione»."
+      "hello": "Ciao, sono {{name}}, un'IA, e sono qui per {{sender}}. Prendo appunti e scriverò un riassunto per {{sender}}.",
+      "helloNoSender": "Ciao, sono {{name}}, un'IA. Prendo appunti e scriverò un riassunto per chi mi ha mandato."
     },
     "record": "Registra",
     "stopRecording": "Ferma la registrazione",

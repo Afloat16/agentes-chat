@@ -3815,7 +3815,6 @@
       "decisions": "Decyzje",
       "summary": "Podsumowanie",
       "noOwner": "Bez osoby odpowiedzialnej",
-      "due": "Do {{date}}",
       "task": "Zadanie #{{number}}",
       "more_one": "Jeszcze {{count}} w podsumowaniu",
       "more_few": "Jeszcze {{count}} w podsumowaniu",

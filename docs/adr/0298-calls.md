@@ -824,10 +824,10 @@ Lodi answers 409 `meeting.off` and no tool is listed. Whoever sends it needs the
   share a process: one remembers what it was told (`VoiceStanding`). What everyone may hear is the first name of who
   sent Lodi, their language, and the words and files named for that meeting (`outsideContext`).
 - **Silent by default.** It comes in with its microphone and camera off, writes one line in the meeting's own chat
-  (`call.outside.hello`, in the sender's language: an AI, who sent it, that it hears and sums up, how to call it and send
-  it away) and speaks only when someone there calls it. Its camera goes on when a member there asks for it, or
-  someone who watches turns it on from the call. Told to go (`agent_state` with
-  `asked_to_leave`), it leaves the meeting, not only the call.
+  (`call.outside.hello`, in the sender's language: an AI, who sent it, that it takes notes and sums up)
+  and speaks only when someone there calls it. Its camera goes on when a member there asks for it, or someone who
+  watches turns it on from the call. Told to go (`agent_state` with `asked_to_leave`), it leaves the meeting, not only
+  the call.
 - **What comes back.** The meeting hears the answer of work asked there, only while Lodi is in and the tile of who
   asked is still there and theirs, and the conversation it ran in keeps it. An answer that holds what only the member
   may see is not said (`inApp`), nor is what the work waits on, what stopped it or why it failed: that stays with who

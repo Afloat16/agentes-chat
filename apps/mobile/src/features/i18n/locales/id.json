@@ -3337,7 +3337,6 @@
       "decisions": "Keputusan",
       "summary": "Ringkasan",
       "noOwner": "Tanpa penanggung jawab",
-      "due": "Paling lambat {{date}}",
       "task": "Tugas #{{number}}",
       "more_other": "{{count}} lagi di ringkasan",
       "makeTasks": "Buat tugas",

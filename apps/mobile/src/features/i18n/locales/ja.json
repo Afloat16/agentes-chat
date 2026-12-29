@@ -3337,7 +3337,6 @@
       "decisions": "決定事項",
       "summary": "概要",
       "noOwner": "担当者なし",
-      "due": "期限 {{date}}",
       "task": "タスク #{{number}}",
       "more_other": "まとめにあと{{count}}件",
       "makeTasks": "タスクを作成",

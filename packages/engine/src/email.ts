@@ -1260,10 +1260,11 @@ function docOf(t: EmailTemplate, sender: string | null, help?: EmailHelp): Email
             ]
           : [];
       const noise = t.noise.find((m) => m.metric === "noiseRuns")?.today ?? 0;
+      const day = new Date(t.day).toLocaleDateString(lang, { dateStyle: "long", timeZone: "UTC" });
       return doc(
-        c.subject(t.day, num(t.totalStalls), num(noise)),
+        c.subject(day, num(t.totalStalls), num(noise)),
         c.preheader,
-        c.headline(t.day),
+        c.headline(day),
         [
           { p: c.body },
           { h2: c.stalls },

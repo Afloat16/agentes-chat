@@ -4,7 +4,7 @@ import { requireChannelAccess } from "../channels";
 import { safeZone, zoneOf } from "../context";
 import { ForbiddenError, NotFoundError } from "../errors";
 import { publishChannelEvent, publishMessageCreated } from "../events";
-import { clockOf, clockSeconds, genderLine } from "../format";
+import { clockOf, clockSeconds, genderLine, utcDayMs } from "../format";
 import type { ModelGateway, ServerModel } from "../gateway";
 import { createIssue } from "../issues";
 import { insertMessage, messageView } from "../messages";
@@ -515,7 +515,7 @@ export async function postCallRecap(deps: RecapDeps, callId: string): Promise<st
               id: `a${n + 1}`,
               text,
               owner: ownerOf(i.owner),
-              due: /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : null,
+              due: utcDayMs(due) === null ? null : due,
               taskNumber: null,
             },
           ]

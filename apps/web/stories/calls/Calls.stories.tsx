@@ -1003,7 +1003,7 @@ const recap = (state: CallRecapCard["state"] = "posted"): CallRecapCard => ({
       id: "i1",
       text: "Retry the migration and post the result",
       owner: { kind: "agent", id: ATLAS_ID },
-      due: "10:40",
+      due: "2026-03-06",
       taskNumber: state === "tasks_made" ? 128 : null,
     },
     {
@@ -1127,7 +1127,7 @@ export const RecapCrowded: StoryObj = {
             id: "i4",
             text: "Write down every step of the rollback for the payments service, with who to call at night and which dashboards to watch while it runs",
             owner: { kind: "person", id: "u-extra-0" },
-            due: "Friday",
+            due: "2026-03-13",
             taskNumber: 130,
           },
         ];

@@ -3815,7 +3815,6 @@
       "decisions": "Решения",
       "summary": "Кратко",
       "noOwner": "Без ответственного",
-      "due": "До {{date}}",
       "task": "Задача #{{number}}",
       "more_one": "Ещё {{count}} в итогах",
       "more_few": "Ещё {{count}} в итогах",

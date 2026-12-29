@@ -1932,7 +1932,8 @@ test("each thing in the recap names the line it comes from: its time is that lin
     chunks: [
       JSON.stringify({
         actionItems: [
-          { at: "4:05-4:09", text: "Fix the export button", owner: null, due: null },
+          // No such day: the item stays, its date goes.
+          { at: "4:05-4:09", text: "Fix the export button", owner: null, due: "2026-02-31" },
           { at: "9:59", text: "Look into the slow sign-in", owner: null, due: null },
           { at: "", text: "Check the import", owner: null, due: null },
         ],
@@ -1957,7 +1958,7 @@ test("each thing in the recap names the line it comes from: its time is that lin
     .where(eq(schema.messages.id, messageId as string));
   const card = callRecapOf(posted?.meta as Record<string, unknown>);
   expect(card?.sections.map((s) => s.atMs)).toEqual([2_300, 245_300, 3_723_900, null]);
-  expect(card?.actionItems.map((i) => i.text)).toEqual(["Fix the export button"]);
+  expect(card?.actionItems.map((i) => [i.text, i.due])).toEqual([["Fix the export button", null]]);
   expect(card?.decisions).toEqual(["Release on Friday"]);
 });
 

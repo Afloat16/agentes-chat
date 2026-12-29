@@ -176,6 +176,13 @@ describe("every email, in both languages", () => {
   });
 });
 
+test("the agents' report names its day in words, in the reader's language", () => {
+  const sample = EMAIL_SAMPLES["autonomy_report.en"] as EmailTemplate;
+  const on = (locale: "en" | "pt-BR") => renderEmail({ ...sample, day: "2026-10-27", locale } as EmailTemplate, art);
+  expect(headline(on("en").html)).toBe("Stalls and noise on October 27, 2026");
+  expect(on("pt-BR").subject).toStartWith("Agentes em 27 de outubro de 2026:");
+});
+
 describe("the look", () => {
   const verify = EMAIL_SAMPLES["verify_email.en"] as EmailTemplate;
 

@@ -29559,9 +29559,8 @@ export const ptBR = {
     },
     outside: {
       hello:
-        'Oi, eu sou {{name}}, uma IA, aqui a pedido de {{sender}}. Eu ouço esta reunião e escrevo um resumo dela para {{sender}}. Fico em silêncio, a menos que me chamem: diga "{{name}}" e pergunte. Para eu sair, diga "{{name}}, saia da reunião".',
-      helloNoSender:
-        'Oi, eu sou {{name}}, uma IA. Eu ouço esta reunião e escrevo um resumo dela para quem me enviou. Fico em silêncio, a menos que me chamem: diga "{{name}}" e pergunte. Para eu sair, diga "{{name}}, saia da reunião".',
+        "Oi, eu sou {{name}}, uma IA, aqui a pedido de {{sender}}. Estou tomando notas e vou escrever um resumo para {{sender}}.",
+      helloNoSender: "Oi, eu sou {{name}}, uma IA. Estou tomando notas e vou escrever um resumo para quem me enviou.",
     },
     record: "Gravar",
     stopRecording: "Parar de gravar",

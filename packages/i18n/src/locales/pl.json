@@ -29692,8 +29692,8 @@
       "asks": "Na to, o co prosisz mnie na spotkaniu, odpowiadam tutaj."
     },
     "outside": {
-      "hello": "Cześć, tu {{name}}, AI. Wysyła mnie {{sender}}. Słucham tego spotkania i piszę z niego podsumowanie, które dostanie {{sender}}. Nie odzywam się, chyba że mnie zawołacie: powiedzcie „{{name}}” i zapytajcie. Żeby mnie odesłać, powiedzcie „{{name}}, wyjdź ze spotkania”.",
-      "helloNoSender": "Cześć, tu {{name}}, AI. Słucham tego spotkania i piszę z niego podsumowanie dla osoby, która mnie wysłała. Nie odzywam się, chyba że mnie zawołacie: powiedzcie „{{name}}” i zapytajcie. Żeby mnie odesłać, powiedzcie „{{name}}, wyjdź ze spotkania”."
+      "hello": "Cześć, tu {{name}}, AI, a wysyła mnie {{sender}}. Robię notatki i napiszę podsumowanie, które dostanie {{sender}}.",
+      "helloNoSender": "Cześć, tu {{name}}, AI. Robię notatki i napiszę podsumowanie dla osoby, która mnie wysłała."
     },
     "record": "Nagraj",
     "stopRecording": "Zatrzymaj nagrywanie",

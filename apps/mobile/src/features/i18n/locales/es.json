@@ -1520,7 +1520,7 @@
       "done": "Lista",
       "canceled": "Cancelada"
     },
-    "until": "vence el {{date}}",
+    "until": "vence: {{date}}",
     "workingFor_one": "trabajando hace {{count}} min",
     "workingFor_many": "trabajando hace {{count}} min",
     "workingFor_other": "trabajando hace {{count}} min",
@@ -3645,7 +3645,6 @@
       "decisions": "Decisiones",
       "summary": "Resumen",
       "noOwner": "Sin responsable",
-      "due": "Para el {{date}}",
       "task": "Tarea #{{number}}",
       "more_one": "{{count}} más en el resumen",
       "more_many": "{{count}} más en el resumen",

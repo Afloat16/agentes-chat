@@ -3807,6 +3807,29 @@
       }
     },
     /**
+     * A quiet word button right after a small plated one, last in a card's line of buttons (`.ac-card > .ac-acts`), has
+     * that one's room around its words: its plate, shown on hover, is never the narrow one of the two.
+     */
+    quietpad(out) {
+      for (const el of document.querySelectorAll(
+        ".ac-card > .ac-acts > .ac-btn--sm:not(.ac-btn--ghost,.ac-btn--icon) + .ac-btn--sm.ac-btn--ghost:last-child:not(.ac-btn--icon,[aria-pressed])",
+      )) {
+        const plated = el.previousElementSibling;
+        if (!seen(el) || !seen(plated) || !sameLine(el.getBoundingClientRect(), plated.getBoundingClientRect()))
+          continue;
+        const short = parseFloat(style(plated).paddingLeft) - parseFloat(style(el).paddingLeft);
+        if (short > 0.5)
+          out.push({
+            rule: "quietpad",
+            node: el,
+            el: sig(el),
+            box: sig(plated),
+            px: +short.toFixed(1),
+            text: words(el),
+          });
+      }
+    },
+    /**
      * A ghost at an end of a row of actions (`.ac-acts`) reaches out by its plate, so its icon or words sit on the
      * row's padding line: its plate, shown on hover, still stands `EDGE_MIN` from the sides of the row or card around
      * it. A padding thinner than the plate and those 8 puts the plate on the edge. Where something hovers (a pointer's

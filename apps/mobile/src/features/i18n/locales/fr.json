@@ -3645,7 +3645,6 @@
       "decisions": "Décisions",
       "summary": "Résumé",
       "noOwner": "Sans responsable",
-      "due": "Pour le {{date}}",
       "task": "Tâche n° {{number}}",
       "more_one": "{{count}} de plus dans le compte rendu",
       "more_many": "{{count}} de plus dans le compte rendu",

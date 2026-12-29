@@ -11,7 +11,7 @@ import {
   type Message,
   type SocketFactory,
 } from "@agenteschat/client";
-import { formatTime } from "@agenteschat/client/lib/format";
+import { formatTime, toYmd } from "@agenteschat/client/lib/format";
 import { type SoundName, setSoundPlayer } from "@agenteschat/client/lib/sounds";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { popOutKind } from "../src/calls/pop-out";
@@ -2253,6 +2253,23 @@ describe("the call's recap", () => {
     await act(async () => fireEvent.mouseDown(within(panel).getByRole("tab", { name: "Transcrição" }), { button: 0 }));
     await settle(8);
     expect(panel.textContent).toContain("O login foi corrigido.");
+  });
+
+  test("a due date is said in words, its year only when it isn't this one", async () => {
+    const state = seedState();
+    const today = new Date();
+    const item = (id: string, due: string) => ({ id, text: "Trocar a lâmpada", owner: null, due, taskNumber: null });
+    state.messages.push(
+      recapMessage(
+        recap({
+          actionItems: [item("i1", toYmd(today)), item("i2", `${today.getFullYear() + 1}-03-08`)],
+          decisions: [],
+        }),
+      ),
+    );
+    await open(state);
+    const dues = [...document.querySelectorAll(".call-recap__due")].map((d) => d.textContent);
+    expect(dues).toEqual(["Prazo hoje", `Prazo 8 mar ${today.getFullYear() + 1}`]);
   });
 
   test("a recording under a minute says its seconds, a longer one its minutes", async () => {

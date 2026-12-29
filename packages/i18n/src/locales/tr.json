@@ -27938,8 +27938,8 @@
       "asks": "Toplantıda benden istediklerinizi burada yanıtlıyorum."
     },
     "outside": {
-      "hello": "Merhaba, ben {{name}}, bir yapay zekâyım ve {{sender}} adına buradayım. Bu toplantıyı dinliyor ve {{sender}} için özetini yazıyorum. Çağrılmadıkça konuşmam: \"{{name}}\" deyip sorun. Beni göndermek için \"{{name}}, toplantıdan çık\" deyin.",
-      "helloNoSender": "Merhaba, ben {{name}}, bir yapay zekâyım. Bu toplantıyı dinliyor ve beni gönderen kişi için özetini yazıyorum. Çağrılmadıkça konuşmam: \"{{name}}\" deyip sorun. Beni göndermek için \"{{name}}, toplantıdan çık\" deyin."
+      "hello": "Merhaba, ben {{name}}, bir yapay zekâyım ve {{sender}} adına buradayım. Not alıyorum ve {{sender}} için bir özet yazacağım.",
+      "helloNoSender": "Merhaba, ben {{name}}, bir yapay zekâyım. Not alıyorum ve beni gönderen kişi için bir özet yazacağım."
     },
     "record": "Kaydet",
     "stopRecording": "Kaydı durdur",

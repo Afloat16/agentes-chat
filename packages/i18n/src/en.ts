@@ -30700,11 +30700,9 @@ export const en = {
     /** Written once by the agent in the chat of a meeting held elsewhere, as it is let in; people from outside read it. */
     outside: {
       /** 400 characters at most with a 40-character `sender`. `name`: the agent's; `sender`: the first name of who sent it. */
-      hello:
-        'Hi, I\'m {{name}}, an AI, here for {{sender}}. I\'m listening to this meeting and will write {{sender}} a summary of it. I stay quiet unless you call me: say "{{name}}" and ask. To send me away, say "{{name}}, leave the meeting".',
+      hello: "Hi, I'm {{name}}, an AI, here for {{sender}}. I'm taking notes and will write {{sender}} a summary.",
       /** The same when that name isn't known. */
-      helloNoSender:
-        'Hi, I\'m {{name}}, an AI. I\'m listening to this meeting and will write a summary of it for whoever sent me. I stay quiet unless you call me: say "{{name}}" and ask. To send me away, say "{{name}}, leave the meeting".',
+      helloNoSender: "Hi, I'm {{name}}, an AI. I'm taking notes and will write a summary for whoever sent me.",
     },
     /** The call bar's record button, and the same while it records. */
     record: "Record",

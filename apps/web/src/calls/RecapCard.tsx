@@ -20,6 +20,7 @@ import {
   transcriptTurns,
 } from "@agenteschat/client/lib/call-card";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { dueLabel } from "@agenteschat/client/lib/format";
 import { aiStateOf } from "@agenteschat/client/lib/no-ai";
 import { taskClock } from "@agenteschat/client/lib/task-manager";
 import {
@@ -52,7 +53,7 @@ const RECAP_FACES = 6;
 
 /** The action items, one row each: the task each became and what, by when, and whose in the column at the rows' end. */
 function ActionItems({ card }: { card: CallRecapCard }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const nameOf = (kind: string, id: string) =>
     card.participants.find((p) => p.kind === kind && p.id === id)?.name ?? "";
   return (
@@ -62,7 +63,11 @@ function ActionItems({ card }: { card: CallRecapCard }) {
           <span className="ac-itemrow__text">
             {item.taskNumber !== null && <span className="call-recap__num">{`#${item.taskNumber}`}</span>}
             {item.text}
-            {item.due && <span className="call-recap__due">{t("callRecap.due", { date: item.due })}</span>}
+            {item.due && (
+              <span className="call-recap__due">
+                {t("callRecap.due", { date: dueLabel(t, i18n.language, item.due) })}
+              </span>
+            )}
           </span>
           {item.owner && (
             <span className="ac-itemrow__by" title={nameOf(item.owner.kind, item.owner.id)}>

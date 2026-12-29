@@ -28904,8 +28904,8 @@
       "asks": "Ce que vous me demandez en réunion, j'y réponds ici."
     },
     "outside": {
-      "hello": "Bonjour, je suis {{name}}, une IA, et je viens de la part de {{sender}}. J'écoute cette réunion et j'en écris un résumé pour {{sender}}. Je reste en silence sauf si vous m'appelez : dites « {{name}} » et posez votre question. Pour me faire partir, dites « {{name}}, quitte la réunion ».",
-      "helloNoSender": "Bonjour, je suis {{name}}, une IA. J'écoute cette réunion et j'en écris un résumé pour la personne qui m'a envoyé. Je reste en silence sauf si vous m'appelez : dites « {{name}} » et posez votre question. Pour me faire partir, dites « {{name}}, quitte la réunion »."
+      "hello": "Bonjour, je suis {{name}}, une IA, et je viens de la part de {{sender}}. Je prends des notes et j'écrirai un résumé pour {{sender}}.",
+      "helloNoSender": "Bonjour, je suis {{name}}, une IA. Je prends des notes et j'écrirai un résumé pour la personne qui m'a envoyé."
     },
     "record": "Enregistrer",
     "stopRecording": "Arrêter l'enregistrement",

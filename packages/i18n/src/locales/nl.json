@@ -28198,8 +28198,8 @@
       "asks": "Wat je me in de vergadering vraagt, beantwoord ik hier."
     },
     "outside": {
-      "hello": "Hallo, ik ben {{name}}, een AI, en ik ben hier voor {{sender}}. Ik luister naar deze vergadering en schrijf er een samenvatting van voor {{sender}}. Ik blijf stil tenzij jullie me roepen: zeg \"{{name}}\" en stel je vraag. Om me weg te sturen, zeg \"{{name}}, verlaat de vergadering\".",
-      "helloNoSender": "Hallo, ik ben {{name}}, een AI. Ik luister naar deze vergadering en schrijf er een samenvatting van voor wie me heeft gestuurd. Ik blijf stil tenzij jullie me roepen: zeg \"{{name}}\" en stel je vraag. Om me weg te sturen, zeg \"{{name}}, verlaat de vergadering\"."
+      "hello": "Hallo, ik ben {{name}}, een AI, en ik ben hier voor {{sender}}. Ik maak aantekeningen en schrijf een samenvatting voor {{sender}}.",
+      "helloNoSender": "Hallo, ik ben {{name}}, een AI. Ik maak aantekeningen en schrijf een samenvatting voor wie me heeft gestuurd."
     },
     "record": "Opnemen",
     "stopRecording": "Opname stoppen",

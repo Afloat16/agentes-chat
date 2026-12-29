@@ -3645,7 +3645,6 @@
       "decisions": "Decisioni",
       "summary": "Sintesi",
       "noOwner": "Nessun responsabile",
-      "due": "Entro il {{date}}",
       "task": "Attività #{{number}}",
       "more_one": "Altre {{count}} nel riepilogo",
       "more_many": "Altre {{count}} nel riepilogo",

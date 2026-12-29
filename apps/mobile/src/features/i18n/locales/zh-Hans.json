@@ -3337,7 +3337,6 @@
       "decisions": "决定",
       "summary": "摘要",
       "noOwner": "无负责人",
-      "due": "截止 {{date}}",
       "task": "任务 #{{number}}",
       "more_other": "纪要中还有 {{count}} 项",
       "makeTasks": "创建任务",

@@ -2,6 +2,7 @@ import { type Message, useAiStatus } from "@agenteschat/client";
 import { recapWhy } from "@agenteschat/client/lib/call-ai";
 import { recapPeople, recapStateOf } from "@agenteschat/client/lib/call-card";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { dueLabel } from "@agenteschat/client/lib/format";
 import { aiStateOf } from "@agenteschat/client/lib/no-ai";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -37,14 +38,14 @@ export function ActionItemRow({
   item: CallRecapCard["actionItems"][number];
   big?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const dir = useDirectory();
   const { fontScale } = useWindowDimensions();
   const variant = "subhead";
   const owner = ownerName(t, dir.nameOf, card, item);
   const facts = [
     item.taskNumber !== null ? t("mobile.phoneCall.recap.task", { number: item.taskNumber }) : null,
-    item.due ? t("mobile.phoneCall.recap.due", { date: item.due }) : null,
+    item.due ? t("callRecap.due", { date: dueLabel(t, i18n.language, item.due) }) : null,
   ]
     .filter(Boolean)
     .join(" · ");

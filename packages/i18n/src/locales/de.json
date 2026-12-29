@@ -28020,8 +28020,8 @@
       "asks": "Was du mich in der Besprechung fragst, beantworte ich hier."
     },
     "outside": {
-      "hello": "Hallo, ich bin {{name}}, eine KI, und bin für {{sender}} hier. Ich höre dieses Meeting und schreibe {{sender}} eine Zusammenfassung. Ich bleibe still, außer ihr ruft mich: Sagt „{{name}}“ und fragt. Um mich wegzuschicken, sagt „{{name}}, verlass das Meeting“.",
-      "helloNoSender": "Hallo, ich bin {{name}}, eine KI. Ich höre dieses Meeting und schreibe eine Zusammenfassung für die Person, die mich geschickt hat. Ich bleibe still, außer ihr ruft mich: Sagt „{{name}}“ und fragt. Um mich wegzuschicken, sagt „{{name}}, verlass das Meeting“."
+      "hello": "Hallo, ich bin {{name}}, eine KI, und bin für {{sender}} hier. Ich mache Notizen und schreibe {{sender}} eine Zusammenfassung.",
+      "helloNoSender": "Hallo, ich bin {{name}}, eine KI. Ich mache Notizen und schreibe eine Zusammenfassung für die Person, die mich geschickt hat."
     },
     "record": "Aufzeichnen",
     "stopRecording": "Aufzeichnung stoppen",

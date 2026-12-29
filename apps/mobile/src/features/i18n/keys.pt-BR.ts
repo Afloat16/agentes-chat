@@ -3660,7 +3660,6 @@ export const featureKeysPtBR = {
       decisions: "Decisões",
       summary: "Resumo",
       noOwner: "Sem responsável",
-      due: "Até {{date}}",
       task: "Tarefa #{{number}}",
       more_one: "Mais {{count}} no resumo",
       more_other: "Mais {{count}} no resumo",

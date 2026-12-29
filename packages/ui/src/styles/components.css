@@ -471,6 +471,22 @@ html:not([data-pointer]) .ac-rings-inside :is(.ac-btn, .ac-select__trigger):focu
   padding-inline: var(--ghost-plate);
 }
 /*
+ * A ghost with words beside a plated button has that one's room around its words, or its hover looks narrow next to it.
+ * Its margin gives back what its padding takes, so at rest nothing moves: only its plate grows, 4 from its neighbour.
+ * Only in a card's line of buttons of its own (and a dialog's footer): at the end of another row it stands on the card's
+ * edge, where its plate would come closer to it than 8. Nor where another ghost follows, whose box it would cover (rule
+ * 18). One that wraps to a line of its own does come to 4 from the edge: CSS can't tell it wrapped.
+ */
+:is(.ac-card > .ac-acts, .ac-approval__actions)
+  > .ac-btn:not(.ac-btn--ghost)
+  + .ac-btn--ghost:not(.ac-btn--icon, [aria-pressed]):is(:last-child, :has(+ .ac-btn:not(.ac-btn--ghost))),
+.ac-dialog__foot > .ac-btn--ghost:not(.ac-btn--icon):first-child:has(+ .ac-btn:not(.ac-btn--ghost)),
+:is(.ac-dialog__foot, .ac-dialog__foot-acts)
+  > .ac-btn:not(.ac-btn--ghost)
+  + .ac-btn--ghost:not(.ac-btn--icon):last-child {
+  --ghost-plate: var(--control-px-sm);
+}
+/*
  * Buttons side by side never touch (rule 8): two plated ones stand 8 apart, as in a dialog's foot, the row's gap being
  * a ghost's; two icon buttons' plates stand 8 apart too, on touch and with a pointer alike. A ghost toggle with words
  * (`aria-pressed`) keeps its plate while on, so it counts as an icon button's. By the first's end, so the one that
@@ -4579,6 +4595,15 @@ html:not([data-pointer]) .ac-dialog__navitem:focus-visible {
   margin-inline-end: calc(-1 * var(--ghost-plate));
   /* Its plate reaches past the buttons' group, which is that much narrower than it: never cut for the plate. */
   max-width: calc(100% + var(--ghost-plate));
+}
+/* Beside a plated button, what its plate has over the footer's gap goes back on that side too. `:where`: the phone's
+   stacked footer, below, takes every margin away. */
+.ac-dialog__foot > :where(.ac-btn--ghost:not(.ac-btn--icon):first-child:has(+ .ac-btn:not(.ac-btn--ghost))) {
+  margin-inline-end: calc(var(--space-2) - var(--ghost-plate));
+}
+:is(.ac-dialog__foot, .ac-dialog__foot-acts)
+  > :where(.ac-btn:not(.ac-btn--ghost) + .ac-btn--ghost:not(.ac-btn--icon):last-child) {
+  margin-inline-start: calc(var(--space-2) - var(--ghost-plate));
 }
 /* Its group is as wide as its words less that reach: the cap gives the reach back, or "Agora não" ends in an ellipsis. */
 .ac-dialog__foot-acts > .ac-btn--ghost:not(.ac-btn--icon):last-child {

@@ -970,7 +970,7 @@ test("a Meet link sent from outside the app offers connecting Google, twice at m
   }
 });
 
-test("its one written line is in its sender's language, names them and how to send it away, and always fits", async () => {
+test("its one written line is in its sender's language, names them, and always fits", async () => {
   const say = async (name: string, locale: string) => {
     await f.db.update(schema.users).set({ name, locale }).where(eq(schema.users.id, f.owner.id));
     await start();
@@ -979,7 +979,7 @@ test("its one written line is in its sender's language, names them and how to se
   };
   const [owner] = await f.db.select().from(schema.users).where(eq(schema.users.id, f.owner.id));
   expect(await say("Ana Prado", "en")).toBe(
-    'Hi, I\'m Lodi, an AI, here for Ana. I\'m listening to this meeting and will write Ana a summary of it. I stay quiet unless you call me: say "Lodi" and ask. To send me away, say "Lodi, leave the meeting".',
+    "Hi, I'm Lodi, an AI, here for Ana. I'm taking notes and will write Ana a summary.",
   );
   expect(await say(" ", "en")).toContain("for whoever sent me");
   const lines = new Set<string>();

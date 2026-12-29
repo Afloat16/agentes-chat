@@ -458,6 +458,7 @@ export const SELF_TESTED = [
   "loneprimary",
   "noticeact",
   "btngap",
+  "quietpad",
   "btnsplit",
   "toolheight",
   "factwrap",

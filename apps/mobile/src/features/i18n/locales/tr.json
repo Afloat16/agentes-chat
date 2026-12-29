@@ -3496,7 +3496,6 @@
       "decisions": "Kararlar",
       "summary": "Özet",
       "noOwner": "Sorumlu yok",
-      "due": "Son tarih {{date}}",
       "task": "Görev #{{number}}",
       "more_one": "Özette {{count}} tane daha",
       "more_other": "Özette {{count}} tane daha",
