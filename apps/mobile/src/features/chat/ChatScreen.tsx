@@ -29,7 +29,7 @@ import { hydrateSavedChat } from "@/lib/snapshot";
 import { useOrg } from "@/providers/org";
 import { usePush } from "@/providers/push";
 import { EmptyState, TextCap, useToast } from "@/ui";
-import { BarFade } from "@/ui/BarFade";
+import { BarFade, BarHold } from "@/ui/BarFade";
 import { BAR_FADE, barFade } from "@/ui/bar-fade";
 import { COMPOSER_FIELD, createComposerFloat } from "@/ui/Composer";
 import { ChatEdgeScope, EdgeBlur } from "@/ui/EdgeBlur";
@@ -866,6 +866,7 @@ function Chat({
             band={topBand}
             solid={topHold}
           />
+          <BarHold bar={headerHeight} />
         </>
       ) : (
         <BarFade color={c.bg} bar={headerHeight} />

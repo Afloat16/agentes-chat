@@ -1,6 +1,7 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, jest, mock, test } from "bun:test";
 import { ApiError, type ArtifactContent } from "@agenteschat/client";
 import { PAGE_CSP } from "@agenteschat/client/lib/isolated-page";
+import { act } from "../../../../packages/ui/node_modules/@testing-library/react";
 import { fileOf, openFile, type Server, upload } from "../file";
 import { given, screenOptions } from "../native";
 import { controls, phone, press, pressable, settle, words } from "../render";
@@ -9,6 +10,7 @@ import { controls, phone, press, pressable, settle, words } from "../render";
 const sent: string[] = [];
 const kept: string[] = [];
 afterEach(() => {
+  jest.useRealTimers();
   sent.length = 0;
   kept.length = 0;
 });
@@ -110,6 +112,30 @@ test("a page runs apart from the app, whoever wrote it: its policy comes before 
     // One that touches the storage it has none of here keeps drawing.
     expect(before).toContain(STORAGE_STANDINS);
   }
+});
+
+test("a page stays under its shapes while it isn't drawn: until it says so, or some seconds after it loaded", async () => {
+  /** The page just opened: what its web view hears of it, and whether something still stands over it. */
+  const opened = async () => {
+    await openFile(fileOf(upload("report.html", "text/html", "<p>Sold out</p>")));
+    const frame = [...document.querySelectorAll("div")].find((el) => given.get(el)?.source);
+    const hears = (name: string, nativeEvent: object = {}) =>
+      act(async () => (frame && given.get(frame)?.[name])?.({ nativeEvent }));
+    return { hears, covered: () => frame?.nextElementSibling != null };
+  };
+  const page = await opened();
+  await page.hears("onLoadEnd");
+  await page.hears("onMessage", { data: "sold out" });
+  expect(page.covered()).toBe(true);
+  await page.hears("onMessage", { data: "drawn" });
+  expect(page.covered()).toBe(false);
+
+  const silent = await opened();
+  jest.useFakeTimers();
+  await silent.hears("onLoadEnd");
+  expect(silent.covered()).toBe(true);
+  await act(async () => void jest.advanceTimersByTime(10_000));
+  expect(silent.covered()).toBe(false);
 });
 
 test("an Office file is edited as a copy of ours, by whoever may add files here", async () => {
