@@ -72,7 +72,7 @@ import {
   TASK_CANT_ASK,
   type ToolGateway,
 } from "./tools/gateway";
-import { WIDGET_UP_FRONT_MAX, widgetUpFront, withWhy } from "./tools/run-policy";
+import { toolOnlyReads, WIDGET_UP_FRONT_MAX, widgetUpFront, withWhy } from "./tools/run-policy";
 import type { LeftCommand, LiveInput, ToolContext, ToolDefinition, ToolOutput } from "./tools/types";
 import { WEB_READ_TOOLS } from "./web-tools";
 import { withWikiLinks } from "./wiki-links";
@@ -944,6 +944,17 @@ const TASK_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
 const inHand = (name: string) => isSayNow(name) || name === CALL_PERSON_TOOL || name === PERSONAL_BROWSER;
 
 /**
+ * A tool as the bridge lists it. Our own reads say so, by the rule the model loop runs a step's calls side by side with
+ * (ADR 0109, addendum of 2026-12-28). A connected app's don't: that loop holds them to a few at a time for the app's
+ * rate limit, and a CLI holds them to none.
+ */
+const bridgeToolOf = (t: ToolDefinition, upFront: boolean): BrainTool => ({
+  ...brainToolOf(t),
+  ...(upFront ? { upFront } : {}),
+  ...(!t.connectionId && toolOnlyReads(t) ? { readOnly: true } : {}),
+});
+
+/**
  * The tools of a bridge identity, as `BrainTool[]`: a run's (the Tool Gateway
  * list with its scopes, mission tools when in a mission thread) or a mission
  * task's (its own gateway). `machineId` marks the context as a bridge call.
@@ -962,10 +973,10 @@ export async function bridgeToolsFor(deps: RunToolsDeps, id: BridgeIdentity, rea
   const ordered = [...tools.filter((t) => !t.connectionId), ...tools.filter((t) => t.connectionId)];
   const authority = await behind;
   if (!(authority?.kind === "routine" && authority.brief?.widget))
-    return ordered.map((t) => (inHand(t.name) ? { ...brainToolOf(t), upFront: true } : brainToolOf(t)));
+    return ordered.map((t) => bridgeToolOf(t, inHand(t.name)));
   // A widget's refresh (ADR 0135 §5): what it reads with and answers through, in hand from the first round.
   let room = WIDGET_UP_FRONT_MAX;
-  return ordered.map((t) => (widgetUpFront(t) && room-- > 0 ? { ...brainToolOf(t), upFront: true } : brainToolOf(t)));
+  return ordered.map((t) => bridgeToolOf(t, widgetUpFront(t) && room-- > 0));
 }
 
 /** The gateway's own refusals, as codes (the gateway returns them as plain error text). */

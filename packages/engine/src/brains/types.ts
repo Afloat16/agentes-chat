@@ -131,6 +131,11 @@ export interface BrainTool {
    * tool search (the bridge's `tools/list`).
    */
   upFront?: boolean;
+  /**
+   * One of our own tools that only reads: a computer brain's harness may run a step's calls of it at the same time
+   * (the bridge's `tools/list`).
+   */
+  readOnly?: boolean;
   /** The field of its input it can start on while the model writes it (`ToolDefinition.live`). */
   live?: string;
 }
