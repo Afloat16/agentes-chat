@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type ApiClient, ApiError, type CustomConnectStart } from "@agenteschat/client";
+import { MAX_HEADER_NAME, MAX_REQUEST_HEADERS } from "@agenteschat/client/lib/request-headers";
 import {
   ADA_ID,
   asked,
@@ -9,6 +10,7 @@ import {
   meWithRole,
   ORG_ID,
   press,
+  pressable,
   seedState,
   show,
   submit,
@@ -91,6 +93,20 @@ describe("connecting a server by its address", () => {
       expect(sent[0]?.apiKey).toBe(how === "with a key" ? "made-up-key" : undefined);
     },
   );
+
+  test("the headers wait closed, each value hidden as it is typed, and past the most a server takes says why", async () => {
+    await form(forAda, { state: mine() });
+    const open = () => toPress("Request headers").getAttribute("aria-expanded");
+    expect(open()).toBe("false");
+    await press("Request headers");
+    expect(open()).toBe("true");
+    expect(field("Value of header 1").type).toBe("password");
+    // A name longer than the server takes can't be typed: its refusal would name no way out.
+    expect(field("Name of header 1").maxLength).toBe(MAX_HEADER_NAME);
+    for (let n = 1; n < MAX_REQUEST_HEADERS; n++) await press("Add header");
+    expect(pressable("Add header")).toBeNull();
+    expect(words()).toContain(`A server takes at most ${MAX_REQUEST_HEADERS} headers. Remove one to add another.`);
+  });
 
   test.each([
     ["Automatic", () => press("Connect")],

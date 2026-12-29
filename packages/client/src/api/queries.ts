@@ -10221,6 +10221,9 @@ export function useAskToTalk(orgId: string, channelId: string) {
   });
 }
 
+/** Most conversations: nobody silent, nothing asked. One object, so nothing that reads it draws again for it. */
+const NO_ASKS: TalkPlace = { silence: null, asked: new Set() };
+
 /**
  * A conversation's asks to talk, for its messages (`TalkPlace`): my last one shown (`last`) where none of its agents
  * (`here`; null where that isn't asked, as in a DM) answers me, and the messages asked from. Read here, with the
@@ -10238,7 +10241,10 @@ export function useTalkPlace(
   const roster = useRoster(orgId, channelId, here !== null && someKeepOut(here)).data;
   const agents = useMemo(() => (here && roster ? nobodyAnswers(here, roster) : null), [here, roster]);
   const silence = useMemo(() => silenceOf(last, me, agents, people), [last, me, agents, people]);
-  return useMemo(() => ({ silence, asked: new Set(asks?.map((a) => a.messageId)) }), [silence, asks]);
+  return useMemo(
+    () => (silence || asks?.length ? { silence, asked: new Set(asks?.map((a) => a.messageId)) } : NO_ASKS),
+    [silence, asks],
+  );
 }
 
 /** Decides an ask: answer this once, always (once added to who talks to the agent), or not now. */

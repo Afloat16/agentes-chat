@@ -38,6 +38,9 @@ import { useRowDirectory, useRowMeId, useRowRoles } from "./row-data";
 /** The asks to talk of the conversation drawn here (`useTalkPlace`). */
 const TalkPlaceContext = createContext<TalkPlace | null>(null);
 
+/** Whether the message may have a line of `TalkAskLines`: its buttons keep the row from being read in one stop. */
+export const useHasTalkLine = (message: Message) => mayHaveTalkLines(message, useContext(TalkPlaceContext));
+
 /** `TalkAskLines` where the message may have one: any other row reads nothing. `end`: under my own bubble, on the right. */
 export function TalkAskSlot({ message, end }: { message: Message; end?: boolean }) {
   const place = useContext(TalkPlaceContext);

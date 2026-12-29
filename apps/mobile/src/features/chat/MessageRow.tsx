@@ -252,7 +252,7 @@ import { SecretItemsCard } from "./SecretItemsCard";
 import { ModelStandInLine, SpeedFallbackLine, SpilledLine, StopPill, WentOnLine } from "./StoppedLine";
 import { useStopMovedOn, useStoppedRun } from "./stopped-runs";
 import { RowLanes, SwipeSlide, SwipeTime } from "./swipe-time";
-import { TalkAskSlot } from "./TalkAsks";
+import { TalkAskSlot, useHasTalkLine } from "./TalkAsks";
 import { TeamChecks } from "./TeamChecks";
 import { keptWorkVia, SavedTools, savedWorkVia, TurnTools, WorkViaLine } from "./ToolCalls";
 import { ThreadBubbleVeil, ThreadRootMark, useLandingEntrance } from "./thread-open";
@@ -636,7 +636,9 @@ function RowBody({
   // The message above's reactions as the cache has them (never fetched here); with no message above, nothing to follow.
   const aboveReactions = useCachedReactions(orgId, above?.id);
   const hasFooter = hangsUnder(m, Boolean(thread || replying), cachedReactions, meId);
-  const readAsOne = Platform.OS !== "ios" || readMessageAsOne(m, hasFooter, Boolean(works?.length || kept));
+  const hasTalkLine = useHasTalkLine(m);
+  const readAsOne =
+    Platform.OS !== "ios" || readMessageAsOne(m, hasFooter || hasTalkLine, Boolean(works?.length || kept));
   const run = runAround(runAt, above ? hangsUnder(above, aboveThread, aboveReactions, meId) : false, hasFooter);
   // Settings it proposes, a workspace action it asks for or a rule to pick: their card (`SettingsProposals`).
   const actionKind = actionCardOf(meta)?.kind;

@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { Message } from "@agenteschat/client";
-import { asked, type FakeState, GENERAL_ID, press, seedState, settle, show, words } from "../render";
+import type { ApiClient, Message } from "@agenteschat/client";
+import { holdMessage, openChat } from "../chat";
+import { asked, type FakeState, GENERAL_ID, press, seedState, settle, show, until, words } from "../render";
 
 const { Platform } = await import("react-native");
 const { NoAiCard } = await import("../../src/features/ai/NoAiCard");
+const { HoldMenu } = await import("../../src/features/chat/hold/HoldMenu");
 const { endOnboarding, onboardingNow, openOnboarding } = await import("../../src/features/onboarding/draft");
 const { OnboardingPage } = await import("../../src/features/onboarding/OnboardingFlow");
 
@@ -40,14 +42,12 @@ const kept: Message = {
 };
 
 describe("a message kept for after the plan says what comes next to its reader", () => {
+  const server = (api: ApiClient) => {
+    const { computerSetup } = api.machines;
+    api.machines.computerSetup = async (orgId) => ({ ...(await computerSetup(orgId)), mode: "external" });
+  };
   const said = async (state: FakeState) => {
-    await show(<NoAiCard message={kept} />, {
-      state,
-      server: (api) => {
-        const { computerSetup } = api.machines;
-        api.machines.computerSetup = async (orgId) => ({ ...(await computerSetup(orgId)), mode: "external" });
-      },
-    });
+    await show(<NoAiCard message={kept} />, { state, server });
     return words();
   };
 
@@ -70,6 +70,16 @@ describe("a message kept for after the plan says what comes next to its reader",
     expect(await said(held("member"))).toContain(ADMIN);
     on("ios");
     expect(await said(held("member"))).toContain(ADMIN);
+  });
+
+  test("said once in the conversation, on the card, with its own words still there to select", async () => {
+    const state = held("owner");
+    state.messages = [{ ...kept, body: "Kept." }];
+    await openChat({ state, server, over: <HoldMenu />, channelId: GENERAL_ID });
+    expect(words().match(/I kept your message/g)).toHaveLength(1);
+    await holdMessage("I kept your message");
+    await press("Select text");
+    await until(() => expect(words()).toContain("an agentes.chat plan and an AI connected."));
   });
 });
 
