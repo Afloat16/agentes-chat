@@ -817,3 +817,23 @@ Code: `src/features/launch/{LaunchSplash.tsx,Opening.tsx,logic.ts,fold.ts}`, `sr
 `src/ui/{PullDown.tsx,pull-down.ts,pull-stage.ts,list-events.ts,LargeTitleScreen.tsx}`, `modules/app-perf`; tests
 `apps/mobile/test/pixel-sky.test.ts`, `pull-down.test.tsx`, `features/{launch,pull-agent,pull}.test.ts`,
 `features/launch-splash.test.tsx`.
+
+## Addendum (2026-12-29): a screen on its way out keeps the bar it had on Android
+
+Leaving a form with something written in it, by Save or by Discard, closed the app on Android: "The specified child
+already has a parent" once more, this time from the bar (`ScreenStackHeaderConfig.onUpdate`). Such a form holds itself
+(`useHoldScreen`), and the navigator gives a held screen's bar one prop of its own (`disableBackButtonMenu`, which only
+the iPhone reads). Letting the screen go changes it one commit before the pop, and one frame mounts both. Since the
+addendum of 2026-12-22 on Android's way into a screen, what leaves is held right before that mount, and so is what
+stands in its bar: the changed bar then took its views out and put them back, which Android refuses of a view held for
+an exit.
+
+- **A screen on its way out keeps the bar it had**, and so does every bar of a stack inside it. Our react-native-screens
+  patch skips the change, as react-native-screens#3777 proposes. The screen under it sets its own.
+- **Proof on the emulator.** `app/preview/pop` also leaves a held screen with something of ours in its bar, 12 times in
+  each theme. The app of before closed at the first of them in both, and the patched one gets to "pop-end".
+
+Web: its bars are the page's own.
+
+Code: `patches/react-native-screens`, `src/features/shared/hold-screen.ts`, `app/preview/pop`,
+`src/features/preview/pop.ts`.
