@@ -1376,17 +1376,18 @@ describe("the connect flow: straight to the service, one notice with Ajustar, th
         : { status: "needs_key", reason: "not_approved", detail: "invalid_redirect_uri: redirect_uri not allowed" };
     const { store } = await open(state, api);
     await pick(store, "Linear");
-    // An admin: their own app is the way in, its fields in sight under the advanced settings, the refusal on top.
+    // An admin: their own app is the way in, its steps in sight under why.
     expect(screen().getByRole("dialog", { name: "Conectar Linear" })).toBe(flow());
+    expect(flow().textContent).toContain(
+      "Linear só deixa entrar apps que aprovou, e o agentes.chat ainda não foi aprovado. Crie um app seu lá, uma vez só para o workspace todo.",
+    );
+    const said = "O servidor respondeu: invalid_redirect_uri: redirect_uri not allowed";
+    expect(flow().textContent).not.toContain(said);
+    await advanced();
     const how = within(flow()).getByRole("radiogroup", { name: "Como entrar" });
     expect(within(how).getByRole("radio", { name: "App OAuth próprio" }).getAttribute("aria-checked")).toBe("true");
-    expect(flow().textContent).toContain(
-      "Linear só deixa entrar apps que aprovou, e o agentes.chat ainda não foi aprovado. Dá para conectar com um app seu lá.",
-    );
-    // Under our words, the server's: which one refused and why.
-    expect(flow().querySelector(".cflow__said")?.textContent).toBe(
-      "O servidor respondeu: invalid_redirect_uri: redirect_uri not allowed",
-    );
+    // The server's words, for who needs them: which one refused and why.
+    expect(flow().textContent).toContain(said);
     expect(flow().textContent).not.toContain("não aceita OAuth");
     await howIn("Chave de API");
     await type(within(flow()).getByLabelText("Chave de API"), "lin_api_123456");
@@ -1493,15 +1494,17 @@ describe("the connect flow: straight to the service, one notice with Ajustar, th
     await pick(store, "Linear");
     await settle(4);
     const form = screen().getByRole("dialog", { name: "Conectar Linear" });
+    await click(within(form).getByRole("button", { name: "Pronto" }));
     expect(form.querySelector(".machine-command__code")?.textContent).toBe(
       "https://chat.example.com/api/app/connectors/oauth/callback",
     );
-    await click(within(form).getByRole("button", { name: "Salvar e continuar" }));
+    await click(within(form).getByRole("button", { name: "Pronto" }));
+    await click(within(form).getByRole("button", { name: "Continuar no Linear" }));
     await settle(2);
     expect(form.textContent).toContain("Cole o ID do cliente do app.");
     await type(within(form).getByLabelText("ID do cliente"), " 1234567890 ");
     await type(within(form).getByLabelText("Chave secreta do cliente"), "fake-app-secret");
-    await click(within(form).getByRole("button", { name: "Salvar e continuar" }));
+    await click(within(form).getByRole("button", { name: "Continuar no Linear" }));
     await settle(6);
     expect(state.calls.filter((c) => c.method === "customConnectors.setOwnClient").map((c) => c.args[1])).toEqual([
       { serverUrl: "https://mcp.linear.app/mcp", clientId: "1234567890", clientSecret: "[redacted]", scopes: "" },
@@ -1527,12 +1530,18 @@ describe("the connect flow: straight to the service, one notice with Ajustar, th
     await pick(store, "Linear");
     await settle(4);
     const form = screen().getByRole("dialog", { name: "Conectar Linear" });
-    await click(within(form).getByRole("button", { name: "Remover" }));
+    // Saved, its steps are done: the ID is what is in sight.
+    expect(within(form).getByLabelText("ID do cliente")).toHaveProperty("value", "1234567890");
+    await advanced();
+    await click(within(form).getByRole("button", { name: "Remover o seu app" }));
     expect(await saved()).not.toBeNull();
     const ask = screen().getByRole("dialog", { name: "Remover o seu app OAuth?" });
     await click(within(ask).getByRole("button", { name: "Remover" }));
     await settle(4);
     expect(await saved()).toBeNull();
+    // Back at the first step: there is no app to sign in with any more.
+    expect(within(form).queryByLabelText("ID do cliente")).toBeNull();
+    expect(within(form).getByRole("button", { name: "Pronto" })).toBeTruthy();
   });
 
   test("by address, an admin finds 'App OAuth próprio' under the advanced settings before typing the address; it asks for an https one, then reads that one", async () => {
@@ -1569,7 +1578,7 @@ describe("the connect flow: straight to the service, one notice with Ajustar, th
     await type(address, "https://oauth.suporte.example.com");
     await settle(4);
     expect(form.textContent).not.toContain("Primeiro, informe o endereço https do servidor.");
-    expect(within(form).getByLabelText("ID do cliente")).toBeTruthy();
+    expect(form.textContent).toContain("Crie um app em oauth.suporte.example.com");
     await type(address, "https://mcp.outro.example.com/mcp");
     await settle(4);
     expect(reads).toEqual(["https://oauth.suporte.example.com", "https://mcp.outro.example.com/mcp"]);

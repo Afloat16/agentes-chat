@@ -1,6 +1,15 @@
 import { afterEach, expect, test } from "bun:test";
-import { schema } from "@agenteschat/db";
-import { addChannelMember, askAdmins, ConflictError, createChannel, listNotifications, speechOwnerIn } from "../src";
+import { eq, schema } from "@agenteschat/db";
+import {
+  addChannelMember,
+  askAdmins,
+  ConflictError,
+  createChannel,
+  listNotifications,
+  settleConnectCards,
+  speechOwnerIn,
+  ValidationError,
+} from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -43,6 +52,49 @@ test("someone who may do it is told to, and a webhook ask names its service", as
   const bia = await addMember(f.db, f.org.id, "member", "bia");
   await askAdmins(deps(), bia.id, f.org.id, { what: "webhook", provider: "github" });
   expect((await asks(f.owner.id))[0]).toMatchObject({ waiting: false, latest: { reason: "webhook", title: "GitHub" } });
+});
+
+test("an ask to connect a service names it by the catalog or by its address, and is answered once the team has it", async () => {
+  f = await setup();
+  const bia = await addMember(f.db, f.org.id, "member", "bia");
+  const address = "https://mcp.tickets.example.com/mcp";
+  for (const connector of ["meta-ads", address, address]) {
+    await askAdmins(deps(), bia.id, f.org.id, { what: "connector", connector });
+  }
+  const shown = async () => (await asks(f.owner.id)).map((n) => [n.latest.reason, n.latest.title, n.source.connector]);
+  expect((await shown()).sort()).toEqual([
+    ["connector", "Meta Ads", "meta-ads"],
+    ["connector", "mcp.tickets.example.com", address],
+  ]);
+  // A path or a query can be a server's only credential: the audit log keeps its origin alone.
+  const logged = await f.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "admin.ask"));
+  expect(logged.map((row) => row.details.connector).sort()).toEqual([
+    "https://mcp.tickets.example.com",
+    "https://mcp.tickets.example.com",
+    "meta-ads",
+  ]);
+  for (const connector of ["", "not a service", "file:///etc/passwd", "https://user:pass@mcp.example.com/mcp"]) {
+    await expect(askAdmins(deps(), bia.id, f.org.id, { what: "connector", connector })).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+  }
+
+  const made = (serverUrl: string, ownerUserId: string | null) =>
+    settleConnectCards(deps(), {
+      id: crypto.randomUUID(),
+      orgId: f.org.id,
+      connector: "custom:tickets",
+      serverUrl,
+      label: "Tickets",
+      ownerUserId,
+      createdByUserId: f.owner.id,
+    });
+  await made(`${address}/`, f.owner.id);
+  expect(await shown()).toHaveLength(2);
+  await made(`${address}/`, null);
+  expect(await shown()).toEqual([["connector", "Meta Ads", "meta-ads"]]);
+  await made("https://mcp.facebook.com/ads", null);
+  expect(await shown()).toEqual([]);
 });
 
 test("an ask to turn on voice reaches the server's owner alone, who can't ask themselves", async () => {

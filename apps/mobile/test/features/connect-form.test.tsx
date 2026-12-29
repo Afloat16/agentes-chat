@@ -123,16 +123,6 @@ describe("connecting a server by its address", () => {
     );
     expect(field("Name of header 1").value).toBe("X-Tenant");
   });
-
-  test("only apps it approved: who manages connectors is pointed to the workspace's own app, else to a key", async () => {
-    const state = seedState();
-    const { id, servers } = await connected(state);
-    await form({ id, mode: "reconnect", why: "not_approved", advanced: "1" }, { state, servers });
-    expect(words()).toContain("You can connect it with your own app there.");
-    await press("API key");
-    expect(words()).not.toContain("You can connect it with your own app there.");
-    expect(words()).toContain("If it gives you an API key, you can connect with that.");
-  });
 });
 
 describe("the headers an account already has", () => {

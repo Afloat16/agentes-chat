@@ -17605,8 +17605,8 @@
     },
     "composioHelp": "Composio sayfasında İngilizce olarak giriş yapıp buraya dönersiniz. {{name}} izni “Composio” olarak gösterir.",
     "withKey": "API anahtarıyla bağla",
+    "notConnected": "{{name}} bağlanmadı.",
     "needsKey": "Bu sunucu OAuth desteklemiyor. API anahtarıyla bağlayın.",
-    "notApproved": "{{name}} yalnızca onayladığı uygulamaların giriş yapmasına izin veriyor ve agentes.chat henüz onaylanmadı. Size bir API anahtarı veriyorsa onunla bağlanabilirsiniz.",
     "needsPublicUrl": "{{name}}, çevrimiçi kontrol edebildiği uygulamaları içeri alır, ancak bu sunucunun adresi herkese açık bir https adresi değil. Bu sunucuyu yöneten kişi `PUBLIC_URL`'yi herkese açık bir https adresine ayarlayabilir.",
     "computer": {
       "title": "{{name}} bilgisayarın üzerinden bağla",
@@ -17662,14 +17662,6 @@
     "ownClient": {
       "title": "Kendi OAuth uygulamanı kullan",
       "addressFirst": "Önce sunucunun https adresini gir.",
-      "notApproved": "{{name}} yalnızca onayladığı uygulamaları kabul ediyor ve agentes.chat henüz bunlardan biri değil. Orada kendi uygulamanla bağlayabilirsin.",
-      "askAdmin": "Bir yönetici, çalışma alanının kendi uygulamasıyla bağlayabilir.",
-      "help": "Sağlayıcıda bir uygulama oluştur, bu yönlendirme URI'sini oraya kaydet ve istemci kimliğini buraya yapıştır. Bundan sonra çalışma alanından oraya her giriş senin uygulamanı kullanır.",
-      "guide": {
-        "metaAds": "Meta for Developers'da Marketing API kullanım senaryosuyla bir uygulama oluştur. Bu yönlendirme URI'sini geçerli OAuth yönlendirme URI'lerine ekle, ardından Uygulama Kimliğini ve uygulaman istiyorsa Uygulama Gizli Anahtarını yapıştır."
-      },
-      "redirectUri": "Yönlendirme URI'si",
-      "copied": "Yönlendirme URI'si kopyalandı.",
       "clientId": "İstemci kimliği",
       "clientIdMissing": "Uygulamanın istemci kimliğini yapıştır.",
       "clientSecret": "İstemci gizli anahtarı",
@@ -17677,13 +17669,41 @@
       "secretSaved": "Kayıtlı bir gizli anahtar var. Korumak için boş bırak.",
       "scopes": "Kapsamlar",
       "scopesHelp": "Her girişte istenenler, boşlukla ayrılmış. Sunucunun listelediklerini kullanmak için boş bırak.",
-      "save": "Kaydet ve devam et",
       "remove": "Kaldır",
       "removeAsk": {
         "title": "OAuth uygulaman kaldırılsın mı?",
         "text": "İstemci kimliği ve gizli anahtarı silinir."
       },
       "removed": "Uygulaman kaldırıldı."
+    },
+    "ownApp": {
+      "why": "{{name}} yalnızca onayladığı uygulamaları kabul ediyor ve agentes.chat henüz bunlardan biri değil. Orada kendi uygulamanızı oluşturun, tüm çalışma alanı için bir kez yeterli.",
+      "ask": "{{name}} yalnızca onayladığı uygulamaları kabul ediyor ve agentes.chat henüz bunlardan biri değil. Bir yönetici, çalışma alanının kendi uygulamasıyla bağlayabilir.",
+      "afterComputer": "Bilgisayarınız üzerinden giriş olmadı. {{name}} tarafındaki kendi uygulamanız giriş yapabilir. Tüm çalışma alanı için bir kez oluşturun.",
+      "askAfterComputer": "Bilgisayarınız üzerinden giriş olmadı. Bir yönetici, çalışma alanının kendi uygulamasıyla {{name}} bağlantısını kurabilir.",
+      "away": "{{name}} tarayıcınızda açıldı. Girişi orada tamamlayın. Bir hata mı çıktı? Uygulamanızdaki adresi ve kimliği kontrol edip yeniden açın.",
+      "openAgain": "Yeniden aç",
+      "back": "{{name}} bağlanmadı. Sayfası bir hata gösterdiyse oradaki uygulamanızın adresini ve kimliğini kontrol edin.",
+      "check": "Uygulamayı kontrol et",
+      "composio": "Composio, uygulama oluşturmadan {{name}} bağlantısını kurar. Bu sunucuyu yöneten kişi bunu `COMPOSIO_API_KEY` ile açar (`SELF_HOSTING.md` dosyasına bakın).",
+      "remove": "Uygulamanızı kaldırın",
+      "steps": {
+        "app": "{{name}} üzerinde bir uygulama oluşturun",
+        "appText": "Geliştirici ayarlarında bir OAuth uygulaması oluşturun.",
+        "address": "Uygulamaya bu adresi verin",
+        "addressText": "Uygulamanın yönlendirme URI'si istediği yere ekleyin.",
+        "id": "Uygulamanın istemci kimliğini yapıştırın",
+        "idText": "{{name}} bunu uygulamanın sayfasında gösterir."
+      },
+      "metaAds": {
+        "app": "Meta'da bir uygulama oluşturun",
+        "appText": "**Marketing API ile reklam oluşturma ve yönetme** kullanım alanını seçin.",
+        "address": "Uygulamaya bu adresi verin",
+        "addressText": "**Facebook Login for Business → Ayarlar** bölümünde **Geçerli OAuth Yönlendirme URI'leri** alanına ekleyin.",
+        "id": "Uygulama kimliğini yapıştırın",
+        "idText": "Uygulama sayfasının en üstündedir.",
+        "idMissing": "Devam etmek için uygulama kimliğini yapıştırın."
+      }
     },
     "headers": {
       "title": "İstek başlıkları",

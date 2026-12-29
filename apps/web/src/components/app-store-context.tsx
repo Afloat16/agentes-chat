@@ -27,7 +27,7 @@ export interface AppStoreOpen {
   app?: string;
   /** The agent to filter by when the person chooses Manage apps. */
   forAgentId?: string;
-  /** A server by its address, handed over from the phone: its connect dialog, through the computer (ADR 0299). */
+  /** A server by its address, handed over from the phone or asked of an admin: its connect dialog. */
   address?: string;
 }
 

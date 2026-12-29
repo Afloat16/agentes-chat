@@ -253,6 +253,15 @@
   gap: var(--space-4);
   align-items: start;
 }
+.cflow-adv > .cflow-adv__line {
+  margin: 0;
+}
+/* The fields of a step: as wide as the dialog, a form's gap apart. */
+.cflow-own__fields {
+  display: grid;
+  gap: var(--form-gap);
+  width: 100%;
+}
 .cflow-adv__pair > :only-child {
   grid-column: 1 / -1;
 }

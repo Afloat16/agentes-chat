@@ -17070,8 +17070,8 @@
     },
     "composioHelp": "Kamu masuk di halaman Composio, dalam bahasa Inggris, lalu kembali ke sini. {{name}} menampilkan izinnya sebagai “Composio”.",
     "withKey": "Hubungkan dengan kunci API",
+    "notConnected": "{{name}} tidak terhubung.",
     "needsKey": "Server ini tidak mendukung OAuth. Hubungkan dengan kunci API.",
-    "notApproved": "{{name}} hanya mengizinkan aplikasi yang sudah disetujuinya untuk masuk, dan agentes.chat belum disetujui. Kalau {{name}} memberimu kunci API, kamu bisa menghubungkan dengan kunci itu.",
     "needsPublicUrl": "{{name}} mengizinkan aplikasi yang bisa dicek secara online, tetapi alamat server ini bukan https publik. Pengelola server ini bisa mengatur `PUBLIC_URL` ke alamat https publik.",
     "computer": {
       "title": "Hubungkan {{name}} lewat komputermu",
@@ -17127,14 +17127,6 @@
     "ownClient": {
       "title": "Pakai aplikasi OAuth Anda sendiri",
       "addressFirst": "Masukkan dulu alamat https server.",
-      "notApproved": "{{name}} hanya mengizinkan aplikasi yang sudah disetujuinya, dan agentes.chat belum termasuk. Anda bisa menghubungkannya dengan aplikasi Anda sendiri di sana.",
-      "askAdmin": "Admin bisa menghubungkannya dengan aplikasi milik workspace.",
-      "help": "Buat aplikasi di penyedia, daftarkan URI pengalihan ini di sana, lalu tempel client ID-nya. Setiap masuk ke sana dari workspace akan memakai aplikasi Anda.",
-      "guide": {
-        "metaAds": "Di Meta for Developers, buat aplikasi dengan kasus penggunaan Marketing API. Tambahkan URI pengalihan ini ke URI pengalihan OAuth yang valid, lalu tempel App ID, dan App Secret jika aplikasi Anda memintanya."
-      },
-      "redirectUri": "URI pengalihan",
-      "copied": "URI pengalihan disalin.",
       "clientId": "Client ID",
       "clientIdMissing": "Tempel client ID aplikasi.",
       "clientSecret": "Client secret",
@@ -17142,13 +17134,41 @@
       "secretSaved": "Secret sudah tersimpan. Biarkan kosong untuk tetap memakainya.",
       "scopes": "Scope",
       "scopesHelp": "Yang diminta setiap kali masuk, dipisahkan spasi. Biarkan kosong untuk memakai yang dicantumkan server.",
-      "save": "Simpan dan lanjutkan",
       "remove": "Hapus",
       "removeAsk": {
         "title": "Hapus aplikasi OAuth Anda?",
         "text": "Client ID dan client secret-nya dihapus."
       },
       "removed": "Aplikasi Anda sudah dihapus."
+    },
+    "ownApp": {
+      "why": "{{name}} hanya mengizinkan aplikasi yang sudah disetujuinya, dan agentes.chat belum termasuk. Buat aplikasimu sendiri di sana, cukup sekali untuk seluruh ruang kerja.",
+      "ask": "{{name}} hanya mengizinkan aplikasi yang sudah disetujuinya, dan agentes.chat belum termasuk. Admin bisa menghubungkannya dengan aplikasi milik ruang kerja.",
+      "afterComputer": "Masuk lewat komputermu tidak berhasil. Aplikasimu sendiri di {{name}} bisa masuk. Buat sekali saja untuk seluruh ruang kerja.",
+      "askAfterComputer": "Masuk lewat komputermu tidak berhasil. Admin bisa menghubungkan {{name}} dengan aplikasi milik ruang kerja.",
+      "away": "{{name}} terbuka di browsermu. Selesaikan proses masuk di sana. Muncul galat? Periksa alamat dan ID di aplikasimu, lalu buka lagi.",
+      "openAgain": "Buka lagi",
+      "back": "{{name}} tidak terhubung. Jika halamannya menampilkan galat, periksa alamat dan ID di aplikasimu di sana.",
+      "check": "Periksa aplikasi",
+      "composio": "Composio menghubungkan {{name}} tanpa perlu membuat aplikasi. Pengelola server ini mengaktifkannya dengan `COMPOSIO_API_KEY` (lihat `SELF_HOSTING.md`).",
+      "remove": "Hapus aplikasimu",
+      "steps": {
+        "app": "Buat aplikasi di {{name}}",
+        "appText": "Di pengaturan untuk pengembang, buat aplikasi OAuth.",
+        "address": "Beri aplikasi alamat ini",
+        "addressText": "Tambahkan di tempat aplikasi meminta URI pengalihan.",
+        "id": "Tempel client ID aplikasi",
+        "idText": "{{name}} menampilkannya di halaman aplikasi."
+      },
+      "metaAds": {
+        "app": "Buat aplikasi di Meta",
+        "appText": "Pilih kasus penggunaan **Buat & kelola iklan dengan Marketing API**.",
+        "address": "Beri aplikasi alamat ini",
+        "addressText": "Di **Facebook Login for Business → Pengaturan**, tambahkan ke **URI Pengalihan OAuth yang Valid**.",
+        "id": "Tempel ID aplikasi",
+        "idText": "Ada di bagian atas halaman aplikasi.",
+        "idMissing": "Tempel ID aplikasi untuk melanjutkan."
+      }
     },
     "headers": {
       "title": "Header permintaan",

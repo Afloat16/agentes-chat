@@ -14,6 +14,7 @@ import type {
   NotificationPage,
 } from "../api/types";
 import { billingHoldOf } from "./billing";
+import { isServerUrl } from "./custom-tools";
 import { latestFirst } from "./format";
 import type { Words } from "./routine-view";
 import { secretNoticeLine } from "./secret-requests";
@@ -494,7 +495,12 @@ export type OpenTarget =
       /** IA e uso's tab: the accounts, what was used (budgets too), or the people's months, one person's open. */
       search: { tab: "accounts" | "usage" | "people" } | { person: string };
     }
-  | { to: "/org/$orgId/settings/$section"; params: { section: "skills" }; search?: { skill: string } };
+  | { to: "/org/$orgId/settings/$section"; params: { section: "skills" }; search?: { skill: string } }
+  | {
+      to: "/org/$orgId/settings/$section";
+      params: { section: "connectors" };
+      search: { apps: "store"; app?: string; address?: string };
+    };
 
 type AiAndUsage = Extract<OpenTarget, { params: { section: "usage" } }>;
 const aiAndUsage = (search: AiAndUsage["search"]): AiAndUsage => ({
@@ -591,8 +597,15 @@ export function openTarget(n: AppNotification): OpenTarget | null {
   if (n.kind === "admin_ask" && n.latest.reason === "create_agents")
     return { to: "/org/$orgId/settings/$section", params: { section: "members" } };
   if (n.kind === "admin_ask" && n.latest.reason === "webhook") return { to: "/org/$orgId/routines" };
+  // The app store over Settings › Apps, at the service asked for (or the connect dialog, for a server's address).
   if (n.kind === "admin_ask" && n.latest.reason === "connector")
-    return { to: "/org/$orgId/settings/$section", params: { section: "connectors" } };
+    return {
+      to: "/org/$orgId/settings/$section",
+      params: { section: "connectors" },
+      ...(s.connector
+        ? { search: { apps: "store", [isServerUrl(s.connector) ? "address" : "app"]: s.connector } }
+        : {}),
+    };
   if (n.kind === "admin_ask" && n.latest.reason === "voice")
     return { to: "/org/$orgId/settings/$section", params: { section: "voice" } };
   // Someone accepted an invitation (ADR 0090): a conversation with them, to say hi.

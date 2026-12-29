@@ -18926,8 +18926,8 @@
     },
     "composioHelp": "Logujesz się na stronie Composio, po angielsku, i wracasz tutaj. {{name}} pokaże uprawnienie jako „Composio”.",
     "withKey": "Połącz kluczem API",
+    "notConnected": "Nie połączono z {{name}}.",
     "needsKey": "Ten serwer nie obsługuje OAuth. Połącz go kluczem API.",
-    "notApproved": "{{name}} pozwala logować się tylko zatwierdzonym aplikacjom, a agentes.chat jeszcze nie jest zatwierdzony. Jeśli dostaniesz tam klucz API, możesz połączyć się nim.",
     "needsPublicUrl": "{{name}} wpuszcza aplikacje, które może sprawdzić w internecie, ale adres tego serwera nie jest publicznym adresem https. Osoba zarządzająca tym serwerem może ustawić `PUBLIC_URL` na publiczny adres https.",
     "computer": {
       "title": "Połącz {{name}} przez swój komputer",
@@ -18983,14 +18983,6 @@
     "ownClient": {
       "title": "Użyj własnej aplikacji OAuth",
       "addressFirst": "Najpierw wpisz adres https serwera.",
-      "notApproved": "{{name}} wpuszcza tylko zatwierdzone przez siebie aplikacje, a agentes.chat jeszcze do nich nie należy. Możesz połączyć się własną aplikacją.",
-      "askAdmin": "Administrator może połączyć to aplikacją własną workspace'u.",
-      "help": "Utwórz aplikację u dostawcy, zarejestruj w niej ten URI przekierowania i wklej jej identyfikator klienta. Od tej pory każde logowanie tam z workspace'u używa Twojej aplikacji.",
-      "guide": {
-        "metaAds": "W Meta for Developers utwórz aplikację z przypadkiem użycia Marketing API. Dodaj ten URI przekierowania do prawidłowych URI przekierowania OAuth, a następnie wklej identyfikator aplikacji oraz klucz tajny aplikacji, jeśli aplikacja go wymaga."
-      },
-      "redirectUri": "URI przekierowania",
-      "copied": "Skopiowano URI przekierowania.",
       "clientId": "Identyfikator klienta",
       "clientIdMissing": "Wklej identyfikator klienta aplikacji.",
       "clientSecret": "Klucz tajny klienta",
@@ -18998,13 +18990,41 @@
       "secretSaved": "Klucz tajny jest zapisany. Zostaw puste, aby go zachować.",
       "scopes": "Zakresy",
       "scopesHelp": "O co prosi każde logowanie, oddzielone spacjami. Zostaw puste, aby użyć tego, co podaje serwer.",
-      "save": "Zapisz i kontynuuj",
       "remove": "Usuń",
       "removeAsk": {
         "title": "Usunąć twoją aplikację OAuth?",
         "text": "Jej identyfikator i klucz tajny klienta zostaną usunięte."
       },
       "removed": "Twoja aplikacja została usunięta."
+    },
+    "ownApp": {
+      "why": "{{name}} wpuszcza tylko zatwierdzone przez siebie aplikacje, a agentes.chat jeszcze do nich nie należy. Utwórz tam własną aplikację, raz dla całej przestrzeni roboczej.",
+      "ask": "{{name}} wpuszcza tylko zatwierdzone przez siebie aplikacje, a agentes.chat jeszcze do nich nie należy. Administrator może połączyć tę usługę własną aplikacją przestrzeni roboczej.",
+      "afterComputer": "Logowanie przez Twój komputer się nie udało. Własna aplikacja w {{name}} ma dostęp. Utwórz ją raz dla całej przestrzeni roboczej.",
+      "askAfterComputer": "Logowanie przez Twój komputer się nie udało. Administrator może połączyć {{name}} własną aplikacją przestrzeni roboczej.",
+      "away": "Otwarto {{name}} w Twojej przeglądarce. Dokończ tam logowanie. Pojawił się błąd? Sprawdź adres i identyfikator w swojej aplikacji, a potem otwórz ponownie.",
+      "openAgain": "Otwórz ponownie",
+      "back": "Nie połączono z {{name}}. Jeśli strona pokazała błąd, sprawdź adres i identyfikator w swojej aplikacji w tej usłudze.",
+      "check": "Sprawdź aplikację",
+      "composio": "Composio łączy z {{name}} bez tworzenia aplikacji. Osoba zarządzająca tym serwerem włącza to przez `COMPOSIO_API_KEY` (zobacz `SELF_HOSTING.md`).",
+      "remove": "Usuń swoją aplikację",
+      "steps": {
+        "app": "Utwórz aplikację w {{name}}",
+        "appText": "W ustawieniach dla programistów utwórz aplikację OAuth.",
+        "address": "Podaj aplikacji ten adres",
+        "addressText": "Dodaj go tam, gdzie aplikacja prosi o URI przekierowania.",
+        "id": "Wklej identyfikator klienta aplikacji",
+        "idText": "{{name}} pokazuje go na stronie aplikacji."
+      },
+      "metaAds": {
+        "app": "Utwórz aplikację w Meta",
+        "appText": "Wybierz przypadek użycia **Tworzenie reklam i zarządzanie nimi za pomocą Marketing API**.",
+        "address": "Podaj aplikacji ten adres",
+        "addressText": "W **Facebook Login for Business → Ustawienia** dodaj go do **Prawidłowe identyfikatory URI przekierowania OAuth**.",
+        "id": "Wklej identyfikator aplikacji",
+        "idText": "Jest na górze strony aplikacji.",
+        "idMissing": "Wklej identyfikator aplikacji, aby kontynuować."
+      }
     },
     "headers": {
       "title": "Nagłówki żądania",

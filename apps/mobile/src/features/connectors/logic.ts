@@ -226,26 +226,32 @@ export function galleryTiles(list: ConnectorDef[], items: ConnectedItem[]) {
     .sort((a, b) => Number(b.opens) - Number(a.opens));
 }
 
+type NeedsKeyAnswer = Extract<CustomConnectStart, { status: "needs_key" }>;
+
 /**
- * Why the sheet asks for a key: the server only lets in apps it approved (`not_approved`, with its own words on the
- * next line when it gave any), it said no to the request headers sent alone (`sentHeaders`), or it has no sign-in.
+ * It lets in only apps it approved, and neither us nor an app on the person's computer: who manages connectors makes
+ * the workspace an app of its own there, anyone else asks who does. Not one that could look us up if this server's
+ * address were public (`cimdUnreachable`), which says that instead.
+ */
+export const refusedApp = (needs: NeedsKeyAnswer | null) => needs?.reason === "not_approved" && !needs.cimdUnreachable;
+
+/**
+ * Why the screen asks for something: the server lets in only apps it approved, it said no to the request headers sent
+ * alone (`sentHeaders`), or it has no sign-in. `ownApp`: the person may make the workspace's own app there; `back`: a
+ * sign-in with that app was closed.
  */
 export function needsKeyText(
   t: TFunction,
-  start: Extract<CustomConnectStart, { status: "needs_key" }>,
+  start: NeedsKeyAnswer,
   name: string,
-  sentHeaders = false,
-  /** Who may give the workspace its own OAuth app is pointed there instead of to a key. */
-  ownClient = false,
+  { sentHeaders = false, ownApp = false, back = false } = {},
 ) {
   if (start.reason !== "not_approved") {
     return t(sentHeaders ? "connectFlow.headers.refused" : "mobile.connectors.needsKey");
   }
   // The phone draws this line as plain text: the shared copy's `PUBLIC_URL` loses its code marks.
-  const text = start.cimdUnreachable
-    ? plainInline(t("connectFlow.needsPublicUrl", { name }))
-    : t(ownClient ? "connectFlow.ownClient.notApproved" : "connectFlow.notApproved", { name });
-  return start.detail ? `${text}\n${t("connectFlow.serverSaid", { detail: start.detail })}` : text;
+  if (start.cimdUnreachable) return plainInline(t("connectFlow.needsPublicUrl", { name }));
+  return t(back ? "connectFlow.ownApp.back" : ownApp ? "connectFlow.ownApp.why" : "connectFlow.ownApp.ask", { name });
 }
 
 /**

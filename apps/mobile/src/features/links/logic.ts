@@ -1,5 +1,6 @@
 import type { AiStatus, AppNotification, NotificationKind, NotificationSource, RecentPlace } from "@agenteschat/client";
 import { APP_PAGES } from "@agenteschat/client/lib/app-pages";
+import { isServerUrl } from "@agenteschat/client/lib/custom-tools";
 import { openTarget, ROUTINE_TROUBLE, targetPath } from "@agenteschat/client/lib/notifications";
 import { STILL_HERE_KIND } from "../calls/logic";
 import { deviceHref, deviceNoticeOf } from "../devices/logic";
@@ -46,6 +47,8 @@ export type AppHref =
   | "/routines"
   | "/issues"
   | "/connectors"
+  | `/connectors/address?url=${string}`
+  | `/connectors/service/${string}`
   | `/connectors/tools?id=${string}`
   | "/me/members"
   | "/me/approvals"
@@ -352,6 +355,11 @@ export function notificationHref(
   if (n.kind === "app_created")
     return isSafeId(s.agentId) ? `/agent/${s.agentId}` : s.routineId ? routineHref(s.routineId) : null;
   if (n.kind === "join_request") return "/join-requests";
+  // Asked to connect a service: its page here, or the form for a server by its address.
+  if (n.kind === "admin_ask" && n.latest?.reason === "connector" && s.connector)
+    return isServerUrl(s.connector)
+      ? `/connectors/address?url=${encodeURIComponent(s.connector)}`
+      : `/connectors/service/${encodeURIComponent(s.connector)}`;
   if (n.kind === "proposal_waiting" || n.kind === "proposal_applied") return IMPROVEMENTS_HREF;
   // Someone who joined: Membros, where they now are (the app has no "say hi" of its own for them).
   if (n.kind === "invitation_accepted") return "/me/members";

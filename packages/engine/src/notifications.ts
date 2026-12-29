@@ -481,6 +481,8 @@ export interface NotificationSource {
   callId?: string;
   /** `mail_unanswered` of one conversation: which, in the email of `agentId`. */
   mailThreadId?: string;
+  /** `admin_ask` to connect a service: its id in the connectors catalog, or a server's address. */
+  connector?: string;
   /** Channel name, thread title, issue title, topic title, mission or routine name, widget or board title. */
   label?: string;
 }

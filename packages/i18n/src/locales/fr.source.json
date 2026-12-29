@@ -43019,11 +43019,11 @@
   "connectFlow.withKey": {
     "value": "Connect with an API key"
   },
+  "connectFlow.notConnected": {
+    "value": "{{name}} didn't connect."
+  },
   "connectFlow.needsKey": {
     "value": "This server doesn't support OAuth. Connect with an API key."
-  },
-  "connectFlow.notApproved": {
-    "value": "{{name}} only lets apps it approved sign in, and agentes.chat isn't approved yet. If it gives you an API key, you can connect with that."
   },
   "connectFlow.needsPublicUrl": {
     "value": "{{name}} lets in apps it can look up online, but this server's address isn't public https. Whoever runs this server can set `PUBLIC_URL` to a public https address."
@@ -43151,24 +43151,6 @@
   "connectFlow.ownClient.addressFirst": {
     "value": "Enter the server's https address first."
   },
-  "connectFlow.ownClient.notApproved": {
-    "value": "{{name}} only lets in apps it approved, and agentes.chat isn't one yet. You can connect it with your own app there."
-  },
-  "connectFlow.ownClient.askAdmin": {
-    "value": "An admin can connect it with the workspace's own app."
-  },
-  "connectFlow.ownClient.help": {
-    "value": "Create an app at the provider, register this redirect URI in it and paste its client ID. Every sign-in there from the workspace then uses your app."
-  },
-  "connectFlow.ownClient.guide.metaAds": {
-    "value": "In Meta for Developers, create an app with the Marketing API use case. Add this redirect URI to its valid OAuth redirect URIs, then paste the App ID, and the App Secret if your app requires it."
-  },
-  "connectFlow.ownClient.redirectUri": {
-    "value": "Redirect URI"
-  },
-  "connectFlow.ownClient.copied": {
-    "value": "Redirect URI copied."
-  },
   "connectFlow.ownClient.clientId": {
     "value": "Client ID"
   },
@@ -43190,9 +43172,6 @@
   "connectFlow.ownClient.scopesHelp": {
     "value": "What every sign-in asks for, separated by spaces. Leave it empty for what the server lists."
   },
-  "connectFlow.ownClient.save": {
-    "value": "Save and continue"
-  },
   "connectFlow.ownClient.remove": {
     "value": "Remove"
   },
@@ -43204,6 +43183,75 @@
   },
   "connectFlow.ownClient.removed": {
     "value": "Your app was removed."
+  },
+  "connectFlow.ownApp.why": {
+    "value": "{{name}} lets in only apps it approved, and agentes.chat isn't one yet. Make an app of your own there, once for the whole workspace."
+  },
+  "connectFlow.ownApp.ask": {
+    "value": "{{name}} lets in only apps it approved, and agentes.chat isn't one yet. An admin can connect it with an app of the workspace's own."
+  },
+  "connectFlow.ownApp.afterComputer": {
+    "value": "Signing in through your computer didn't work. An app of your own at {{name}} gets in. Make it once for the whole workspace."
+  },
+  "connectFlow.ownApp.askAfterComputer": {
+    "value": "Signing in through your computer didn't work. An admin can connect {{name}} with an app of the workspace's own."
+  },
+  "connectFlow.ownApp.away": {
+    "value": "{{name}} opened in your browser. Finish signing in there. Did it show an error? Check the address and the ID in your app, then open it again."
+  },
+  "connectFlow.ownApp.openAgain": {
+    "value": "Open it again"
+  },
+  "connectFlow.ownApp.back": {
+    "value": "{{name}} didn't connect. If its page showed an error, check the address and the ID in your app there."
+  },
+  "connectFlow.ownApp.check": {
+    "value": "Check the app"
+  },
+  "connectFlow.ownApp.composio": {
+    "value": "Composio connects {{name}} with no app to make. Whoever runs this server turns it on with `COMPOSIO_API_KEY` (see `SELF_HOSTING.md`)."
+  },
+  "connectFlow.ownApp.remove": {
+    "value": "Remove your app"
+  },
+  "connectFlow.ownApp.steps.app": {
+    "value": "Create an app at {{name}}"
+  },
+  "connectFlow.ownApp.steps.appText": {
+    "value": "In its settings for developers, create an OAuth app."
+  },
+  "connectFlow.ownApp.steps.address": {
+    "value": "Give the app this address"
+  },
+  "connectFlow.ownApp.steps.addressText": {
+    "value": "Add it where the app asks for a redirect URI."
+  },
+  "connectFlow.ownApp.steps.id": {
+    "value": "Paste the app's client ID"
+  },
+  "connectFlow.ownApp.steps.idText": {
+    "value": "{{name}} shows it on the app's page."
+  },
+  "connectFlow.ownApp.metaAds.app": {
+    "value": "Create an app at Meta"
+  },
+  "connectFlow.ownApp.metaAds.appText": {
+    "value": "Pick the use case **Create & manage ads with Marketing API**."
+  },
+  "connectFlow.ownApp.metaAds.address": {
+    "value": "Give the app this address"
+  },
+  "connectFlow.ownApp.metaAds.addressText": {
+    "value": "In **Facebook Login for Business → Settings**, add it to **Valid OAuth Redirect URIs**."
+  },
+  "connectFlow.ownApp.metaAds.id": {
+    "value": "Paste the App ID"
+  },
+  "connectFlow.ownApp.metaAds.idText": {
+    "value": "It's at the top of the app's page."
+  },
+  "connectFlow.ownApp.metaAds.idMissing": {
+    "value": "Paste the App ID to continue."
   },
   "connectFlow.headers.title": {
     "value": "Request headers"

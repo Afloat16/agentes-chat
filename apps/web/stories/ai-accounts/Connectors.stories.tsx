@@ -1,8 +1,8 @@
-import type { ApiClient } from "@agenteschat/client";
+import type { ApiClient, ConnectorDef } from "@agenteschat/client";
 import type { CodingMode } from "@agenteschat/client/lib/coding-mode";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { ADA_ID, ATLAS_ID, type FakeState } from "../../test/fake-api";
+import { ADA_ID, ATLAS_ID, type FakeState, meWithRole } from "../../test/fake-api";
 import { ORG_ID, screen } from "../app";
 import { keyFocus, onPage } from "../plays";
 
@@ -17,6 +17,7 @@ const meta = {
         "components/ConnectorCatalog.tsx",
         "components/Connectors.tsx",
         "components/ConnectFlow.tsx",
+        "components/OwnApp.tsx",
         "components/MaestriDialog.tsx",
         "components/ConnectorDialog.tsx",
         "components/CodingModeRow.tsx",
@@ -280,3 +281,103 @@ export const ConnectByAddressAdvanced: StoryObj = screen(STORE, {
     await dialog.findByRole("radiogroup", { name: "Who it's for" }, { timeout: 5000 });
   },
 });
+
+/** A service that lets in only apps it approved: Meta Ads, or a server by an address too long for one line. */
+const refusing = (options: { member?: boolean; saved?: boolean } = {}) => ({
+  ...(options.member
+    ? {
+        state: (s: FakeState) => {
+          meWithRole(s, []);
+          return s;
+        },
+      }
+    : {}),
+  prepare: async (api: ApiClient) => {
+    const { connectors, ...catalog } = await api.connectors.catalog();
+    const linear = connectors.find((c) => c.id === "linear") as ConnectorDef;
+    const metaAds: ConnectorDef = {
+      ...linear,
+      id: "meta-ads",
+      label: "Meta Ads",
+      category: "marketing",
+      description: "Meta (Facebook and Instagram) ad campaigns and results.",
+      serverUrl: "https://mcp.facebook.com/ads",
+      iconUrl: "/connectors/meta.svg",
+      brandColor: "#0467DF",
+      auth: ["oauth"],
+      composioOffers: true,
+    };
+    api.connectors.catalog = async () => ({ ...catalog, connectors: [...connectors, metaAds] });
+    api.customConnectors.connect = async () => ({
+      status: "needs_key",
+      reason: "not_approved",
+      detail: "invalid_client_metadata: Dynamic registration is not available for this client.",
+    });
+    if (options.saved)
+      await api.customConnectors.setOwnClient(ORG_ID, { serverUrl: metaAds.serverUrl, clientId: "1234567890" });
+  },
+});
+const connectMetaAds = async () => {
+  const page = within(document.body);
+  await userEvent.click(await page.findByRole("button", { name: "Connect Meta Ads" }, { timeout: 5000 }));
+  const dialog = within(await page.findByRole("dialog", { name: "Connect Meta Ads" }, { timeout: 5000 }));
+  await dialog.findByText(/lets in only apps it approved/, {}, { timeout: 5000 });
+  return dialog;
+};
+const META_ADS = `${STORE}&app=meta-ads`;
+
+/** Refused by Meta: why, and the first of three steps to an app of the workspace's own. */
+export const RefusedSteps: StoryObj = screen(META_ADS, {
+  ...refusing(),
+  play: async () => {
+    const dialog = await connectMetaAds();
+    await dialog.findByRole("link", { name: "Open Meta for Developers" }, { timeout: 5000 });
+  },
+});
+
+/** The last step with nothing typed: what is missing, in its field. */
+export const RefusedStepsMissingId: StoryObj = screen(META_ADS, {
+  ...refusing(),
+  play: async () => {
+    const dialog = await connectMetaAds();
+    await userEvent.click(await dialog.findByRole("button", { name: "Paste the App ID" }, { timeout: 5000 }));
+    await userEvent.click(await dialog.findByRole("button", { name: "Continue on Meta Ads" }, { timeout: 5000 }));
+    await dialog.findByText("Paste the App ID to continue.", {}, { timeout: 5000 });
+  },
+});
+
+/** Its advanced settings, with an app already saved: the rest of what that app may need, and removing it. */
+export const RefusedStepsAdvanced: StoryObj = screen(META_ADS, {
+  ...refusing({ saved: true }),
+  play: async () => {
+    const dialog = await connectMetaAds();
+    await userEvent.click(await dialog.findByText("Advanced settings", {}, { timeout: 5000 }));
+    await dialog.findByRole("button", { name: "Remove your app" }, { timeout: 5000 });
+  },
+});
+
+/** The same, for someone who doesn't manage apps: they ask who does. */
+export const RefusedAskAdmin: StoryObj = screen(META_ADS, {
+  ...refusing({ member: true }),
+  play: async () => {
+    const dialog = await connectMetaAds();
+    await dialog.findByRole("button", { name: "Ask an admin" }, { timeout: 5000 });
+  },
+});
+
+/** A server by its address refused us: the steps in general words, its long host whole in each. */
+export const RefusedByAddress: StoryObj = {
+  ...screen(STORE, {
+    ...refusing(),
+    play: async () => {
+      const dialog = await connectByAddress();
+      await userEvent.type(
+        dialog.getByLabelText("MCP server address"),
+        "https://mcp.warehouse-operations-and-logistics.eu-central.example.com/v2/organizations/mcp",
+      );
+      await userEvent.click(dialog.getByRole("button", { name: "Connect" }));
+      await dialog.findByText(/^Create an app at mcp.warehouse/, {}, { timeout: 5000 });
+    },
+  }),
+  tags: ["long-text"],
+};

@@ -147,7 +147,7 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per request, which is this store's own (its key)
   useEffect(() => {
     if (request.app) setApp(request.app);
-    if (request.address) setFlow({ step: 0, def: null, url: request.address, personal: !admin, viaComputer: true });
+    if (request.address) setFlow({ step: 0, def: null, url: request.address, personal: !admin });
   }, []);
   // Back from a service's page: as connecting ends (the routine, one notice with Ajustar).
   useConnectorReturn({ connected: request.connected, outcome: request.outcome, onFlow: setFlow, store: true });

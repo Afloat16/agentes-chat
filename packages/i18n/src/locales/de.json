@@ -17680,8 +17680,8 @@
     },
     "composioHelp": "Du meldest dich auf der Seite von Composio an, auf Englisch, und kommst hierher zurück. {{name}} zeigt die Berechtigung als „Composio“ an.",
     "withKey": "Mit einem API-Schlüssel verbinden",
+    "notConnected": "{{name}} wurde nicht verbunden.",
     "needsKey": "Dieser Server unterstützt kein OAuth. Verbinde ihn mit einem API-Schlüssel.",
-    "notApproved": "{{name}} lässt nur freigegebene Apps zur Anmeldung zu, und agentes.chat ist noch nicht freigegeben. Wenn du dort einen API-Schlüssel bekommst, kannst du dich damit verbinden.",
     "needsPublicUrl": "{{name}} lässt Apps zu, die es online abrufen kann, aber die Adresse dieses Servers ist keine öffentliche https-Adresse. Wer diesen Server betreibt, kann `PUBLIC_URL` auf eine öffentliche https-Adresse setzen.",
     "computer": {
       "title": "{{name}} über deinen Computer verbinden",
@@ -17737,14 +17737,6 @@
     "ownClient": {
       "title": "Eigene OAuth-App verwenden",
       "addressFirst": "Gib zuerst die https-Adresse des Servers ein.",
-      "notApproved": "{{name}} lässt nur Apps herein, die es freigegeben hat, und agentes.chat gehört noch nicht dazu. Du kannst es mit deiner eigenen App dort verbinden.",
-      "askAdmin": "Ein Admin kann es mit der eigenen App des Workspace verbinden.",
-      "help": "Erstelle beim Anbieter eine App, trage dort diese Weiterleitungs-URI ein und füge ihre Client-ID hier ein. Jede Anmeldung dort aus dem Workspace nutzt dann deine App.",
-      "guide": {
-        "metaAds": "Erstelle in Meta for Developers eine App mit dem Anwendungsfall Marketing API. Füge diese Weiterleitungs-URI zu ihren gültigen OAuth-Weiterleitungs-URIs hinzu und füge dann die App-ID ein, und das App-Geheimnis, falls deine App eines verlangt."
-      },
-      "redirectUri": "Weiterleitungs-URI",
-      "copied": "Weiterleitungs-URI kopiert.",
       "clientId": "Client-ID",
       "clientIdMissing": "Füge die Client-ID der App ein.",
       "clientSecret": "Client-Geheimnis",
@@ -17752,13 +17744,41 @@
       "secretSaved": "Ein Geheimnis ist gespeichert. Lass das Feld leer, um es zu behalten.",
       "scopes": "Scopes",
       "scopesHelp": "Was jede Anmeldung anfragt, durch Leerzeichen getrennt. Leer lassen für das, was der Server angibt.",
-      "save": "Speichern und weiter",
       "remove": "Entfernen",
       "removeAsk": {
         "title": "Deine OAuth-App entfernen?",
         "text": "Client-ID und Client-Geheimnis werden gelöscht."
       },
       "removed": "Deine App wurde entfernt."
+    },
+    "ownApp": {
+      "why": "{{name}} lässt nur Apps herein, die es freigegeben hat, und agentes.chat gehört noch nicht dazu. Erstelle dort eine eigene App, einmal für den ganzen Workspace.",
+      "ask": "{{name}} lässt nur Apps herein, die es freigegeben hat, und agentes.chat gehört noch nicht dazu. Ein Admin kann es mit einer eigenen App des Workspace verbinden.",
+      "afterComputer": "Die Anmeldung über deinen Computer hat nicht geklappt. Mit einer eigenen App bei {{name}} geht es. Erstelle sie einmal für den ganzen Workspace.",
+      "askAfterComputer": "Die Anmeldung über deinen Computer hat nicht geklappt. Ein Admin kann {{name}} mit einer eigenen App des Workspace verbinden.",
+      "away": "{{name}} wurde in deinem Browser geöffnet. Schließe die Anmeldung dort ab. Kam ein Fehler? Prüfe die Adresse und die ID in deiner App und öffne die Seite noch einmal.",
+      "openAgain": "Noch einmal öffnen",
+      "back": "{{name}} wurde nicht verbunden. Falls die Seite einen Fehler gezeigt hat, prüfe die Adresse und die ID in deiner App dort.",
+      "check": "App prüfen",
+      "composio": "Composio verbindet {{name}} ganz ohne eigene App. Wer diesen Server betreibt, schaltet es mit `COMPOSIO_API_KEY` ein (siehe `SELF_HOSTING.md`).",
+      "remove": "Deine App entfernen",
+      "steps": {
+        "app": "App bei {{name}} erstellen",
+        "appText": "Erstelle in den Entwicklereinstellungen eine OAuth-App.",
+        "address": "Diese Adresse in die App eintragen",
+        "addressText": "Trage sie dort ein, wo die App nach einer Weiterleitungs-URI fragt.",
+        "id": "Client-ID der App einfügen",
+        "idText": "{{name}} zeigt sie auf der Seite der App."
+      },
+      "metaAds": {
+        "app": "App bei Meta erstellen",
+        "appText": "Wähle den Anwendungsfall **Werbeanzeigen mit der Marketing API erstellen und verwalten**.",
+        "address": "Diese Adresse in die App eintragen",
+        "addressText": "Trage sie unter **Facebook Login for Business → Einstellungen** bei **Gültige OAuth Redirect URIs** ein.",
+        "id": "App-ID einfügen",
+        "idText": "Sie steht oben auf der Seite der App.",
+        "idMissing": "Füge die App-ID ein, um fortzufahren."
+      }
     },
     "headers": {
       "title": "Anfrage-Header",

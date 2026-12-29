@@ -18212,8 +18212,8 @@
     },
     "composioHelp": "Inicias sesión en la página de Composio, en inglés, y vuelves aquí. {{name}} muestra el permiso como “Composio”.",
     "withKey": "Conectar con una clave de API",
+    "notConnected": "{{name}} no se conectó.",
     "needsKey": "Este servidor no admite OAuth. Conéctalo con una clave de API.",
-    "notApproved": "{{name}} solo deja iniciar sesión a las apps que aprobó, y agentes.chat todavía no está aprobado. Si te da una clave de API, puedes conectarlo con ella.",
     "needsPublicUrl": "{{name}} deja entrar a las apps que puede consultar en internet, pero la dirección de este servidor no es https pública. Quien administra este servidor puede poner en `PUBLIC_URL` una dirección https pública.",
     "computer": {
       "title": "Conectar {{name}} desde tu computadora",
@@ -18269,14 +18269,6 @@
     "ownClient": {
       "title": "Usar tu propia app OAuth",
       "addressFirst": "Primero escribe la dirección https del servidor.",
-      "notApproved": "{{name}} solo deja entrar apps que aprobó, y agentes.chat todavía no es una de ellas. Puedes conectarlo con tu propia app allí.",
-      "askAdmin": "Un admin puede conectarlo con la app propia del workspace.",
-      "help": "Crea una app en el proveedor, registra en ella este URI de redirección y pega su ID de cliente. Desde entonces, cada inicio de sesión allí desde el workspace usa tu app.",
-      "guide": {
-        "metaAds": "En Meta for Developers, crea una app con el caso de uso Marketing API. Agrega este URI de redirección a sus URI de redirección de OAuth válidos y luego pega el ID de la app, y el secreto de la app si tu app lo pide."
-      },
-      "redirectUri": "URI de redirección",
-      "copied": "URI de redirección copiado.",
       "clientId": "ID de cliente",
       "clientIdMissing": "Pega el ID de cliente de la app.",
       "clientSecret": "Secreto de cliente",
@@ -18284,13 +18276,41 @@
       "secretSaved": "Hay un secreto guardado. Deja esto vacío para conservarlo.",
       "scopes": "Scopes",
       "scopesHelp": "Lo que pide cada inicio de sesión, separado por espacios. Déjalo vacío para usar lo que indica el servidor.",
-      "save": "Guardar y continuar",
       "remove": "Quitar",
       "removeAsk": {
         "title": "¿Quitar tu app OAuth?",
         "text": "Se borran su ID y su secreto de cliente."
       },
       "removed": "Se quitó tu app."
+    },
+    "ownApp": {
+      "why": "{{name}} solo deja entrar apps que aprobó, y agentes.chat todavía no es una de ellas. Crea una app tuya allí, una sola vez para todo el espacio de trabajo.",
+      "ask": "{{name}} solo deja entrar apps que aprobó, y agentes.chat todavía no es una de ellas. Un admin puede conectarlo con una app propia del espacio de trabajo.",
+      "afterComputer": "Entrar por tu computadora no funcionó. Una app tuya en {{name}} sí puede entrar. Créala una sola vez para todo el espacio de trabajo.",
+      "askAfterComputer": "Entrar por tu computadora no funcionó. Un admin puede conectar {{name}} con una app propia del espacio de trabajo.",
+      "away": "{{name}} se abrió en tu navegador. Termina de iniciar sesión allí. ¿Apareció un error? Revisa la dirección y el ID en tu app y ábrelo de nuevo.",
+      "openAgain": "Abrir de nuevo",
+      "back": "{{name}} no se conectó. Si su página mostró un error, revisa la dirección y el ID en tu app de allí.",
+      "check": "Revisar la app",
+      "composio": "Composio conecta {{name}} sin crear ninguna app. Quien administra este servidor lo activa con `COMPOSIO_API_KEY` (mira `SELF_HOSTING.md`).",
+      "remove": "Quitar tu app",
+      "steps": {
+        "app": "Crea una app en {{name}}",
+        "appText": "En sus ajustes para desarrolladores, crea una app de OAuth.",
+        "address": "Dale esta dirección a la app",
+        "addressText": "Agrégala donde la app pide un URI de redirección.",
+        "id": "Pega el ID de cliente de la app",
+        "idText": "{{name}} lo muestra en la página de la app."
+      },
+      "metaAds": {
+        "app": "Crea una app en Meta",
+        "appText": "Elige el caso de uso **Crear y administrar anuncios con la API de marketing**.",
+        "address": "Dale esta dirección a la app",
+        "addressText": "En **Inicio de sesión con Facebook para empresas → Configuración**, agrégala en **URI de redireccionamiento de OAuth válidos**.",
+        "id": "Pega el ID de la app",
+        "idText": "Está en la parte de arriba de la página de la app.",
+        "idMissing": "Pega el ID de la app para continuar."
+      }
     },
     "headers": {
       "title": "Encabezados de la solicitud",

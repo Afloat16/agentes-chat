@@ -17082,8 +17082,8 @@
     },
     "composioHelp": "你会在 Composio 的英文页面上登录，然后回到这里。{{name}} 会把这项权限显示为“Composio”。",
     "withKey": "用 API 密钥连接",
+    "notConnected": "{{name}} 没有连接成功。",
     "needsKey": "此服务器不支持 OAuth，请用 API 密钥连接。",
-    "notApproved": "{{name}} 只允许它批准过的应用登录，而 agentes.chat 还未获批。如果它提供 API 密钥，你可以用密钥连接。",
     "needsPublicUrl": "{{name}} 允许它能在网上查到的应用登录，但此服务器的地址不是公开的 https 地址。此服务器的管理者可以把 `PUBLIC_URL` 设为公开的 https 地址。",
     "computer": {
       "title": "通过你的电脑连接 {{name}}",
@@ -17139,14 +17139,6 @@
     "ownClient": {
       "title": "使用你自己的 OAuth 应用",
       "addressFirst": "请先输入服务器的 https 地址。",
-      "notApproved": "{{name}} 只允许它批准过的应用登录，而 agentes.chat 还不在其中。你可以用自己的应用来连接它。",
-      "askAdmin": "管理员可以用工作区自己的应用来连接它。",
-      "help": "在服务提供方创建一个应用，在其中登记这个重定向 URI，然后粘贴它的客户端 ID。之后，工作区在那里的每次登录都会使用你的应用。",
-      "guide": {
-        "metaAds": "在 Meta for Developers 中，创建一个使用 Marketing API 用例的应用。把这个重定向 URI 加到它的有效 OAuth 重定向 URI 中，然后粘贴应用编号，如果应用需要，再粘贴应用密钥。"
-      },
-      "redirectUri": "重定向 URI",
-      "copied": "已复制重定向 URI。",
       "clientId": "客户端 ID",
       "clientIdMissing": "请粘贴应用的客户端 ID。",
       "clientSecret": "客户端密钥",
@@ -17154,13 +17146,41 @@
       "secretSaved": "已保存一个密钥。留空即可保留它。",
       "scopes": "权限范围",
       "scopesHelp": "每次登录请求的范围，用空格分隔。留空则使用服务器列出的范围。",
-      "save": "保存并继续",
       "remove": "移除",
       "removeAsk": {
         "title": "移除你的 OAuth 应用？",
         "text": "它的客户端 ID 和密钥会被删除。"
       },
       "removed": "你的应用已移除。"
+    },
+    "ownApp": {
+      "why": "{{name}} 只允许它批准过的应用登录，而 agentes.chat 还不在其中。请在那里创建你自己的应用，整个工作区只需创建一次。",
+      "ask": "{{name}} 只允许它批准过的应用登录，而 agentes.chat 还不在其中。管理员可以用工作区自己的应用来连接它。",
+      "afterComputer": "通过你的电脑登录没有成功。你在 {{name}} 上自己的应用可以登录。整个工作区只需创建一次。",
+      "askAfterComputer": "通过你的电脑登录没有成功。管理员可以用工作区自己的应用来连接 {{name}}。",
+      "away": "{{name}} 已在浏览器中打开。请在那里完成登录。出现错误了吗？检查应用中的地址和 ID，然后重新打开。",
+      "openAgain": "重新打开",
+      "back": "{{name}} 没有连接成功。如果它的页面显示了错误，请检查你在那里的应用中的地址和 ID。",
+      "check": "检查应用",
+      "composio": "Composio 无需创建应用即可连接 {{name}}。此服务器的管理者可以用 `COMPOSIO_API_KEY` 开启（见 `SELF_HOSTING.md`）。",
+      "remove": "移除你的应用",
+      "steps": {
+        "app": "在 {{name}} 创建应用",
+        "appText": "在开发者设置中创建一个 OAuth 应用。",
+        "address": "把这个地址填到应用里",
+        "addressText": "添加到应用要求填写重定向 URI 的地方。",
+        "id": "粘贴应用的客户端 ID",
+        "idText": "{{name}} 会在应用页面上显示它。"
+      },
+      "metaAds": {
+        "app": "在 Meta 创建应用",
+        "appText": "选择用例**使用营销 API 创建和管理广告**。",
+        "address": "把这个地址填到应用里",
+        "addressText": "在 **Facebook Login for Business → 设置**中，把它添加到**有效 OAuth 跳转 URI**。",
+        "id": "粘贴应用编号",
+        "idText": "它在应用页面的顶部。",
+        "idMissing": "请粘贴应用编号以继续。"
+      }
     },
     "headers": {
       "title": "请求标头",

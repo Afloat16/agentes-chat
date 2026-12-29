@@ -238,6 +238,7 @@ const NOT_HELD: [RegExp, string][] = [
     "the account's and the workspace's own look and proof",
   ],
   [/ \/(invitations|join-requests|roles)\b/, "people, and a note between them"],
+  [/^POST \/admin-asks$/, "a service's name or its address, for a person to connect"],
   [
     /\/(access|audience|permissions|sharing|scopes|repositories|merge-repositories|approval-rules|mail-loss|model|brain|members|participants|transfer|machine|folder-audience|draw)$/,
     "who or what it is for, picked from a list",

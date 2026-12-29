@@ -160,6 +160,10 @@ const CatalogEntry = z
       description:
         "A connector of ours that signs in only through a developer app this self-hosted server hasn't registered (its `CONNECTOR_*` variables).",
     }),
+    composioOffers: z.literal(true).optional().openapi({
+      description:
+        "Composio would connect it with no app of the workspace's own, but this self-hosted server has no `COMPOSIO_API_KEY`.",
+    }),
     address: z.enum(["optional", "required"]).optional().openapi({
       description: "A git host at an address of one's own: the connect form asks for it or offers it",
     }),

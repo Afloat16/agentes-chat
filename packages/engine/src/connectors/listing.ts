@@ -167,6 +167,11 @@ export interface ConnectorListingEntry {
   /** Connects through Composio (its page, its OAuth app): available only with `COMPOSIO_API_KEY` (ADR 0107). */
   via?: "composio";
   /**
+   * Composio would connect it with no app of the workspace's own, on a self-hosted server that has no
+   * `COMPOSIO_API_KEY`: said to who manages connectors when the vendor's server refuses them.
+   */
+  composioOffers?: true;
+  /**
    * Its vendor sends the sign-in back only to an app on the person's computer: it signs in through the desktop app
    * (ADR 0299), on the web and in that app; the phone hands it to a computer.
    */
@@ -307,12 +312,16 @@ export function connectorListing(server: ServerCatalog): ConnectorListingEntry[]
       description: p.description,
       kind: "remote_mcp",
       category: p.category,
-      // A service through Composio signs in there; a vendor's own server takes a key too.
+      // A service through Composio signs in there; a vendor's own server takes a key too, unless it lets in only an app
+      // the workspace made there.
       auth:
-        way.via === "composio" || p.oauthOnly || (p.cloudOAuthOnly && server.cloud) ? ["oauth"] : ["oauth", "api_key"],
+        way.via === "composio" || p.oauthOnly || p.ownAppOnly || (p.cloudOAuthOnly && server.cloud)
+          ? ["oauth"]
+          : ["oauth", "api_key"],
       oauthConfigured: true,
       ...(p.address && way.via !== "composio" ? { address: p.address } : {}),
       ...way,
+      ...(p.composio && !server.composio && !server.cloud ? { composioOffers: true as const } : {}),
       ...brand(p.icon),
       scopes: [],
       tools: [],

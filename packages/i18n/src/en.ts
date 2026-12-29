@@ -19009,9 +19009,9 @@ export const en = {
     composioHelp:
       "You sign in on Composio's page, in English, and come back here. {{name}} shows the permission as “Composio”.",
     withKey: "Connect with an API key",
+    /** Back from a service's own page without connecting, when all there is to do is try again. */
+    notConnected: "{{name}} didn't connect.",
     needsKey: "This server doesn't support OAuth. Connect with an API key.",
-    notApproved:
-      "{{name}} only lets apps it approved sign in, and agentes.chat isn't approved yet. If it gives you an API key, you can connect with that.",
     /**
      * A self-hosted server whose address the vendor can't reach: the vendor would let it in by its client ID metadata
      * document, which it fetches from this server's `PUBLIC_URL` (an environment variable, kept as written).
@@ -19094,16 +19094,6 @@ export const en = {
       title: "Use your own OAuth app",
       /** Opened before the server's address is typed (or while it isn't https): the form reads that address. */
       addressFirst: "Enter the server's https address first.",
-      notApproved:
-        "{{name}} only lets in apps it approved, and agentes.chat isn't one yet. You can connect it with your own app there.",
-      askAdmin: "An admin can connect it with the workspace's own app.",
-      help: "Create an app at the provider, register this redirect URI in it and paste its client ID. Every sign-in there from the workspace then uses your app.",
-      guide: {
-        metaAds:
-          "In Meta for Developers, create an app with the Marketing API use case. Add this redirect URI to its valid OAuth redirect URIs, then paste the App ID, and the App Secret if your app requires it.",
-      },
-      redirectUri: "Redirect URI",
-      copied: "Redirect URI copied.",
       clientId: "Client ID",
       clientIdMissing: "Paste the app's client ID.",
       clientSecret: "Client secret",
@@ -19111,10 +19101,52 @@ export const en = {
       secretSaved: "A secret is saved. Leave this empty to keep it.",
       scopes: "Scopes",
       scopesHelp: "What every sign-in asks for, separated by spaces. Leave it empty for what the server lists.",
-      save: "Save and continue",
       remove: "Remove",
       removeAsk: { title: "Remove your OAuth app?", text: "Its client ID and secret are deleted." },
       removed: "Your app was removed.",
+    },
+    /**
+     * A server that lets in only apps it approved, and neither us nor an app on the person's computer: what to do, one
+     * thing at a time. `{{name}}`: the service's name, or its host (mcp.example.com).
+     */
+    ownApp: {
+      why: "{{name}} lets in only apps it approved, and agentes.chat isn't one yet. Make an app of your own there, once for the whole workspace.",
+      /** For who doesn't manage apps here, over the button "Ask an admin". */
+      ask: "{{name}} lets in only apps it approved, and agentes.chat isn't one yet. An admin can connect it with an app of the workspace's own.",
+      afterComputer:
+        "Signing in through your computer didn't work. An app of your own at {{name}} gets in. Make it once for the whole workspace.",
+      /** The same, for who doesn't manage apps here, over the button "Ask an admin". */
+      askAfterComputer:
+        "Signing in through your computer didn't work. An admin can connect {{name}} with an app of the workspace's own.",
+      /** The desktop app's window, which stays while the browser signs in. */
+      away: "{{name}} opened in your browser. Finish signing in there. Did it show an error? Check the address and the ID in your app, then open it again.",
+      openAgain: "Open it again",
+      /** Back from its page without connecting. */
+      back: "{{name}} didn't connect. If its page showed an error, check the address and the ID in your app there.",
+      check: "Check the app",
+      /** Under the advanced settings of a self-hosted server without Composio. */
+      composio:
+        "Composio connects {{name}} with no app to make. Whoever runs this server turns it on with `COMPOSIO_API_KEY` (see `SELF_HOSTING.md`).",
+      remove: "Remove your app",
+      /** Any service: an app made in its settings for developers, given this server's return address. */
+      steps: {
+        app: "Create an app at {{name}}",
+        appText: "In its settings for developers, create an OAuth app.",
+        address: "Give the app this address",
+        addressText: "Add it where the app asks for a redirect URI.",
+        id: "Paste the app's client ID",
+        idText: "{{name}} shows it on the app's page.",
+      },
+      /** Meta for Developers: the bold names are the ones its pages show. */
+      metaAds: {
+        app: "Create an app at Meta",
+        appText: "Pick the use case **Create & manage ads with Marketing API**.",
+        address: "Give the app this address",
+        addressText: "In **Facebook Login for Business → Settings**, add it to **Valid OAuth Redirect URIs**.",
+        id: "Paste the App ID",
+        idText: "It's at the top of the app's page.",
+        idMissing: "Paste the App ID to continue.",
+      },
     },
     /**
      * A server by address: HTTP request headers an admin types once (a name and a value each), sent with every request

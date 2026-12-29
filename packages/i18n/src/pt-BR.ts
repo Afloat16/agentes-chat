@@ -18552,9 +18552,8 @@ export const ptBR = {
     composioHelp:
       "Você entra na página da Composio, em inglês, e volta para cá. A permissão do {{name}} aparece como “Composio”.",
     withKey: "Conectar com uma chave de API",
+    notConnected: "{{name}} não conectou.",
     needsKey: "Este servidor não aceita OAuth. Conecte com uma chave de API.",
-    notApproved:
-      "{{name}} só deixa entrar apps que aprovou, e o agentes.chat ainda não foi aprovado. Se ele te der uma chave de API, dá para conectar com ela.",
     needsPublicUrl:
       "{{name}} deixa entrar apps que consegue consultar na internet, mas o endereço deste servidor não é https público. Quem cuida deste servidor pode definir o `PUBLIC_URL` com um endereço https público.",
     computer: {
@@ -18614,16 +18613,6 @@ export const ptBR = {
     ownClient: {
       title: "Usar seu próprio app OAuth",
       addressFirst: "Primeiro, informe o endereço https do servidor.",
-      notApproved:
-        "{{name}} só deixa entrar apps que aprovou, e o agentes.chat ainda não foi aprovado. Dá para conectar com um app seu lá.",
-      askAdmin: "Um admin pode conectar com um app próprio do workspace.",
-      help: "Crie um app no provedor, cadastre nele esta URI de redirecionamento e cole o ID do cliente. Toda entrada lá pelo workspace passa a usar o seu app.",
-      guide: {
-        metaAds:
-          "No Meta for Developers, crie um app com o caso de uso da API de Marketing. Adicione esta URI de redirecionamento às URIs de redirecionamento OAuth válidas dele e cole o ID do app, e a chave secreta do app se ele pedir.",
-      },
-      redirectUri: "URI de redirecionamento",
-      copied: "URI de redirecionamento copiada.",
       clientId: "ID do cliente",
       clientIdMissing: "Cole o ID do cliente do app.",
       clientSecret: "Chave secreta do cliente",
@@ -18631,10 +18620,42 @@ export const ptBR = {
       secretSaved: "Há uma chave secreta salva. Deixe em branco para mantê-la.",
       scopes: "Escopos",
       scopesHelp: "O que toda entrada pede, separado por espaços. Em branco, vale o que o servidor lista.",
-      save: "Salvar e continuar",
       remove: "Remover",
       removeAsk: { title: "Remover o seu app OAuth?", text: "O ID e a chave secreta do cliente são apagados." },
       removed: "Seu app foi removido.",
+    },
+    ownApp: {
+      why: "{{name}} só deixa entrar apps que aprovou, e o agentes.chat ainda não foi aprovado. Crie um app seu lá, uma vez só para o workspace todo.",
+      ask: "{{name}} só deixa entrar apps que aprovou, e o agentes.chat ainda não foi aprovado. Um admin pode conectar com um app do próprio workspace.",
+      afterComputer:
+        "Entrar pelo seu computador não funcionou. Um app seu em {{name}} consegue entrar. Crie uma vez só para o workspace todo.",
+      askAfterComputer:
+        "Entrar pelo seu computador não funcionou. Um admin pode conectar {{name}} com um app do próprio workspace.",
+      away: "{{name}} abriu no seu navegador. Termine de entrar por lá. Apareceu um erro? Confira o endereço e o ID no seu app e abra de novo.",
+      openAgain: "Abrir de novo",
+      back: "{{name}} não conectou. Se a página mostrou um erro, confira o endereço e o ID no seu app de lá.",
+      check: "Conferir o app",
+      composio:
+        "O Composio conecta {{name}} sem criar app nenhum. Quem cuida deste servidor liga com `COMPOSIO_API_KEY` (veja `SELF_HOSTING.md`).",
+      remove: "Remover o seu app",
+      steps: {
+        app: "Crie um app em {{name}}",
+        appText: "Nas configurações para desenvolvedores, crie um app OAuth.",
+        address: "Dê este endereço ao app",
+        addressText: "Adicione onde o app pede uma URI de redirecionamento.",
+        id: "Cole o ID do cliente do app",
+        idText: "{{name}} mostra na página do app.",
+      },
+      metaAds: {
+        app: "Crie um app na Meta",
+        appText: "Escolha o caso de uso **Criar e gerenciar anúncios com a API de Marketing**.",
+        address: "Dê este endereço ao app",
+        addressText:
+          "Em **Login do Facebook para Empresas → Configurações**, adicione em **URIs de redirecionamento do OAuth válidos**.",
+        id: "Cole o ID do app",
+        idText: "Fica no topo da página do app.",
+        idMissing: "Cole o ID do app para continuar.",
+      },
     },
     headers: {
       title: "Cabeçalhos da requisição",

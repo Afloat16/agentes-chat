@@ -1999,6 +1999,6 @@ export function composioAction(way: ComposioWay, name: string): string | null {
  * asks for no sign-in. An address the catalog publishes (a preset's, a Composio toolkit's) stays whole.
  */
 export const serverUrlShown = (serverUrl: string) =>
-  presetForServer(serverUrl) || composioToolkitOf(serverUrl) || !URL.canParse(serverUrl)
+  !URL.canParse(serverUrl) || presetForServer(serverUrl) || composioToolkitOf(serverUrl)
     ? serverUrl
     : new URL(serverUrl).origin;

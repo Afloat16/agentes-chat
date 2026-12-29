@@ -138,8 +138,11 @@ export function connectFormParams(target: ConnectTarget, extra: FormExtra = {}):
 /** How a connect a screen asked for ended, so that screen says what went wrong, or what it still needs, in place. */
 export type ConnectEnd =
   | { kind: "done" }
-  /** The page was closed, or GitHub's owner was asked to install (its notice said so): nothing to say. */
-  | { kind: "closed" }
+  /**
+   * The page was closed, or GitHub's owner was asked to install (its notice said so): nothing to say, unless it was
+   * the workspace's own app that signed in there (`ownApp`), whose page may have shown an error to fix in that app.
+   */
+  | { kind: "closed"; ownApp?: boolean }
   | { kind: "needsKey"; needs: NeedsKey }
   | { kind: "failed"; error: unknown; text: string };
 
@@ -486,7 +489,8 @@ export function useConnectActions() {
           ? { packagePath: landing.packagePath }
           : { service: input.service, address: input.serverUrl, giveTo: landing.giveTo };
         const again = () => byAddress(input, landing);
-        return handOff(res, input.name, to, again) ?? (await signInWith(res.authorizeUrl, input.name, landing));
+        const end = handOff(res, input.name, to, again) ?? (await signInWith(res.authorizeUrl, input.name, landing));
+        return end.kind === "closed" && res.ifRefused === "own_app" ? { ...end, ownApp: true } : end;
       }
       if (res.status === "needs_key") return { kind: "needsKey", needs: res };
       await announce(res.server.id, res.outcome ?? "connected", landing);
@@ -573,6 +577,16 @@ export function useConnectNow() {
     } else if (def) end = await actions.signIn(def, own, landing);
     else return;
     if (end.kind === "needsKey") return openForm(target, { needs: end.needs });
+    if (end.kind === "closed" && end.ownApp && admin) {
+      const name = def ? connectorName(t, def) : item ? itemName(t, item) : "";
+      toast({
+        title: t("connectFlow.ownApp.back", { name }),
+        action: {
+          label: t("connectFlow.ownApp.check"),
+          onPress: () => openForm(target, { needs: { status: "needs_key", reason: "not_approved" } }),
+        },
+      });
+    }
     if (end.kind !== "failed") return;
     // The headers it sends were refused: the screen where they are, saying why.
     if (headerRefusal(end.error)) return openForm(target, { problem: end.text });

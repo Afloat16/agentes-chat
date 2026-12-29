@@ -373,25 +373,22 @@ describe("connectors gallery", () => {
 
   test("a server whose OAuth only lets in apps it approved says so; one with no sign-in just asks for a key", async () => {
     const pt = await translator("pt-BR");
-    expect(needsKeyText(pt, { status: "needs_key", reason: "not_approved" }, "Asana")).toBe(
-      "Asana só deixa entrar apps que aprovou, e o agentes.chat ainda não foi aprovado. Se ele te der uma chave de API, dá para conectar com ela.",
+    const refused = {
+      status: "needs_key",
+      reason: "not_approved",
+      detail: "invalid_redirect_uri: not allowed",
+    } as const;
+    expect(needsKeyText(pt, refused, "Asana")).toBe(
+      "Asana só deixa entrar apps que aprovou, e o agentes.chat ainda não foi aprovado. Um admin pode conectar com um app do próprio workspace.",
     );
     expect(needsKeyText(pt, { status: "needs_key" }, "Asana")).toBe("Esse servidor pede uma chave.");
+    // Who may give the workspace its own app is pointed there, and to that app once its sign-in was closed.
     const en = await translator("en");
-    expect(needsKeyText(en, { status: "needs_key", reason: "not_approved" }, "Asana")).toBe(
-      "Asana only lets apps it approved sign in, and agentes.chat isn't approved yet. If it gives you an API key, you can connect with that.",
+    expect(needsKeyText(en, refused, "Meta Ads", { ownApp: true })).toBe(
+      "Meta Ads lets in only apps it approved, and agentes.chat isn't one yet. Make an app of your own there, once for the whole workspace.",
     );
-    // The server's own words under ours: which one refused and why.
-    const said = { status: "needs_key", reason: "not_approved", detail: "invalid_redirect_uri: not allowed" } as const;
-    expect(needsKeyText(pt, said, "Asana")).toBe(
-      "Asana só deixa entrar apps que aprovou, e o agentes.chat ainda não foi aprovado. Se ele te der uma chave de API, dá para conectar com ela.\nO servidor respondeu: invalid_redirect_uri: not allowed",
-    );
-    expect(needsKeyText(en, said, "Asana").split("\n")[1]).toBe(
-      "The server answered: invalid_redirect_uri: not allowed",
-    );
-    // Who may give the workspace its own OAuth app is pointed there, the server's words still under ours.
-    expect(needsKeyText(en, said, "Meta Ads", false, true)).toBe(
-      "Meta Ads only lets in apps it approved, and agentes.chat isn't one yet. You can connect it with your own app there.\nThe server answered: invalid_redirect_uri: not allowed",
+    expect(needsKeyText(en, refused, "Meta Ads", { ownApp: true, back: true })).toBe(
+      "Meta Ads didn't connect. If its page showed an error, check the address and the ID in your app there.",
     );
   });
 

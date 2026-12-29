@@ -17743,8 +17743,8 @@
     },
     "composioHelp": "Je logt in op de pagina van Composio, in het Engels, en komt hier terug. {{name}} toont de toestemming als “Composio”.",
     "withKey": "Koppelen met een API-sleutel",
+    "notConnected": "{{name}} is niet verbonden.",
     "needsKey": "Deze server ondersteunt geen OAuth. Koppel met een API-sleutel.",
-    "notApproved": "{{name}} laat alleen goedgekeurde apps inloggen, en agentes.chat is nog niet goedgekeurd. Krijg je er een API-sleutel, dan kun je daarmee koppelen.",
     "needsPublicUrl": "{{name}} laat apps toe die het online kan opzoeken, maar het adres van deze server is geen openbaar https-adres. Wie deze server beheert, kan `PUBLIC_URL` op een openbaar https-adres zetten.",
     "computer": {
       "title": "{{name}} koppelen via je computer",
@@ -17800,14 +17800,6 @@
     "ownClient": {
       "title": "Je eigen OAuth-app gebruiken",
       "addressFirst": "Vul eerst het https-adres van de server in.",
-      "notApproved": "{{name}} laat alleen apps toe die het heeft goedgekeurd, en agentes.chat hoort daar nog niet bij. Je kunt het verbinden met je eigen app daar.",
-      "askAdmin": "Een beheerder kan het verbinden met de eigen app van de workspace.",
-      "help": "Maak een app bij de aanbieder, registreer daar deze redirect-URI en plak de client-ID hier. Elke aanmelding daar vanuit de workspace gebruikt dan jouw app.",
-      "guide": {
-        "metaAds": "Maak in Meta for Developers een app met de use case Marketing API. Voeg deze redirect-URI toe aan de geldige OAuth-redirect-URI's en plak dan de app-ID, en het app-geheim als je app erom vraagt."
-      },
-      "redirectUri": "Redirect-URI",
-      "copied": "Redirect-URI gekopieerd.",
       "clientId": "Client-ID",
       "clientIdMissing": "Plak de client-ID van de app.",
       "clientSecret": "Clientgeheim",
@@ -17815,13 +17807,41 @@
       "secretSaved": "Er is een geheim opgeslagen. Laat dit leeg om het te houden.",
       "scopes": "Scopes",
       "scopesHelp": "Wat elke aanmelding vraagt, gescheiden door spaties. Laat leeg voor wat de server opgeeft.",
-      "save": "Opslaan en doorgaan",
       "remove": "Verwijderen",
       "removeAsk": {
         "title": "Je OAuth-app verwijderen?",
         "text": "De client-ID en het clientgeheim worden verwijderd."
       },
       "removed": "Je app is verwijderd."
+    },
+    "ownApp": {
+      "why": "{{name}} laat alleen apps toe die het heeft goedgekeurd, en agentes.chat hoort daar nog niet bij. Maak daar een eigen app, één keer voor de hele werkruimte.",
+      "ask": "{{name}} laat alleen apps toe die het heeft goedgekeurd, en agentes.chat hoort daar nog niet bij. Een beheerder kan het verbinden met een eigen app van de werkruimte.",
+      "afterComputer": "Inloggen via je computer is niet gelukt. Met een eigen app bij {{name}} lukt het wel. Maak die één keer voor de hele werkruimte.",
+      "askAfterComputer": "Inloggen via je computer is niet gelukt. Een beheerder kan {{name}} verbinden met een eigen app van de werkruimte.",
+      "away": "{{name}} is geopend in je browser. Rond het inloggen daar af. Zag je een fout? Controleer het adres en de ID in je app en open het opnieuw.",
+      "openAgain": "Opnieuw openen",
+      "back": "{{name}} is niet verbonden. Liet de pagina een fout zien, controleer dan het adres en de ID in je app daar.",
+      "check": "App controleren",
+      "composio": "Composio verbindt {{name}} zonder dat je een app maakt. Wie deze server beheert, zet het aan met `COMPOSIO_API_KEY` (zie `SELF_HOSTING.md`).",
+      "remove": "Je app verwijderen",
+      "steps": {
+        "app": "Maak een app bij {{name}}",
+        "appText": "Maak in de instellingen voor ontwikkelaars een OAuth-app.",
+        "address": "Geef de app dit adres",
+        "addressText": "Voeg het toe waar de app om een redirect-URI vraagt.",
+        "id": "Plak de client-ID van de app",
+        "idText": "{{name}} toont die op de pagina van de app."
+      },
+      "metaAds": {
+        "app": "Maak een app bij Meta",
+        "appText": "Kies de use case **Advertenties maken en beheren met de Marketing API**.",
+        "address": "Geef de app dit adres",
+        "addressText": "Voeg het in **Facebook Login for Business → Instellingen** toe aan **Geldige OAuth-omleidings-URI's**.",
+        "id": "Plak de app-ID",
+        "idText": "Die staat bovenaan de pagina van de app.",
+        "idMissing": "Plak de app-ID om verder te gaan."
+      }
     },
     "headers": {
       "title": "Headers van het verzoek",

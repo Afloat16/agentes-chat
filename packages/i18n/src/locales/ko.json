@@ -17009,8 +17009,8 @@
     },
     "composioHelp": "Composio 페이지에서 영어로 로그인한 뒤 여기로 돌아와요. {{name}}에는 권한이 “Composio”로 표시돼요.",
     "withKey": "API 키로 연결",
+    "notConnected": "{{name}}이(가) 연결되지 않았어요.",
     "needsKey": "이 서버는 OAuth를 지원하지 않아요. API 키로 연결하세요.",
-    "notApproved": "{{name}}은(는) 승인한 앱만 로그인할 수 있는데, agentes.chat은 아직 승인되지 않았어요. API 키를 받을 수 있다면 그 키로 연결하면 돼요.",
     "needsPublicUrl": "{{name}}은(는) 온라인에서 확인할 수 있는 앱을 들여보내지만, 이 서버의 주소는 공개 https가 아니에요. 이 서버를 운영하는 사람이 `PUBLIC_URL`을 공개 https 주소로 설정할 수 있어요.",
     "computer": {
       "title": "컴퓨터로 {{name}} 연결",
@@ -17066,14 +17066,6 @@
     "ownClient": {
       "title": "내 OAuth 앱 사용",
       "addressFirst": "먼저 서버의 https 주소를 입력하세요.",
-      "notApproved": "{{name}}은(는) 승인한 앱만 들어올 수 있고, agentes.chat은 아직 승인되지 않았습니다. 내 앱으로 연결할 수 있습니다.",
-      "askAdmin": "관리자가 워크스페이스 자체 앱으로 연결할 수 있습니다.",
-      "help": "공급자에서 앱을 만들고 이 리디렉션 URI를 등록한 다음 클라이언트 ID를 붙여 넣으세요. 이후 워크스페이스에서의 모든 로그인은 내 앱을 사용합니다.",
-      "guide": {
-        "metaAds": "Meta for Developers에서 Marketing API 사용 사례로 앱을 만드세요. 이 리디렉션 URI를 유효한 OAuth 리디렉션 URI에 추가한 다음 앱 ID를 붙여 넣고, 앱이 요구하면 앱 시크릿도 붙여 넣으세요."
-      },
-      "redirectUri": "리디렉션 URI",
-      "copied": "리디렉션 URI를 복사했습니다.",
       "clientId": "클라이언트 ID",
       "clientIdMissing": "앱의 클라이언트 ID를 붙여 넣으세요.",
       "clientSecret": "클라이언트 시크릿",
@@ -17081,13 +17073,41 @@
       "secretSaved": "시크릿이 저장되어 있습니다. 유지하려면 비워 두세요.",
       "scopes": "범위",
       "scopesHelp": "로그인할 때마다 요청할 범위로, 공백으로 구분합니다. 비워 두면 서버가 제시하는 범위를 사용합니다.",
-      "save": "저장하고 계속",
       "remove": "제거",
       "removeAsk": {
         "title": "내 OAuth 앱을 제거할까요?",
         "text": "클라이언트 ID와 시크릿이 삭제돼요."
       },
       "removed": "앱을 제거했습니다."
+    },
+    "ownApp": {
+      "why": "{{name}}은(는) 승인한 앱만 들여보내는데, agentes.chat은 아직 승인되지 않았어요. 그곳에 내 앱을 만드세요. 워크스페이스 전체에 한 번이면 돼요.",
+      "ask": "{{name}}은(는) 승인한 앱만 들여보내는데, agentes.chat은 아직 승인되지 않았어요. 관리자가 워크스페이스 자체 앱으로 연결할 수 있어요.",
+      "afterComputer": "컴퓨터를 통한 로그인이 되지 않았어요. {{name}}에 만든 내 앱으로는 들어갈 수 있어요. 워크스페이스 전체에 한 번만 만들면 돼요.",
+      "askAfterComputer": "컴퓨터를 통한 로그인이 되지 않았어요. 관리자가 워크스페이스 자체 앱으로 {{name}}을(를) 연결할 수 있어요.",
+      "away": "{{name}}을(를) 브라우저에서 열었어요. 그곳에서 로그인을 마치세요. 오류가 나왔나요? 앱의 주소와 ID를 확인한 다음 다시 여세요.",
+      "openAgain": "다시 열기",
+      "back": "{{name}}이(가) 연결되지 않았어요. 페이지에 오류가 나왔다면 그곳에 있는 내 앱의 주소와 ID를 확인하세요.",
+      "check": "앱 확인",
+      "composio": "Composio는 앱을 만들지 않고도 {{name}}을(를) 연결해요. 이 서버를 운영하는 사람이 `COMPOSIO_API_KEY`로 켤 수 있어요(`SELF_HOSTING.md` 참고).",
+      "remove": "내 앱 제거",
+      "steps": {
+        "app": "{{name}}에서 앱 만들기",
+        "appText": "개발자 설정에서 OAuth 앱을 만드세요.",
+        "address": "앱에 이 주소 등록하기",
+        "addressText": "앱이 리디렉션 URI를 묻는 곳에 추가하세요.",
+        "id": "앱의 클라이언트 ID 붙여넣기",
+        "idText": "{{name}}의 앱 페이지에 나와 있어요."
+      },
+      "metaAds": {
+        "app": "Meta에서 앱 만들기",
+        "appText": "사용 사례로 **마케팅 API로 광고 만들기 및 관리**를 선택하세요.",
+        "address": "앱에 이 주소 등록하기",
+        "addressText": "**Facebook Login for Business → 설정**의 **유효한 OAuth 리디렉션 URI**에 추가하세요.",
+        "id": "앱 ID 붙여넣기",
+        "idText": "앱 페이지 맨 위에 있어요.",
+        "idMissing": "계속하려면 앱 ID를 붙여넣으세요."
+      }
     },
     "headers": {
       "title": "요청 헤더",

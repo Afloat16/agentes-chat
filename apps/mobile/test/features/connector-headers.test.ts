@@ -61,15 +61,15 @@ describe("request headers of a server by address", () => {
   test("headers sent alone and refused: the sheet says so, never 'this server asks for a key'", async () => {
     const pt = await translator("pt-BR");
     const en = await translator("en");
-    expect(needsKeyText(pt, { status: "needs_key" }, "Acme", true)).toBe(
+    expect(needsKeyText(pt, { status: "needs_key" }, "Acme", { sentHeaders: true })).toBe(
       "O servidor não aceitou esses cabeçalhos. Confira os valores, ou conecte com uma chave de API.",
     );
-    expect(needsKeyText(en, { status: "needs_key" }, "Acme", true)).toBe(
+    expect(needsKeyText(en, { status: "needs_key" }, "Acme", { sentHeaders: true })).toBe(
       "The server didn't accept these headers. Check their values, or connect with an API key.",
     );
     expect(needsKeyText(pt, { status: "needs_key" }, "Acme")).toBe("Esse servidor pede uma chave.");
     // A server that only lets approved apps sign in says that, with or without headers.
-    expect(needsKeyText(en, { status: "needs_key", reason: "not_approved" }, "Acme", true)).toBe(
+    expect(needsKeyText(en, { status: "needs_key", reason: "not_approved" }, "Acme", { sentHeaders: true })).toBe(
       needsKeyText(en, { status: "needs_key", reason: "not_approved" }, "Acme"),
     );
   });

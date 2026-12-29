@@ -354,7 +354,7 @@ test("retrying a package sign-in through the computer still asks for just the na
   setNavigateAway((url) => left.push(url));
   api.customConnectors.connect = async (_orgId, input) => {
     asked.push(input);
-    return { status: "oauth", authorizeUrl: "https://auth.example.com/authorize" };
+    return { status: "oauth", authorizeUrl: "https://auth.example.com/authorize", ifRefused: "computer" };
   };
   await click(screen().getByRole("button", { name: "Conectar · Notion" }));
   const connect = () => within(screen().getByRole("dialog")).getByRole("button", { name: "Conectar" });

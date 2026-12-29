@@ -260,9 +260,17 @@ export type CustomConnectStart =
   /**
    * `via: "computer"`: the vendor sends the sign-in back only to an app on the person's computer, so it returns
    * through the desktop app (ADR 0299); `pendingId` names it for `relay-ready`, `relay-open` and the
-   * `connector.relay.*` events.
+   * `connector.relay.*` events. `ifRefused`: what is left to try should the server's own page refuse this sign-in:
+   * the workspace's own app there, which it went with, or the computer's way, which its client was registered for too.
+   * Absent: only the same sign-in again.
    */
-  | { status: "oauth"; authorizeUrl: string; via?: "computer"; pendingId?: string }
+  | {
+      status: "oauth";
+      authorizeUrl: string;
+      via?: "computer";
+      pendingId?: string;
+      ifRefused?: "own_app" | "computer";
+    }
   /**
    * `not_approved`: it has OAuth but only lets in apps it approved, and agentes.chat isn't one yet. `detail`: how it
    * refused our registration, in its own words (`error: error_description`, short). `cimdUnreachable`: it would let in
@@ -1298,7 +1306,10 @@ export async function beginMcpOAuth(
   url.searchParams.set("code_challenge_method", "S256");
   url.searchParams.set("resource", input.resource);
   if (scope) url.searchParams.set("scope", scope);
-  if (!relayUri) return { status: "oauth", authorizeUrl: url.toString() };
+  if (!relayUri) {
+    const ifRefused = client.providedByPerson ? "own_app" : registered.some(isRelayRedirect) ? "computer" : null;
+    return { status: "oauth", authorizeUrl: url.toString(), ...(ifRefused ? { ifRefused } : {}) };
+  }
   // The person's desktop apps listen for this state's return (only its hash: the app forwards nothing else).
   await publishPersonEvent(deps.pubsub, actorId, {
     type: "connector.relay.arm",

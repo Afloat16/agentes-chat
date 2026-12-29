@@ -140,6 +140,8 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "connectors.needsApp",
     // An MCP server can't fetch the client ID metadata document from a non-public `PUBLIC_URL`: the Cloud's is public.
     "connectFlow.needsPublicUrl",
+    // Composio's key isn't set on this server: the listing marks it off the Cloud only (`composioOffers`).
+    "connectFlow.ownApp.composio",
     // The server's own GitHub App lacks its callback URL: an app made from Settings, which the Cloud never has.
     "githubApp.callback.",
     "brain.reasons.no_computer",
