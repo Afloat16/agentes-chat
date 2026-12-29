@@ -449,7 +449,7 @@ import {
 import { insertReplyWithOffers, releaseOffers } from "./offer-cards";
 import { openRequestNudge, openRequestsOf, WITHDRAW_REQUEST_TOOL } from "./open-requests";
 import { forgetRunReads, holdsRunReads } from "./outbound";
-import { enqueue, jobsOfRun, PermanentJobError } from "./outbox";
+import { enqueue, jobsOfRun, PermanentJobError, runJobAtWork } from "./outbox";
 import { type OutsideMemo, personWords, runReadOutside } from "./outside";
 import { askedFromOutside, readThreadOf } from "./outsider";
 import { assertPersonUnderLimit } from "./person-usage";
@@ -459,6 +459,7 @@ import { computerTurnParts, createProfiler, type Span, type StageTiming, spanUni
 import { ASK_USER_TOOL, mailQuestionResult, QUESTION_MAX_CHARS, questionResult } from "./questions";
 import {
   ANSWER_NUDGE,
+  answerSized,
   endsWithSentinel,
   isSentinelOnly,
   PASS_TOOL,
@@ -532,11 +533,13 @@ import {
   filesLeftOff,
   filesLeftOffNote,
   type HandedTask,
+  type HeldCard,
   invokeToolForRun,
   invokeWithChip,
   type MadeWidget,
   mergeToolEffects,
   type PauseRequests,
+  postLateCards,
   postPauseCards,
   publishPauseCards,
   REPLY_FILES_MAX,
@@ -545,6 +548,7 @@ import {
   type StartedRoutineRun,
   storedTranscript,
   takeBridgeResult,
+  takeHeldCards,
   waitOf,
 } from "./run-tools";
 import { noteUpdateWay } from "./runner-update";
@@ -1312,6 +1316,8 @@ export interface Transcript {
       askedAt?: number;
       /** A mission tool's own wait (a blocking decision, a review): its id; the answer comes as `result`. */
       waitId?: string;
+      /** Its card isn't posted yet: it waits for the words of the turn that asked (`suspendedByBridge`). */
+      heldCard?: HeldCard;
       /** `cutShort`: a stop came while it ran, and its error may hide work it did. */
       result?: { content: string; isError: boolean; images?: ToolImage[]; cutShort?: true };
     }[];
@@ -1998,7 +2004,14 @@ async function executeRunInner(
       askingForRoom = lineMachine !== null;
     }
     if (run.status === "waiting_approval" || run.status === "waiting_input") {
-      const stored = run.transcript as unknown as Transcript | null;
+      let stored = run.transcript as unknown as Transcript | null;
+      // The turn that asked was cut before it posted its cards (`suspendedByBridge`): they go up now.
+      if (stored?.pending?.calls.some((c) => c.heldCard) && !(await runJobElsewhere(db, run.id, options.jobId))) {
+        await postLateCards({ db, pubsub: deps.pubsub }, run.id);
+        const [now] = await db.select().from(agentRuns).where(eq(agentRuns.id, run.id));
+        run = now ?? run;
+        stored = run.transcript as unknown as Transcript | null;
+      }
       // Resumes when the last decision or answer comes in.
       if (await pauseOpen(db, run.id, stored)) {
         // One answer of several: the work's line goes on to what it still asks, and so does a call.
@@ -3768,6 +3781,13 @@ async function executeRunInner(
    */
   const repeatsLastPost = (text: string) =>
     text.trim() !== "" && (text.trim() === transcript?.lastPosted || text.trim() === transcript?.repliedHere);
+  /** What `reply` leaves of `held`, words nobody has seen: a judge call. An error keeps both. */
+  const readOver = async (held: string, reply: string) =>
+    judge
+      ? await heldReplyRead(judge, { orgId: run.orgId, agentId: run.agentId, runId: run.id, held, reply }).catch(
+          () => "both" as const,
+        )
+      : "both";
   /**
    * What a message of the run says when it held a reply back (`held`): `words` alone when they stand on their own, the
    * held reply with them, or the held reply alone when they add nothing ("nothing to add", "see above", no words, the
@@ -3775,16 +3795,7 @@ async function executeRunInner(
    * (`heldMeanwhile`) is never replaced: what the run went on with is a part it adds, whatever it is about.
    */
   const heldWords = async (words: string): Promise<string> => {
-    const read = async (held: string) =>
-      judge
-        ? await heldReplyRead(judge, {
-            orgId: run.orgId,
-            agentId: run.agentId,
-            runId: run.id,
-            held,
-            reply: words,
-          }).catch(() => "both" as const)
-        : "both";
+    const read = (held: string) => readOver(held, words);
     const shown = transcript?.addsTo ? transcript.lastPosted : undefined;
     if (shown && transcript) {
       if (words && words.trim() !== shown && (await read(shown)) !== "held") return words;
@@ -3802,6 +3813,16 @@ async function executeRunInner(
   };
   /** Asked for more in the call before its answer was heard (`UNHEARD_NOTE`): what it writes as it stops may hold it. */
   const unheardAnswer = () => Boolean(callAsk && transcript?.heldWording);
+  /**
+   * `lead`, the words that go with a pause's cards, under the last whole answer the turn wrote before them (`answer`)
+   * and then went on to another call (it answered, saved a note, and asked something else): nobody has read it, and a
+   * card is no answer to who wrote.
+   */
+  const underAnswer = async (answer: string, lead: string): Promise<string> => {
+    if (!answer || lead.includes(answer) || repeatsLastPost(answer)) return lead;
+    const read = answerSized(lead) ? await readOver(answer, lead) : "both";
+    return read === "reply" ? lead : read === "held" || !lead ? answer : `${answer}\n\n${lead}`;
+  };
   const pauseWords = async (lead: string, asksQuestion: boolean) => {
     const said = await heldWords(lead);
     const forTeam = said && said === lead && !asksQuestion && fromApp(await authority());
@@ -6616,18 +6637,27 @@ async function executeRunInner(
   };
 
   /**
-   * The first question a computer brain asked through the bridge in this pause: when, when its card was posted, and
-   * what the card shows (the question, its choices, the agent's why).
+   * The first question a computer brain asked through the bridge in this pause: when, when its card was posted (null:
+   * held for the turn's words, `HeldCard`), and what the card shows (the question, its choices, the agent's why).
    */
   const bridgedQuestionCard = async (
+    db: Executor,
     t: Transcript,
-  ): Promise<{ askedAt: number; cardAt: Date; shown: string[] } | null> => {
+  ): Promise<{ askedAt: number; cardAt: Date | null; shown: string[] } | null> => {
     const calls = (t.pending?.calls ?? []).filter((c) => c.bridged && c.questionId && typeof c.askedAt === "number");
     const first = calls.reduce<(typeof calls)[number] | null>(
       (a, b) => (a && (a.askedAt ?? 0) <= (b.askedAt ?? 0) ? a : b),
       null,
     );
     if (!first?.questionId) return null;
+    const askedAt = first.askedAt as number;
+    const shows = (text: string, choices: string[] | null | undefined, why: unknown) => [
+      text,
+      ...(choices ?? []),
+      ...(typeof why === "string" ? [why] : []),
+    ];
+    const held = first.heldCard?.question;
+    if (held) return { askedAt, cardAt: null, shown: shows(held.text, held.choices, held.why) };
     const [card] = await db
       .select({
         at: messages.createdAt,
@@ -6640,18 +6670,18 @@ async function executeRunInner(
       .where(eq(agentQuestions.id, first.questionId));
     if (!card) return null;
     const why = (card.meta as { why?: unknown } | null)?.why;
-    const shown = [card.text, ...(card.choices ?? []), ...(typeof why === "string" ? [why] : [])];
-    return { askedAt: first.askedAt as number, cardAt: card.at, shown };
+    return { askedAt, cardAt: card.at, shown: shows(card.text, card.choices, why) };
   };
 
   /**
-   * When the first secret or approval card a computer brain's bridged call posted in this run went up: the brain asks
-   * mid-turn and writes after the call what the card is for ("I left a secure field here for the key"), so that text
-   * is placed just before the card and reads first. A card another run posted (an approval joining an older card),
-   * one older than a place can be kept (`PLACE_KEPT_MS`), or one someone else wrote after (a reply takes no place
-   * before what people sent while it worked, ADR 0010): null, and the text goes at the end as before.
+   * When the first secret or approval card a computer brain's bridged call posted in this run went up, for one that
+   * didn't wait for the turn's words (`HeldCard`): the brain writes after the call what the card is for ("I left a
+   * secure field here for the key"), so that text is placed just before the card and reads first. A card another run
+   * posted (an approval joining an older card), one older than a place can be kept (`PLACE_KEPT_MS`), or one someone
+   * else wrote after (a reply takes no place before what people sent while it worked, ADR 0010): null, and the text
+   * goes at the end as before.
    */
-  const bridgedCardAt = async (t: Transcript): Promise<Date | null> => {
+  const bridgedCardAt = async (db: Executor, t: Transcript): Promise<Date | null> => {
     const calls = (t.pending?.calls ?? []).filter((c) => c.bridged);
     const secretIds = calls.flatMap((c) => (c.secretRequestId ? [c.secretRequestId] : []));
     const approvalIds = calls.flatMap((c) => (c.approvalId ? [c.approvalId] : []));
@@ -6689,87 +6719,105 @@ async function executeRunInner(
   };
 
   /**
-   * A computer brain's call through the bridge paused the run during the turn
-   * (`suspendRunForTool` posted the card and moved it to `waiting_*`): keep the
-   * pending calls it recorded, post what the brain said if it says more than the card, and stop here.
+   * A computer brain's call through the bridge paused the run during the turn (`suspendRunForTool` moved it to
+   * `waiting_*` and holds its cards): keep the pending calls it recorded, post what the brain said and then its cards,
+   * and stop here. Cards that couldn't wait are up already: what it said goes just before them.
    */
   const suspendedByBridge = async (
     status: "waiting_approval" | "waiting_input",
     said: string,
-    turnText?: Pick<TurnText, "textBefore" | "textAfter">,
+    turnText?: Pick<TurnText, "textBefore" | "textAfter" | "answerBefore">,
   ) => {
     await deferred;
     const [row] = await db.select({ transcript: agentRuns.transcript }).from(agentRuns).where(eq(agentRuns.id, run.id));
     const stored = row?.transcript as unknown as Transcript | null;
     const t = transcript as Transcript;
-    // The turn that asked is over: from now on a decision resumes the run by itself.
-    if (stored?.pending) t.pending = { calls: stored.pending.calls.map(({ inTurn: _, ...call }) => call) };
-    t.postedCount = Math.max(t.postedCount, stored?.postedCount ?? 0);
-    // A question the brain asked mid-turn is already posted. What it wrote right before asking leads to it, and what
-    // it wrote after asking is often what the card asks about (the draft it asks to approve): both are posted just
-    // before the card, so they read first, without the lines that only repeat the card. Never what it wrote before an
-    // earlier call of the turn (narration, or a draft it dropped half-written for that call and wrote again after it).
-    const asked = await bridgedQuestionCard(t);
+    if (stored?.pending) t.pending = stored.pending;
+    // What the brain wrote right before asking leads to its question, and what it wrote after asking is often what the
+    // card asks about (the draft it asks to approve): both read before the card, without the lines that only repeat
+    // it. Of what it wrote before an earlier call of the turn, only a whole answer (`underAnswer`): never narration, or
+    // a draft it dropped half-written for that call and wrote again after it.
+    const asked = await bridgedQuestionCard(db, t);
     // Never the line it said on the way again (`say_now`, ADR 0207): the turn's lines are on the transcript by now.
     let text = withoutSaidNow(pauseLead(stripSentinel(said)), t.saidNow);
-    let at: Date | undefined;
     if (asked && turnText) {
       const before = stripSentinel(turnText.textBefore(asked.askedAt, ASKED_GRACE_MS)).trim();
       const left = withoutShown(stripSentinel(turnText.textAfter(asked.askedAt, ASKED_GRACE_MS)), asked.shown);
       // Short text after the call is the question in other words or a sign-off ("I'll wait"), never posted; a draft
       // it asks about is longer.
-      const after = left.length >= WORKING_TEXT_MAX ? left : "";
+      const after = answerSized(left) ? left : "";
       // A draft cut short by the call and written again after it is said once.
       const both = before && !after.includes(before) ? [before, after].filter(Boolean).join("\n\n") : after;
       text = withoutSaidNow(both, t.saidNow);
-      at = new Date(asked.cardAt.getTime() - 1);
-    } else {
-      if (unheardAnswer()) {
-        const askedAt = Math.min(...(t.pending?.calls ?? []).flatMap((c) => (c.bridged && c.askedAt) || []));
-        const before = Number.isFinite(askedAt) ? (turnText?.textBefore(askedAt, ASKED_GRACE_MS) ?? "") : "";
-        const [lead, last] = [stripSentinel(before), stripSentinel(said)];
-        text = withoutSaidNow(last.includes(lead) ? last : [lead, last].filter(Boolean).join("\n\n"), t.saidNow);
-      }
-      // A secret or an approval: what it wrote says what the card is for, so it reads before the card.
-      const cardAt = text ? await bridgedCardAt(t) : null;
-      if (cardAt) at = new Date(cardAt.getTime() - 1);
     }
+    const askedAt =
+      asked?.askedAt ?? Math.min(...(t.pending?.calls ?? []).flatMap((c) => (c.bridged && c.askedAt) || []));
+    const turnSaid = Number.isFinite(askedAt) ? turnText : undefined;
+    const clean = (words = "") => withoutSaidNow(stripSentinel(words).trim(), t.saidNow);
+    const before = clean(turnSaid?.textBefore(askedAt, ASKED_GRACE_MS));
+    if (!asked && unheardAnswer()) {
+      const last = clean(said);
+      text = last.includes(before) ? last : [before, last].filter(Boolean).join("\n\n");
+    } else if (!asked && answerSized(before) && !run.background) text = await underAnswer(before, text);
+    if (!run.background) text = await underAnswer(clean(turnSaid?.answerBefore(askedAt, ASKED_GRACE_MS)), text);
     // A background run never posts by itself (ADR 0053 §5): its cards speak for it.
     if (run.background || repeatsLastPost(text)) text = "";
     const { said: words, mark } = await pauseWords(text, asked !== null);
-    text = words;
-    // Its cards are its next step: a reply held for its wording no longer stands in for an answer.
-    delete t.heldWording;
-    delete t.workDraft;
-    forgetUnsentPromise(t);
-    // The bridge posted its cards when it asked: what it says goes with them, and what it offered under that. It wrote
-    // nothing: what it offered still stands above them.
-    const cardAt = text ? null : (asked?.cardAt ?? (await bridgedCardAt(t)));
-    const { message, offers } = await db.transaction(async (tx) => ({
-      message: text
+    const posted = await db.transaction(async (tx) => {
+      const held = await takeHeldCards(tx, run.id);
+      // As it is now, its row locked: another call may have joined the pause, or its cards gone up meanwhile.
+      const [now] = await tx
+        .select({ status: agentRuns.status, transcript: agentRuns.transcript })
+        .from(agentRuns)
+        .where(eq(agentRuns.id, run.id))
+        .for("update");
+      if (now?.status === "canceled") return null;
+      const latest = now?.transcript as unknown as Transcript | null;
+      // The turn that asked is over: from now on a decision resumes the run by itself.
+      if (latest?.pending)
+        t.pending = { calls: latest.pending.calls.map(({ inTurn: _, heldCard: __, ...call }) => call) };
+      t.postedCount = Math.max(t.postedCount, latest?.postedCount ?? 0);
+      // Its cards are its next step: a reply held for its wording no longer stands in for an answer.
+      delete t.heldWording;
+      delete t.workDraft;
+      forgetUnsentPromise(t);
+      const upAt = held ? null : asked ? (await bridgedQuestionCard(tx, t))?.cardAt : await bridgedCardAt(tx, t);
+      const place = upAt ? new Date(upAt.getTime() - 1) : undefined;
+      // Its words, what it offered under them, then the cards it waits on. It wrote nothing: what it offered still
+      // stands above those.
+      const message = words
         ? await post(
             tx,
             replyThreadId,
-            text,
+            words,
             withFallback(t, { ...takeMemoryUpdates(t), ...mark, [TAKES_OFFERS]: true }),
-            at,
+            place,
           )
-        : null,
-      offers: text ? [] : await releaseOffers(tx, run.id, null, cardAt && new Date(cardAt.getTime() - 1)),
-    }));
-    if (message) t.postedCount++;
-    t.postedUpTo = t.messages.length;
-    await db
-      .update(agentRuns)
-      .set({ transcript: storedTranscript(t), updatedAt: new Date() })
-      .where(and(eq(agentRuns.id, run.id), inArray(agentRuns.status, ["waiting_approval", "waiting_input"])));
+        : null;
+      const pause = held ? await postPauseCards(tx, held.run, held.requests, message) : null;
+      const offers = message ? [] : await releaseOffers(tx, run.id, null, place);
+      t.postedCount += (message ? 1 : 0) + (pause?.messages.length ?? 0);
+      t.postedUpTo = t.messages.length;
+      await tx
+        .update(agentRuns)
+        .set({ transcript: storedTranscript(t), updatedAt: new Date() })
+        .where(and(eq(agentRuns.id, run.id), inArray(agentRuns.status, ["waiting_approval", "waiting_input"])));
+      return { message, offers, pause, status: held?.status ?? status };
+    });
+    // Stopped as its turn ended: its cards never go up, and what it wrote is told as any stopped turn's is.
+    if (!posted) return stopCanceled(t.messages.at(-1)?.role === "assistant" ? "" : said);
+    const { message, offers, pause } = posted;
     if (message) {
       const [view] = await withWikiLinks(db, run.orgId, [messageView(message)]);
       if (view) await publishMessageCreated(deps.pubsub, view);
     }
     for (const card of offers) await publishMessageCreated(deps.pubsub, messageView(card));
+    if (pause) {
+      await publishPauseCards(deps, run, pause);
+      await publishChannelEvent(deps.pubsub, event(posted.status));
+    }
     unsaid = lastWords(message);
-    await finished(status);
+    await finished(posted.status);
     // Decided while the turn still ran (the decision's job left the run to this turn): it goes on now.
     if (t.pending && !(await pauseOpen(db, run.id, t))) {
       await enqueue(db, {
@@ -9196,10 +9244,16 @@ async function executeRunInner(
         transcript.pending = { calls };
         const t = transcript;
         // Only this turn's text: what leads to a question, or what says more than an approval's or a secret's
-        // card, with a reply it held back (`heldWords`). Earlier narration is in the steps. A background run never
-        // posts by itself (ADR 0053 §5): its cards speak for it.
+        // card, with a reply it held back (`heldWords`) and an answer nobody read (`underAnswer`). Earlier narration is
+        // in the steps. A background run never posts by itself (ADR 0053 §5): its cards speak for it.
         const text = withoutSaidNow(stripSentinel(turnText), t.saidNow);
-        const spoken = run.background ? "" : asks.length > 0 || unheardAnswer() ? text : pauseLead(text);
+        const lead = asks.length > 0 || unheardAnswer() ? text : pauseLead(text);
+        const answer = t.messages
+          .slice(t.postedUpTo)
+          .flatMap((m) => (m.role === "assistant" ? withoutSaidNow(stripSentinel(textOf(m.content)), t.saidNow) : []))
+          .filter((said) => answerSized(said) && said !== text)
+          .at(-1);
+        const spoken = run.background ? "" : await underAnswer(answer ?? "", lead);
         const { said, mark } = await pauseWords(repeatsLastPost(spoken) ? "" : spoken, asks.length > 0);
         // Its cards are its next step: a reply held for its wording no longer stands in for an answer.
         delete t.heldWording;
@@ -11057,9 +11111,6 @@ function postAgentMessage(
   return offers ? insertReplyWithOffers(tx, input, offers) : insertMessage(tx, input);
 }
 
-/** Model text this long is read as the answer: what it writes before a tool call ("I need the inbox id") is shorter. */
-const WORKING_TEXT_MAX = 280;
-
 type TurnText = ReturnType<typeof createTurnText>;
 
 /**
@@ -11087,7 +11138,7 @@ function createTurnText(
   let openAt = 0;
   const showable = (final: boolean) => {
     const open = all.slice(openAt);
-    return final || open.trim().length >= WORKING_TEXT_MAX ? kept + open : kept;
+    return final || answerSized(open) ? kept + open : kept;
   };
   const scrubbed = (text: string) => (first.scrub ? scrubSignIns(text, "••••").text : text);
   /** When each piece arrived: [ms, length of `all` once it was added]. */
@@ -11098,11 +11149,11 @@ function createTurnText(
    * again after it. Nothing posted ever glues them.
    */
   const breaks: [number, number][] = [];
-  /** The turn's text from `start` cut at those calls, each stretch trimmed, empty ones left out. */
-  const stretchesFrom = (start: number) => {
+  /** The turn's text from `start` to `end` cut at those calls, each stretch trimmed, empty ones left out. */
+  const stretchesFrom = (start: number, end = all.length) => {
     const out: string[] = [];
     let from = start;
-    for (const cut of [...breaks.map(([, at]) => at).filter((at) => at > start), all.length]) {
+    for (const cut of [...breaks.map(([, at]) => at).filter((at) => at > start && at < end), end]) {
       const piece = all.slice(from, cut).trim();
       if (piece) out.push(piece);
       from = cut;
@@ -11209,6 +11260,11 @@ function createTurnText(
     textBefore(askedAt: number, graceMs = 0) {
       const [start, end] = askedSpan(askedAt, graceMs);
       return all.slice(start, end);
+    },
+    /** The last whole answer it wrote before what led to that call (`textBefore`'s start), then went on to another. */
+    answerBefore(askedAt: number, graceMs = 0) {
+      const [start] = askedSpan(askedAt, graceMs);
+      return stretchesFrom(0, start).filter(answerSized).at(-1) ?? "";
     },
     /** What it wrote after that call (`textBefore`'s end), the stretches between its later calls set apart. */
     textAfter(askedAt: number, graceMs = 0) {
@@ -11594,7 +11650,7 @@ async function markAnswerOwed(db: Executor, runId: string, t: Pick<Transcript, "
  * its resume job), or a mission's own wait without its answer.
  */
 async function pauseOpen(db: Executor, runId: string, t: Pick<Transcript, "pending"> | null): Promise<boolean> {
-  if (t?.pending?.calls.some((c) => c.waitId && !c.result)) return true;
+  if (t?.pending?.calls.some((c) => (c.waitId && !c.result) || c.heldCard?.question)) return true;
   const [stillPending, stillOpen, stillSecret] = await Promise.all([
     db
       .select({ id: approvals.id })
@@ -11637,21 +11693,7 @@ async function pauseOpen(db: Executor, runId: string, t: Pick<Transcript, "pendi
  * without one (`jobId`) never defers.
  */
 async function runJobElsewhere(db: Executor, runId: string, jobId: string | undefined): Promise<boolean> {
-  if (!jobId) return false;
-  const [other] = await db
-    .select({ id: outbox.id })
-    .from(outbox)
-    .where(
-      and(
-        eq(outbox.kind, "agent_run.execute"),
-        sql`${outbox.payload}->>'runId' = ${runId}`,
-        eq(outbox.status, "processing"),
-        sql`${outbox.lockedUntil} > now()`,
-        ne(outbox.id, jobId),
-      ),
-    )
-    .limit(1);
-  return Boolean(other);
+  return jobId ? runJobAtWork(db, runId, jobId) : false;
 }
 
 /** Whether the run changed something people haven't seen yet: receipts not on any message (ADR 0037). */

@@ -15,7 +15,8 @@ speaks of them, and one with no line of its own was a button alone under the per
 
 ## Decision
 
-1. **A card the run waits on is posted at once, where the run stops** (`postPauseCards`). Nothing changes there.
+1. **A card the run waits on is posted where the run stops** (`postPauseCards`): at once, or, for a turn on a computer,
+   with the words it ends on ([0032](0032-agent-engine-brains.md) §3, amended 2026-12-29).
 2. **A card that only offers a step is held on the server and posted with the run's next reply**, in the reply's own
    transaction, right after it and in the order offered. Every app and every outside chat shows it in place with no
    change of its own, and no message moves on screen. A reply is a message of the run where people read it, the one it
@@ -27,9 +28,9 @@ speaks of them, and one with no line of its own was a button alone under the per
 5. **None is lost.** A held card is an outbox job due in 60 seconds, and the reply takes the job with it. A run that ends
    or waits with no reply (failed, stopped, passed, parked) makes its cards due then. A card offered before a question
    stands above it: what waits on the person is the newest thing there. A turn on a computer that stops to ask posts its
-   words when it ends, so its cards wait for them and go before the question with them, where those words already went. A
-   reply placed before a message already there (a turn stopped to read another message) is dated early enough for its
-   cards to fit too.
+   words when it ends, so its cards wait for them: the words, these cards and the question go up together, or, when the
+   question went up without waiting any longer, the words and these cards go before it. A reply placed before a message
+   already there (a turn stopped to read another message) is dated early enough for its cards to fit too.
 6. **An agent asked by another one** posts its card where the person asked. The agent that asked says so and ends its
    run, and a new run of it passes the answer on: the card is held for the consultation, not for a run, and goes under
    the reply of whichever run reads that answer. The 60 seconds hold, counted from the card. With nobody to pass the

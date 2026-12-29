@@ -55,6 +55,8 @@ export async function holdsMessages(
   const calls = (t?.pending?.calls ?? []).filter((c) => !c.result);
   if (calls.some((c) => c.approvalId || c.secretRequestId)) return true;
   const asked = from ? calls.flatMap((c) => (c.questionId ? [c.questionId] : [])) : [];
+  // Its card waits for the turn's words (`heldCard`): nobody has read the question, so no message answers it.
+  if (from && calls.some((c) => c.heldCard?.question)) return true;
   if (asked.length > 0) {
     // A message that answers a question closes it as it is written, so one still open is not answered by this one. Past
     // its deadline it closes within a minute, and the run reads the message then.

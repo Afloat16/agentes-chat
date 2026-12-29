@@ -11,6 +11,7 @@ import {
 import { COMPUTER_ART, COMPUTER_ROWS } from "@agenteschat/ui/computer/portrait";
 import { initialsOf } from "@agenteschat/ui/names";
 import { mix, opaque } from "@agenteschat/ui/sky/math";
+import { widthOf } from "../format";
 import { BREAK } from "./inert";
 
 /** The recipient's language: every language of the app (`@agenteschat/i18n/locale`). */
@@ -266,10 +267,6 @@ const LINK_MUTED = `color:${L.muted};text-decoration:underline;text-underline-of
 
 const inlines = (t: Text): Inline[] => (Array.isArray(t) ? t : [t]);
 const nobr = (inner: string) => `<span style="display:inline-block">${inner}</span>`;
-
-/** About how many Latin letters' room `text` takes: Chinese, Japanese and Korean letters take two. */
-const widthOf = (text: string) =>
-  text.length + (text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu)?.length ?? 0);
 
 /**
  * How many letters a text's last two words may take and still move down together: half a phone's line of a heading,

@@ -5,6 +5,7 @@ import {
   type Executor,
   eq,
   inArray,
+  ne,
   notInArray,
   rowsOf,
   type SQL,
@@ -232,6 +233,24 @@ const BACKGROUND_JOB_KINDS = [RUN_JOB, "routine.run"];
  */
 export const jobsOfRun = (runId: string) =>
   and(eq(outbox.kind, RUN_JOB), sql`starts_with(${outbox.dedupeKey}, ${`${RUN_JOB}:${runId}`})`);
+
+/** An `agent_run.execute` job holds this run now (claimed, its lease live), other than `exceptJobId`. */
+export async function runJobAtWork(db: Executor, runId: string, exceptJobId?: string): Promise<boolean> {
+  const [job] = await db
+    .select({ id: outbox.id })
+    .from(outbox)
+    .where(
+      and(
+        eq(outbox.kind, RUN_JOB),
+        sql`${outbox.payload}->>'runId' = ${runId}`,
+        eq(outbox.status, "processing"),
+        sql`${outbox.lockedUntil} > now()`,
+        exceptJobId ? ne(outbox.id, exceptJobId) : undefined,
+      ),
+    )
+    .limit(1);
+  return Boolean(job);
+}
 
 /**
  * Background work (ADR 0053 §10): a routine firing (`routine.run`), or the execution of a routine's

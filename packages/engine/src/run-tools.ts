@@ -7,6 +7,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  ne,
   type SQL,
   schema,
   sql,
@@ -40,10 +41,11 @@ import type { ContactOffer } from "./feedback-tools";
 import { inertLinks, pgSafeStringify } from "./format";
 import type { Judge } from "./judge";
 import { queueLiveActivityRun } from "./live-activity-queue";
-import { insertMessage, type Message, messageView, workRequest } from "./messages";
+import { insertMessage, type Message, messageView, type PostedMessage, workRequest } from "./messages";
 import { notifyMissionApproval } from "./mission-tools";
 import { notifyQuestion } from "./notification-producers";
 import { releaseOffers } from "./offer-cards";
+import { enqueue, runJobAtWork } from "./outbox";
 import {
   type AgentQuestionRow,
   ASK_USER_TOOL,
@@ -1188,14 +1190,14 @@ export function runMessageMeta(
  * `why` and where it came from (`origin`); a consulted agent's approvals, questions and secret requests go to
  * whoever asked (ADR 0034), and its question and secret rows with them: answered from there, they resume it.
  * Runs inside the caller's transaction; nothing is published here (`publishPauseCards`). `lead`: what the run wrote
- * right before asking, over the cards it offered; null when it wrote nothing. None while its turn goes on: they wait for
- * what it writes (`suspendedByBridge`).
+ * right before asking, over the cards it offered (posted here, or with it already: `after`); null when it wrote
+ * nothing. None while its turn goes on: they wait for what it writes (`suspendedByBridge`).
  */
 export async function postPauseCards(
   tx: Executor,
   run: RunRow,
   requests: PauseRequests,
-  lead?: Message | null,
+  lead?: PostedMessage | null,
 ): Promise<PostedPause> {
   const out: PostedPause = {
     offers: [],
@@ -1208,7 +1210,7 @@ export async function postPauseCards(
   };
   if (requests.approvals.length + requests.questions.length + requests.secretRequestIds.length === 0) return out;
   if (lead !== undefined) out.offers = await releaseOffers(tx, run.id, lead);
-  const offered = out.offers.at(-1)?.createdAt.getTime();
+  const offered = (out.offers.at(-1) ?? lead?.after?.at(-1))?.createdAt.getTime();
   const trigger = await runTriggerOf(tx, run);
   const extra = runMessageMeta(run, trigger);
   const brief = run.background ? routineBriefOf(trigger?.meta) : null;
@@ -1424,7 +1426,8 @@ export async function publishPauseCards(deps: { db: Database; pubsub?: PubSub },
   for (const id of posted.withReceipts) await publishMessageActions(deps, run.orgId, id).catch(() => {});
   if (pubsub) {
     for (const card of posted.approvals) {
-      await publishApproval({ db, pubsub }, card, "approval.created");
+      // Decided on the Approvals page while its card waited for the turn's words (`heldCard`): it goes up decided.
+      await publishApproval({ db, pubsub }, card, card.status === "pending" ? "approval.created" : "approval.decided");
       // A mission's approval (agent mode): its owner hears it waits.
       if (card.missionId) await notifyMissionApproval({ db, pubsub }, card).catch(() => undefined);
     }
@@ -1438,12 +1441,126 @@ export async function publishPauseCards(deps: { db: Database; pubsub?: PubSub },
 }
 
 /**
+ * How long a computer brain's cards wait for the words of the turn that asked (`suspendRunForTool`). It is told to end
+ * its turn there, which takes seconds; one that writes on for longer has its cards go up without its words.
+ */
+const CARD_HOLD_MS = 30_000;
+/** The end of that wait for one call: posts the run's cards still held, whatever became of its turn. */
+export const HELD_CARDS_JOB = "agent_run.cards";
+
+/** On a pending call whose card isn't posted yet. A question's row comes with its card, so its words wait here. */
+export interface HeldCard {
+  question?: PauseRequests["questions"][number];
+}
+/** A pending call, as holding its card reads and writes it. */
+interface CardCall {
+  toolUseId?: string;
+  approvalId?: string;
+  secretRequestId?: string;
+  waitId?: string;
+  heldCard?: HeldCard;
+}
+type CardsTranscript = Record<string, unknown> & { pending?: { calls: CardCall[] }; postedCount?: number };
+
+/**
+ * The cards a paused run's bridged calls still hold, its row locked: whoever takes them posts them in the same
+ * transaction. Null when there is none to post: they are up already, or the run ended or was taken back meanwhile.
+ * `callId`: only while that call's own card is among them.
+ */
+export async function takeHeldCards(tx: Executor, runId: string, callId?: string) {
+  const [row] = await tx
+    .select({ run: runColumns, transcript: agentRuns.transcript })
+    .from(agentRuns)
+    .where(eq(agentRuns.id, runId))
+    .for("update");
+  const transcript = row?.transcript as CardsTranscript | null | undefined;
+  const status = row?.run.status;
+  if (!row || !transcript?.pending || row.run.mailSetAside) return null;
+  if (status !== "waiting_approval" && status !== "waiting_input") return null;
+  const held = transcript.pending.calls.filter((c) => c.heldCard);
+  if (held.length === 0 || (callId && !held.some((c) => c.toolUseId === callId))) return null;
+  const approvalIds = held.flatMap((c) => c.approvalId ?? []);
+  const secretIds = held.flatMap((c) => c.secretRequestId ?? []);
+  // As they are now: one may have been decided or taken back while it waited.
+  const asked = approvalIds.length
+    ? await tx
+        .select()
+        .from(approvals)
+        .where(and(inArray(approvals.id, approvalIds), ne(approvals.status, "canceled")))
+    : [];
+  const secrets = secretIds.length
+    ? await tx
+        .select({ id: secretRequests.id })
+        .from(secretRequests)
+        .where(and(inArray(secretRequests.id, secretIds), ne(secretRequests.status, "canceled")))
+    : [];
+  const requests: PauseRequests = {
+    // In the order the brain asked.
+    approvals: approvalIds.flatMap((id) => asked.find((a) => a.id === id) ?? []),
+    questions: held.flatMap((c) => c.heldCard?.question ?? []),
+    secretRequestIds: secretIds.filter((id) => secrets.some((s) => s.id === id)),
+  };
+  const calls = transcript.pending.calls.map(({ heldCard: _, ...call }) => call);
+  return { run: row.run, status, requests, transcript: { ...transcript, pending: { calls } } };
+}
+
+/** The turn that asked is still going after `CARD_HOLD_MS`, or never came back to post its cards: they go up now. */
+export async function postLateCards(
+  deps: { db: Database; pubsub?: PubSub },
+  runId: string,
+  callId?: string,
+): Promise<void> {
+  const posted = await deps.db.transaction(async (tx) => {
+    const held = await takeHeldCards(tx, runId, callId);
+    if (!held) return null;
+    const { run, status, requests, transcript } = held;
+    // No turn left to write (no `callId`): what it offered goes above them now. Else it still waits for its words.
+    const pause = await postPauseCards(tx, run, requests, callId ? undefined : null);
+    const postedCount = (transcript.postedCount ?? 0) + pause.messages.length;
+    await tx
+      .update(agentRuns)
+      .set({ transcript: { ...transcript, postedCount }, updatedAt: new Date() })
+      .where(eq(agentRuns.id, runId));
+    return { run, status, pause };
+  });
+  if (!posted) return;
+  await publishPauseCards(deps, posted.run, posted.pause);
+  await announcePause(deps, posted.run, posted.status);
+}
+
+/**
+ * It parked mid-turn: the conversation, its face and the lists say so now, and so does the conversation that handed it
+ * the work (its own events reach only the agents' DM, which nobody has open). The turn's end says it again.
+ */
+async function announcePause(
+  deps: { db: Database; pubsub?: PubSub },
+  run: RunRow,
+  status: "waiting_approval" | "waiting_input",
+): Promise<void> {
+  await publishChannelEvent(deps.pubsub, {
+    type: "agent.run",
+    ...runWhere(run),
+    status,
+    ...(run.background ? { background: true as const } : {}),
+  });
+  await announceAgentStatus(deps.pubsub, run.orgId, run.agentId).catch(() => {});
+  await queueLiveActivityRun(deps.db, run).catch(() => {});
+  await announceConsultationChange(deps, run).catch(() => {});
+}
+
+/**
  * A computer brain's gated call (through the bridge) pauses the run exactly
  * like the model path does: the cards are posted by the same function
  * (`postPauseCards`), the call joins the transcript's pending calls, and the
  * run moves to `waiting_approval` / `waiting_input`. On the decision the
  * engine resumes the run, and the brain session gets the result
  * ("approved: …" / "refused: …").
+ *
+ * The brain asks mid-turn and still writes what its card is about, so the
+ * cards wait for the end of its turn (`suspendedByBridge` posts its words,
+ * then them), at most `CARD_HOLD_MS`: until then nobody hears it asked. With
+ * no words to wait for (background work, a mission's own wait, no turn at
+ * work) or a card of this pause already up, they go up at once.
  *
  * The run row is locked first and its state decides before anything is
  * posted: `running` → it suspends; already waiting on a call bridged in this
@@ -1461,7 +1578,6 @@ export async function suspendRunForTool(
   gated: RunPause,
 ): Promise<ToolResult> {
   const { db } = deps;
-  const where = runWhere(run);
   const wanted = gated.type === "approval" ? "waiting_approval" : "waiting_input";
   const questionId = gated.type === "question" ? Bun.randomUUIDv7() : null;
 
@@ -1474,7 +1590,7 @@ export async function suspendRunForTool(
       .for("update");
     const transcript = locked?.transcript as
       | (Record<string, unknown> & {
-          pending?: { calls: Record<string, unknown>[] };
+          pending?: { calls: (CardCall & { bridged?: boolean })[] };
           postedCount?: number;
           waitingForBrain?: unknown;
         })
@@ -1501,24 +1617,39 @@ export async function suspendRunForTool(
       }
       return null;
     }
+    const question =
+      gated.type === "question" && questionId
+        ? {
+            id: questionId,
+            toolUseId: call.id,
+            text: gated.text,
+            choices: gated.choices,
+            requestedForUserId: gated.requestedForUserId,
+            why: gated.why,
+            ...(gated.kind ? { kind: gated.kind } : {}),
+          }
+        : null;
+    const earlier = joinsPause ? (transcript?.pending?.calls ?? []) : [];
+    const hold =
+      gated.type !== "wait" &&
+      Boolean(transcript) &&
+      !run.background &&
+      earlier.every((c) => c.waitId || c.heldCard) &&
+      (await runJobAtWork(tx, run.id));
     const pause = await postPauseCards(tx, run, {
-      approvals: gated.type === "approval" ? [gated.approval] : [],
-      questions:
-        gated.type === "question" && questionId
-          ? [
-              {
-                id: questionId,
-                toolUseId: call.id,
-                text: gated.text,
-                choices: gated.choices,
-                requestedForUserId: gated.requestedForUserId,
-                why: gated.why,
-                ...(gated.kind ? { kind: gated.kind } : {}),
-              },
-            ]
-          : [],
-      secretRequestIds: gated.type === "secret" ? [gated.requestId] : [],
+      approvals: gated.type === "approval" && !hold ? [gated.approval] : [],
+      questions: question && !hold ? [question] : [],
+      secretRequestIds: gated.type === "secret" && !hold ? [gated.requestId] : [],
     });
+    if (hold) {
+      await enqueue(tx, {
+        orgId: run.orgId,
+        kind: HELD_CARDS_JOB,
+        payload: { runId: run.id, callId: call.id },
+        dedupeKey: `${HELD_CARDS_JOB}:${run.id}:${call.id}`,
+        runAt: new Date(Date.now() + CARD_HOLD_MS),
+      });
+    }
     // The engine's resume reads the pending calls from the transcript.
     const pendingCall = {
       toolUseId: call.id,
@@ -1533,6 +1664,7 @@ export async function suspendRunForTool(
       ...(gated.type === "question" && gated.kind === "coding" ? { codingLaunch: gated.launch } : {}),
       ...(gated.type === "secret" ? { secretRequestId: gated.requestId } : {}),
       ...(gated.type === "wait" ? { waitId: gated.id } : {}),
+      ...(hold ? { heldCard: question ? { question } : {} } : {}),
     };
     // Waiting on an answer as well as an approval: the run waits for input (the resume checks every call).
     const status: "waiting_approval" | "waiting_input" =
@@ -1556,7 +1688,9 @@ export async function suspendRunForTool(
       .where(
         and(eq(agentRuns.id, run.id), inArray(agentRuns.status, ["running", "waiting_approval", "waiting_input"])),
       );
-    return { pause, status, changed: locked.status !== status };
+    // Nothing is said while a card waits: the run is still at work for everyone.
+    const quiet = hold || earlier.some((c) => c.heldCard);
+    return { pause, status, tell: !quiet && locked.status !== status };
   });
 
   if (!posted) {
@@ -1566,19 +1700,7 @@ export async function suspendRunForTool(
     };
   }
   await publishPauseCards(deps, run, posted.pause);
-  if (posted.changed) {
-    await publishChannelEvent(deps.pubsub, {
-      type: "agent.run",
-      ...where,
-      status: posted.status,
-      ...(run.background ? { background: true as const } : {}),
-    });
-    // It parked mid-turn: its face and lists say so now, and so does the conversation that handed it the work (its
-    // own events reach only the agents' DM, which nobody has open). The turn's end says it again.
-    await announceAgentStatus(deps.pubsub, run.orgId, run.agentId).catch(() => {});
-    await queueLiveActivityRun(deps.db, run).catch(() => {});
-    await announceConsultationChange(deps, run).catch(() => {});
-  }
+  if (posted.tell) await announcePause(deps, run, posted.status);
 
   if (gated.type === "approval") {
     return {

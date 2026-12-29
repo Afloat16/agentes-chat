@@ -187,6 +187,7 @@ import {
 import { createJevRouterStrategy, routeChain } from "./router-jev";
 import { createPlanRouterStrategy } from "./router-plan";
 import { executeRoutineRun } from "./routines";
+import { HELD_CARDS_JOB, postLateCards } from "./run-tools";
 import { type AgentRun, NO_AI } from "./runs";
 import type { SandboxDeps } from "./sandbox";
 import { indexSource, reindexOrg } from "./search";
@@ -1000,6 +1001,10 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
         String(job.payload.runId),
         job.id,
       );
+    },
+    // A computer brain's cards waited long enough for the words of the turn that asked (ADR 0032 §3).
+    [HELD_CARDS_JOB]: async (job) => {
+      await postLateCards({ db: deps.db, pubsub: deps.pubsub }, String(job.payload.runId), String(job.payload.callId));
     },
     // A follow-up's time came: the agent is woken in its conversation (follow-through.ts).
     [FOLLOW_UP_JOB]: async (job) => {

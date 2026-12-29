@@ -18,7 +18,7 @@ const { agentRuns, outbox } = schema;
  * with it, in its transaction, as a silent part of it (`meta.mediaAfter`). Held in the outbox, so none is lost: a run
  * that ends or waits with no reply gives its cards then (`wakeOffers`), and one still at work after `OFFER_HOLD_MS`
  * gives them by themselves. A posted card never moves. One a run waits on (an approval, a question, a secret) is never
- * held: `postPauseCards`.
+ * held here: `postPauseCards`, and for a turn on a computer `HeldCard`.
  */
 
 /** What follows a card once it is there: its row in the inbox, the older cards it replaces, its outside chat. */
