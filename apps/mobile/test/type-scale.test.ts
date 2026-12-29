@@ -6,6 +6,7 @@ import {
   androidSp,
   androidTracking,
   CHROME_MAX_SCALE,
+  cappedLine,
   capsMiddle,
   capWithin,
   countBadge,
@@ -165,6 +166,24 @@ describe("native type scale", () => {
     expect(capWithin(2, 1.3)).toBe(1.3);
     // Words that don't grow at all still don't.
     expect(capWithin(1, 1.3)).toBe(1);
+  });
+
+  test("a capped text's line stops with its letters on Android, which would let it go on growing", () => {
+    // What Android 14 draws a size at, at twice the text size: a tall line grows less than a low one.
+    const sizes = [8, 10, 12, 14, 18, 20, 24, 30];
+    const drawn = [16, 20, 24, 26, 30, 34, 36, 38];
+    const at = (size: number) => {
+      const i = Math.max(
+        1,
+        sizes.findIndex((s) => s >= size),
+      );
+      const [from = 0, to = 0, low = 0, high = 0] = [sizes[i - 1], sizes[i], drawn[i - 1], drawn[i]];
+      return low + ((size - from) / (to - from)) * (high - low);
+    };
+    for (const { lineHeight } of [M3.bodySmall, M3.titleSmall, M3.bodyLarge, M3.titleLarge])
+      for (const cap of [1, CHROME_MAX_SCALE])
+        expect(Math.abs(at(cappedLine(lineHeight, cap, 2)) - lineHeight * cap)).toBeLessThan(1.5);
+    expect(cappedLine(20, CHROME_MAX_SCALE, 1.15)).toBe(20);
   });
 
   test("a count is semibold on iOS and medium on Android", () => {

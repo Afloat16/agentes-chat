@@ -96,6 +96,21 @@ export function capWithin(own: number | null | undefined, box: number | undefine
   return own != null && own > 0 ? Math.min(own, box) : box;
 }
 
+/**
+ * Android stops a text's letters at its cap and lets the line go on growing with the system's text size: at twice the
+ * size a caption's letters are 15.6 and their line 28, so the second of two lines left the box made for both. This is
+ * the line to ask for, so that both stop together.
+ *
+ * The system multiplies a size by its text size up to 12, and past that a point more is about a point more (Android
+ * 14's curve). A line over 28 doesn't pass its letters as it is.
+ */
+export function cappedLine(lineHeight: number, cap: number, system: number): number {
+  if (system <= cap || lineHeight > 28) return lineHeight;
+  const drawn = lineHeight * cap;
+  const bend = 12 * system;
+  return Math.min(lineHeight, drawn <= bend ? drawn / system : 12 + drawn - bend);
+}
+
 /** Three labels plus their counts compete for a compact phone's width as the type grows.
  * Move all counts to the second line together, even if only one of the labels is long. */
 export const stackSegmentCounts = (fontScale: number, items: readonly { count?: number | undefined }[]) =>

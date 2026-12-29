@@ -139,6 +139,7 @@ import { ApiError, BRAKES_DEFAULTS, codeSuggestionOf } from "@agenteschat/client
 import { moveInGroups } from "@agenteschat/client/lib/agent-groups";
 import { answersOthers, audienceOf, listsAllAgents, PRIVATE_AUDIENCE } from "@agenteschat/client/lib/audience";
 import type { ChatPrefs } from "@agenteschat/client/lib/chat-look";
+import { mediaKindOfArtifact } from "@agenteschat/client/lib/files";
 import { forwardedOf } from "@agenteschat/client/lib/forward";
 import { ISSUES_VIEW_DEFAULT } from "@agenteschat/client/lib/issues-view";
 import { freeHandle, takenHandles } from "@agenteschat/client/lib/new-agent";
@@ -4972,12 +4973,14 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           if (passed.meta?.media) meta.media = structuredClone(passed.meta.media);
         }
         if (input.attachments?.length) meta.artifacts = input.attachments.map((a) => ({ id: a, version: 1 }));
-        // Like the server (ADR 0199): the part of the file it is about, with the file's kind and title.
+        // Like the server (ADR 0199, ADR 0208): the part of the file it is about, with the file's kind and title.
         if (input.liveRef) {
           const { artifactId, selection } = input.liveRef;
           const file = await state.drive?.get(orgId, artifactId).catch(() => null);
-          if (file)
-            meta.liveRef = { artifactId, kind: file.kind, title: file.title, ...(selection ? { selection } : {}) };
+          if (file) {
+            const kind = mediaKindOfArtifact(file) ?? file.kind;
+            meta.liveRef = { artifactId, kind, title: file.title, ...(selection ? { selection } : {}) };
+          }
         }
         if (input.untyped) meta.untyped = true;
         // Like the server (ADR 0091): a GIF looked up again (its size and title are the provider's), a sticker as sent.

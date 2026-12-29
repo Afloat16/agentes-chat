@@ -3,8 +3,8 @@
 - Status: Accepted
 - Date: 2026-12-27
 - Amends, on the phone: 0035 (its look), 0273 and 0277 (a request's sheet, which buttons are capsules), 0218 §6, 0148
-  §3, 0128 §5, 0135 §8, §15 and §16, 0196 §5 and §9, 0199 §9, 0200 §5, 0016 (the app store, addenda of 2026-12-13 and
-  2026-12-17), 0280 §11, 0023 (the wiki's pages).
+  §3, 0128 §5, 0135 §8, §15 and §16, 0196 §5 and §9, 0198 (how the phone shows them), 0199 §9, 0200 §5, 0208 (a PDF's
+  pages), 0016 (the app store, addenda of 2026-12-13 and 2026-12-17), 0280 §11, 0023 (the wiki's pages).
   On every app: 0199 §3 and 0276 §5
 - Code: under `apps/mobile/src`: the kit `ui/{palette,rhythm,radius,type-scale,entrances}.ts`, `ui/Dock.tsx` over
   `ui/dock-shape.ts`, `ui/PageChip.tsx`, `ui/Glass.tsx`, `ui/GlassTabs.tsx`, `ui/SheetHead.tsx`, `ui/tray.ts`,
@@ -13,7 +13,8 @@
   `features/shared/{SheetHost,PickerSheet,WaitingCard}.tsx`; "New" `features/tabs/BarGlass.tsx`,
   `features/new/MakeGrid.tsx`, and what is written there in one line `features/new/{useWriting,WriteGlass}.tsx` over
   `write.ts` and `read.ts`; the agent's page `features/agents/page/*`; the live files
-  `features/live-files/*`; native modules `modules/{finger-menu,edge-grip}`; `patches/react-native-reanimated@*.patch`
+  `features/live-files/*`; every other file `features/files/viewer/*`; native modules
+  `modules/{finger-menu,edge-grip}`; `patches/react-native-reanimated@*.patch`
 
 ## Context
 
@@ -160,10 +161,10 @@ What waits is decided on the inbox's own cards, and each opens a sheet that lead
 its facts and what it changes in place. A request to read first is decided at the end of its words. The screens for a
 request's details and its whole text are gone. "Resumo de hoje" is in the inbox's ⋯.
 
-### 6. Live files on the phone
+### 6. Files on the phone
 
-All four are pages of §2 with the glass of §3. The names under a file's title lead to where those people are and follow
-them, which replaces the screen of who is here (ADR 0196 §5).
+The four live ones are pages of §2 with the glass of §3. The names under a file's title lead to where those people are
+and follow them, which replaces the screen of who is here (ADR 0196 §5).
 
 - **A document** is read in the phone's own type. A tap writes where the finger is. A finger that rests chooses that
   block, and the ones it goes over from there; its two ends are then taken on by round handles, by words within a
@@ -184,6 +185,26 @@ them, which replaces the screen of who is here (ADR 0196 §5).
 What a press takes, what a copied group is, how a picture is cropped, what sorting moves and what a sum adds are one
 rule in `packages/live` for every app, so some of these changed on the web too.
 
+Any other file, uploaded or made by an agent, stands on a page of §2 too, with its name for a title, whole and parted
+where its card parts it. Its chips say who changed it last (or which version of it this is), who sees one that isn't
+everybody's, and what it is. A copy to send is in the bar and the rest in its ⋯. Under them is the file itself, as its
+kind reads best:
+
+- **Words** are on the paper: Markdown as a page of the wiki, code and text line by line, a change of code file by file.
+- **A page** (HTML, a Word document) runs from the bar to the screen's sides, apart from the app as ever (ADR 0019), and
+  ends over what floats at the foot: a bar the page keeps at its own end stays in reach. An HTML page looks as whoever
+  made it chose. A Word document comes from the server with no look (ADR 0198), so it takes the app's: its type at the
+  reader's own size, its colors in both themes, and a wide table that moves sideways by itself.
+- **A workbook** stands on the page of a spreadsheet and **a deck** as our own slides do, with one button at the foot:
+  an editable copy. What one chooses in a sheet takes the button's place, to be read whole and to be copied. Where the
+  file says no widths, as a CSV can't, a column is as wide as its words.
+- **A PDF's** pages stand one under the other and come up to four times nearer, sharp again once the fingers leave.
+  Which page one is on stands in the glass, and a press on it turns the glass into the way through all of them. A finger
+  that rests on a page asks about that spot of it, and what was said about one is pinned there (ADR 0208).
+- **Any other** says that it opens in another app, with the button that sends it there.
+
+Photos and videos open in the picture viewer, black and edge to edge, as before.
+
 ### 7. What we patch
 
 Each of these goes when its library does the same:
@@ -201,8 +222,7 @@ Each of these goes when its library does the same:
 - The kit's rules, and the ones the platforms force on whoever writes a screen, are in `apps/mobile/AGENTS.md`, each
   with the check that holds it.
 - The web keeps its look. What the two share is their words, their rules and the agents.
-- What isn't on its mould yet (the viewer of photos, videos and uploads) already wears the sheets, menus, rows and
-  colors.
+- The viewer of photos and videos keeps a ground of its own and wears the sheets, menus, rows and colors.
 
 ## Rejected
 

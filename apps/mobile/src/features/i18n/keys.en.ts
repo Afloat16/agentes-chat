@@ -1509,8 +1509,6 @@ export const featureKeysEn = {
     imageOf: "Picture {{index}} of {{count}}",
     place: "{{index}} of {{count}}",
     /** The picture viewer's buttons on the picture's sides. */
-    previous: "Previous picture",
-    next: "Next picture",
     /** The file screen's heading for a type the app doesn't draw (the file's name is already the bar's title). */
     noPreviewTitle: "No preview",
     noPreview: "This file doesn't open in the app. Send it to another app to open it.",
@@ -1557,7 +1555,7 @@ export const featureKeysEn = {
         pdf: "Touch and hold the page to mark a point",
       },
       pdfPage: "Page {{page}} of {{count}}",
-      pdfFailed: "Couldn't show this PDF.",
+      pdfFailed: "Couldn't show this PDF",
     },
   },
   issues: {

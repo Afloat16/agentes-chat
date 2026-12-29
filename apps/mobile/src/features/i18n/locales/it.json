@@ -1425,8 +1425,6 @@
     "openImage": "Apri immagine",
     "imageOf": "Immagine {{index}} di {{count}}",
     "place": "{{index}} di {{count}}",
-    "previous": "Immagine precedente",
-    "next": "Immagine successiva",
     "noPreviewTitle": "Nessuna anteprima",
     "noPreview": "Questo file non si apre nell'app. Invialo a un'altra app per aprirlo.",
     "album": {
@@ -1466,7 +1464,7 @@
         "pdf": "Tieni premuta la pagina per segnare un punto"
       },
       "pdfPage": "Pagina {{page}} di {{count}}",
-      "pdfFailed": "Impossibile mostrare questo PDF."
+      "pdfFailed": "Impossibile mostrare questo PDF"
     }
   },
   "issues": {

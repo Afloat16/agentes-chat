@@ -1195,6 +1195,7 @@ function Bar({ options: o = {} }: { options?: Props }) {
 const inContext = (name: string) => Object.assign(React.createContext<Any>(undefined), { displayName: name });
 /** What the screen has the system draw round it, as it last said it (`navigation.setOptions`). */
 let said: Props = {};
+export const screenOptions = (): Readonly<Props> => said;
 const barChanged = new Set<() => void>();
 const setBar = (options: Props) => {
   said = { ...said, ...options };

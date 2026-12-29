@@ -1429,8 +1429,6 @@ export const featureKeysPtBR = {
     openImage: "Abrir imagem",
     imageOf: "Imagem {{index}} de {{count}}",
     place: "{{index}} de {{count}}",
-    previous: "Imagem anterior",
-    next: "Próxima imagem",
     noPreviewTitle: "Sem prévia",
     noPreview: "Este arquivo não abre no app. Envie para outro app para abrir.",
     album: {
@@ -1466,7 +1464,7 @@ export const featureKeysPtBR = {
         pdf: "Toque e segure na página para marcar um ponto",
       },
       pdfPage: "Página {{page}} de {{count}}",
-      pdfFailed: "Não deu para mostrar este PDF.",
+      pdfFailed: "Não deu para mostrar este PDF",
     },
   },
   issues: {

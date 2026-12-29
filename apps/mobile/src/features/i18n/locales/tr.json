@@ -1339,8 +1339,6 @@
     "openImage": "Görseli aç",
     "imageOf": "Görsel {{index}} / {{count}}",
     "place": "{{index}} / {{count}}",
-    "previous": "Önceki görsel",
-    "next": "Sonraki görsel",
     "noPreviewTitle": "Önizleme yok",
     "noPreview": "Bu dosya uygulamada açılmıyor. Açmak için başka bir uygulamaya gönderin.",
     "album": {
@@ -1376,7 +1374,7 @@
         "pdf": "Bir noktayı işaretlemek için sayfaya basılı tutun"
       },
       "pdfPage": "Sayfa {{page}} / {{count}}",
-      "pdfFailed": "Bu PDF gösterilemedi."
+      "pdfFailed": "Bu PDF gösterilemedi"
     }
   },
   "issues": {

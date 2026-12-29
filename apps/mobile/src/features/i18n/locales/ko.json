@@ -1250,8 +1250,6 @@
     "openImage": "사진 열기",
     "imageOf": "사진 {{count}}장 중 {{index}}번째",
     "place": "{{count}}개 중 {{index}}번째",
-    "previous": "이전 사진",
-    "next": "다음 사진",
     "noPreviewTitle": "미리보기 없음",
     "noPreview": "이 파일은 앱에서 열리지 않아요. 다른 앱으로 보내서 여세요.",
     "album": {
@@ -1283,7 +1281,7 @@
         "pdf": "페이지를 길게 눌러 위치를 표시하세요"
       },
       "pdfPage": "{{page}}/{{count}}페이지",
-      "pdfFailed": "이 PDF를 표시할 수 없어요."
+      "pdfFailed": "이 PDF를 표시할 수 없어요"
     }
   },
   "issues": {

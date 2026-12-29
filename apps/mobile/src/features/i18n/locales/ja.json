@@ -1250,8 +1250,6 @@
     "openImage": "画像を開く",
     "imageOf": "画像 {{index}}/{{count}}",
     "place": "{{index}}/{{count}}",
-    "previous": "前の画像",
-    "next": "次の画像",
     "noPreviewTitle": "プレビューなし",
     "noPreview": "このファイルはアプリでは開けません。別のアプリに送って開いてください。",
     "album": {
@@ -1283,7 +1281,7 @@
         "pdf": "ページを長押しして位置を指定します"
       },
       "pdfPage": "{{page}} / {{count}} ページ",
-      "pdfFailed": "このPDFを表示できませんでした。"
+      "pdfFailed": "このPDFを表示できませんでした"
     }
   },
   "issues": {
