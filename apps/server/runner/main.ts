@@ -28,7 +28,7 @@ import {
   TOOL_LABELS,
   TOOL_NAMES,
 } from "./access";
-import { type AgentUser, AgentUsers, agentGid, denySchedulers, systemLauncher } from "./agent-users";
+import { type AgentUser, AgentUsers, agentGid, denySchedulers, madeUsers, systemLauncher } from "./agent-users";
 import { appPrograms, appProgramsHome } from "./app-programs";
 import { findChrome } from "./browser";
 import {
@@ -737,7 +737,7 @@ async function host(p: Parsed): Promise<number> {
         denySchedulers(user.user);
         ensureBrowserBindPolicy(user, thisRunner(), policy);
       };
-      prepareAgents(computer.agentUsers(), prepare, policy, log);
+      prepareAgents(madeUsers(computer.agentUsers()), prepare, policy, log);
     }
     await computer.run();
     log("stopped");

@@ -455,6 +455,17 @@ const parsePasswd = (text: string): PasswdEntry[] =>
     return name && /^\d+$/.test(uid) ? [{ name, uid: Number(uid), comment }] : [];
   });
 
+/**
+ * The listed users this computer has. A new system disk has none of them until each agent's next start (`ensure`):
+ * `agents.json` and the homes are kept, `/etc/passwd` isn't. All of them when the computer can't say.
+ */
+export function madeUsers(users: AgentUser[], run: RunCommand = runSync): AgentUser[] {
+  const passwd = run("getent", ["passwd"]);
+  if (passwd.code !== 0) return users;
+  const names = new Set(parsePasswd(passwd.output).map((e) => e.name));
+  return users.filter((u) => names.has(u.user));
+}
+
 function freeUid([first, last]: [number, number], used: Set<number>): number {
   for (let uid = first; uid <= last; uid++) if (!used.has(uid)) return uid;
   throw new RunnerError("internal", `No uid is left for a new agent user in ${first}-${last}`);

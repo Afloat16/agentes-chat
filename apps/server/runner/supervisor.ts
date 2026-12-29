@@ -479,7 +479,10 @@ export interface SupervisorOptions {
   accounts?: (agentId: string) => string[];
   /** The language of the agent's person (`MachineAgent.locale`). */
   locale?: (agentId: string) => string | undefined;
-  /** Is the agent on this computer now? `agents.json` keeps the users of the deleted, archived and moved ones. */
+  /**
+   * Does the server name the agent here now, in its list or by asking something for it? `agents.json` keeps the users
+   * of the deleted, archived and moved ones.
+   */
   here?: (agentId: string) => boolean;
   /** Root's shared git cache (`systemGitCache`); without it a worker's clones get none. */
   gitCache?: (input: { connection: string; repo: string; github: string; uid: number }) => Promise<string | null>;
@@ -678,17 +681,16 @@ export class Supervisor {
   private async startRecent(users: AgentUser[]) {
     const { signal } = this.preparing;
     const since = Date.now() - RECENT_AGENT_MS;
-    const here = this.opts.here ?? (() => true);
     const quietIn = () => this.askedAt + (this.opts.quietMs ?? RECENT_AGENT_QUIET_MS) - Date.now();
     for (const [agentId, at] of [...this.recent].reverse()) {
       const user = users.find((u) => u.id === agentId);
-      if (!user || at < since || !here(agentId)) continue;
+      if (!user || at < since || !this.here(agentId)) continue;
       await this.prepared?.(agentId);
       do await new Promise((r) => setTimeout(r, Math.max(RECENT_AGENT_PAUSE_MS, quietIn())));
       while (!this.closed && quietIn() > 0);
       if (this.closed || ((this.opts.memAvailable ?? freeMemoryNow)() ?? 0) < MIN_FREE_BYTES) return;
       // The server's list of the agents here may have come meanwhile.
-      if (!here(agentId)) continue;
+      if (!this.here(agentId)) continue;
       // One that can't start is in the log; its next request tries again.
       await this.ready(this.entry(user, false), signal).catch(() => {});
     }
@@ -1506,9 +1508,28 @@ export class Supervisor {
     else w.trying = false;
   }
 
-  /** The agents whose worker can't start here now (`hello.workersFailed`). */
+  private here(agentId: string): boolean {
+    return this.opts.here?.(agentId) ?? true;
+  }
+
+  /** The agents of this computer whose worker can't start here now (`hello.workersFailed`). */
   workersFailed(): WorkerFailure[] {
-    return [...this.failing.values()].slice(0, WORKER_FAILURES_MAX);
+    return [...this.failing.values()].filter((f) => this.here(f.agentId)).slice(0, WORKER_FAILURES_MAX);
+  }
+
+  /**
+   * The agents the server names here changed: one that left is no longer told, one that came is. The next look
+   * (`recheck`) forgets one that left: back after it, it is told again once it is asked for.
+   */
+  agentsChanged() {
+    if (this.failing.size > 0) this.sayFailing();
+  }
+
+  /** An agent's user, network or check failed before its worker's start: told as one that can't start. */
+  refused(agentId: string, err: unknown) {
+    // A network that is changing over is a wait, and a worker that runs has started.
+    if (err instanceof NetworkChangingError || this.workers.get(agentId)?.proc) return;
+    this.cantStart(agentId, err instanceof Error ? err.message : String(err));
   }
 
   private cantStart(agentId: string, why: string) {
@@ -1518,13 +1539,13 @@ export class Supervisor {
     this.recheckLater();
     if (before?.error === error) return;
     this.failing.set(agentId, { agentId, since: before?.since ?? new Date().toISOString(), error });
-    this.sayFailing();
+    if (this.here(agentId)) this.sayFailing();
   }
 
   /** The agent's worker can start here again (or the agent is gone). */
   private canStart(agentId: string) {
     if (!this.failing.delete(agentId)) return;
-    this.sayFailing();
+    if (this.here(agentId)) this.sayFailing();
     if (this.failing.size > 0) return;
     this.rechecks = 0;
     if (this.recheckTimer) clearTimeout(this.recheckTimer);
@@ -1554,7 +1575,7 @@ export class Supervisor {
       for (const agentId of users.length > 0 ? [...this.failing.keys()] : []) {
         if (this.closed) return;
         const user = users.find((u) => u.id === agentId);
-        if (user) await this.tryAgain(user);
+        if (user && this.here(agentId)) await this.tryAgain(user);
         else this.canStart(agentId);
       }
     } catch (err) {

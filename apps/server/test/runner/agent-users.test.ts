@@ -37,6 +37,7 @@ import {
   idleTmpLines,
   joinKvm,
   keepContainers,
+  madeUsers,
   readAccountUsers,
   readAgentUsers,
   rootlessContainers,
@@ -69,6 +70,19 @@ interface OsUser {
   uid: number;
   comment: string;
 }
+
+test("the listed users a computer has: none on a new system disk until each is made, all when it can't say", () => {
+  const listed = [
+    { id: ANA.id, user: "ag-a1b2c3d4", uid: 21000 },
+    { id: BIA.id, user: "ag-b2c3d4e5", uid: 21001 },
+  ];
+  const os = fakeOs();
+  expect(madeUsers(listed, os.run)).toEqual([]);
+  os.users.push({ name: "ag-b2c3d4e5", uid: 21001, comment: "Bia" });
+  expect(madeUsers(listed, os.run)).toEqual(listed.slice(1));
+  os.failNext("getent", 1);
+  expect(madeUsers(listed, os.run)).toEqual(listed);
+});
 
 /** `name:first:count` lines of a subuid or subgid file. */
 const subidLines = (file: string) => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : []);

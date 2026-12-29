@@ -25,6 +25,7 @@ import {
   type WorkerFailure,
 } from "@agenteschat/adapters/machine-protocol";
 import { sealSecret, secretAad, vaultAad } from "@agenteschat/adapters/secret-box";
+import { writeAgents } from "../../runner/access";
 import { AccountBrains, type AccountBrainsOptions } from "../../runner/account-brains";
 import { SELF_CHECK_DEFERRED, SELF_CHECK_EVERY_MS } from "../../runner/account-check";
 import { AccountManager } from "../../runner/accounts";
@@ -666,6 +667,41 @@ test("trying again stops with the session, and drops an agent that is gone from 
   await sleep(50);
   expect(t.workers).toHaveLength(0);
   expect(t.sup.workersFailed()).toMatchObject([{ agentId: ANA.id, error: "no IPv6 loopback" }]);
+});
+
+test("an agent the server no longer names isn't told and isn't tried again; one it names is", async () => {
+  let here = [ANA.id];
+  const checks: string[] = [];
+  const t = setup({
+    recheckMs: 300,
+    here: (id) => here.includes(id),
+    prepareExisting: (_users, _signal, onFailed) => {
+      for (const a of [ANA, BIA]) onFailed(a.id, new Error("no IPv6 loopback"));
+      return async () => {};
+    },
+    prepareAgain: async (user) => {
+      checks.push(user.id);
+      throw new Error("no IPv6 loopback");
+    },
+  });
+  t.sup.boot();
+  t.sup.attach();
+  const told = () =>
+    t.up
+      .filter((f) => f.type === "workers.changed")
+      .map((f) => (f.failed as WorkerFailure[]).map((failure) => failure.agentId));
+  expect(t.sup.workersFailed()).toMatchObject([{ agentId: ANA.id, error: "no IPv6 loopback" }]);
+  // Moved here meanwhile, its failure is real too; the other one left.
+  here = [BIA.id];
+  t.sup.agentsChanged();
+  expect(told()).toEqual([[BIA.id]]);
+  await waitFor(() => checks.length >= 2);
+  expect(checks.slice(0, 2)).toEqual([BIA.id, BIA.id]);
+  expect(t.sup.workersFailed()).toMatchObject([{ agentId: BIA.id, error: "no IPv6 loopback" }]);
+  expect(t.workers).toHaveLength(0);
+  here = [];
+  t.sup.agentsChanged();
+  expect(told()).toEqual([[BIA.id], []]);
 });
 
 test("a check that fails in the background at boot says that agent can't work, before anything asks for it", () => {
@@ -3534,7 +3570,11 @@ test.if(posix)(
 );
 
 /** A system-mode daemon with `count` listed agents, its checks `check`, connected and welcomed. */
-async function systemDaemon(count: number, check: NonNullable<NonNullable<DaemonOptions["workers"]>["check"]>) {
+async function systemDaemon(
+  count: number,
+  check: NonNullable<NonNullable<DaemonOptions["workers"]>["check"]>,
+  { named = false, userMade }: { named?: boolean; userMade?: (user: AgentUser) => void } = {},
+) {
   const agents = Array.from({ length: count }, (_, i) => {
     const n = String(i).padStart(2, "0");
     return { id: `c0ffee${n}-0000-4000-8000-0000000000${n}`, handle: `agent${n}`, name: `Agent ${n}` };
@@ -3542,6 +3582,7 @@ async function systemDaemon(count: number, check: NonNullable<NonNullable<Daemon
   const users: AgentUser[] = agents.map((a, i) => ({ id: a.id, user: `ag-${a.id.slice(0, 8)}`, uid: 21000 + i }));
   const home = newHome();
   writeFileSync(path.join(home, AGENT_USERS_FILE), JSON.stringify(users));
+  if (named) writeAgents(home, agents);
   const ws = tempDir("root-ws-");
   dirs.push(ws);
   writeConfig(
@@ -3578,6 +3619,7 @@ async function systemDaemon(count: number, check: NonNullable<NonNullable<Daemon
       user: (agent) => {
         const u = users.find((x) => x.id === agent.id);
         if (!u) throw new RunnerError("bad_request", "No such agent");
+        userMade?.(u);
         return u;
       },
       start: (user) => {
@@ -3679,6 +3721,104 @@ test.if(posix)(
         await waitFor(() => s.sent.some((f) => f.id === `r${i}`));
       }
       expect(now).toEqual([failed.id]);
+    } finally {
+      await daemon.stop();
+    }
+  },
+);
+
+test.if(posix)(
+  "a system-mode runner on a new system disk: agents with no user yet aren't told as failed, and none starts before its check passes",
+  async () => {
+    const made = new Set<string>();
+    const background: string[] = [];
+    let holds = false;
+    // The real check: it runs as the agent, so it fails for a user the computer doesn't have.
+    const check = (user: AgentUser) => {
+      if (!made.has(user.id)) throw new Error(`setpriv: failed to parse reuid: '${user.user}'`);
+      if (!holds) throw new Error("Agent 21000's isolation doesn't hold");
+    };
+    const { agents, daemon, s, workers } = await systemDaemon(
+      3,
+      {
+        made: (users) => users.filter((u) => made.has(u.id)),
+        background: async (user) => {
+          background.push(user.id);
+          check(user);
+        },
+        now: check,
+      },
+      { named: true, userMade: (user) => made.add(user.id) },
+    );
+    const ana = agents[0] as (typeof agents)[0];
+    const failed = () => s.of("workers.changed").map((f) => f.failed as WorkerFailure[]);
+    const ask = async (id: string) => {
+      s.frame({ type: "request", id, ...exec(ana) });
+      await waitFor(() => s.sent.some((f) => f.id === id) || workers.length > 0);
+    };
+    try {
+      s.frame({ type: "welcome", machineId: "m1", name: "box", heartbeatMs: 25_000 });
+      expect(s.of("hello")[0]).toMatchObject({ workersFailed: [] });
+      expect(background).toEqual([]);
+
+      // Asked for: its user is made, and its isolation, checked first, really doesn't hold.
+      await ask("r1");
+      expect(s.sent.find((f) => f.id === "r1")).toMatchObject({ ok: false });
+      expect(workers).toHaveLength(0);
+      const told = [{ agentId: ana.id, error: "Agent 21000's isolation doesn't hold" }];
+      expect(failed()).toMatchObject([told]);
+
+      holds = true;
+      await ask("r2");
+      expect(workers.map((w) => w.user.id)).toEqual([ana.id]);
+      expect(made).toEqual(new Set([ana.id]));
+      workers[0]?.hello();
+      await waitFor(() => failed().length === 2);
+      expect(failed()).toMatchObject([told, []]);
+    } finally {
+      await daemon.stop();
+    }
+  },
+);
+
+test.if(posix)(
+  "a system-mode runner tells a real failure of an agent its list never named, once asked for it, until that agent leaves",
+  async () => {
+    const broken = (user: AgentUser) => {
+      throw new Error(`Agent ${user.uid}'s isolation doesn't hold`);
+    };
+    const { agents, daemon, s, workers } = await systemDaemon(2, { background: async (u) => broken(u), now: broken });
+    const [listed, visitor] = agents as [(typeof agents)[0], (typeof agents)[0]];
+    const told = () => s.of("workers.changed").map((f) => (f.failed as WorkerFailure[]).map((w) => w.agentId));
+    const ask = async (id: string) => {
+      s.frame({ type: "request", id, ...exec(visitor) });
+      await waitFor(() => s.sent.some((f) => f.id === id));
+      expect(s.sent.find((f) => f.id === id)).toMatchObject({ ok: false });
+      expect(workers).toHaveLength(0);
+    };
+    try {
+      s.frame({ type: "welcome", machineId: "m1", name: "box", heartbeatMs: 25_000 });
+      s.frame({ type: "agents", agents: [listed] });
+      await waitFor(() => told().at(-1)?.length === 1);
+      expect(told().at(-1)).toEqual([listed.id]);
+
+      // Pointed at another computer, it runs a command here: the failure its check at the start had is told now.
+      await ask("r1");
+      expect(told().at(-1)).toEqual([listed.id, visitor.id]);
+      // The list changing without it says nothing about it.
+      s.frame({ type: "agents", agents: [] });
+      await waitFor(() => told().at(-1)?.length === 1);
+      expect(told().at(-1)).toEqual([visitor.id]);
+      s.frame({ type: "agents", agents: [], deleted: [visitor.id] });
+      await waitFor(() => told().at(-1)?.length === 0);
+
+      // Named in the list for a while, it leaves with it.
+      await ask("r2");
+      expect(told().at(-1)).toEqual([visitor.id]);
+      s.frame({ type: "agents", agents: [visitor] });
+      s.frame({ type: "agents", agents: [] });
+      await waitFor(() => told().at(-1)?.length === 0);
+      expect(workers).toHaveLength(0);
     } finally {
       await daemon.stop();
     }
