@@ -41,8 +41,6 @@ export interface StoredTranscript {
       questionId?: string;
       secretRequestId?: string;
       bridged?: boolean;
-      /** Its card isn't posted yet: it goes up with the turn's words (`suspendRunForTool`). */
-      heldCard?: { question?: unknown };
       result?: { content: string; isError: boolean };
     }[];
   };

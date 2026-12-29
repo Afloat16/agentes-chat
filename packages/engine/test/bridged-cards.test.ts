@@ -11,9 +11,12 @@ import {
   drainLocalRuns,
   drainOutbox,
   executeToolForRun,
+  expireQuestions,
   grantScopes,
   openDm,
+  postCardsHeldHere,
   postPersonMessage,
+  QUESTION_TTL_MS,
 } from "../src";
 import { suspendRunForTool } from "../src/run-tools";
 import { computerAgent, post, scriptedComputerBrain, statusOf, timeline } from "./engine-brains-fixtures";
@@ -46,6 +49,12 @@ const CARD: Record<Ask, string> = {
   question: "question.asked",
   approval: "approval.created",
   secret: "secret.requested",
+};
+
+const rowsOf = {
+  question: () => f.db.select().from(schema.agentQuestions),
+  approval: () => f.db.select().from(schema.approvals),
+  secret: () => f.db.select().from(schema.secretRequests),
 };
 
 /** What the people in the conversation hear, as it happens: the agent's words, its cards and that it waits. */
@@ -180,6 +189,44 @@ describe.each(["question", "approval", "secret"] as const)("a %s asked mid-turn"
     await w.drain();
 
     expect(await posted()).toEqual(["card"]);
+    expect((await runNow())?.status).toBe(waiting);
+  });
+
+  test("waits in its own row from the moment it is asked, as any version of the server reads it", async () => {
+    let row: unknown;
+    const w = await world(async function* (turn) {
+      yield await w.ask(turn, what);
+      [row] = await rowsOf[what]();
+      yield { type: "text_delta", text: DRAFT };
+      yield { type: "done", text: DRAFT };
+    });
+    await post(f, "@dev write the notice");
+    await w.drain();
+
+    const open = what === "question" ? "open" : "pending";
+    expect(row).toMatchObject({ status: open, messageId: null });
+    expect(await rowsOf[what]()).toMatchObject([{ status: open, messageId: expect.any(String) }]);
+  });
+
+  test("goes up when the server that holds it stops, and once though its mark is written back", async () => {
+    let meanwhile: string[] = [];
+    let asked: Awaited<ReturnType<typeof runNow>>;
+    const w = await world(async function* (turn) {
+      yield await w.ask(turn, what);
+      asked = await runNow();
+      await postCardsHeldHere();
+      meanwhile = await posted();
+      yield { type: "text_delta", text: DRAFT };
+      yield { type: "done", text: DRAFT };
+    });
+    await post(f, "@dev write the notice");
+    await w.drain();
+    // A version that knows no held cards ends a turn with the pending calls it read before the card went up.
+    await f.db.update(schema.agentRuns).set({ transcript: asked?.transcript });
+    await w.drain(new Date(Date.now() + 60_000));
+
+    expect(meanwhile).toEqual(["card"]);
+    expect(await posted()).toEqual([DRAFT, "card"]);
     expect((await runNow())?.status).toBe(waiting);
   });
 
@@ -414,6 +461,28 @@ test("what a person writes before they see the question is no answer to it", asy
     .from(schema.agentRuns)
     .where(and(eq(schema.agentRuns.orgId, f.org.id), eq(schema.agentRuns.id, question?.runId ?? "")));
   expect(first?.status).toBe("waiting_input");
+});
+
+test("a question nobody was shown never runs out of time: its day starts when its card goes up", async () => {
+  const nextDay = () => new Date(Date.now() + QUESTION_TTL_MS + 60_000);
+  const question = async () => (await f.db.select().from(schema.agentQuestions))[0];
+  let unseen: Awaited<ReturnType<typeof question>>;
+  const w = await world(async function* (turn, n) {
+    if (n > 0) return;
+    yield await w.ask(turn, "question");
+    await expireQuestions({ db: f.db, pubsub: f.pubsub }, nextDay());
+    unseen = await question();
+    yield { type: "text_delta", text: DRAFT };
+    yield { type: "done", text: DRAFT };
+  });
+  await post(f, "@dev write the notice");
+  await w.drain();
+
+  expect(unseen).toMatchObject({ status: "open", messageId: null });
+  expect(await posted()).toEqual([DRAFT, "card"]);
+  expect((await question())?.expiresAt.getTime()).toBeLessThan(nextDay().getTime());
+  await expireQuestions({ db: f.db, pubsub: f.pubsub }, nextDay());
+  expect((await question())?.status).toBe("expired");
 });
 
 describe("an answer written before the turn went on to another call", () => {

@@ -1321,29 +1321,30 @@ export async function postPauseCards(
         : ((await reader(ask.requestedForUserId)) ??
           (await impliedAddressee(tx, run, asked, ask.text)) ??
           (await reader(work?.asker))));
-    const [inserted] = await tx
-      .insert(agentQuestions)
-      .values({
-        id: ask.id,
-        orgId: run.orgId,
-        runId: run.id,
-        agentId: run.agentId,
-        // Whoever can read that conversation may answer it, unless it is for one person (`answerQuestion`).
-        channelId: asked.channelId,
-        threadId: asked.threadId,
-        toolUseId: ask.toolUseId,
-        text: shown(ask.text),
-        choices: ask.kind === "location" ? null : (ask.choices?.map(shown) ?? null),
-        ...(ask.kind === "location" ? { kind: "location" as const } : {}),
-        requestedForUserId,
-        expiresAt: new Date(Date.now() + QUESTION_TTL_MS),
-      })
-      .onConflictDoNothing()
-      .returning();
-    if (!inserted) continue;
+    const values = {
+      ...questionValues(run, ask),
+      // Whoever can read that conversation may answer it, unless it is for one person (`answerQuestion`).
+      channelId: asked.channelId,
+      threadId: asked.threadId,
+      text: shown(ask.text),
+      choices: ask.kind === "location" ? null : (ask.choices?.map(shown) ?? null),
+      requestedForUserId,
+    };
+    const [inserted] = await tx.insert(agentQuestions).values(values).onConflictDoNothing().returning();
+    // Its card was held (`HeldCard`): its row is there, and waits for a card only while it has none.
+    const [question] = inserted
+      ? [inserted]
+      : await tx
+          .update(agentQuestions)
+          .set(values)
+          .where(
+            and(eq(agentQuestions.id, ask.id), eq(agentQuestions.status, "open"), isNull(agentQuestions.messageId)),
+          )
+          .returning();
+    if (!question) continue;
     const why = [email, shown(ask.why ?? "")].filter(Boolean).join("\n\n");
-    const message = await card(asked, inserted.text, {
-      ...questionCardMeta(inserted, why),
+    const message = await card(asked, question.text, {
+      ...questionCardMeta(question, why),
       ...(email ? { emailLine: email } : {}),
       ...(fromEmail ? { readOutside: true } : {}),
     });
@@ -1448,10 +1449,60 @@ const CARD_HOLD_MS = 30_000;
 /** The end of that wait for one call: posts the run's cards still held, whatever became of its turn. */
 export const HELD_CARDS_JOB = "agent_run.cards";
 
-/** On a pending call whose card isn't posted yet. A question's row comes with its card, so its words wait here. */
+/** On a pending call whose card isn't posted yet. `question`: what its card is made of (`heldQuestion` is its row). */
 export interface HeldCard {
   question?: PauseRequests["questions"][number];
 }
+
+const questionValues = (run: RunRow, ask: PauseRequests["questions"][number]) => ({
+  id: ask.id,
+  orgId: run.orgId,
+  runId: run.id,
+  agentId: run.agentId,
+  toolUseId: ask.toolUseId,
+  kind: ask.kind === "location" ? ("location" as const) : ("question" as const),
+  expiresAt: new Date(Date.now() + QUESTION_TTL_MS),
+});
+
+/**
+ * The row of a question whose card is held. It is open from the moment it is asked, like an approval's and a secret's:
+ * whether a run still waits is read from these rows alone, also by a process of another version that takes the run
+ * during a release, and one it didn't find would read as a question nobody answered. No person has seen it, so it is
+ * for none of them (the agent's own id), and nothing they write is taken as its answer. Its day to be answered
+ * starts with its card (`postPauseCards`): one still waiting for it a day later, with only a version that can't post it
+ * at work, must not close as a question nobody answered.
+ */
+const heldQuestion = (run: RunRow, ask: PauseRequests["questions"][number]) => ({
+  ...questionValues(run, ask),
+  channelId: run.channelId,
+  threadId: run.threadRootId,
+  text: ask.text,
+  choices: ask.choices,
+  requestedForUserId: run.agentId,
+  expiresAt: new Date(Date.now() + 30 * QUESTION_TTL_MS),
+});
+
+/** The cards this process holds: each posts itself after `CARD_HOLD_MS`, unless the end of its turn did. */
+const heldHere = new Set<() => Promise<void>>();
+
+/**
+ * The process that holds a card also ends its wait: during a release no other may know how (`HELD_CARDS_JOB` is left
+ * to the versions that do). The job is for a process that dies meanwhile.
+ */
+function postLater(deps: { db: Database; pubsub?: PubSub }, runId: string, callId: string) {
+  const post = async () => {
+    clearTimeout(timer);
+    heldHere.delete(post);
+    await postLateCards(deps, runId, callId).catch(() => {});
+  };
+  const timer = setTimeout(post, CARD_HOLD_MS);
+  timer.unref();
+  heldHere.add(post);
+}
+
+/** A stopping server posts the cards it still holds: the next one may be of a version that can't. */
+export const postCardsHeldHere = () => Promise.all([...heldHere].map((post) => post()));
+
 /** A pending call, as holding its card reads and writes it. */
 interface CardCall {
   toolUseId?: string;
@@ -1486,7 +1537,14 @@ export async function takeHeldCards(tx: Executor, runId: string, callId?: string
     ? await tx
         .select()
         .from(approvals)
-        .where(and(inArray(approvals.id, approvalIds), ne(approvals.status, "canceled")))
+        .where(
+          and(
+            inArray(approvals.id, approvalIds),
+            ne(approvals.status, "canceled"),
+            // Up already: a version that knows no held cards ends a turn by writing back the mark of one posted meanwhile.
+            isNull(approvals.messageId),
+          ),
+        )
     : [];
   const secrets = secretIds.length
     ? await tx
@@ -1642,6 +1700,7 @@ export async function suspendRunForTool(
       secretRequestIds: gated.type === "secret" && !hold ? [gated.requestId] : [],
     });
     if (hold) {
+      if (question) await tx.insert(agentQuestions).values(heldQuestion(run, question)).onConflictDoNothing();
       await enqueue(tx, {
         orgId: run.orgId,
         kind: HELD_CARDS_JOB,
@@ -1690,7 +1749,7 @@ export async function suspendRunForTool(
       );
     // Nothing is said while a card waits: the run is still at work for everyone.
     const quiet = hold || earlier.some((c) => c.heldCard);
-    return { pause, status, tell: !quiet && locked.status !== status };
+    return { pause, status, hold, tell: !quiet && locked.status !== status };
   });
 
   if (!posted) {
@@ -1699,6 +1758,7 @@ export async function suspendRunForTool(
       isError: true,
     };
   }
+  if (posted.hold) postLater(deps, run.id, call.id);
   await publishPauseCards(deps, run, posted.pause);
   if (posted.tell) await announcePause(deps, run, posted.status);
 

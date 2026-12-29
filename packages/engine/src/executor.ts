@@ -11650,7 +11650,7 @@ async function markAnswerOwed(db: Executor, runId: string, t: Pick<Transcript, "
  * its resume job), or a mission's own wait without its answer.
  */
 async function pauseOpen(db: Executor, runId: string, t: Pick<Transcript, "pending"> | null): Promise<boolean> {
-  if (t?.pending?.calls.some((c) => (c.waitId && !c.result) || c.heldCard?.question)) return true;
+  if (t?.pending?.calls.some((c) => c.waitId && !c.result)) return true;
   const [stillPending, stillOpen, stillSecret] = await Promise.all([
     db
       .select({ id: approvals.id })
