@@ -2476,7 +2476,10 @@ export const en = {
         title: "Routines and missions",
         help: "When they stop, fail or wait for their computer, and widget alerts",
       },
-      computers: { title: "Computers", help: "A computer joined or is ready" },
+      computers: {
+        title: "Computers",
+        help: "A computer joined or is ready, or a department is near its budget",
+      },
       reactions: { title: "Reactions", help: "When someone reacts to a message of yours" },
     },
   },
@@ -3317,6 +3320,11 @@ export const en = {
       setLead: "Set a lead",
       setBackup: "Set a backup",
       setSupervisor: "Set a supervisor",
+      setBudget: "Set a monthly budget",
+      budgetOf: "Monthly budget of {{name}}",
+      /** The hint beside a department's monthly budget. */
+      budgetHelp:
+        "Counts the agents who are in this department now, and warns at 80% and at 100% without stopping anyone.",
       unsupervised_one: "{{count}} agent without a supervisor",
       unsupervised_other: "{{count}} agents without a supervisor",
       apply: "Apply",
@@ -7442,6 +7450,8 @@ export const en = {
   },
   notifications: {
     title: "Inbox",
+    /** {{name}}: a department. Its agents together, against the department's monthly budget. */
+    departmentBudget: "{{name}} used {{percent}}% of this month's budget.",
     /** "Tirar de volta" on `plan_lent`: the person's plan leaves the agent someone else gave it to, or all of them. */
     planLent: {
       takeBack: "Take it back",
@@ -23305,6 +23315,9 @@ export const en = {
     api: "API key",
     apiShare: "{{percent}} of the budget",
     apiSpent: "{{spent}} of {{budget}}",
+    /** A department's month against its budget: what is left of it, or how far over it went. */
+    departmentLeft: "{{spent}} of {{budget}} · {{left}} left",
+    departmentOver: "{{spent}} of {{budget}} · {{over}} over",
     /** The API's month at this pace, after what it spent. */
     apiPace: "~{{value}} by the end of the month",
     apiPaceShort: "over the budget {{day}}",

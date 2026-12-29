@@ -2362,7 +2362,7 @@
       },
       "computers": {
         "title": "Komputery",
-        "help": "Dołączył komputer albo jest gotowy"
+        "help": "Dołączył komputer albo jest gotowy, albo dział zbliża się do swojego budżetu"
       },
       "reactions": {
         "title": "Reakcje",
@@ -3099,6 +3099,9 @@
       "setLead": "Wybierz kierownika",
       "setBackup": "Wybierz zastępcę",
       "setSupervisor": "Wybierz przełożonego",
+      "setBudget": "Ustaw budżet miesięczny",
+      "budgetOf": "Budżet miesięczny działu {{name}}",
+      "budgetHelp": "Liczy agentów, którzy są teraz w tym dziale, i ostrzega przy 80% i przy 100%, nikogo nie zatrzymując.",
       "unsupervised_one": "{{count}} agent bez przełożonego",
       "unsupervised_few": "{{count}} agentów bez przełożonego",
       "unsupervised_many": "{{count}} agentów bez przełożonego",
@@ -6922,6 +6925,7 @@
   },
   "notifications": {
     "title": "Skrzynka odbiorcza",
+    "departmentBudget": "{{name}}: wykorzystano {{percent}}% budżetu na ten miesiąc.",
     "planLent": {
       "takeBack": "Odbierz",
       "takeBackAll": "Odbierz od wszystkich agentów",
@@ -22885,6 +22889,8 @@
     "api": "Klucz API",
     "apiShare": "{{percent}} budżetu",
     "apiSpent": "{{spent}} z {{budget}}",
+    "departmentLeft": "{{spent}} z {{budget}} · zostało {{left}}",
+    "departmentOver": "{{spent}} z {{budget}} · {{over}} ponad",
     "apiPace": "~{{value}} na koniec miesiąca",
     "apiPaceShort": "przekroczy budżet: {{day}}",
     "responses_one": "{{n}} odpowiedź",

@@ -2293,7 +2293,7 @@
       },
       "computers": {
         "title": "Ordinateurs",
-        "help": "Un ordinateur a rejoint ou est prêt"
+        "help": "Un ordinateur a rejoint ou est prêt, ou un service approche de son budget"
       },
       "reactions": {
         "title": "Réactions",
@@ -2993,6 +2993,9 @@
       "setLead": "Choisir un responsable",
       "setBackup": "Choisir un suppléant",
       "setSupervisor": "Choisir un superviseur",
+      "setBudget": "Définir un budget mensuel",
+      "budgetOf": "Budget mensuel de {{name}}",
+      "budgetHelp": "Compte les agents qui sont dans ce service en ce moment et prévient à 80 % et à 100 %, sans arrêter personne.",
       "unsupervised_one": "{{count}} agent sans superviseur",
       "unsupervised_many": "{{count}} agents sans superviseur",
       "unsupervised_other": "{{count}} agents sans superviseur",
@@ -6679,6 +6682,7 @@
   },
   "notifications": {
     "title": "Boîte de réception",
+    "departmentBudget": "{{name}} a utilisé {{percent}} % du budget de ce mois-ci.",
     "planLent": {
       "takeBack": "Reprendre",
       "takeBackAll": "Reprendre de tous les agents",
@@ -22173,6 +22177,8 @@
     "api": "Clé API",
     "apiShare": "{{percent}} du budget",
     "apiSpent": "{{spent}} sur {{budget}}",
+    "departmentLeft": "{{spent}} sur {{budget}} · {{left}} restants",
+    "departmentOver": "{{spent}} sur {{budget}} · {{over}} de trop",
     "apiPace": "~{{value}} à la fin du mois",
     "apiPaceShort": "dépasse le budget {{day}}",
     "responses_one": "{{n}} réponse",

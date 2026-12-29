@@ -1045,6 +1045,15 @@ textarea.ac-input:not(:hover, :focus-visible) {
   line-height: normal;
   overflow: hidden;
 }
+/* Among small controls, as `ac-input--sm`. */
+.ac-input-affix--sm {
+  height: var(--control-h-sm);
+  font-size: var(--control-fs-sm);
+  border-radius: var(--control-r-sm);
+}
+.ac-input-affix--sm :is(.ac-input-affix__prefix, input:first-child) {
+  padding-inline-start: var(--control-px-sm);
+}
 /* The prefix starts where a plain field's words do, and runs into the value with no gap: "agentes.chat/acme" reads as
    one address. */
 .ac-input-affix__prefix {

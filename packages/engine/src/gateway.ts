@@ -88,6 +88,8 @@ import { budgetPercent, monthStartUtc, budgetPeriodOf as periodOf, withEffective
 const {
   usageRecords,
   agentBudgetPeriods,
+  agentGroups,
+  agents,
   budgetReservations,
   providerCredentials,
   organizationSettings,
@@ -119,6 +121,8 @@ export interface ModelGatewayDeps {
     spentNanoUsd: number;
     budgetNanoUsd: number;
   }): Promise<void> | void;
+  /** Called after a call that cost something, by an agent whose department has a monthly budget, once it is recorded. */
+  onGroupSpend?(event: { orgId: string; groupId: string; budgetNanoUsd: number }): Promise<void> | void;
 }
 
 export interface GatewayEmbeddings {
@@ -997,7 +1001,12 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     const id = Bun.randomUUIDv7();
     const period = input.reservation?.periodStart ?? periodOf(now());
     const at = now().toISOString();
-    const rows = rowsOf<{ spent: string | number; person_spent: string | number | null }>(
+    const rows = rowsOf<{
+      spent: string | number;
+      person_spent: string | number | null;
+      group_id: string | null;
+      group_budget: string | number | null;
+    }>(
       await db.execute(sql`with d as (
           delete from ${budgetReservations} where id = ${input.reservation?.id ?? null}::uuid returning amount_nano_usd
         ), u as (
@@ -1034,14 +1043,38 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           returning spent_nano_usd
         )
         select (select spent_nano_usd from p) as spent, (select count(*) from u) as inserted,
-          (select spent_nano_usd from m) as person_spent`),
+          (select spent_nano_usd from m) as person_spent, dept.id as group_id, dept.budget as group_budget
+        from (select 1) one left join (
+          -- Its department's budget, read here so that no call pays a query of its own for it.
+          select g.id, g.monthly_budget_nano_usd as budget from ${agents} a
+          join ${agentGroups} g on g.id = a.group_id
+          where a.id = ${agent.id}::uuid and g.monthly_budget_nano_usd is not null
+        ) dept on true`),
     );
     const personSpent = rows[0]?.person_spent;
     return {
       record: { id, cost },
       spent: Number(rows[0]?.spent ?? cost),
       personSpent: personSpent === null || personSpent === undefined ? null : Number(personSpent),
+      group: rows[0]?.group_id ? { id: rows[0].group_id, budgetNanoUsd: Number(rows[0].group_budget) } : null,
     };
+  }
+
+  /**
+   * Has the department's budget looked at. Its failure is reported and stays here: the call is made and recorded, and
+   * the next one looks again.
+   */
+  async function checkGroupBudget(orgId: string, group: { id: string; budgetNanoUsd: number } | null, cost: number) {
+    if (!group || cost <= 0) return;
+    try {
+      await deps.onGroupSpend?.({ orgId, groupId: group.id, budgetNanoUsd: group.budgetNanoUsd });
+    } catch (error) {
+      try {
+        deps.errors?.capture(error, { cause: "department_budget" });
+      } catch {
+        // Nor does a report that can't be made.
+      }
+    }
   }
 
   /** Tells the agent's owner when spend crosses 80% and 100% of the budget (once each per month). */
@@ -1288,7 +1321,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         throw masked(error, label(providerId), key);
       }
 
-      const { record, spent, personSpent } = await settleCall({
+      const { record, spent, personSpent, group } = await settleCall({
         agent,
         reservation,
         ...(call.kind ? { kind: call.kind } : {}),
@@ -1301,6 +1334,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         reportedCost: result.costNanoUsd,
       });
       await checkThresholds(agent, spent, record.cost);
+      await checkGroupBudget(agent.orgId, group, record.cost);
       if (personId && personSpent !== null)
         await personSpendAdded(
           db,
@@ -1410,7 +1444,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       };
       let usageRecordId: string;
       if (agent) {
-        const { record, spent, personSpent } = await settleCall({
+        const { record, spent, personSpent, group } = await settleCall({
           agent,
           reservation,
           runId: call.runId,
@@ -1425,6 +1459,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         });
         usageRecordId = record.id;
         await checkThresholds(agent, spent, record.cost);
+        await checkGroupBudget(agent.orgId, group, record.cost);
         if (personId && personSpent !== null)
           await personSpendAdded(
             db,
@@ -1612,7 +1647,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         return { usageRecordId: null, costNanoUsd: 0 };
       }
       const cost = videoCostNanoUsd(input.model, input.request, info.reportsCost ? input.reportedCost : undefined);
-      const { record, spent, personSpent } = await settleCall({
+      const { record, spent, personSpent, group } = await settleCall({
         agent,
         reservation: held ?? null,
         runId: input.runId,
@@ -1626,6 +1661,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         kind: "video",
       });
       await checkThresholds(agent, spent, record.cost);
+      await checkGroupBudget(agent.orgId, group, record.cost);
       if (input.personId && personSpent !== null)
         await personSpendAdded(
           db,

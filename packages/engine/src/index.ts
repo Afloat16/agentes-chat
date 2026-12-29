@@ -281,6 +281,7 @@ export * from "./git/repo-listing";
 export * from "./git/repos";
 export * from "./git/signature";
 export * from "./git/tools";
+export * from "./group-budget";
 export * from "./hand-off";
 export * from "./holds-restarted";
 export * from "./host-computer";

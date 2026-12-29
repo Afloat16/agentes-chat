@@ -2292,7 +2292,7 @@
       },
       "computers": {
         "title": "Computer",
-        "help": "È entrato un computer o è pronto"
+        "help": "È entrato un computer o è pronto, o un reparto è vicino al suo budget"
       },
       "reactions": {
         "title": "Reazioni",
@@ -2991,6 +2991,9 @@
       "setLead": "Scegli un responsabile",
       "setBackup": "Scegli un sostituto",
       "setSupervisor": "Scegli un supervisore",
+      "setBudget": "Imposta un budget mensile",
+      "budgetOf": "Budget mensile di {{name}}",
+      "budgetHelp": "Conta gli agenti che sono ora in questo reparto e avvisa all'80% e al 100%, senza fermare nessuno.",
       "unsupervised_one": "{{count}} agente senza supervisore",
       "unsupervised_many": "{{count}} agenti senza supervisore",
       "unsupervised_other": "{{count}} agenti senza supervisore",
@@ -6686,6 +6689,7 @@
   },
   "notifications": {
     "title": "Posta in arrivo",
+    "departmentBudget": "{{name}} ha usato il {{percent}}% del budget di questo mese.",
     "planLent": {
       "takeBack": "Riprendi",
       "takeBackAll": "Riprendi da tutti gli agenti",
@@ -22196,6 +22200,8 @@
     "api": "Chiave API",
     "apiShare": "{{percent}} del budget",
     "apiSpent": "{{spent}} su {{budget}}",
+    "departmentLeft": "{{spent}} su {{budget}} · {{left}} rimanenti",
+    "departmentOver": "{{spent}} su {{budget}} · {{over}} in più",
     "apiPace": "~{{value}} a fine mese",
     "apiPaceShort": "supera il budget {{day}}",
     "responses_one": "{{n}} risposta",

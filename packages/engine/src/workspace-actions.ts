@@ -45,7 +45,7 @@ import { continueRun } from "./continue-run";
 import { deleteCredential, listCredentials } from "./credentials";
 import { publishDelivery } from "./delivery";
 import { updateComputerDevice } from "./devices";
-import { personAgentDmKey } from "./dms";
+import { openPersonAgentDm, personAgentDmKey } from "./dms";
 import { queueInvitationEmail } from "./email";
 import { ConflictError, cardRefusal, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent } from "./events";
@@ -107,6 +107,7 @@ import {
 } from "./permissions";
 import { place } from "./places";
 import { personBehindCall, relayedRefusal, relayedRequest } from "./requester";
+import { readsAlone } from "./right-hand";
 import { liveLodiSwitches } from "./right-hand-lane";
 import {
   createRole,
@@ -266,6 +267,11 @@ export interface WorkspaceAction {
    * one that doesn't know the action reads "a change in the workspace", so its click is refused (`knows`).
    */
   mustBeRead?: true;
+  /**
+   * The card of this resolved input says what only some of the workspace may read (an amount): it goes to the person's
+   * own DM with the agent, never where others read.
+   */
+  forThemAlone?(input: Input): boolean;
   /** Only a look: what it tells the model, as `person` sees it. Null: `input` asks for a change. */
   look?(ctx: ToolContext, person: string, input: Input): Promise<string | null>;
   /** Whether this workspace has what it changes; left out, it always does. Without it the action isn't offered. */
@@ -2868,7 +2874,11 @@ export async function offerWorkspaceAction(
   const may = !refused && mayDo(await getMembership(ctx.db, person, ctx.orgId), a);
   const full = await deps.cardsLeft(ctx, a.id === INVITE_ACTION);
   if (full) return full;
-  const at = await cardPlace(ctx);
+  const moved =
+    a.forThemAlone?.(resolved.input) === true && !(await readsAlone(ctx.db, ctx.channelId, person, ctx.agentId));
+  const at = moved
+    ? { channelId: (await openPersonAgentDm(ctx.db, ctx.orgId, person, ctx.agentId)).id, threadId: null }
+    : await cardPlace(ctx);
   if (!at) return { content: NO_PERSON_READS, isError: true };
   const card: WorkspaceActionCard = {
     kind: "workspace_action",
@@ -2890,13 +2900,15 @@ export async function offerWorkspaceAction(
     body: `Proposed ${a.id} (${describe(resolved.words)})${why ? `: ${why}` : ""}`,
     meta: { ...bodyCode(WORKSPACE_ACTION_CARD), actionCard: card, ...extra },
     waits: { what: "action", forUserId: person, why, of: { action: a.id } },
+    apart: moved,
   });
   return {
-    content: `Posted a card to ${a.id} (${describe(resolved.words)}). ${
-      may
-        ? "They apply it there."
-        : `They can't make this change${refused ? ` (the app says: ${refused})` : ""}: the card lets them send it to whoever may. Say so.`
-    } Nothing has changed yet.${a.makes?.(resolved.input) ? WOKEN_ONCE_MADE : ""} ${where}`.trim(),
+    content:
+      `Posted a card to ${a.id} (${describe(resolved.words)})${moved ? " in their own conversation with you, since others who read this one may not see what it says: tell them it is there" : ""}. ${
+        may
+          ? "They apply it there."
+          : `They can't make this change${refused ? ` (the app says: ${refused})` : ""}: the card lets them send it to whoever may. Say so.`
+      } Nothing has changed yet.${a.makes?.(resolved.input) ? WOKEN_ONCE_MADE : ""} ${where}`.trim(),
     data: { actionCard: { messageId } },
   };
 }

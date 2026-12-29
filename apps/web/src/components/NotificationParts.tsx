@@ -9,6 +9,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import {
   askersOf,
   channelOf,
+  departmentBudgetLine,
   headlineName,
   runFailedGroupOf,
   widgetNoticeOf,
@@ -175,7 +176,7 @@ export function SystemFace({ n, className = "nt-av24" }: { n: AppNotification; c
         <Icon name="lock" size={16} />
       </span>
     );
-  if (n.kind === "usage_limit")
+  if (n.kind === "usage_limit" || n.kind === "department_budget")
     return (
       <span className={cx("nt-sys", className)} aria-hidden="true">
         <Icon name="wallet" size={16} />
@@ -331,6 +332,7 @@ export function Headline({
   if (n.kind === "team_watch") return <>{teamWatchLine(t, n)}</>;
   if (n.kind === "budget_paused")
     return t("chat.body.usage_paused_budget", { agent: name, percent: n.latest.percent ?? 0 });
+  if (n.kind === "department_budget") return departmentBudgetLine(t, n);
   switch (n.kind) {
     case "mention":
       if (n.source.issueId) return k("mentionComment", { name });

@@ -2359,7 +2359,7 @@
       },
       "computers": {
         "title": "Компьютеры",
-        "help": "Подключился компьютер или он готов"
+        "help": "Подключился компьютер или он готов, или отдел почти израсходовал бюджет"
       },
       "reactions": {
         "title": "Реакции",
@@ -3095,6 +3095,9 @@
       "setLead": "Выбрать руководителя",
       "setBackup": "Выбрать заместителя",
       "setSupervisor": "Выбрать руководителя агентов",
+      "setBudget": "Задать бюджет на месяц",
+      "budgetOf": "Бюджет отдела {{name}} на месяц",
+      "budgetHelp": "Считает агентов, которые сейчас в этом отделе, и предупреждает на 80% и на 100%, никого не останавливая.",
       "unsupervised_one": "{{count}} агент без руководителя",
       "unsupervised_few": "{{count}} агента без руководителя",
       "unsupervised_many": "{{count}} агентов без руководителя",
@@ -6917,6 +6920,7 @@
   },
   "notifications": {
     "title": "Входящие",
+    "departmentBudget": "{{name}}: использовано {{percent}}% бюджета на этот месяц.",
     "planLent": {
       "takeBack": "Забрать обратно",
       "takeBackAll": "Забрать у всех агентов",
@@ -22820,6 +22824,8 @@
     "api": "API-ключ",
     "apiShare": "{{percent}} бюджета",
     "apiSpent": "{{spent}} из {{budget}}",
+    "departmentLeft": "{{spent}} из {{budget}} · осталось {{left}}",
+    "departmentOver": "{{spent}} из {{budget}} · {{over}} сверх бюджета",
     "apiPace": "~{{value}} к концу месяца",
     "apiPaceShort": "превысит бюджет: {{day}}",
     "responses_one": "{{n}} ответ",

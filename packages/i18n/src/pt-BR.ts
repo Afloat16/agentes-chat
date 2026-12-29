@@ -2365,7 +2365,10 @@ export const ptBR = {
         title: "Rotinas e missões",
         help: "Quando param, falham ou esperam o computador, e alertas de widgets",
       },
-      computers: { title: "Computadores", help: "Um computador entrou ou ficou pronto" },
+      computers: {
+        title: "Computadores",
+        help: "Um computador entrou ou ficou pronto, ou um setor está perto do orçamento",
+      },
       reactions: { title: "Reações", help: "Quando reagem a uma mensagem sua" },
     },
   },
@@ -3064,6 +3067,9 @@ export const ptBR = {
       setLead: "Definir responsável",
       setBackup: "Definir substituto",
       setSupervisor: "Definir supervisor",
+      setBudget: "Definir orçamento mensal",
+      budgetOf: "Orçamento mensal de {{name}}",
+      budgetHelp: "Conta os agentes que estão neste setor agora e avisa em 80% e em 100%, sem parar ninguém.",
       unsupervised_one: "{{count}} agente sem supervisor",
       unsupervised_other: "{{count}} agentes sem supervisor",
       apply: "Aplicar",
@@ -7031,6 +7037,7 @@ export const ptBR = {
   },
   notifications: {
     title: "Caixa de entrada",
+    departmentBudget: "{{name}} usou {{percent}}% do orçamento deste mês.",
     /** "Tirar de volta" on `plan_lent`: the person's plan leaves the agent someone else gave it to, or all of them. */
     planLent: {
       takeBack: "Tirar de volta",
@@ -22523,6 +22530,8 @@ export const ptBR = {
     api: "Chave de API",
     apiShare: "{{percent}} do orçamento",
     apiSpent: "{{spent}} de {{budget}}",
+    departmentLeft: "{{spent}} de {{budget}} · restam {{left}}",
+    departmentOver: "{{spent}} de {{budget}} · {{over}} acima",
     /** The API's month at this pace, after what it spent. */
     apiPace: "~{{value}} no fim do mês",
     apiPaceShort: "passa do orçamento {{day}}",

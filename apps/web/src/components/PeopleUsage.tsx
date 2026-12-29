@@ -150,7 +150,7 @@ export function UsageTabs({
   const show = (next: UsageTab) =>
     void navigate({
       to: ".",
-      search: ((s: Record<string, unknown>) => ({ ...s, tab: next, person: undefined })) as never,
+      search: ((s: Record<string, unknown>) => ({ ...s, tab: next, person: undefined, by: undefined })) as never,
       replace: true,
       resetScroll: false,
     });

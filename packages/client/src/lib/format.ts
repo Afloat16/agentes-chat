@@ -49,7 +49,7 @@ export const formatBudgetUsd = (locale: string, n: number) =>
   numberFormat(locale, {
     style: "currency",
     currency: "USD",
-    minimumFractionDigits: 0,
+    minimumFractionDigits: Math.round(n * 100) % 100 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   }).format(n);
 

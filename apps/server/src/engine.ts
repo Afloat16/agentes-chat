@@ -42,6 +42,7 @@ import {
   callStep,
   captchaJobHandlers,
   captchaReporter,
+  checkGroupBudget,
   codeSessionTurnPermissions,
   composioConnectorsOf,
   connectOverHttp,
@@ -334,6 +335,7 @@ export function buildEngine(o: EngineOptions) {
       await notifyOwnerOnBudget(adapters.pubsub, db)(e);
       await queueBudgetEmail(db, config.PUBLIC_URL, e);
     },
+    onGroupSpend: (e) => checkGroupBudget(db, e),
     embeddings,
     errors: o.errors,
   });

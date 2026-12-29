@@ -91,13 +91,14 @@ export async function postOffer(
   deps: { pubsub?: PubSub },
   ctx: OfferContext,
   at: Place,
-  card: { body: string; meta: Record<string, unknown> } & Follow,
+  /** `apart`: posted at once where `at` says, under no reply: one said elsewhere would take it along. */
+  card: { body: string; meta: Record<string, unknown>; apart?: boolean } & Follow,
 ): Promise<{ messageId: string | null; where: string }> {
-  const { body, meta, ...follow } = card;
+  const { body, meta, apart, ...follow } = card;
   const [run] = await ctx.db.select({ hop: agentRuns.hop }).from(agentRuns).where(eq(agentRuns.id, ctx.runId));
   const author = { agentId: ctx.agentId, runId: ctx.runId, hop: run?.hop ?? 0 };
   // The record of what an outside chat's turn made at once is no offer.
-  const holder = meta.doneOnSurface === true ? null : await holderOf(ctx, at);
+  const holder = apart || meta.doneOnSurface === true ? null : await holderOf(ctx, at);
   if (holder) {
     const held: Held = {
       ...holder,

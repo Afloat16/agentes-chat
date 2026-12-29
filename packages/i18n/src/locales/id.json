@@ -2154,7 +2154,7 @@
       },
       "computers": {
         "title": "Komputer",
-        "help": "Komputer bergabung atau siap"
+        "help": "Komputer bergabung atau siap, atau anggaran sebuah departemen hampir habis"
       },
       "reactions": {
         "title": "Reaksi",
@@ -2781,6 +2781,9 @@
       "setLead": "Pilih penanggung jawab",
       "setBackup": "Pilih pengganti",
       "setSupervisor": "Pilih supervisor",
+      "setBudget": "Tetapkan anggaran bulanan",
+      "budgetOf": "Anggaran bulanan {{name}}",
+      "budgetHelp": "Menghitung agen yang sekarang ada di departemen ini dan memberi peringatan di 80% dan 100% tanpa menghentikan siapa pun.",
       "unsupervised_other": "{{count}} agen tanpa supervisor",
       "apply": "Terapkan",
       "supervisorDone_other": "{{count}} agen {{sector}} sekarang melapor ke {{name}}",
@@ -6253,6 +6256,7 @@
   },
   "notifications": {
     "title": "Kotak masuk",
+    "departmentBudget": "{{name}} sudah memakai {{percent}}% dari anggaran bulan ini.",
     "planLent": {
       "takeBack": "Tarik kembali",
       "takeBackAll": "Tarik kembali dari semua agen",
@@ -20821,6 +20825,8 @@
     "api": "Kunci API",
     "apiShare": "{{percent}} dari anggaran",
     "apiSpent": "{{spent}} dari {{budget}}",
+    "departmentLeft": "{{spent}} dari {{budget}} · sisa {{left}}",
+    "departmentOver": "{{spent}} dari {{budget}} · lebih {{over}}",
     "apiPace": "~{{value}} di akhir bulan",
     "apiPaceShort": "melewati anggaran {{day}}",
     "responses_other": "{{n}} balasan",

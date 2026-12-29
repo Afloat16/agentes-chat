@@ -157,6 +157,11 @@ export const agentGroups = pgTable(
     leadUserId: text().references(() => users.id, { onDelete: "set null" }),
     /** Who covers for the lead. */
     backupUserId: text().references(() => users.id, { onDelete: "set null" }),
+    /**
+     * What its agents may spend together in a calendar month (UTC), in nano-USD; null: no budget. It warns at 80% and
+     * 100% and stops nobody: each agent stops at its own (`agents.monthly_budget_nano_usd`).
+     */
+    monthlyBudgetNanoUsd: bigint({ mode: "number" }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index().on(t.orgId, t.position)],

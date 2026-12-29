@@ -770,6 +770,16 @@
   display: flex;
   align-items: center;
 }
+/* Its monthly budget: the field as wide as an amount, how much of it was used beside it. */
+.team-sector-card__budget {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.team-sector-card__amount {
+  width: 112px;
+}
 .team-gap {
   color: var(--muted);
 }

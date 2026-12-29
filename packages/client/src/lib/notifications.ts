@@ -5,6 +5,7 @@
  * it, and the "Lembrar depois" times. No React, no i18n: the page turns these
  * into words.
  */
+import type { TFunction } from "i18next";
 import type {
   AiStatus,
   AppNotification,
@@ -18,6 +19,7 @@ import { isServerUrl } from "./custom-tools";
 import { latestFirst } from "./format";
 import type { Words } from "./routine-view";
 import { secretNoticeLine } from "./secret-requests";
+import type { UsageWay } from "./usage-ways";
 
 /** The inbox's filters, each counted ("Concluídas" is apart: `done`). */
 export const NOTIFICATION_FILTERS = ["all", "mentions", "waiting", "unread", "reactions"] as const satisfies Exclude<
@@ -493,7 +495,7 @@ export type OpenTarget =
       to: "/org/$orgId/settings/$section";
       params: { section: "usage" };
       /** IA e uso's tab: the accounts, what was used (budgets too), or the people's months, one person's open. */
-      search: { tab: "accounts" | "usage" | "people" } | { person: string };
+      search: { tab: "accounts" | "usage" | "people"; by?: UsageWay } | { person: string };
     }
   | { to: "/org/$orgId/settings/$section"; params: { section: "skills" }; search?: { skill: string } }
   | {
@@ -561,6 +563,7 @@ export function openTarget(n: AppNotification): OpenTarget | null {
   // An agent paused on its budget opens its page, where its budget is raised.
   if (n.kind === "budget_paused" && s.agentId)
     return { to: "/org/$orgId/agents/$agentId", params: { agentId: s.agentId } };
+  if (n.kind === "department_budget") return aiAndUsage({ tab: "usage", by: "departments" });
   // What the right hand found (ADR 0177 §1) opens where it is fixed: the plans, the connections, the agent whose
   // budget it is, the computer.
   const found = teamWatchOf(n);
@@ -856,3 +859,7 @@ export function waitingCardOf(n: Pick<AppNotification, "kind" | "count" | "lates
 
 /** `@handle` tokens in a snippet (the page highlights mine). */
 export const MENTION_RE = /(@[\p{L}\p{N}_.-]*[\p{L}\p{N}_])/u;
+
+/** A department near or over its monthly budget, in one sentence: the notice's headline. */
+export const departmentBudgetLine = (t: TFunction, n: Pick<AppNotification, "source" | "latest">) =>
+  t("notifications.departmentBudget", { name: n.source.label ?? "", percent: n.latest.percent ?? 0 });

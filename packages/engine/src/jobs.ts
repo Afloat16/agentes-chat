@@ -120,6 +120,7 @@ import { cutText } from "./format";
 import type { GitHubAppAccess } from "./git/github-call";
 import { GITHUB_EVENT_JOB, type GitHubAppEvent, handleGitHubAppEvent } from "./git/github-events";
 import { GITHUB_ROUTINE_JOB, type GitHubPrEvent, handleGitHubRoutineEvent } from "./git/github-routines";
+import { GROUP_BUDGET_JOB, tellGroupBudget } from "./group-budget";
 import { OFFER_CARD_JOB } from "./held-offers";
 import { wakeForRestartedHolds } from "./holds-restarted";
 import { FILE_JOIN_REQUEST_JOB, fileJoinRequest } from "./invite-requests";
@@ -1605,6 +1606,13 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
         level: job.payload.level === "reached" ? "reached" : "warning",
         period: String(job.payload.period),
       });
+    },
+    // A department near or past its monthly budget: who leads it hears.
+    [GROUP_BUDGET_JOB]: async (job) => {
+      await tellGroupBudget(
+        { db: deps.db, pubsub: deps.pubsub },
+        { orgId: orgOf(job), groupId: String(job.payload.groupId) },
+      );
     },
     // In-app notifications of a message: mentions, thread replies, DMs.
     "notifications.message": async (job) => {

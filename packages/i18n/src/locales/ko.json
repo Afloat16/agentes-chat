@@ -2154,7 +2154,7 @@
       },
       "computers": {
         "title": "컴퓨터",
-        "help": "컴퓨터가 연결되거나 준비됐을 때"
+        "help": "컴퓨터가 연결되거나 준비됐을 때, 부서가 예산을 거의 다 썼을 때"
       },
       "reactions": {
         "title": "반응",
@@ -2781,6 +2781,9 @@
       "setLead": "담당자 지정",
       "setBackup": "대리 지정",
       "setSupervisor": "감독 지정",
+      "setBudget": "월 예산 지정",
+      "budgetOf": "{{name}} 월 예산",
+      "budgetHelp": "지금 이 부서에 있는 에이전트의 사용량을 세고, 80%와 100%에서 알려 주되 아무도 멈추지 않아요.",
       "unsupervised_other": "감독이 없는 에이전트 {{count}}명",
       "apply": "적용",
       "supervisorDone_other": "{{sector}}의 에이전트 {{count}}명이 이제 {{name}}에게 보고해요",
@@ -6232,6 +6235,7 @@
   },
   "notifications": {
     "title": "받은편지함",
+    "departmentBudget": "{{name}}: 이번 달 예산의 {{percent}}%를 사용했어요.",
     "planLent": {
       "takeBack": "되돌려 받기",
       "takeBackAll": "모든 에이전트에서 되돌려 받기",
@@ -20758,6 +20762,8 @@
     "api": "API 키",
     "apiShare": "예산의 {{percent}}",
     "apiSpent": "{{budget}} 중 {{spent}}",
+    "departmentLeft": "{{budget}} 중 {{spent}} · {{left}} 남음",
+    "departmentOver": "{{budget}} 중 {{spent}} · {{over}} 초과",
     "apiPace": "월말에 약 {{value}}",
     "apiPaceShort": "{{day}} 중에 예산 초과",
     "responses_other": "답변 {{n}}개",

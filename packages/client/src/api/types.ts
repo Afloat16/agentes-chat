@@ -1413,9 +1413,17 @@ export interface AgentGroup {
   leadUserId?: string | null;
   /** Who covers for the lead. */
   backupUserId?: string | null;
+  /** With a monthly budget only (`groupBudget`): the share its agents used this month, those out of sight too. */
+  budgetUsedPercent?: number;
+  /**
+   * Its monthly budget and what was used of it, in US$: only for who sees money (`view_usage`). Null: none, where
+   * the server takes one (an older one leaves it out).
+   */
+  monthlyBudgetUsd?: number | null;
+  spentUsd?: number;
 }
 
-/** What a setor's look and people may change to; null clears a person. */
+/** What a setor's look, people and monthly budget may change to; null clears a person or the budget. */
 export interface AgentGroupPatch {
   name?: string;
   index?: number;
@@ -1423,6 +1431,7 @@ export interface AgentGroupPatch {
   icon?: string;
   leadUserId?: string | null;
   backupUserId?: string | null;
+  monthlyBudgetUsd?: number | null;
 }
 
 /** An agent on the team screen: what it can do. What it does comes from its instructions (`Agent`). */
@@ -9331,6 +9340,11 @@ export type NotificationKind =
   /** An agent's work stopped on its monthly budget: `source.agentId`, `latest.percent`. */
   | "budget_paused"
   /**
+   * A department used 80%, then all, of its monthly budget: its name in `source.label`, the share in `latest.percent`.
+   * It stops nobody. Opens Usage by department.
+   */
+  | "department_budget"
+  /**
    * The person's account signed in on another device with a sign-in one of theirs made ("Open on another device"):
    * `latest.reason` `link` or `code`, `latest.browser`, `latest.os` and `latest.ip`. Inbox only.
    */
@@ -10752,8 +10766,12 @@ export interface UsageOverview extends UsagePart {
     usd?: number | null;
     estimate?: boolean;
   })[];
-  /** Biggest first; without money, only the agents whose details the viewer sees. */
-  agents: (UsageOverviewNamed & UsagePart & { tokens: number; usd?: number | null; estimate?: boolean })[];
+  /**
+   * Biggest first; without money, only the agents whose details the viewer sees. `departmentId`: where an archived one
+   * was, which the department's own `agentIds` no longer says (absent on an older server).
+   */
+  agents: (UsageOverviewNamed &
+    UsagePart & { tokens: number; usd?: number | null; estimate?: boolean; departmentId?: string })[];
   outlook: UsageOutlook | null;
   /**
    * The workspace's other plan accounts, the ones agents think with now first. Each window says who used it so far

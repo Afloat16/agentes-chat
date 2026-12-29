@@ -97,7 +97,7 @@ describe("tools/list", () => {
     const names = (JSON.parse(raw) as { result: { tools: { name: string }[] } }).result.tools.map((x) => x.name);
     for (const name of AREA_TOOL_NAMES) expect(names).toContain(name);
     // The whole list with every area tool of ADR 0119 addenda of 2026-12-08: the ceiling is mcp.test.ts's.
-    expect(raw.length).toBeLessThan(62_247);
+    expect(raw.length).toBeLessThan(62_350);
     const reader = await connectApp(t, b, orgId, { access: "read", name: "Reader" });
     const read = (
       (await (await mcp(t, reader.access, { jsonrpc: "2.0", id: 2, method: "tools/list" })).json()) as {
@@ -260,6 +260,36 @@ describe("agents", () => {
     expect((await call("agent_lifecycle", args)).isError).toBeFalsy();
     const rows = await t.db.select().from(schema.agents).where(eq(schema.agents.name, "Dev two"));
     expect(rows.map((r) => r.handle)).toEqual(["dev-3"]);
+  });
+
+  test("a department's budget: set and read by who may, the percentage alone for a member", async () => {
+    const { b, orgId, agentId, call, api } = await setup();
+    const made = await api(b, "/agent-groups", { method: "POST", json: { name: "Sales", agentIds: [agentId] } });
+    const id = ((await made.json()) as { groups: { id: string }[] }).groups[0]?.id;
+    const set = await call("agent_lifecycle", {
+      action: "department_budget",
+      department_id: id,
+      monthly_budget_usd: 150,
+    });
+    expect(set.structuredContent).toMatchObject({
+      departments: [{ id, budget_used_percent: 0, monthly_budget_usd: 150, spent_usd: 0 }],
+    });
+    const seen = (r: Awaited<ReturnType<typeof callTool>>) =>
+      (r.structuredContent as { department_budget?: unknown }).department_budget;
+    expect(seen(await call("read_agent", { agent: "@dev" }))).toEqual({
+      budget_used_percent: 0,
+      monthly_budget_usd: 150,
+      spent_usd: 0,
+    });
+    const member = await joinByInvitation(t, b, orgId, "member@example.com");
+    const app = await connectApp(t, member, orgId, MANAGE);
+    expect(seen(await callTool(t, app.access, "read_agent", { agent: "@dev" }))).toEqual({ budget_used_percent: 0 });
+    const refused = await callTool(t, app.access, "agent_lifecycle", {
+      action: "department_budget",
+      department_id: id,
+      monthly_budget_usd: null,
+    });
+    expect(refused.isError).toBe(true);
   });
 
   test("agent_access: its owner may narrow what it uses, not widen it, as on the route", async () => {

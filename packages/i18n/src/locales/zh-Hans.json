@@ -2154,7 +2154,7 @@
       },
       "computers": {
         "title": "电脑",
-        "help": "有电脑加入或就绪时"
+        "help": "有电脑加入或就绪时，或某个部门接近预算时"
       },
       "reactions": {
         "title": "表情回应",
@@ -2781,6 +2781,9 @@
       "setLead": "设置负责人",
       "setBackup": "设置替补",
       "setSupervisor": "设置主管",
+      "setBudget": "设置每月预算",
+      "budgetOf": "{{name}} 的每月预算",
+      "budgetHelp": "统计当前在这个部门的智能体，在 80% 和 100% 时提醒，不会停下任何智能体。",
       "unsupervised_other": "{{count}} 个智能体没有主管",
       "apply": "应用",
       "supervisorDone_other": "{{sector}} 的 {{count}} 个智能体现在向 {{name}} 汇报",
@@ -6235,6 +6238,7 @@
   },
   "notifications": {
     "title": "收件箱",
+    "departmentBudget": "{{name}} 已用本月预算的 {{percent}}%。",
     "planLent": {
       "takeBack": "收回",
       "takeBackAll": "从所有智能体收回",
@@ -20833,6 +20837,8 @@
     "api": "API 密钥",
     "apiShare": "预算的{{percent}}",
     "apiSpent": "{{budget}}中已用{{spent}}",
+    "departmentLeft": "{{budget}}中已用{{spent}} · 剩余 {{left}}",
+    "departmentOver": "{{budget}}中已用{{spent}} · 超出 {{over}}",
     "apiPace": "月底约 {{value}}",
     "apiPaceShort": "{{day}}超出预算",
     "responses_other": "{{n}}条回复",

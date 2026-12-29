@@ -368,19 +368,18 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
  * Input with a fixed prefix, e.g. "agentes.chat/" + address, or a small action inside its end (a ghost `sm` icon
  * button: the + that adds what's typed).
  */
-export const AffixInput = forwardRef<
-  HTMLInputElement,
-  Omit<InputProps, "size"> & { prefix?: ReactNode; action?: ReactNode }
->(function AffixInput({ prefix, action, className, invalid, ...rest }, ref) {
-  const { labelledBy: _, ...wiring } = useFieldControl({ ...rest, "aria-invalid": invalid ?? rest["aria-invalid"] });
-  return (
-    <div className={cx("ac-input-affix", className)}>
-      {prefix && <span className="ac-input-affix__prefix">{prefix}</span>}
-      <input ref={ref} {...rest} {...wiring} />
-      {action && <span className="ac-input-affix__action">{action}</span>}
-    </div>
-  );
-});
+export const AffixInput = forwardRef<HTMLInputElement, InputProps & { prefix?: ReactNode; action?: ReactNode }>(
+  function AffixInput({ prefix, action, className, invalid, size = "md", ...rest }, ref) {
+    const { labelledBy: _, ...wiring } = useFieldControl({ ...rest, "aria-invalid": invalid ?? rest["aria-invalid"] });
+    return (
+      <div className={cx("ac-input-affix", size === "sm" && "ac-input-affix--sm", className)}>
+        {prefix && <span className="ac-input-affix__prefix">{prefix}</span>}
+        <input ref={ref} {...rest} {...wiring} />
+        {action && <span className="ac-input-affix__action">{action}</span>}
+      </div>
+    );
+  },
+);
 
 /**
  * Search box above a list: the shared SearchField (a field of the ruler; `size="sm"` in

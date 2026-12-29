@@ -10,7 +10,7 @@ import {
   type UsageCuts,
   type UsageWay,
 } from "@agenteschat/client/lib/usage-parts";
-import { Button, Dialog, DialogSearchList, ProviderLogo, RoleMark } from "@agenteschat/ui";
+import { Button, Dialog, DialogSearchList, Meter, ProviderLogo, RoleMark } from "@agenteschat/ui";
 import { type CSSProperties, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -142,6 +142,14 @@ function CutWords({ cut: c, by, tone, money }: { cut: UsageCut; by: UsageWay; to
         {!coloured && swatch}
         {money ? partLine(locale, c, c.share > 0 ? c.tokens / c.share : 0) : formatPercent(locale, c.share * 100)}
       </small>
+      {c.budget && (
+        <span className="uso-budget">
+          <small className="tabular">{c.budget.text}</small>
+          <span aria-hidden="true">
+            <Meter size="sm" value={c.budget.percent} max={100} label={c.budget.text} marks={[80]} />
+          </span>
+        </span>
+      )}
       {limit && (
         <span className="uso-limit" data-level={limit.level}>
           {limit.left !== null && (

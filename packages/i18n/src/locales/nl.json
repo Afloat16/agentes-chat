@@ -2223,7 +2223,7 @@
       },
       "computers": {
         "title": "Computers",
-        "help": "Een computer is bijgekomen of is klaar"
+        "help": "Een computer is bijgekomen of is klaar, of een afdeling zit dicht bij haar budget"
       },
       "reactions": {
         "title": "Reacties",
@@ -2886,6 +2886,9 @@
       "setLead": "Hoofd kiezen",
       "setBackup": "Vervanger kiezen",
       "setSupervisor": "Supervisor kiezen",
+      "setBudget": "Maandbudget instellen",
+      "budgetOf": "Maandbudget van {{name}}",
+      "budgetHelp": "Telt de agents die nu in deze afdeling zitten en waarschuwt bij 80% en bij 100%, zonder iemand te stoppen.",
       "unsupervised_one": "{{count}} agent zonder supervisor",
       "unsupervised_other": "{{count}} agenten zonder supervisor",
       "apply": "Toepassen",
@@ -6481,6 +6484,7 @@
   },
   "notifications": {
     "title": "Postvak IN",
+    "departmentBudget": "{{name}} heeft {{percent}}% van het budget van deze maand gebruikt.",
     "planLent": {
       "takeBack": "Terugnemen",
       "takeBackAll": "Van alle agents terugnemen",
@@ -21563,6 +21567,8 @@
     "api": "API-sleutel",
     "apiShare": "{{percent}} van het budget",
     "apiSpent": "{{spent}} van {{budget}}",
+    "departmentLeft": "{{spent}} van {{budget}} · {{left}} over",
+    "departmentOver": "{{spent}} van {{budget}} · {{over}} te veel",
     "apiPace": "~{{value}} aan het eind van de maand",
     "apiPaceShort": "gaat {{day}} over het budget heen",
     "responses_one": "{{n}} antwoord",

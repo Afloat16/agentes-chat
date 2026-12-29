@@ -366,7 +366,7 @@ function Line({ n, className }: { n: IslandNotice; className?: string }) {
   // What the right hand found is its headline: nothing under it says it again.
   const line = n.elsewhere
     ? n.elsewhere.body
-    : n.kind === "team_watch" || n.kind === "budget_paused"
+    : n.kind === "team_watch" || n.kind === "budget_paused" || n.kind === "department_budget"
       ? ""
       : request
         ? approvalTitle(t, request)

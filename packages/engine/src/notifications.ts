@@ -107,6 +107,13 @@ export const NOTIFICATION_KINDS = [
    */
   "budget_paused",
   /**
+   * A department's agents used 80%, then all, of its monthly budget (`group-budget.ts`): who leads it and who covers for
+   * them, else who manages agents, once per department, month, budget and mark. Its name in `source.label`, the share in
+   * `latest.percent`, never an amount; `latest.text` says it for an app that doesn't know the kind. It stops nobody, so
+   * it doesn't wait; done once the budget changes or goes.
+   */
+  "department_budget",
+  /**
    * An agent back from its plan or budget skipped catch-ups that looked handled (ADR 0136): its owner, one row per line
    * (`count` the conversations they can read), opening the latest skipped note. Inbox only (no category, no push).
    */
@@ -631,6 +638,9 @@ export interface NotificationDeps {
 
 type Row = typeof notifications.$inferSelect;
 
+/** Of the kinds with one row per event, those whose row comes back once the server ended it and it is so again. */
+const COMES_BACK: ReadonlySet<NotificationKind> = new Set(["plan_near_limit", "department_budget"]);
+
 /** Kinds whose events merge into one open row of their group. */
 const MERGING: ReadonlySet<NotificationKind> = new Set([
   "thread_reply",
@@ -910,7 +920,7 @@ async function writeNotice(db: Executor, input: NotifyInput, userId: string, now
       .from(notifications)
       .where(sameGroup)
       .limit(1);
-    if (seen?.doneAt && !seen.doneByUser && input.kind === "plan_near_limit") {
+    if (seen?.doneAt && !seen.doneByUser && COMES_BACK.has(input.kind)) {
       // A limit that had room again and filled once more: the row comes back as its person left it, read or not.
       const [back] = await db
         .update(notifications)

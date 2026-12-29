@@ -172,6 +172,75 @@ describe("setores on Equipe (ADR 0083, ADR 0148)", () => {
     expect(calls(state, "agentGroups.update").at(-1)).toEqual([INTEGRATIONS, { backupUserId: "u-walter" }]);
   });
 
+  test("a budget field left as it was saved says nothing, a saved 0 too", async () => {
+    const zero = { monthlyBudgetUsd: 0, spentUsd: 0, budgetUsedPercent: 0 };
+    const { state } = await team(
+      withGroups([{ id: INTEGRATIONS, name: "Integrations", agentIds: [ATLAS_ID], ...zero }]),
+    );
+    const field = screen().getByRole("textbox", { name: "Orçamento mensal de Integrations" }) as HTMLInputElement;
+    const leave = async () => {
+      await act(async () => fireEvent.blur(field));
+      await settle(3);
+    };
+    const refused = () => document.body.textContent?.includes("Use um valor maior que zero.");
+    expect(field.value).toBe("0");
+    await leave();
+    expect(refused()).toBe(false);
+    await type(field, "abc");
+    await leave();
+    expect(refused()).toBe(true);
+    expect(calls(state, "agentGroups.update")).toEqual([]);
+  });
+
+  test("a monthly budget is set from the menu and changed or taken off on the card; who sees no money reads the share", async () => {
+    const { state } = await team(withGroups());
+    expect(view().textContent).not.toContain("Orçamento");
+    await click(
+      within(await openMenu("Opções de Integrations")).getByRole("menuitem", { name: "Definir orçamento mensal" }),
+    );
+    const field = () => screen().getByRole("textbox", { name: "Orçamento mensal de Integrations" });
+    const set = async (value: string) => {
+      await type(field(), value);
+      await act(async () => fireEvent.blur(field()));
+      await settle(3);
+    };
+    await set("0");
+    expect(calls(state, "agentGroups.update")).toEqual([]);
+    await set("150");
+    expect(calls(state, "agentGroups.update")).toEqual([[INTEGRATIONS, { monthlyBudgetUsd: 150 }]]);
+    expect(group("Integrations").root.textContent).toContain("0% do orçamento");
+    await act(async () => fireEvent.blur(field()));
+    expect(calls(state, "agentGroups.update")).toHaveLength(1);
+    await set("");
+    expect(calls(state, "agentGroups.update").at(-1)).toEqual([INTEGRATIONS, { monthlyBudgetUsd: null }]);
+    expect(group("Integrations").root.textContent).not.toContain("do orçamento");
+    cleanup();
+
+    const budget = { monthlyBudgetUsd: 150, spentUsd: 60, budgetUsedPercent: 40 };
+    const grouped = () => withGroups([{ id: INTEGRATIONS, name: "Integrations", agentIds: [ATLAS_ID], ...budget }]);
+    await team(asMember(grouped()));
+    expect(group("Integrations").root.textContent).toContain("40% do orçamento");
+    expect(group("Integrations").root.textContent).not.toContain("$");
+    expect(screen().queryByRole("textbox")).toBeNull();
+  });
+
+  test("on plans alone nothing offers a budget, and one already there stays", async () => {
+    const onPlans = (more: Partial<AgentGroup> = {}) => {
+      const state = withGroups([{ id: INTEGRATIONS, name: "Integrations", agentIds: [ATLAS_ID], ...more }]);
+      state.aiStatus = { any: true, agents: [] };
+      // Their month rounds to 0% of a budget this big: nothing went through a key.
+      for (const agent of state.agents) agent.monthlyBudgetUsd = 1e9;
+      return state;
+    };
+    await team(onPlans());
+    expect(
+      within(await openMenu("Opções de Integrations")).queryByRole("menuitem", { name: "Definir orçamento mensal" }),
+    ).toBeNull();
+    cleanup();
+    await team(onPlans({ monthlyBudgetUsd: 150, spentUsd: 0, budgetUsedPercent: 0 }));
+    expect(screen().getByRole("textbox", { name: "Orçamento mensal de Integrations" })).toBeTruthy();
+  });
+
   test("an agent moves by dragging between cards, and from its row's menu in Lista", async () => {
     const { state } = await team(withGroups());
     // Dragged onto Sem setor: out of any setor.

@@ -28,7 +28,7 @@ import { approveAlwaysHint } from "./approval-words";
 import { approvalsLevelText } from "./approvals-level";
 import { type ConnectedItem, connectionActs } from "./connected";
 import { isHttpsUrl, serverCovers } from "./custom-tools";
-import { formatUsd, joinNames } from "./format";
+import { formatBudgetUsd, formatUsd, joinNames } from "./format";
 import { agentGrammar } from "./grammar";
 import { isMediaAfterReply } from "./media";
 import { serverBody } from "./message-body";
@@ -1069,6 +1069,8 @@ export function actionCardDetail(
         card.params.words.variant !== "create" && renamed,
         who(t("team.sectors.leadLabel"), input.leadUserId, card.params.words.lead),
         who(t("team.sectors.backupLabel"), input.backupUserId, card.params.words.backup),
+        input.monthlyBudgetNanoUsd !== undefined &&
+          `${t("rightHand.settings.budget")}: ${typeof input.monthlyBudgetNanoUsd === "number" ? formatBudgetUsd(locale, input.monthlyBudgetNanoUsd / 1e9) : t("rightHand.value.none")}`,
         text(input.color) && `${t("look.color")}: ${t(`look.colors.${text(input.color)}` as never)}`,
       );
     }
