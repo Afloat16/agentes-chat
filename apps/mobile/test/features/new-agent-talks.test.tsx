@@ -382,7 +382,7 @@ test("an import says which department each new agent goes to", async () => {
     />,
     { state },
   );
-  expect(controls().slice(0, 2)).toEqual(["Department: Sales, Lia, @lia", "Max, @max, will update"]);
+  expect(controls().slice(0, 2)).toEqual(["Department: Sales, Lia, @lia", "Max, @max, Will update"]);
 });
 
 test("a new agent goes to the department picked on their card, asked only of who may put it there and once there is one", async () => {

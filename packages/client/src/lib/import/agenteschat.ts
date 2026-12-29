@@ -272,6 +272,8 @@ function accessOf(said: unknown): BundleAgent["access"] {
     if (found && alone) people.push(...found);
     // Whole when its words are an address too: `{ except: … }` must find nobody.
     else if (text) words.push(found ? JSON.stringify(p) : text);
+    // Something said in a shape we don't read (`{ except: [ … ] }`): words too, not a blank.
+    else if (p && typeof p === "object" && Object.keys(p).length > 0) words.push(JSON.stringify(p));
   }
   // One entry with anything else may be about the others ("everyone except", then an address): nobody of the list gets
   // in. What it says is kept, which finds nobody here, so the preview shows it.

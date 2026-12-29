@@ -1536,6 +1536,7 @@ describe("agentes.chat bundle", () => {
       [[{ name: "everyone except", email: bia }], `everyone except ${bia}`],
       [[{ email: bia, allowed: false }], `{"email":"${bia}","allowed":false}`],
       [[{ except: bia }], `{"except":"${bia}"}`],
+      [["ana@example.com", { except: [bia] }], `{"except":["${bia}"]}`],
     ] as const)
       expect(read(list)?.access).toEqual([kept]);
     const words = [

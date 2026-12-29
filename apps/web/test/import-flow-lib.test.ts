@@ -28,6 +28,7 @@ import {
   IMPORT_CARDS,
   importFailureText,
   isGithubLink,
+  kindIds,
   NOT_GITHUB,
   notHere,
   ownersAndRoles,
@@ -224,6 +225,8 @@ describe("who will be able to use each agent", () => {
     expect(accessWords(t, update, false)).not.toHaveProperty("why");
     expect(accessWords(t, wider, true)?.why).toBe("wider_here");
     expect([update, wider, { ...wider, action: "skip" as const }].map(comesByDefault)).toEqual([true, false, false]);
+    // Its box brings the ones that come by themselves, and leaves out every one, ticked by hand or not.
+    expect([kindIds([wider], true), kindIds([wider], false)]).toEqual([[], ["agent:a"]]);
     expect(widerPicked([wider], new Set())).toEqual([]);
     expect(widerPicked([wider, access("owner")], new Set(["agent:a"]))).toEqual(["agent:a"]);
     const b = bundle({ notes: [{ key: "n", agent: "a", kind: "note", content: "x" }] });
