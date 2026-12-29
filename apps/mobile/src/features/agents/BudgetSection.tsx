@@ -4,7 +4,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { workspaceBudgetText } from "@agenteschat/client/lib/new-agent";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TextInput, View } from "react-native";
-import { fieldText, GROUPED_ROW, GroupedFooter, GroupedHeader, GroupedList, Text } from "@/ui";
+import { fieldText, GROUPED_ROW, GroupedFooter, GroupedHeader, GroupedList, Text, useRowSides } from "@/ui";
 import { useColors, useOrgId } from "../shared/hooks";
 
 /**
@@ -19,6 +19,7 @@ export function BudgetField({
   label,
   editable = true,
   placeholder,
+  autoFocus = false,
 }: {
   value: string;
   onChangeText: (value: string) => void;
@@ -26,12 +27,14 @@ export function BudgetField({
   label: string;
   editable?: boolean;
   placeholder?: string;
+  autoFocus?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const c = useColors();
+  const sides = useRowSides();
   return (
     <GroupedList>
-      <View style={styles.row}>
+      <View style={[styles.row, { paddingHorizontal: sides }]}>
         <Text variant="body" tone="muted">
           {usdSign(i18n.language)}
         </Text>
@@ -40,6 +43,7 @@ export function BudgetField({
           onChangeText={onChangeText}
           {...(onEndEditing ? { onEndEditing } : {})}
           editable={editable}
+          autoFocus={autoFocus}
           keyboardType="decimal-pad"
           {...(placeholder ? { placeholder } : {})}
           placeholderTextColor={c.faint}
@@ -84,13 +88,12 @@ export function BudgetSection({
 }
 
 const styles = StyleSheet.create({
-  // A field row of the list, as Create agent's: its height and sides.
+  // A field row of the list, as Create agent's.
   row: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     minHeight: GROUPED_ROW.minHeight,
-    paddingHorizontal: GROUPED_ROW.padX,
   },
   amount: { flex: 1, paddingVertical: GROUPED_ROW.tallPadY },
 });

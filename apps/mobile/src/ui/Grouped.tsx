@@ -147,7 +147,7 @@ export function SheetLists({ inset, children }: { inset: number; children: React
 }
 
 /** A row's side room: the sheet's margin on a sheet, the card's own on a page. */
-const useRowSides = () => useContext(SheetInset) ?? GROUPED_ROW.padX;
+export const useRowSides = () => useContext(SheetInset) ?? GROUPED_ROW.padX;
 
 /**
  * Told where a row's label reads (its first line's middle, from the row's top) while the row stands what ends it on

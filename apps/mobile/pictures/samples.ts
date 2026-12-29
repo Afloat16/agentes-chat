@@ -8,6 +8,7 @@ import type {
 } from "@agenteschat/client";
 import { ADA_ID, ATLAS_ID, ENG_ID, type FakeState, fakeMachinesOf, NOW } from "../../web/test/fake-api";
 import { notification } from "../../web/test/fakes/notifications";
+import { departmentBudgets, departmentNoBudget, departmentShares } from "./departments";
 import { reposOfTheApp, reposOfTheAppToAsk, skillJustInstalled } from "./skills";
 import { DM_ADA_ID } from "./worlds";
 
@@ -430,6 +431,15 @@ export const SAMPLES: Record<string, Sample> = {
   "skill-repos": { state: reposOfTheApp },
   /** The same place, for who doesn't manage apps: whom to ask. */
   "skill-repos-ask": { state: reposOfTheAppToAsk },
+  /**
+   * `/usage?view=departments`, `/sector/g-eng` (its budget opens the sheet that sets it) and `/activity`: a department
+   * near its monthly budget and one over it.
+   */
+  "department-budgets": { state: departmentBudgets },
+  /** The same places, for who sees no money. */
+  "department-budget-shares": { state: departmentShares },
+  /** `/sector/g-eng`: a budget to set. */
+  "department-no-budget": { state: departmentNoBudget },
   /** `/connect-ai`, then ChatGPT: ChatGPT's sign-in on my computer, where nobody signed in to it yet. */
   "chatgpt-sign-in": {
     server: (api) => {

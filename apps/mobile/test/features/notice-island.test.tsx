@@ -76,7 +76,7 @@ test("a notice stands under the bar of a call, never on its microphone and Leave
   await act(async () => gone());
 });
 
-test("a department near its budget says so once, over any screen", async () => {
+test("a department near its budget says so once beside a wallet, over any screen", async () => {
   const near = notification({
     id: "dept",
     kind: "department_budget",
@@ -90,5 +90,6 @@ test("a department near its budget says so once, over any screen", async () => {
   await settle();
   expect(words().match(/Engineering used 84% of this month's budget/g)).toHaveLength(1);
   expect(words()).not.toContain("Update the app");
+  expect(document.querySelector("[data-picture*='sf:wallet']")).not.toBeNull();
   await act(async () => island.dismiss(near.id));
 });

@@ -13,11 +13,12 @@ import { formatPercent, formatShortDate, formatUsd } from "@agenteschat/client/l
 import { can } from "@agenteschat/client/lib/permissions";
 import { apiBudgetShare, budgetLevel } from "@agenteschat/client/lib/plan-usage";
 import { parseAmount } from "@agenteschat/client/lib/text";
+import type { UsageWay } from "@agenteschat/client/lib/usage-parts";
 import { gradientOf } from "@agenteschat/ui/agent/engine";
 import { useIsFocused } from "expo-router";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Keyboard, StyleSheet, TextInput, View } from "react-native";
+import { Keyboard, StyleSheet, TextInput, View, type ViewInstance } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
   Button,
@@ -54,11 +55,15 @@ export function UsageTab({
   onPeriod,
   account,
   onAccount,
+  way,
+  onWays,
 }: {
   period: UsageOverviewPeriod;
   onPeriod: (period: UsageOverviewPeriod) => void;
   account: string | null;
   onAccount: (key: string | null, top?: boolean) => void;
+  way?: UsageWay | undefined;
+  onWays?: ((ways: ViewInstance) => void) | undefined;
 }) {
   const { t, i18n } = useTranslation();
   const { orgId, org } = useOrg();
@@ -82,6 +87,8 @@ export function UsageTab({
           onPeriod={onPeriod}
           account={account}
           onAccount={onAccount}
+          way={way}
+          onWays={onWays}
         />
       ) : overview.isLoading ? (
         <SkeletonList rows={3} />

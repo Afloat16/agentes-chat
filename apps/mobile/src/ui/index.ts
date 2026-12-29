@@ -86,6 +86,7 @@ export {
   GroupedTextField,
   ROW_ICON,
   UnderGroup,
+  useRowSides,
   useUnderGroup,
 } from "./Grouped";
 export { HoldButton, type HoldButtonProps, holdFree } from "./HoldButton";

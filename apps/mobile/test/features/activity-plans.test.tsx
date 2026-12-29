@@ -91,3 +91,18 @@ test("an ask several people made names them all, whatever it is for", async () =
     }
   }
 });
+
+test("a department near its budget, or over it: one sentence, which opens the usage by department", async () => {
+  const name = await row(
+    notification({
+      id: "budget",
+      kind: "department_budget",
+      actors: [],
+      source: { label: "Claude desk" },
+      latest: { text: "82%", percent: 82 },
+    }),
+  );
+  expect(name).toMatch(/^Claude desk used 82% of this month's budget\., (?!Claude desk|82%)/);
+  await press(/^Claude desk used/);
+  expect(phone.opened).toEqual(["/usage?view=departments"]);
+});
