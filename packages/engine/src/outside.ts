@@ -109,8 +109,9 @@ async function conversationScope(db: Executor, run: Pick<OutsideRun, "orgId" | "
 /**
  * Whether the run's conversation holds words neither `person` typed (`ownTyped`) nor `agentId` wrote: a colleague's,
  * another agent's, an app's or a relayed message. The agent's own `send_dm` posts (`meta.agentDm`, `meta.surfaceRelay`)
- * carry what someone else asked it to pass on, so they count as others' words. They are in the agent's context, so a change made in that turn may
- * be theirs rather than the person's (ADR 0092 §5).
+ * carry what someone else asked it to pass on, so they count as others' words, unless they went to the person's own
+ * outside chat (`own`). They are in the agent's context, so a change made in that turn may be theirs rather than the
+ * person's (ADR 0092 §5).
  */
 export async function conversationHasOthers(
   db: Executor,
@@ -128,7 +129,7 @@ export async function conversationHasOthers(
         scope.where,
         sql`not coalesce((${messages.authorUserId} = ${person} and ${ownTypedSql()})
           or (${messages.authorType} = 'agent' and ${messages.authorAgentId} = ${agentId}
-            and not ${messages.meta} ? 'agentDm' and not ${messages.meta} ? 'surfaceRelay'), false)`,
+            and not ${messages.meta} ? 'agentDm' and not (${messages.meta} ? 'surfaceRelay' and not coalesce(${messages.meta}->'surfaceRelay' ? 'own', false))), false)`,
       ),
     )
     .limit(1);

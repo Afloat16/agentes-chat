@@ -107,6 +107,7 @@ import {
 } from "./runs";
 import { accountInUse, closedRefusal } from "./standing";
 import { afterSteered, othersRunsToStop, stopOthersRuns } from "./steering";
+import { metaForReaders } from "./surfaces/told-there";
 import type { Talker } from "./talker";
 import {
   admitTaskAgents,
@@ -323,7 +324,7 @@ export const messageView = (stored: PostedMessage): MessageView => {
     mentionedAgentIds: m.mentionedAgentIds,
     mentionedUserIds: m.mentionedUserIds,
     agentRunId: m.agentRunId,
-    meta: m.meta,
+    meta: metaForReaders(m.meta),
     clientId: typeof m.meta.clientId === "string" ? m.meta.clientId : null,
     ...(liveRef ? { liveRef } : {}),
     createdAt: m.createdAt.toISOString(),

@@ -5928,6 +5928,11 @@ export interface Routine {
   scriptsAllowed?: boolean;
   /** A habit fits it, allowed or not: its page shows the switch then. Absent from older servers. */
   scriptable?: boolean;
+  /**
+   * The viewer's own chat on an outside app its message also goes to, as they asked the assistant (ADR 0187 §17). Null
+   * for anyone else's routine and absent from older servers.
+   */
+  toldThere?: { name: string } | null;
 }
 
 /** Why a routine's script was retired; an unknown code reads as a plain retirement. */
@@ -6076,6 +6081,8 @@ export type RoutinePatch = Partial<Omit<RoutineInput, "name">> & {
   scriptsAllowed?: boolean;
   /** The model its runs think with (ADR 0331): `auto` or one its agent's AI offers; null: its agent's. */
   model?: string | null;
+  /** `false` stops telling its person on their outside chat; `true` takes that back, and never starts it. */
+  toldThere?: boolean;
 };
 
 /** `GET …/routines/{id}/model`: what it may think with, for who may change it. */

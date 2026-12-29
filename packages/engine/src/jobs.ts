@@ -204,6 +204,7 @@ import {
   surfaceAnswerKept,
   surfacePlanStarted,
 } from "./surfaces/deliveries";
+import { queueToldThere, TOLD_THERE_JOB } from "./surfaces/told-there";
 import { sayTeamHello } from "./team-templates";
 import {
   postTeamWeek,
@@ -1593,7 +1594,10 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     "notifications.message": async (job) => {
       const messageId = String(job.payload.messageId);
       // A reply read on an outside chat surface goes there instead (ADR 0187); it falls back to this if not sent.
-      if (!(await queueSurfaceDelivery(deps.db, orgOf(job), messageId))) {
+      if (
+        !(await queueSurfaceDelivery(deps.db, orgOf(job), messageId)) &&
+        !(await queueToldThere(deps, orgOf(job), messageId))
+      ) {
         await notifyMessage({ db: deps.db, pubsub: deps.pubsub }, orgOf(job), messageId);
       }
       // A reply in a task's conversation (ADR 0145): the board's card counts it.
@@ -1603,6 +1607,10 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
       if (deps.siteIcons) await deps.siteIcons.name(await messageSites(deps.db, orgOf(job), messageId));
     },
     [SURFACE_FALLBACK_JOB]: (job) => fallBack({ db: deps.db, pubsub: deps.pubsub }, String(job.payload.deliveryId)),
+    // What a person asked to be told on their outside chat, held by their quiet hours there.
+    [TOLD_THERE_JOB]: async (job) => {
+      await queueToldThere(deps, orgOf(job), String(job.payload.messageId), true);
+    },
     // A request for help in an agent's browser nobody answered within the hour: the people asked hear it again, once.
     [HANDOFF_REMIND_JOB]: async (job) => {
       await remindBrowserHandoff({ db: deps.db, pubsub: deps.pubsub }, orgOf(job), String(job.payload.handoffId));

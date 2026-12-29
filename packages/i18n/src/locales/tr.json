@@ -10143,6 +10143,12 @@
       "widget": "Bir pano widget'ı",
       "widgetNamed": "“{{title}}” widget'ı"
     },
+    "toldThere": {
+      "and": "Ayrıca {{surface}} üzerinden",
+      "where": "{{where}} ve {{surface}} üzerinden",
+      "stop": "{{surface}} gönderimini durdur",
+      "stopped": "Bu artık {{surface}} üzerinden gönderilmiyor."
+    },
     "active": "Etkin",
     "activeLabel": "Etkin: {{name}}",
     "next": "Sonraki: {{when}}",
@@ -22734,6 +22740,9 @@
       "surfaceUnlinked": "{{surface}} kimliği değiştiği için ayrıldı. Sensen Ayarlar'dan yeniden bağla.",
       "surfaceShared": "{{surface}} az önce başka bir agentes.chat hesabına da bağlandı. Senin bağlantın eskisi gibi çalışıyor. Sen değilsen bağlantını Ayarlar'dan kaldır.",
       "surfaceRelay": "{{name}} sana şunu söylememi istedi:",
+      "toldThereUnlinked": "Bu yalnızca burada: {{surface}} bağlantın artık yok. Orada yeniden almak için Ayarlar'dan bağla ve benden iste.",
+      "toldThereUnsent": "Sonuncusu yalnızca burada kaldı: {{surface}} onu almadı. Bana oradan bir mesaj gönder ya da durdurduysan START yaz, sonrakiler ulaşabilsin.",
+      "toldThereUnsentNow": "Bu yalnızca burada: {{surface}} onu almadı. Bana oradan bir mesaj gönder ya da durdurduysan START yaz, sonrakiler ulaşabilsin.",
       "surfaceVoiceDropped": "O sesli mesajı anlayamadım. Tekrar gönderebilir ya da yazabilir misin?",
       "surfacePlanHold": "Mesajını sakladım. {{org}} için bir plan seç, hemen burada yanıtlayayım.",
       "surfacePlanHoldAsk": "Mesajını sakladım. Bir sahip ya da yönetici uygulamada {{org}} için plan seçtiğinde burada yanıtlayacağım.",

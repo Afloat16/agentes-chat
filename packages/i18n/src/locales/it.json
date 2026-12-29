@@ -10563,6 +10563,12 @@
       "widget": "Un widget della dashboard",
       "widgetNamed": "Il widget “{{title}}”"
     },
+    "toldThere": {
+      "and": "E su {{surface}}",
+      "where": "{{where}} e su {{surface}}",
+      "stop": "Interrompi su {{surface}}",
+      "stopped": "Questo non arriva più su {{surface}}."
+    },
     "active": "Attiva",
     "activeLabel": "Attiva: {{name}}",
     "next": "Prossima: {{when}}",
@@ -23535,6 +23541,9 @@
       "surfaceUnlinked": "{{surface}} è stato scollegato perché la sua identità è cambiata. Collegalo di nuovo nelle Impostazioni se sei stato tu.",
       "surfaceShared": "Il tuo {{surface}} è appena stato collegato anche a un altro account agentes.chat. Il tuo collegamento funziona come prima. Se non sei stato tu, scollegalo nelle Impostazioni.",
       "surfaceRelay": "{{name}} mi ha chiesto di dirti:",
+      "toldThereUnlinked": "Questo resta qui: il tuo {{surface}} non è più collegato. Per riceverli di nuovo lì, collegalo nelle Impostazioni e chiedimelo.",
+      "toldThereUnsent": "L'ultimo è rimasto qui: {{surface}} non l'ha ricevuto. Scrivimi lì, o START se avevi chiesto di smettere, e i prossimi potranno arrivare.",
+      "toldThereUnsentNow": "Questo resta qui: {{surface}} non l'ha ricevuto. Scrivimi lì, o START se avevi chiesto di smettere, e i prossimi potranno arrivare.",
       "surfaceVoiceDropped": "Non sono riuscito a capire quel vocale. Puoi rimandarlo o scriverlo?",
       "surfacePlanHold": "Ho tenuto il tuo messaggio. Scegli un piano per {{org}} e ti rispondo proprio qui.",
       "surfacePlanHoldAsk": "Ho tenuto il tuo messaggio. Ti rispondo qui appena un proprietario o un admin dà un piano a {{org}} nell'app.",

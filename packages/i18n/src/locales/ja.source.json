@@ -24748,6 +24748,18 @@
   "routines.target.widgetNamed": {
     "value": "The widget “{{title}}”"
   },
+  "routines.toldThere.and": {
+    "value": "And on {{surface}}"
+  },
+  "routines.toldThere.where": {
+    "value": "{{where}} and on {{surface}}"
+  },
+  "routines.toldThere.stop": {
+    "value": "Stop on {{surface}}"
+  },
+  "routines.toldThere.stopped": {
+    "value": "This no longer goes to {{surface}}."
+  },
   "routines.active": {
     "value": "Active"
   },
@@ -55810,6 +55822,15 @@
   },
   "chat.body.surfaceRelay": {
     "value": "{{name}} asked me to tell you:"
+  },
+  "chat.body.toldThereUnlinked": {
+    "value": "This one stays here: your {{surface}} is no longer linked. To get these there again, link it in Settings and ask me."
+  },
+  "chat.body.toldThereUnsent": {
+    "value": "The last one stayed here: {{surface}} didn't take it. Send me a message there, or START if you had stopped them, and the next ones can go."
+  },
+  "chat.body.toldThereUnsentNow": {
+    "value": "This one stays here: {{surface}} didn't take it. Send me a message there, or START if you had stopped them, and the next ones can go."
   },
   "chat.body.surfaceVoiceDropped": {
     "value": "I couldn't make out that voice note. Could you send it again, or type it?"

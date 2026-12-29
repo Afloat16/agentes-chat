@@ -10237,6 +10237,12 @@
       "widget": "Een dashboardwidget",
       "widgetNamed": "De widget “{{title}}”"
     },
+    "toldThere": {
+      "and": "En op {{surface}}",
+      "where": "{{where}} en op {{surface}}",
+      "stop": "Stoppen op {{surface}}",
+      "stopped": "Dit gaat niet meer naar {{surface}}."
+    },
     "active": "Actief",
     "activeLabel": "Actief: {{name}}",
     "next": "Volgende: {{when}}",
@@ -22887,6 +22893,9 @@
       "surfaceUnlinked": "{{surface}} is ontkoppeld omdat de identiteit is veranderd. Koppel het opnieuw in Instellingen als jij het was.",
       "surfaceShared": "Je {{surface}} is zojuist ook aan een ander agentes.chat-account gekoppeld. Je eigen koppeling werkt zoals voorheen. Was jij het niet? Ontkoppel het dan in Instellingen.",
       "surfaceRelay": "{{name}} vroeg me je dit te laten weten:",
+      "toldThereUnlinked": "Deze blijft hier: je {{surface}} is niet meer gekoppeld. Wil je ze daar weer krijgen, koppel het dan in Instellingen en vraag het me.",
+      "toldThereUnsent": "De vorige bleef hier: {{surface}} heeft het niet ontvangen. Stuur me daar een bericht, of START als je ze had gestopt, dan kunnen de volgende weer aankomen.",
+      "toldThereUnsentNow": "Deze blijft hier: {{surface}} heeft het niet ontvangen. Stuur me daar een bericht, of START als je ze had gestopt, dan kunnen de volgende weer aankomen.",
       "surfaceVoiceDropped": "Ik kon dat spraakbericht niet verstaan. Kun je het opnieuw sturen of typen?",
       "surfacePlanHold": "Ik heb je bericht bewaard. Kies een abonnement voor {{org}} en ik antwoord meteen hier.",
       "surfacePlanHoldAsk": "Ik heb je bericht bewaard. Ik antwoord hier zodra een eigenaar of admin {{org}} een abonnement geeft in de app.",

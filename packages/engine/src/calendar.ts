@@ -37,6 +37,7 @@ import { bodyCode } from "./run-tools";
 import { replyThreadOf } from "./runs";
 import { userVisibleChannels } from "./search";
 import { closedRefusal } from "./standing";
+import { withToldThere } from "./surfaces/told-there";
 import { taskSeenSql } from "./task-access";
 
 const {
@@ -1226,7 +1227,14 @@ export async function calendarRange(deps: CalendarDeps, userId: string, orgId: s
   for (const r of routineRows) {
     if (r.deletedAt || !sees(r)) continue;
     for (const at of routineSlots(r, from, to)) {
-      routineRuns.push({ routineId: r.id, name: r.name, agentId: r.agentId, at: at.toISOString(), target: r.target });
+      routineRuns.push({
+        routineId: r.id,
+        name: r.name,
+        agentId: r.agentId,
+        at: at.toISOString(),
+        // Whose outside chat it also goes to is told to that person alone (`RoutineView.toldThere`).
+        target: withToldThere(r.target, null),
+      });
     }
   }
 

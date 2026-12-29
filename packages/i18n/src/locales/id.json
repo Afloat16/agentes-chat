@@ -9855,6 +9855,12 @@
       "widget": "Widget dasbor",
       "widgetNamed": "Widget “{{title}}”"
     },
+    "toldThere": {
+      "and": "Dan di {{surface}}",
+      "where": "{{where}} dan di {{surface}}",
+      "stop": "Berhenti di {{surface}}",
+      "stopped": "Ini tidak lagi dikirim ke {{surface}}."
+    },
     "active": "Aktif",
     "activeLabel": "Aktif: {{name}}",
     "next": "Berikutnya: {{when}}",
@@ -22118,6 +22124,9 @@
       "surfaceUnlinked": "Tautan {{surface}} diputus karena identitasnya berubah. Tautkan lagi di Pengaturan kalau itu kamu.",
       "surfaceShared": "{{surface}} kamu baru saja ditautkan ke akun agentes.chat lain juga. Tautanmu sendiri tetap berfungsi seperti biasa. Kalau bukan kamu, putuskan tautannya di Pengaturan.",
       "surfaceRelay": "{{name}} memintaku menyampaikan ini:",
+      "toldThereUnlinked": "Yang ini hanya di sini: {{surface}} kamu tidak lagi tertaut. Untuk menerimanya di sana lagi, tautkan di Pengaturan lalu minta kepadaku.",
+      "toldThereUnsent": "Yang terakhir hanya di sini: {{surface}} tidak menerimanya. Kirimi aku pesan di sana, atau START jika kamu pernah memintanya berhenti, agar yang berikutnya bisa masuk.",
+      "toldThereUnsentNow": "Yang ini hanya di sini: {{surface}} tidak menerimanya. Kirimi aku pesan di sana, atau START jika kamu pernah memintanya berhenti, agar yang berikutnya bisa masuk.",
       "surfaceVoiceDropped": "Aku tidak bisa menangkap pesan suara itu. Bisa kirim lagi atau ketik saja?",
       "surfacePlanHold": "Pesanmu aku simpan. Pilih paket untuk {{org}} dan aku jawab langsung di sini.",
       "surfacePlanHoldAsk": "Pesanmu aku simpan. Aku jawab di sini setelah pemilik atau admin memberi {{org}} paket di aplikasi.",

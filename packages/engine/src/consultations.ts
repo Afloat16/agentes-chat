@@ -91,6 +91,7 @@ import {
 } from "./runs";
 import { AgentHeldError, OrgDeletingError, OrgPausedError } from "./standing";
 import { MAX_HANDOFF_LINKS, runStretchOf } from "./stretch";
+import { ownChatOffered, returnsToOwnChat } from "./surfaces/told-there";
 import { channelReaderSql } from "./task-access";
 import { noAgentText } from "./team";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
@@ -407,7 +408,8 @@ export function createAskAgentToolSource(
     name: "consultations",
     serves: [ASK_AGENT_TOOL, TELL_AGENT_TOOL],
     tools: async (ctx) => {
-      const tell = createTellAgentTool(deps);
+      const surface = await ownChatOffered(ctx);
+      const tell = surface ? returnsToOwnChat(createTellAgentTool(deps), surface) : createTellAgentTool(deps);
       // A personal workspace (ADR 0159): the same tools, about the person's own agents.
       return inWorkspaceWords(ctx.db, ctx.orgId, [tool, tell], {
         [ASK_AGENT_TOOL]: tool.description.replace(ASK_TEAM_EXAMPLE, ASK_PERSONAL_EXAMPLE),

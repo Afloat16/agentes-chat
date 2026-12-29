@@ -10197,6 +10197,12 @@
       "widget": "Ein Dashboard-Widget",
       "widgetNamed": "Das Widget „{{title}}“"
     },
+    "toldThere": {
+      "and": "Und auf {{surface}}",
+      "where": "{{where}} und auf {{surface}}",
+      "stop": "Auf {{surface}} beenden",
+      "stopped": "Das geht nicht mehr an {{surface}}."
+    },
     "active": "Aktiv",
     "activeLabel": "Aktiv: {{name}}",
     "next": "Nächste: {{when}}",
@@ -22814,6 +22820,9 @@
       "surfaceUnlinked": "{{surface}} wurde getrennt, weil sich die Identität geändert hat. Verknüpfe es in den Einstellungen neu, wenn du das warst.",
       "surfaceShared": "Dein {{surface}} wurde gerade auch mit einem anderen agentes.chat-Konto verknüpft. Deine eigene Verknüpfung funktioniert wie bisher. Wenn du das nicht warst, heb sie in den Einstellungen auf.",
       "surfaceRelay": "{{name}} hat mich gebeten, dir zu sagen:",
+      "toldThereUnlinked": "Diese Nachricht bleibt hier: Dein {{surface}} ist nicht mehr verknüpft. Verknüpfe es in den Einstellungen und bitte mich darum, dann kommt es wieder dort an.",
+      "toldThereUnsent": "Die letzte blieb hier: {{surface}} hat sie nicht angenommen. Schreib mir dort, oder START, falls du sie gestoppt hattest, dann können die nächsten wieder ankommen.",
+      "toldThereUnsentNow": "Diese Nachricht bleibt hier: {{surface}} hat sie nicht angenommen. Schreib mir dort, oder START, falls du sie gestoppt hattest, dann können die nächsten wieder ankommen.",
       "surfaceVoiceDropped": "Ich konnte die Sprachnachricht nicht verstehen. Kannst du sie noch mal schicken oder es schreiben?",
       "surfacePlanHold": "Ich habe deine Nachricht behalten. Wähle einen Plan für {{org}}, dann antworte ich direkt hier.",
       "surfacePlanHoldAsk": "Ich habe deine Nachricht behalten. Ich antworte hier, sobald ein Owner oder Admin {{org}} in der App einen Plan gibt.",

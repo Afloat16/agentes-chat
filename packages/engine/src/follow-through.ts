@@ -46,6 +46,7 @@ import { deliverNoticeToRun, lateNoticeSent } from "./run-resume";
 import { runColumns } from "./run-state";
 import { type AgentRun, replyThreadOf } from "./runs";
 import { runStretchOf } from "./stretch";
+import { ownChatOffered, returnsToOwnChat, stopOwnChatTool } from "./surfaces/told-there";
 import { channelReaderSql } from "./task-access";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 import { handedHome, STEER_WORK_TOOL } from "./works";
@@ -772,7 +773,18 @@ export function createFollowUpToolSource(deps: { pubsub?: PubSub }): ToolSource 
       },
     },
   ];
-  return { name: "follow-ups", serves: tools.map((t) => t.name), tools: async () => tools };
+  return {
+    name: "follow-ups",
+    serves: tools.map((t) => t.name),
+    tools: async (ctx) => {
+      const surface = await ownChatOffered(ctx);
+      if (!surface) return tools;
+      return [
+        ...tools.map((t) => (t.name === FOLLOW_UP_TOOL ? returnsToOwnChat(t, surface) : t)),
+        stopOwnChatTool(surface),
+      ];
+    },
+  };
 }
 
 /**

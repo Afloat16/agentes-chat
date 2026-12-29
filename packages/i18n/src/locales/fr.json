@@ -10546,6 +10546,12 @@
       "widget": "Un widget de tableau de bord",
       "widgetNamed": "Le widget « {{title}} »"
     },
+    "toldThere": {
+      "and": "Et sur {{surface}}",
+      "where": "{{where}} et sur {{surface}}",
+      "stop": "Arrêter sur {{surface}}",
+      "stopped": "Cela ne va plus sur {{surface}}."
+    },
     "active": "Active",
     "activeLabel": "Active : {{name}}",
     "next": "Prochaine : {{when}}",
@@ -23517,6 +23523,9 @@
       "surfaceUnlinked": "{{surface}} a été délié parce que son identité a changé. Lie-le à nouveau dans les Paramètres si c'était toi.",
       "surfaceShared": "Ton {{surface}} vient aussi d'être lié à un autre compte agentes.chat. Ton lien fonctionne comme avant. Si ce n'était pas toi, délie-le dans les Paramètres.",
       "surfaceRelay": "{{name}} m'a demandé de te dire :",
+      "toldThereUnlinked": "Celui-ci reste ici : ton {{surface}} n'est plus lié. Pour les recevoir à nouveau là-bas, lie-le dans les Paramètres et demande-le-moi.",
+      "toldThereUnsent": "Le dernier est resté ici : {{surface}} ne l'a pas reçu. Écris-moi là-bas, ou START si tu avais demandé d'arrêter, et les prochains pourront arriver.",
+      "toldThereUnsentNow": "Celui-ci reste ici : {{surface}} ne l'a pas reçu. Écris-moi là-bas, ou START si tu avais demandé d'arrêter, et les prochains pourront arriver.",
       "surfaceVoiceDropped": "Je n'ai pas compris ce message vocal. Tu peux le renvoyer ou l'écrire ?",
       "surfacePlanHold": "J'ai gardé ton message. Choisis une offre pour {{org}} et je te réponds ici même.",
       "surfacePlanHoldAsk": "J'ai gardé ton message. Je te réponds ici dès qu'un propriétaire ou un admin donne une offre à {{org}} dans l'app.",

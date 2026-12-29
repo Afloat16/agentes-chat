@@ -10498,6 +10498,12 @@
       "widget": "Un widget de panel",
       "widgetNamed": "El widget “{{title}}”"
     },
+    "toldThere": {
+      "and": "Y en {{surface}}",
+      "where": "{{where}} y en {{surface}}",
+      "stop": "Dejar de enviar a {{surface}}",
+      "stopped": "Esto ya no se envía a {{surface}}."
+    },
     "active": "Activa",
     "activeLabel": "Activa: {{name}}",
     "next": "Próxima: {{when}}",
@@ -23428,6 +23434,9 @@
       "surfaceUnlinked": "{{surface}} se desvinculó porque su identidad cambió. Vincúlalo de nuevo en Configuración si fuiste tú.",
       "surfaceShared": "Tu {{surface}} acaba de vincularse también a otra cuenta de agentes.chat. Tu vínculo sigue como antes. Si no fuiste tú, desvincúlalo en Configuración.",
       "surfaceRelay": "{{name}} me pidió que te dijera:",
+      "toldThereUnlinked": "Este se queda aquí: tu {{surface}} ya no está vinculado. Para volver a recibirlos allí, vincúlalo en Configuración y pídemelo.",
+      "toldThereUnsent": "El último se quedó aquí: {{surface}} no lo recibió. Escríbeme por allí, o START si habías pedido parar, y los próximos podrán llegar.",
+      "toldThereUnsentNow": "Este se queda aquí: {{surface}} no lo recibió. Escríbeme por allí, o START si habías pedido parar, y los próximos podrán llegar.",
       "surfaceVoiceDropped": "No pude entender esa nota de voz. ¿Puedes enviarla de nuevo o escribirlo?",
       "surfacePlanHold": "Guardé tu mensaje. Elige un plan para {{org}} y te respondo aquí mismo.",
       "surfacePlanHoldAsk": "Guardé tu mensaje. Te respondo aquí en cuanto un propietario o admin le dé un plan a {{org}} en la app.",

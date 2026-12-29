@@ -1708,6 +1708,23 @@ function RoutineFields({
       { type: "update", id: r.id, patch },
       { onSuccess: onSaved, onError: (error) => toast.show(errorText(t, error), "error") },
     );
+  const told = r.toldThere?.name;
+  // The person's own chat: what they asked for goes on until they say so here, with a way back in the toast.
+  const tellThere = (toldThere: boolean) =>
+    action.mutate(
+      { type: "update", id: r.id, patch: { toldThere } },
+      {
+        onSuccess: () => {
+          onSaved();
+          if (!toldThere)
+            toast.show(t("routines.toldThere.stopped", { surface: told }), "info", {
+              label: t("members.undo"),
+              run: () => tellThere(true),
+            });
+        },
+        onError: (error) => toast.show(errorText(t, error), "error"),
+      },
+    );
   const hint = (kind: ReturnType<typeof whereHint>) => t(`routines.panel.whereHint.${kind}`);
   // The routine's own agent, kept: its creator still edits it after losing that agent's routines. Another one only where
   // I may make a routine for it (`createsRoutinesFor`): moving it there is the server's create check in `updateRoutine`,
@@ -1801,6 +1818,22 @@ function RoutineFields({
         label={whereLabel}
         group={!edits}
         hint={{ name: t("common.about", { label: whereLabel }), text: visibility }}
+        example={
+          told && (
+            <>
+              {t("routines.toldThere.and", { surface: told })}
+              {" · "}
+              <Button
+                variant="link"
+                aria-label={`${t("routines.stop")}: ${told}`}
+                disabled={action.isPending}
+                onClick={() => tellThere(false)}
+              >
+                {t("routines.stop")}
+              </Button>
+            </>
+          )
+        }
       >
         {edits ? (
           <Select

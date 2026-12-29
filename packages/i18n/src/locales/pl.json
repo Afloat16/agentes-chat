@@ -10897,6 +10897,12 @@
       "widget": "Widżet dashboardu",
       "widgetNamed": "Widżet „{{title}}”"
     },
+    "toldThere": {
+      "and": "Także przez {{surface}}",
+      "where": "{{where}} i przez {{surface}}",
+      "stop": "Zatrzymaj wysyłanie przez {{surface}}",
+      "stopped": "To już nie trafia do {{surface}}."
+    },
     "active": "Aktywna",
     "activeLabel": "Aktywna: {{name}}",
     "next": "Następne: {{when}}",
@@ -24244,6 +24250,9 @@
       "surfaceUnlinked": "{{surface}} odłączono, bo zmieniła się tożsamość. Połącz ponownie w Ustawieniach, jeśli to Ty.",
       "surfaceShared": "{{surface}}, z którego piszesz, właśnie połączono też z innym kontem agentes.chat. Twoje połączenie działa jak dotąd. Jeśli to nie Ty, odłącz je w Ustawieniach.",
       "surfaceRelay": "{{name}} prosi o przekazanie:",
+      "toldThereUnlinked": "Ta wiadomość zostaje tylko tutaj: {{surface}} nie jest już połączony. Aby znów otrzymywać je tam, połącz go w Ustawieniach i poproś mnie o to.",
+      "toldThereUnsent": "Poprzednia została tylko tutaj: {{surface}} jej nie przyjął. Napisz tam do mnie albo wyślij START, jeśli wcześniej je zatrzymano, a kolejne będą mogły dotrzeć.",
+      "toldThereUnsentNow": "Ta wiadomość zostaje tylko tutaj: {{surface}} jej nie przyjął. Napisz tam do mnie albo wyślij START, jeśli wcześniej je zatrzymano, a kolejne będą mogły dotrzeć.",
       "surfaceVoiceDropped": "Nie udało mi się zrozumieć tej wiadomości głosowej. Wyślesz ją jeszcze raz albo napiszesz?",
       "surfacePlanHold": "Twoja wiadomość czeka. Wybierz plan dla {{org}}, a odpowiem od razu tutaj.",
       "surfacePlanHoldAsk": "Twoja wiadomość czeka. Odpowiem tutaj, gdy właściciel lub admin wybierze plan dla {{org}} w aplikacji.",

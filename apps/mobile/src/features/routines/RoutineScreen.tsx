@@ -301,6 +301,7 @@ function useSavedSentence(
     change: changes ? change : null,
     onWay: (way) => router.push(`${editRoutineHref(r.id)}&when=${way}` as never),
     onWhole: () => router.push(editRoutineHref(r.id) as never),
+    onTold: () => controls.tellThere(false),
   });
   const moved = picked !== null && picked.kind === "schedule" && ruled(picked) !== ruled(kept);
   const next = moved ? (nextOccurrences(picked.rule, now, 1)[0]?.toISOString() ?? null) : r.nextRunAt;

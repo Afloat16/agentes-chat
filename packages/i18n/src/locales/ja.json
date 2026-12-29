@@ -9815,6 +9815,12 @@
       "widget": "ダッシュボードのウィジェット",
       "widgetNamed": "ウィジェット「{{title}}」"
     },
+    "toldThere": {
+      "and": "{{surface}} にも送信",
+      "where": "{{where}}と {{surface}}",
+      "stop": "{{surface}} への送信を停止",
+      "stopped": "今後 {{surface}} には送信されません。"
+    },
     "active": "有効",
     "activeLabel": "有効: {{name}}",
     "next": "次回: {{when}}",
@@ -22063,6 +22069,9 @@
       "surfaceUnlinked": "{{surface}} は ID が変わったため連携が解除されました。ご自身なら設定からもう一度連携してください。",
       "surfaceShared": "お使いの {{surface}} が、たった今、別の agentes.chat アカウントにも連携されました。あなたの連携はこれまでどおり使えます。心当たりがなければ、設定から連携を解除してください。",
       "surfaceRelay": "{{name}}さんから伝言です：",
+      "toldThereUnlinked": "今回はここだけに届いています。{{surface}} の連携が解除されています。また {{surface}} で受け取るには、設定で連携してから私に頼んでください。",
+      "toldThereUnsent": "前回はここだけに届きました。{{surface}} で受け取れませんでした。{{surface}} で私にメッセージを送るか、停止していた場合は START と送ると、次回から届くようになります。",
+      "toldThereUnsentNow": "今回はここだけに届いています。{{surface}} で受け取れませんでした。{{surface}} で私にメッセージを送るか、停止していた場合は START と送ると、次回から届くようになります。",
       "surfaceVoiceDropped": "その音声メッセージを聞き取れませんでした。もう一度送るか、文字で書いてもらえますか？",
       "surfacePlanHold": "メッセージは預かっています。{{org}}のプランを選ぶと、ここでそのまま返信します。",
       "surfacePlanHoldAsk": "メッセージは預かっています。オーナーか管理者がアプリで{{org}}のプランを選んだら、ここで返信します。",

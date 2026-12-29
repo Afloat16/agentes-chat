@@ -55,6 +55,9 @@ import { timezoneName } from "./rrule";
 import { replyThreadOf } from "./runs";
 import { describeWhen, parseWhen } from "./schedule";
 import { localDateTimeOf } from "./schedule-reader";
+import { surfaceOn } from "./surfaces/config";
+import { promptName } from "./surfaces/outside-posts";
+import { ownChatOffered, takeToldThere, toldThereIn, withOwnChatFlag } from "./surfaces/told-there";
 import { noAgentText } from "./team";
 import { RUN_APPROVED_ACTION } from "./tools/gateway";
 import { approvalsLevelOf, WHY_MAX_CHARS, WHY_MIN_CHARS } from "./tools/run-policy";
@@ -121,6 +124,11 @@ const inTheirDm = (raw: unknown) => str(raw).trim().toLowerCase() === "dm";
 
 /** Where a routine reports, for the agent to tell the person. */
 async function whereOf(ctx: ToolContext, r: RoutineView) {
+  const place = await placeOf(ctx, r);
+  return r.toldThere ? `${place} and on their own ${r.toldThere.name}` : place;
+}
+
+async function placeOf(ctx: ToolContext, r: RoutineView) {
   const t = r.target;
   if (t.type === "channel" || t.type === "conversation") {
     if (t.channelId === ctx.channelId) return "this conversation";
@@ -129,6 +137,30 @@ async function whereOf(ctx: ToolContext, r: RoutineView) {
   }
   return t.type === "artifact" ? "a file in the Drive" : "a direct message";
 }
+
+/**
+ * `outside_chat` of a tool that reports later: the person's wish to be told on their own outside chat, and what to
+ * tell them. `other`: it is for someone else, whose chat is never theirs to ask for.
+ */
+async function toldThereOf(
+  ctx: ToolContext,
+  input: Record<string, unknown>,
+  requester: string,
+  { onTime, other = false }: { onTime?: boolean; other?: boolean } = {},
+) {
+  if (input.outside_chat !== true) return { wish: null, note: "" };
+  if (other)
+    return {
+      wish: null,
+      note: " It reports only in the app: a person may ask for their own outside chat, never for someone else's.",
+    };
+  return takeToldThere(ctx, requester, { onTime });
+}
+
+const stoppedNote = (surface: string) => {
+  const name = promptName(surface);
+  return ` It no longer goes to their ${name}: say so too. If they didn't ask for that, it goes there again once they write that they want it on ${name}.`;
+};
 
 const sameText = (a: string, b: string) =>
   a.replace(/\s+/g, " ").trim().toLowerCase() === b.replace(/\s+/g, " ").trim().toLowerCase();
@@ -852,6 +884,10 @@ export function createScheduleToolSource(
             forUserId = member.userId;
           }
           const conv = await conversationOf(ctx);
+          const there = await toldThereOf(ctx, input, requester, {
+            onTime: true,
+            other: forUserId !== undefined && forUserId !== requester,
+          });
           const r = await createReminder(routineDeps(ctx), requester, ctx.orgId, {
             agentId: ctx.agentId,
             ...conv,
@@ -861,9 +897,10 @@ export function createScheduleToolSource(
             message: str(input.message),
             forUserId,
             askAgent: input.ask_agent === true,
+            toldThere: there.wish,
           });
           return {
-            content: `Scheduled reminder ${r.id} for ${when.description}. Confirm it to the person with that day, date, time and time zone, in their language; call it a reminder and say it shows in the calendar.`,
+            content: `Scheduled reminder ${r.id} for ${when.description}. Confirm it to the person with that day, date, time and time zone, in their language; call it a reminder and say it shows in the calendar.${there.note}`,
             data: { reminder: { id: r.id, at: r.at } },
           };
         } catch (error) {
@@ -940,7 +977,7 @@ export function createScheduleToolSource(
           if (existing) {
             const next = existing.nextRunAt ? describeWhen(existing.nextRunAt, existing.timezone ?? "UTC") : "";
             return {
-              content: `Routine ${existing.id} "${existing.name}" already exists in this conversation with these instructions${next ? ` (next: ${next})` : ""}. Don't create another: tell the person it's already set up. To change it, use update_routine or they edit it in Routines.`,
+              content: `Routine ${existing.id} "${existing.name}" already exists in this conversation with these instructions${next ? ` (next: ${next})` : ""}. Don't create another: tell the person it's already set up. To change it, use update_routine${input.outside_chat === true ? " (outside_chat too, as they asked)" : ""} or they edit it in Routines.`,
               data: { routine: { id: existing.id }, existing: true },
             };
           }
@@ -954,6 +991,7 @@ export function createScheduleToolSource(
               ? await weeklyTwins(ctx, routineDeps(ctx), requester, conv.channelId, trigger.phrase)
               : null;
           if (twins) return { content: twins };
+          const there = await toldThereOf(ctx, input, requester);
           const make = async () =>
             createRoutine(routineDeps(ctx), requester, ctx.orgId, {
               name: str(input.title) || undefined,
@@ -967,6 +1005,7 @@ export function createScheduleToolSource(
               trigger,
               report: routineReportOf(input.report),
               ownActions: ownActionsOf(input),
+              toldThere: there.wish,
               ...(str(input.model)
                 ? {
                     model: await pickedModel(routineDeps(ctx), ctx.orgId, requester, str(input.model), {
@@ -1001,7 +1040,7 @@ export function createScheduleToolSource(
           }
           const by = performer.handle ? ` on @${performer.handle} (it does the work itself, each run)` : "";
           return {
-            content: `Created routine ${routine.id}${by} ${await summaryOf(ctx, routine)}. Confirm it to the person.${await ownActionsText(ctx, routine)}${deps.askedMeansApproved ? await postsLeftOut(ctx, input, routine) : ""}${needsText(routine)}${
+            content: `Created routine ${routine.id}${by} ${await summaryOf(ctx, routine)}. Confirm it to the person.${there.note}${await ownActionsText(ctx, routine)}${deps.askedMeansApproved ? await postsLeftOut(ctx, input, routine) : ""}${needsText(routine)}${
               routine.trigger.type === "webhook" ? WEBHOOK_HINT : ""
             }${str(input.model) ? modelSetText(routine) : await suggestModelText(ctx, routineDeps(ctx), requester, routine.id)}`,
             data: { routine: { id: routine.id } },
@@ -1173,6 +1212,12 @@ export function createScheduleToolSource(
           }
           const channel =
             !toDm && str(input.channel).trim() ? await channelTarget(ctx, requester, str(input.channel)) : null;
+          const mine = own.row.createdByUserId === requester;
+          const there = await toldThereOf(ctx, input, requester, { other: !mine });
+          // False is said by default as often as on purpose: it stops only what is the person's own, and the answer
+          // says so. Someone else's is left alone, as nobody but them is told of it.
+          const wish = mine && input.outside_chat === false ? toldThereIn(own.row.target) : null;
+          const stopped = wish && !wish.off ? surfaceOn() : null;
           const owner = own.row.agentId;
           const hookOf = async () => (await routineHookKeys(ctx.db, [id])).get(id) ?? null;
           const hookBefore = await hookOf();
@@ -1187,6 +1232,7 @@ export function createScheduleToolSource(
               ...(trigger ? { trigger } : {}),
               ...(input.report !== undefined ? { report: routineReportOf(input.report) } : {}),
               ...(typeof input.active === "boolean" ? { active: input.active } : {}),
+              ...(there.wish ? { toldThere: there.wish } : stopped ? { toldThere: false } : {}),
               ...(Array.isArray(input.own_actions) || Array.isArray(input.keys)
                 ? { ownActions: ownActionsOf(input, ownActions) }
                 : {}),
@@ -1284,7 +1330,7 @@ export function createScheduleToolSource(
             }
           }
           return {
-            content: `Updated routine ${routine.id} ${await summaryOf(ctx, routine)}. Tell the person what changed.${
+            content: `Updated routine ${routine.id} ${await summaryOf(ctx, routine)}. Tell the person what changed.${there.note}${stopped ? stoppedNote(stopped.name) : ""}${
               Array.isArray(input.own_actions) || Array.isArray(input.keys) ? await ownActionsText(ctx, routine) : ""
             }${deps.askedMeansApproved ? await postsLeftOut(ctx, input, routine) : ""}${str(input.model) ? modelSetText(routine) : ""}${needsText(routine)}${trigger?.type === "webhook" && receipt ? WEBHOOK_HINT : ""}`,
             data: { routine: { id: routine.id } },
@@ -1565,10 +1611,15 @@ export function createScheduleToolSource(
       isError: true,
     }),
   };
+  const ownChat = new Set(["schedule_reminder", "create_routine", "update_routine"]);
   return {
     name: "schedule",
     // Not `runApproved`: the action it stands for is another source's.
     serves: tools.map((t) => t.name),
-    tools: async (ctx) => (ctx.background ? [...tools, runApproved] : tools),
+    tools: async (ctx) => {
+      if (ctx.background) return [...tools, runApproved];
+      const surface = await ownChatOffered(ctx);
+      return surface ? tools.map((t) => (ownChat.has(t.name) ? withOwnChatFlag(t, surface) : t)) : tools;
+    },
   };
 }

@@ -420,6 +420,8 @@ const BUILTIN: Record<string, ActivityKind> = {
   workspace_action: "workingOnWorkspace",
   // "Undo" said on an outside chat: the right hand reverts the person's last change made there.
   undo_last_change: "workingOnWorkspace",
+  // What comes back of handed work and follow-ups no longer goes to the person's own outside chat.
+  stop_outside_chat: "updatingWork",
   update_thread: "updatingThread",
   add_agent_to_channel: "addingAgent",
   set_channel_lead: "settingChannelLead",

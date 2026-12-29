@@ -11015,6 +11015,12 @@ export const ptBR = {
       widget: "Um widget de painel",
       widgetNamed: "O widget “{{title}}”",
     },
+    toldThere: {
+      and: "E no {{surface}}",
+      where: "{{where}} e no {{surface}}",
+      stop: "Parar no {{surface}}",
+      stopped: "Isto não vai mais para o {{surface}}.",
+    },
     active: "Ativa",
     activeLabel: "Ativa: {{name}}",
     next: "Próxima: {{when}}",
@@ -24036,6 +24042,12 @@ export const ptBR = {
       surfaceShared:
         "Seu {{surface}} acaba de ser vinculado a outra conta do agentes.chat também. Seu vínculo continua como antes. Se não foi você, desvincule em Configurações.",
       surfaceRelay: "{{name}} pediu para eu te dizer:",
+      toldThereUnlinked:
+        "Este fica só aqui: seu {{surface}} não está mais vinculado. Para voltar a receber por lá, vincule nas Configurações e me peça.",
+      toldThereUnsent:
+        "O último ficou só aqui: o {{surface}} não recebeu. Mande uma mensagem para mim por lá, ou START se você tinha pedido para parar, e os próximos podem ir.",
+      toldThereUnsentNow:
+        "Este fica só aqui: o {{surface}} não recebeu. Mande uma mensagem para mim por lá, ou START se você tinha pedido para parar, e os próximos podem ir.",
       surfaceVoiceDropped: "Não consegui entender esse áudio. Pode mandar de novo ou escrever?",
       surfacePlanHold: "Guardei sua mensagem. Escolha um plano para {{org}} e eu respondo aqui mesmo.",
       surfacePlanHoldAsk:

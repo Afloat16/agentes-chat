@@ -9857,6 +9857,12 @@
       "widget": "仪表盘小组件",
       "widgetNamed": "小组件“{{title}}”"
     },
+    "toldThere": {
+      "and": "同时发送到 {{surface}}",
+      "where": "{{where}}和 {{surface}}",
+      "stop": "停止发送到 {{surface}}",
+      "stopped": "不再发送到 {{surface}}。"
+    },
     "active": "运行中",
     "activeLabel": "运行中：{{name}}",
     "next": "下次：{{when}}",
@@ -22140,6 +22146,9 @@
       "surfaceUnlinked": "{{surface}} 因身份变更已解除关联。如果是你，请在设置中重新关联。",
       "surfaceShared": "你的 {{surface}} 刚刚又关联到了另一个 agentes.chat 账号。你自己的关联照常可用。如果不是你，请在设置中解除关联。",
       "surfaceRelay": "{{name}} 让我转告你：",
+      "toldThereUnlinked": "这条只在这里：你的 {{surface}} 已不再关联。要重新在那里接收，请在设置中关联，然后告诉我。",
+      "toldThereUnsent": "上一条只留在了这里：{{surface}} 没有收下。在那里给我发一条消息，如果你之前让它停止，就发送 START，之后的就能送达。",
+      "toldThereUnsentNow": "这条只在这里：{{surface}} 没有收下。在那里给我发一条消息，如果你之前让它停止，就发送 START，之后的就能送达。",
       "surfaceVoiceDropped": "我没听清那条语音消息。可以再发一次，或者打字告诉我吗？",
       "surfacePlanHold": "你的消息我先留着了。为 {{org}} 选择一个套餐，我就在这里回复你。",
       "surfacePlanHoldAsk": "你的消息我先留着了。等所有者或管理员在应用里为 {{org}} 选好套餐，我就在这里回复你。",

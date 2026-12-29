@@ -162,6 +162,9 @@ import {
   orgStanding,
   standingRefusal,
 } from "./standing";
+import { surfaceOn } from "./surfaces/config";
+import { activeLinkOf } from "./surfaces/links";
+import { type ToldThere, toldThereIn, withToldThere } from "./surfaces/told-there";
 import { maskCredentials } from "./tool-detail";
 import { alwaysAsks } from "./tools/gateway";
 import { OUTSIDE_REFUSAL } from "./tools/run-policy";
@@ -475,6 +478,8 @@ export interface RoutineView {
    * and its agent does every firing, never asked for one (ADR 0317 §5).
    */
   scriptsAllowed: boolean;
+  /** The viewer's own outside chat its report also goes to, as they asked (ADR 0187 §17): only its creator is told. */
+  toldThere: { name: string } | null;
   /** A habit fits it, allowed or not (`habitFits`): its page shows the switch then, or while it has one. */
   scriptable: boolean;
 }
@@ -496,6 +501,8 @@ export interface RoutineInput {
   paused?: boolean;
   /** The model its runs think with (ADR 0331), as in `RoutinePatch`; left out: its agent's. */
   model?: string | null;
+  /** Its creator's wish to be told on their outside chat too (`takeToldThere`): their own words to the right hand. */
+  toldThere?: ToldThere | null;
 }
 
 export type RoutineTriggerInput =
@@ -1073,6 +1080,13 @@ async function views(
   const first = rows[0];
   if (!first) return [];
   const orgId = first.orgId;
+  // Told only to the one whose chat it is, and only while the link it was made for stands.
+  const wished = (r: RoutineRow) => {
+    const wish = toldThereIn(r.target);
+    return wish && !wish.off && wish.userId === viewerId && r.createdByUserId === viewerId ? wish : null;
+  };
+  const link = viewerId && rows.some(wished) ? await activeLinkOf(db, viewerId) : null;
+  const toldThereOf = (r: RoutineRow) => link !== null && wished(r)?.linkId === link.id;
   const closed = closedRefusal(await orgStanding(db, orgId)) !== null;
   const ids = rows.map((r) => r.id);
   const since = new Date(now.getTime() - ROUTINE_WEEK_MS);
@@ -1343,7 +1357,7 @@ async function views(
       name: r.name,
       agentId: r.agentId,
       prompt: right.reads || right.publicPrompt ? r.prompt : null,
-      target: targetOf(r),
+      target: withToldThere(targetOf(r), null) as unknown as RoutineTarget,
       trigger: triggerOf(
         r,
         watches.get(r.id),
@@ -1394,6 +1408,7 @@ async function views(
       ...(widget !== undefined ? { widget: widget?.shown ?? null } : {}),
       script: scriptViewOf(scripts.get(r.id), right.reads || right.publicPrompt, now),
       scriptsAllowed: r.scriptsAllowed,
+      toldThere: toldThereOf(r) ? { name: surfaceOn()?.name ?? "" } : null,
       scriptable: habitFits(r, now, widget === undefined || Boolean(widget?.redoable)),
     };
   });
@@ -1853,7 +1868,7 @@ export async function createRoutine(
       agentId: agent.id,
       name,
       prompt,
-      target: input.target as unknown as Record<string, unknown>,
+      target: withToldThere(input.target, input.toldThere?.userId === actorId ? input.toldThere : null),
       ...trigger,
       ...(input.paused ? { active: false, nextRunAt: null } : {}),
       access: routineAccessOf(input.access),
@@ -2209,6 +2224,11 @@ export interface RoutinePatch {
    * (`getRoutineModel`); null: its agent's, which moving it to another agent goes back to.
    */
   model?: string | null;
+  /**
+   * Its creator's wish to be told on their outside chat too (`takeToldThere`); `false` turns it off, `true` turns back
+   * on the one they turned off, and never makes one.
+   */
+  toldThere?: ToldThere | boolean;
 }
 
 /**
@@ -2268,7 +2288,17 @@ export async function updateRoutine(
   const target = patch.target ?? targetOf(current);
   if (patch.target !== undefined || set.agentId) {
     await checkTarget(db, orgId, agentId, target, current.createdByUserId);
-    if (patch.target !== undefined) set.target = target as unknown as Record<string, unknown>;
+    if (patch.target !== undefined) set.target = withToldThere(target, toldThereIn(current.target));
+  }
+  if (patch.toldThere !== undefined) {
+    const had = toldThereIn(current.target);
+    const wish =
+      typeof patch.toldThere === "object"
+        ? patch.toldThere
+        : had && { userId: had.userId, linkId: had.linkId, ...(patch.toldThere ? {} : { off: true as const }) };
+    // On is its creator's own word: anyone who may change the routine may only turn it off.
+    if (wish && !wish.off && (wish.userId !== actorId || actorId !== current.createdByUserId)) throw takeOver();
+    if (wish) set.target = withToldThere(target, wish);
   }
   if (patch.access !== undefined) set.access = routineAccessOf(patch.access);
   if (patch.report !== undefined) set.report = routineReportOf(patch.report);
@@ -2543,6 +2573,7 @@ export async function duplicateRoutine(
     .insert(routines)
     .values({
       ...copy,
+      target: withToldThere(copy.target, null),
       name: (options.name?.trim() || `${current.name} (copy)`).slice(0, 120),
       active: false,
       nextRunAt: null,
@@ -3494,7 +3525,9 @@ export async function takeOverRoutine(
         createdByUserId: actorId,
         pausedReason: null,
         updatedAt: new Date(),
-        ...(current.createdByUserId !== actorId ? { scriptAskedAt: null } : {}),
+        ...(current.createdByUserId !== actorId
+          ? { scriptAskedAt: null, target: withToldThere(current.target, null) }
+          : {}),
       })
       .where(and(eq(routines.id, current.id), eq(routines.orgId, orgId)))
       .returning();
@@ -3573,6 +3606,8 @@ export async function createReminder(
     /** At the time, ask the agent to do it (a run) instead of only reminding. */
     askAgent?: boolean;
     report?: RoutineReport;
+    /** As in `RoutineInput`; only for a reminder of the person's own. */
+    toldThere?: ToldThere | null;
   },
 ): Promise<ReminderView> {
   const { db } = deps;
@@ -3605,7 +3640,10 @@ export async function createReminder(
       // The app marks it as a reminder (translated); the name is just its text.
       name: message.split("\n")[0]?.slice(0, 60) ?? "",
       prompt: message,
-      target: target as unknown as Record<string, unknown>,
+      target: withToldThere(
+        target,
+        input.toldThere?.userId === (input.forUserId ?? requesterId) ? input.toldThere : null,
+      ),
       triggerType: "once",
       access: "act",
       ...(input.report ? { report: input.report } : {}),

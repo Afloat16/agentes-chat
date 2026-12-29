@@ -516,6 +516,7 @@ export * from "./surfaces/reactions";
 export * from "./surfaces/relay";
 export * from "./surfaces/secret-view";
 export * from "./surfaces/setup-words";
+export * from "./surfaces/told-there";
 export * from "./surfaces/turn";
 export * from "./surfaces/view-data";
 export * from "./surfaces/views";

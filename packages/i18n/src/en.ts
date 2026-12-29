@@ -11410,6 +11410,16 @@ export const en = {
       widget: "A dashboard widget",
       widgetNamed: "The widget “{{title}}”",
     },
+    /**
+     * A routine whose message also goes to its person's own chat on an outside app, {{surface}} ("Example Chat"): beside where it
+     * delivers. `where` holds that place as the phone's sentence says it ("by DM").
+     */
+    toldThere: {
+      and: "And on {{surface}}",
+      where: "{{where}} and on {{surface}}",
+      stop: "Stop on {{surface}}",
+      stopped: "This no longer goes to {{surface}}.",
+    },
     active: "Active",
     activeLabel: "Active: {{name}}",
     next: "Next: {{when}}",
@@ -24855,6 +24865,17 @@ export const en = {
         "Your {{surface}} was just linked to another agentes.chat account too. Your own link works as before. If that wasn't you, unlink it in Settings.",
       /** Starts a message the right hand passes on to a teammate's outside chat when asked to (ADR 0187 §13). */
       surfaceRelay: "{{name}} asked me to tell you:",
+      /**
+       * At the end of a routine's message its person asked to get on their linked outside chat too, {{surface}} (ADR 0187
+       * §17): why this one, or the one before, came only in the app, and the way back. `…Now` ends a message no other
+       * follows (a reminder, a follow-up). START is the word a chat opens again on after "stop", left in English.
+       */
+      toldThereUnlinked:
+        "This one stays here: your {{surface}} is no longer linked. To get these there again, link it in Settings and ask me.",
+      toldThereUnsent:
+        "The last one stayed here: {{surface}} didn't take it. Send me a message there, or START if you had stopped them, and the next ones can go.",
+      toldThereUnsentNow:
+        "This one stays here: {{surface}} didn't take it. Send me a message there, or START if you had stopped them, and the next ones can go.",
       /** A voice note sent from an outside chat surface had no words to post; the line goes back out there. */
       surfaceVoiceDropped: "I couldn't make out that voice note. Could you send it again, or type it?",
       /**
