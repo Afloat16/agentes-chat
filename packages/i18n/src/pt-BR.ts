@@ -6924,6 +6924,7 @@ export const ptBR = {
       restore_files_one: "Restaurar {{count}} arquivo da lixeira do Drive",
       restore_files_other: "Restaurar {{count}} arquivos da lixeira do Drive",
       request_branch_push: "Enviar para {{branch}} em {{repo}} (24 h, sem force push)",
+      send_file_to_url: "Enviar “{{name}}” para {{host}}",
       action: {
         merge: "Fazer um merge",
         deploy: "Fazer um deploy",

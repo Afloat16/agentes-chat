@@ -6804,6 +6804,7 @@
       "restore_files_many": "Przywróć {{count}} plików z kosza Drive",
       "restore_files_other": "Przywróć {{count}} pliku z kosza Drive",
       "request_branch_push": "Push do {{branch}} w {{repo}} (24 h, bez force push)",
+      "send_file_to_url": "Wyślij „{{name}}” do {{host}}",
       "action": {
         "merge": "Zrobić merge",
         "deploy": "Wdrożyć",

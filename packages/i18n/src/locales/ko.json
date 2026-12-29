@@ -6117,6 +6117,7 @@
       "delete_items_other": "항목 {{count}}개를 Drive 휴지통으로 이동",
       "restore_files_other": "Drive 휴지통에서 파일 {{count}}개 복원",
       "request_branch_push": "{{repo}}의 {{branch}}에 푸시(24시간, 강제 푸시 없음)",
+      "send_file_to_url": "“{{name}}”을(를) {{host}}(으)로 보내기",
       "action": {
         "merge": "머지",
         "deploy": "배포",

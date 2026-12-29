@@ -6560,6 +6560,7 @@
       "restore_files_many": "Restaurer {{count}} fichiers depuis la corbeille du Drive",
       "restore_files_other": "Restaurer {{count}} fichiers depuis la corbeille du Drive",
       "request_branch_push": "Push vers {{branch}} dans {{repo}} (24 h, sans force push)",
+      "send_file_to_url": "Envoyer « {{name}} » à {{host}}",
       "action": {
         "merge": "Merger",
         "deploy": "Déployer",

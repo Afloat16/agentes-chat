@@ -6119,6 +6119,7 @@
       "delete_items_other": "{{count}}件の項目をDriveのゴミ箱に移動",
       "restore_files_other": "{{count}}件のファイルをDriveのゴミ箱から復元",
       "request_branch_push": "{{repo}}の{{branch}}にプッシュ（24時間、強制プッシュなし）",
+      "send_file_to_url": "「{{name}}」を{{host}}に送信",
       "action": {
         "merge": "マージ",
         "deploy": "デプロイ",

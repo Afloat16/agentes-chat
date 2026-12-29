@@ -7335,6 +7335,8 @@ export const en = {
       restore_files_one: "Restore {{count}} file from the Drive's trash",
       restore_files_other: "Restore {{count}} files from the Drive's trash",
       request_branch_push: "Push to {{branch}} in {{repo}} (24 h, no force push)",
+      /** A file an agent would send to an address outside. {{name}}: the file's name. {{host}}: the site it goes to (`files.example.com`), never cut. */
+      send_file_to_url: "Send “{{name}}” to {{host}}",
       action: {
         merge: "Merge",
         deploy: "Deploy",

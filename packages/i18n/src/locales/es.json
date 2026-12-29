@@ -6554,6 +6554,7 @@
       "restore_files_many": "Restaurar {{count}} archivos de la papelera de Drive",
       "restore_files_other": "Restaurar {{count}} archivos de la papelera de Drive",
       "request_branch_push": "Push a {{branch}} en {{repo}} (24 h, sin force push)",
+      "send_file_to_url": "Enviar “{{name}}” a {{host}}",
       "action": {
         "merge": "Hacer merge",
         "deploy": "Hacer deploy",

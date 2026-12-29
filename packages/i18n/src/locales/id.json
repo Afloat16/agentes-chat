@@ -6136,6 +6136,7 @@
       "delete_items_other": "Pindahkan {{count}} item ke sampah Drive",
       "restore_files_other": "Pulihkan {{count}} file dari sampah Drive",
       "request_branch_push": "Push ke {{branch}} di {{repo}} (24 jam, tanpa force push)",
+      "send_file_to_url": "Kirim “{{name}}” ke {{host}}",
       "action": {
         "merge": "Lakukan merge",
         "deploy": "Lakukan deploy",

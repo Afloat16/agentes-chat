@@ -437,7 +437,7 @@ export interface ToolDefinition {
   ): Promise<false | Pick<AskedAlready, "prepared">>;
   /**
    * Whether a saved yes (a rule, a routine's own actions) covers this call as far as its files go: each is `person`'s,
-   * who the run works for, or this agent's.
+   * who the run works for, or this agent's; for `send_file_to_url`, whether the address is one a file may go to.
    */
   ownFiles?(input: Record<string, unknown>, person: string): Promise<boolean>;
   /** Human summary of a call, for approval cards. `whole`: for one to read first, so nothing of it is left out. */

@@ -6367,6 +6367,7 @@
       "restore_files_one": "{{count}} Datei aus dem Drive-Papierkorb wiederherstellen",
       "restore_files_other": "{{count}} Dateien aus dem Drive-Papierkorb wiederherstellen",
       "request_branch_push": "Push auf {{branch}} in {{repo}} (24 Std., kein Force-Push)",
+      "send_file_to_url": "„{{name}}“ an {{host}} senden",
       "action": {
         "merge": "Mergen",
         "deploy": "Deployen",

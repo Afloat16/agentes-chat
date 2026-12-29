@@ -6338,6 +6338,7 @@
       "restore_files_one": "{{count}} dosyayı Drive çöp kutusundan geri yükle",
       "restore_files_other": "{{count}} dosyayı Drive çöp kutusundan geri yükle",
       "request_branch_push": "{{repo}} içinde {{branch}} dalına gönder (24 sa, zorla gönderme yok)",
+      "send_file_to_url": "“{{name}}” dosyasını {{host}} adresine gönder",
       "action": {
         "merge": "Birleştirme",
         "deploy": "Dağıtım",

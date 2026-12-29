@@ -6363,6 +6363,7 @@
       "restore_files_one": "{{count}} bestand uit de prullenbak van Drive terugzetten",
       "restore_files_other": "{{count}} bestanden uit de prullenbak van Drive terugzetten",
       "request_branch_push": "Pushen naar {{branch}} in {{repo}} (24 u, geen force push)",
+      "send_file_to_url": "“{{name}}” naar {{host}} sturen",
       "action": {
         "merge": "Mergen",
         "deploy": "Deployen",

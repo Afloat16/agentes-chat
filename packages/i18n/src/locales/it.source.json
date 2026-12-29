@@ -15602,6 +15602,9 @@
   "approval.titles.request_branch_push": {
     "value": "Push to {{branch}} in {{repo}} (24 h, no force push)"
   },
+  "approval.titles.send_file_to_url": {
+    "value": "Send “{{name}}” to {{host}}"
+  },
   "approval.titles.action.merge": {
     "value": "Merge"
   },

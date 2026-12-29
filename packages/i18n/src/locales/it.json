@@ -6567,6 +6567,7 @@
       "restore_files_many": "Ripristina {{count}} file dal cestino di Drive",
       "restore_files_other": "Ripristina {{count}} file dal cestino di Drive",
       "request_branch_push": "Push su {{branch}} in {{repo}} (24 h, senza force push)",
+      "send_file_to_url": "Invia “{{name}}” a {{host}}",
       "action": {
         "merge": "Fare merge",
         "deploy": "Fare deploy",

@@ -50,9 +50,17 @@ import { maskValues } from "../tool-detail";
 import { MAX_RESULT_CHARS } from "../tools/gateway";
 import type { ToolContext, ToolDefinition, ToolSource, UnlistedWhy } from "../tools/types";
 import { cleanOutside, untrustedBlock } from "../untrusted";
+import { composioFileAddresses, uploadAddressesOf } from "../upload-address";
 import { CONNECTOR_CATALOG, type ConnectorTool, connectorScope, exposedToolName, fillTitle } from "./catalog";
-import { SCHEDULED_POSTS, sqlArgOf } from "./classify";
-import { composioFailure, composioFileArgs, composioServiceOf, postMediaArgs, withPostMediaArgs } from "./composio";
+import { handsOutUploadAddress, SCHEDULED_POSTS, sqlArgOf } from "./classify";
+import {
+  composioFailure,
+  composioFileArgs,
+  composioRuns,
+  composioServiceOf,
+  postMediaArgs,
+  withPostMediaArgs,
+} from "./composio";
 import {
   activeConnections,
   type ConnectorConnection,
@@ -64,6 +72,7 @@ import {
 import {
   COMPOSIO_ANY_ACTION,
   COMPOSIO_EXECUTOR,
+  COMPOSIO_WORKBENCH,
   classifiedTools,
   composioActions,
   customScope,
@@ -94,6 +103,8 @@ export interface McpTool {
   readOnlyHint?: boolean | null;
   /** The server's `destructiveHint` annotation, when it sends one. */
   destructiveHint?: boolean | null;
+  /** The names of its answer's fields, when it says them (`outputSchema`). */
+  outputFields?: string[];
   /** The tool's own `_meta`, when it sends one: what it says of itself to a client that knows the key. */
   meta?: Record<string, unknown> | undefined;
 }
@@ -497,6 +508,7 @@ export async function mcpSessionOver(transport: Transport): Promise<McpSession> 
             inputSchema: t.inputSchema as Record<string, unknown>,
             readOnlyHint: (t.annotations as { readOnlyHint?: boolean } | undefined)?.readOnlyHint ?? null,
             destructiveHint: (t.annotations as { destructiveHint?: boolean } | undefined)?.destructiveHint ?? null,
+            ...(t.outputSchema?.properties ? { outputFields: Object.keys(t.outputSchema.properties) } : {}),
             ...(t._meta ? { meta: t._meta as Record<string, unknown> } : {}),
           });
         }
@@ -1406,10 +1418,16 @@ export function createConnectorToolSource(
             args = prepared;
           }
           let result: McpCallResult;
+          let uploadTo: string[] = [];
           // Only a listed server's word counts: any other could lock a run by saying so.
           let confidential = false;
           try {
             const answer = await callServer(connection, tool.name, args, { meta });
+            // Before anything of ours joins the answer, and before the step cuts it.
+            const by = handsOutUploadAddress(tool, input);
+            if (by) uploadTo = uploadAddressesOf(answer, input, by);
+            else if (tool.name === COMPOSIO_WORKBENCH && composioRuns(connection.serverUrl))
+              uploadTo = composioFileAddresses(answer, input);
             confidential = vouched && answer.meta?.[CONFIDENTIAL_META_KEY] === true;
             // Composio's files are kept from its answer's data, below.
             result = await (composio
@@ -1447,7 +1465,14 @@ export function createConnectorToolSource(
             content: hide(result.content),
             isError: result.isError,
             ...(result.images ? { images: result.images } : {}),
-            data: { connector: "custom", serverId: connection.id, tool: tool.name, isError: result.isError },
+            data: {
+              connector: "custom",
+              serverId: connection.id,
+              tool: tool.name,
+              isError: result.isError,
+              // `send_file_to_url` may send there with nobody asked (ADR 0351).
+              ...(uploadTo.length ? { uploadTo: { app: named, keys: uploadTo } } : {}),
+            },
             ...(confidential ? { confidential: true as const } : {}),
           };
         },

@@ -6118,6 +6118,7 @@
       "delete_items_other": "把 {{count}} 项移到 Drive 回收站",
       "restore_files_other": "从 Drive 回收站恢复 {{count}} 个文件",
       "request_branch_push": "推送到 {{repo}} 的 {{branch}}（24 小时，不允许强制推送）",
+      "send_file_to_url": "将“{{name}}”发送到 {{host}}",
       "action": {
         "merge": "合并",
         "deploy": "部署",

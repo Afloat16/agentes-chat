@@ -6797,6 +6797,7 @@
       "restore_files_many": "Восстановить {{count}} файлов из корзины Drive",
       "restore_files_other": "Восстановить {{count}} файла из корзины Drive",
       "request_branch_push": "Push в {{branch}} в {{repo}} (24 ч, без force push)",
+      "send_file_to_url": "Отправить «{{name}}» на {{host}}",
       "action": {
         "merge": "Выполнить слияние",
         "deploy": "Развернуть",
