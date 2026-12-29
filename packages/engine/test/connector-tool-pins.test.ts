@@ -1,5 +1,5 @@
-import { afterEach, expect, test } from "bun:test";
-import { and, eq, schema } from "@agenteschat/db";
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { and, eq, schema, sql, tracingLogger } from "@agenteschat/db";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -40,6 +40,8 @@ function notesMcp() {
     notesReadOnly: true,
     notesDestructive: false,
     added: false,
+    /** How many more tools it has, all alike. */
+    more: 0,
   };
   const build = () => {
     const server = new McpServer({ name: "notes", version: "1" });
@@ -73,6 +75,13 @@ function notesMcp() {
           content: [{ type: "text" as const, text: "done" }],
         }));
       }
+    }
+    for (let i = 0; i < state.more; i++) {
+      server.registerTool(
+        `list_items_${i}`,
+        { description: `Lists the items of shelf ${i}`, annotations: { readOnlyHint: true } },
+        async () => ({ content: [{ type: "text" as const, text: "no items" }] }),
+      );
     }
     return server;
   };
@@ -420,4 +429,83 @@ test("a tool sent along undecided keeps the level a listing or another person ga
   await f.db.update(schema.customTools).set({ sensitive: true }).where(eq(schema.customTools.name, "workspace_notes"));
   await along("write");
   expect((await w.row()).access).toBe("approval");
+});
+
+/** The statements `run` sends that write, by the table they write to. */
+async function writesOf(run: () => Promise<unknown>) {
+  const logged = spyOn(tracingLogger, "logQuery");
+  try {
+    await run();
+    const statements = logged.mock.calls.map((args) => String((args as unknown[])[0]));
+    return statements.flatMap((s) => s.match(/^(?:insert into|update) "(\w+)"/)?.[1] ?? []);
+  } finally {
+    logged.mockRestore();
+  }
+}
+
+test("a listing stores the tools it changed in one statement, however many they are, and leaves the others", async () => {
+  const w = await connected();
+  const levels = async (run: () => Promise<unknown>) =>
+    (await writesOf(run)).filter((table) => ["custom_tools", "connector_tool_pins"].includes(table));
+  /** Each row's version: Postgres gives it another one when it is written, with the same values too. */
+  const versions = async () => {
+    const { customTools: t } = schema;
+    const rows = await f.db
+      .select({ name: t.name, at: sql<string>`xmin::text` })
+      .from(t)
+      .where(eq(t.connectionId, w.id));
+    return new Map(rows.map((r) => [r.name, r.at]));
+  };
+  w.mcp.state.more = 60;
+  expect(await levels(w.refresh)).toEqual(["custom_tools", "connector_tool_pins"]);
+  expect((await w.row("list_items_59")).label).toBe("List items 59");
+  const before = await versions();
+  expect(before.size).toBe(62);
+
+  expect(await levels(w.refresh)).toEqual([]);
+  expect(await versions()).toEqual(before);
+
+  w.mcp.state.description = V2;
+  expect(await levels(w.refresh)).toEqual(["custom_tools"]);
+  const after = await versions();
+  expect([...after].filter(([name, at]) => before.get(name) !== at).map(([name]) => name)).toEqual(["search_articles"]);
+  expect((await w.row("search_articles")).description).toBe(V2);
+});
+
+test("a tool stored again keeps its label, who set its level and when it came", async () => {
+  const w = await connected();
+  await saveCustomTools(w.deps, f.owner.id, f.org.id, w.id, {
+    label: "Notes",
+    tools: [{ name: "workspace_notes", access: "off", label: "Our notes" }],
+  });
+  const { id, label, access, confirmedAt, firstSeenAt } = await w.row();
+  expect([label, access, confirmedAt === null]).toEqual(["Our notes", "off", false]);
+  w.mcp.state.notes = "Shows the notes, newest first";
+  await w.refresh();
+  expect(await w.row()).toMatchObject({
+    ...{ id, label, access, confirmedAt, firstSeenAt },
+    description: "Shows the notes, newest first",
+  });
+});
+
+test("a listing for agents leaves the connection as it is, unless its words or its error changed", async () => {
+  const w = await connected();
+  const connection = async () => {
+    const { connectorConnections: c } = schema;
+    const [row] = await f.db
+      .select({ at: sql<string>`xmin::text`, lastError: c.lastError })
+      .from(c)
+      .where(eq(c.id, w.id));
+    return row;
+  };
+  const before = await connection();
+  w.mcp.state.description = V2;
+  await w.seen();
+  expect((await w.row("search_articles")).description).toBe(V2);
+  expect(await connection()).toEqual(before);
+
+  await f.db.update(schema.connectorConnections).set({ lastError: "unreachable" });
+  w.mcp.state.description = V1;
+  await w.seen();
+  expect((await connection())?.lastError).toBeNull();
 });

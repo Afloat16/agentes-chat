@@ -1,6 +1,20 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { BlobStore, PubSub } from "@agenteschat/adapters";
-import { and, asc, type Database, type Executor, eq, inArray, isNull, like, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  asc,
+  type Database,
+  type Executor,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  like,
+  or,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import type { CodingMode } from "@agenteschat/providers/coding";
 import { releaseUnasked } from "../approvals";
 import { recordAudit } from "../audit";
@@ -857,6 +871,33 @@ export class ToolsUnreadable extends Error {}
 const lockLevels = (tx: Executor, connectionId: string) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`connector-levels:${connectionId}`}))`);
 
+/**
+ * Stores tools as a listing leaves them, new or not, in one statement: whoever else wants the connection's levels waits
+ * until it is done (`lockLevels`). A row that is already there keeps the rest of itself: its label, who set its level,
+ * when it came.
+ */
+async function storeListed(tx: Executor, tools: (typeof customTools.$inferInsert)[]) {
+  if (tools.length === 0) return;
+  await tx
+    .insert(customTools)
+    .values(tools)
+    .onConflictDoUpdate({
+      target: [customTools.connectionId, customTools.name],
+      set: {
+        description: sql`excluded.description`,
+        sessions: sql`excluded.sessions`,
+        readOnlyHint: sql`excluded.read_only_hint`,
+        destructiveHint: sql`excluded.destructive_hint`,
+        suggestedAccess: sql`excluded.suggested_access`,
+        suggestionSource: sql`excluded.suggestion_source`,
+        suggestionReason: sql`excluded.suggestion_reason`,
+        sensitive: sql`excluded.sensitive`,
+        access: sql`excluded.access`,
+        removedAt: sql`excluded.removed_at`,
+      },
+    });
+}
+
 const warned = (t: { destructiveHint?: boolean | null } | undefined) => t?.destructiveHint === true;
 
 /**
@@ -881,7 +922,8 @@ export function levelsBehind(existing: ToolRow[], listed: ToolToClassify[]) {
  * sensitive can't stay free: its read/write decision becomes approval. A level
  * nobody set by hand follows a stricter suggestion (a read that became a write);
  * no level ever gets looser here, whichever of two listings ends last: each writes over the rows as they are once it
- * has the lock (`lockLevels`), not as they were before it asked the server and the judge.
+ * has the lock (`lockLevels`), not as they were before it asked the server and the judge. Under the lock it writes only
+ * what changed, since every other process with a listing of this connection waits for it.
  * `read`: a listing the caller just made, for agents or to try a key. Asked again, a server being updated may answer
  * with other words than the ones agents are about to get.
  */
@@ -941,6 +983,7 @@ export async function syncCustomTools(deps: CustomDeps, c: ConnectorConnection, 
     const rows = await storedTools(tx, c.id);
     const byName = new Map(rows.map((t) => [t.name, t]));
     const seen = new Set<string>();
+    const changed: (typeof customTools.$inferInsert)[] = [];
     for (const tool of listed) {
       seen.add(tool.name);
       const old = byName.get(tool.name);
@@ -963,50 +1006,37 @@ export async function syncCustomTools(deps: CustomDeps, c: ConnectorConnection, 
         sensitive:
           cls.sensitive || (tool.destructiveHint === true && (composio !== null || COMPOSIO_META.has(tool.name))),
       };
-      if (old) {
-        const free = old.access === "read" || old.access === "write" ? old.access : null;
-        const stricter = free && old.confirmedAt === null && ACCESS.indexOf(cls.level) > ACCESS.indexOf(free);
-        // A warning the server did not send when the level was chosen asks again, unlocked: the admin may set it back.
-        const warnedNow = warned(tool) && !warned(old);
-        // Stored before levels came on arrival and never saved: it takes one now, as a new tool would.
-        const unset = !DECISIONS.includes(old.access as ToolDecision);
-        await tx
-          .update(customTools)
-          .set({
-            description,
-            sessions,
-            readOnlyHint: tool.readOnlyHint ?? null,
-            destructiveHint: tool.destructiveHint ?? null,
-            ...suggestion,
-            ...(unset
-              ? { access: arrivalAccess(cls, suggestion.sensitive) }
-              : free && (suggestion.sensitive || warnedNow)
-                ? { access: "approval" }
-                : stricter
-                  ? { access: cls.level }
-                  : {}),
-            removedAt: null,
-          })
-          .where(eq(customTools.id, old.id));
-      } else {
-        await tx.insert(customTools).values({
-          orgId: c.orgId,
-          connectionId: c.id,
-          name: tool.name,
-          description,
-          sessions,
-          readOnlyHint: tool.readOnlyHint ?? null,
-          destructiveHint: tool.destructiveHint ?? null,
-          ...suggestion,
-          access: arrivalAccess(cls, suggestion.sensitive),
-          label: humanize(tool.name).slice(0, 120),
-        });
-      }
+      const free = old?.access === "read" || old?.access === "write" ? old.access : null;
+      const stricter = free && old?.confirmedAt === null && ACCESS.indexOf(cls.level) > ACCESS.indexOf(free);
+      // A warning the server did not send when the level was chosen asks again, unlocked: the admin may set it back.
+      const warnedNow = warned(tool) && !warned(old);
+      // A new tool, or one stored before levels came on arrival and never saved: that one takes its level now too.
+      const unset = !DECISIONS.includes(old?.access as ToolDecision);
+      const next = {
+        description,
+        sessions,
+        readOnlyHint: tool.readOnlyHint ?? null,
+        destructiveHint: tool.destructiveHint ?? null,
+        ...suggestion,
+        access: unset
+          ? arrivalAccess(cls, suggestion.sensitive)
+          : free && (suggestion.sensitive || warnedNow)
+            ? "approval"
+            : stricter
+              ? cls.level
+              : (old?.access ?? null),
+        removedAt: null,
+      };
+      if (old && isDeepStrictEqual({ ...old, ...next }, old)) continue;
+      const label = old?.label ?? humanize(tool.name).slice(0, 120);
+      changed.push({ orgId: c.orgId, connectionId: c.id, name: tool.name, label, ...next });
     }
+    await storeListed(tx, changed);
     const gone = existing.filter((t) => !seen.has(t.name) && !t.removedAt).map((t) => t.id);
     if (gone.length > 0) {
       await tx.update(customTools).set({ removedAt: new Date() }).where(inArray(customTools.id, gone));
     }
+    const clears = c.status !== "needs_reconnect";
     await tx
       .update(connectorConnections)
       .set({
@@ -1014,9 +1044,18 @@ export async function syncCustomTools(deps: CustomDeps, c: ConnectorConnection, 
         // would be listed again by every run.
         ...(read ? {} : { updatedAt: new Date() }),
         instructions,
-        ...(c.status === "needs_reconnect" ? {} : { lastError: null }),
+        ...(clears ? { lastError: null } : {}),
       })
-      .where(eq(connectorConnections.id, c.id));
+      .where(
+        and(
+          eq(connectorConnections.id, c.id),
+          read &&
+            or(
+              sql`${connectorConnections.instructions} is distinct from ${instructions}`,
+              clears ? isNotNull(connectorConnections.lastError) : undefined,
+            ),
+        ),
+      );
     // Last: a listing that finds a tool's pin trusts the level stored.
     if (!composio) await seedToolPins(tx, c, listed);
   });

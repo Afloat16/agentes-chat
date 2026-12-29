@@ -138,7 +138,8 @@ export async function applyToolPins(
 
 /**
  * The tools a custom server listed when an admin classified them, pinned as listed then (a tool already pinned
- * keeps its pin): the first text an agent sees is the one the levels were worked out from.
+ * keeps its pin): the first text an agent sees is the one the levels were worked out from. Only the tools with no pin
+ * are sent: a server's schemas may weigh megabytes, and the caller holds the connection's levels meanwhile.
  */
 export async function seedToolPins(
   db: Executor,
@@ -146,10 +147,17 @@ export async function seedToolPins(
   tools: McpTool[],
 ) {
   if (tools.length === 0) return;
+  const rows = await db
+    .select({ name: pins.toolName })
+    .from(pins)
+    .where(and(eq(pins.orgId, connection.orgId), eq(pins.connectionId, connection.id)));
+  const pinned = new Set(rows.map((r) => r.name));
+  const fresh = tools.filter((t) => !pinned.has(t.name));
+  if (fresh.length === 0) return;
   await db
     .insert(pins)
     .values(
-      tools.map((t) => ({
+      fresh.map((t) => ({
         orgId: connection.orgId,
         connectionId: connection.id,
         toolName: t.name,
