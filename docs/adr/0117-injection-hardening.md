@@ -57,10 +57,15 @@ Four ways out stayed open after ADR 0109:
      that copies text the run read in an earlier one (printed by `run_code`, echoed by any tool) don't count. Compared normalized:
      https, lowercase host, no fragment, no trailing slash. A redirect target is the site's choice, not checked, and
      its `Page:` line makes it seen for the rest of the run.
-     A link in an email that somebody outside sent to the agent's own address (ADR 0333) passes even when it copies
-     such text: its sender wrote all it carries, as a confirmation link that repeats the agent's address or the page to
-     go back to. The mailbox tools name those links in their result's data (`sentLinks`). An email from inside the
-     workspace, one the agent sent and a mailbox a person connected keep the rule above.
+     A link in an email, at the agent's own address (ADR 0333) or in a connected mailbox (ADR 0038), passes even when it
+     copies such text if the email arrived before the run began: nothing the run read or wrote can be in it. A newer
+     email may bring back what the agent wrote to a service (a notice of its comment, an answer that quotes), so its
+     links may repeat only the address the mailbox reads and the site of a page address they carry, as a confirmation
+     link does with the page to go back to. Those are cut out of the text as written, and the rest is compared. The
+     mailbox tools name both kinds in their result's data (`mailedLinks`). When an email arrived is what the mail server
+     or ours says, never its sender: with no such time it counts as newer, as does one the mailbox wrote itself (a
+     draft). Who else sent it doesn't count, nor what the agent wrote: neither can be told for sure. A mailbox tool never
+     shows half of a link, which the whole one would then copy.
    - `outbound.credential`: a key shape anywhere in the decoded address (`sk-`, `sk-ant-`, `gh[pousr]_`,
      `github_pat_`, `xox*-`, a private key). AWS key ids and JWTs count only on the server, where the run's reads
      are known, since signed and presigned addresses carry them. The shapes moved from `tool-detail.ts` to adapters

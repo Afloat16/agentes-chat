@@ -139,10 +139,37 @@ function carried(u: URL) {
   return [...u.searchParams.values(), decode(u.hash.slice(1))].filter(Boolean).join(" ");
 }
 
-/** Whether an address's query or fragment copies a private text (`outboundUrlProblem`'s private-text rule alone). */
-export function urlCopiesPrivateText(url: string, privateText: TextPrints): boolean {
+/** Stands for what a mailed link may repeat: no text holds it, so no copy runs across it. */
+const REPEATED = "\0";
+/** The scheme and site of a page address, as written or encoded once. Never one with a user's name before the site. */
+const SITE = /https?(?::|%3a)(?:\/|%2f){2}([^\s/?#\\@:%]+)(?::\d{1,5})?(?=[\s/?#\\%]|$)/g;
+
+/**
+ * `carried`, of a link that came by email, without what it may repeat: the addresses its mailbox reads, and the site of
+ * a page address it carries, as a confirmation link does with the page to go back to. Only those are cut out of the text
+ * as written: that is what leaves, and what a parser drops or rewrites would go unseen. Then of the text decoded once
+ * and twice more, as the pages it carries read it. A long name in a site stays, by itself: it may be a key.
+ */
+function carriedByMail(u: URL, sentTo: string[]): string {
+  const own = sentTo.filter(Boolean).map((address) => address.toLowerCase());
+  const cut = (text: string) =>
+    own
+      .flatMap((address) => [address, encodeURIComponent(address).toLowerCase()])
+      .reduce((rest, address) => rest.replaceAll(address, REPEATED), text.toLowerCase())
+      .replace(SITE, (_, site: string) => ["", ...site.split("."), ""].join(REPEATED));
+  const text = carried(u);
+  const once = decode(text);
+  return [...new Set([text, once, decode(once)])].map(cut).join(REPEATED);
+}
+
+/**
+ * Whether an address's query or fragment copies a private text (`outboundUrlProblem`'s private-text rule alone).
+ * `sentTo`: for a link that came by email, the addresses its mailbox reads (`carriedByMail`).
+ */
+export function urlCopiesPrivateText(url: string, privateText: TextPrints, sentTo?: string[]): boolean {
   try {
-    return privateText.copiedIn(carried(new URL(url)));
+    const u = new URL(url);
+    return privateText.copiedIn(sentTo ? carriedByMail(u, sentTo) : carried(u));
   } catch {
     return false;
   }
