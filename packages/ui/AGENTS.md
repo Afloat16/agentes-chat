@@ -29,6 +29,9 @@ commit it sits on). [advisory]: nothing fails yet. [judgment]: a reviewer decide
   twin in the same change. A need an app has (a variant, a size, a state) becomes a prop here, not app CSS. [judgment]
 - One dialog frame (`Dialog`, `DetailsDialog`), one fold (`Disclosure`, closed by default), one settings row
   (`Section`, `SettingRow`), one bulk bar (`BulkBar`), one ⋯ (`MoreMenu`). [`test/kit-frames.test.tsx`]
+- What ends a row of words (a value, a control) sits at the row's end beside them and, where both don't fit, under them
+  from their start edge: the words grow or the row spreads (`space-between`), never an auto margin before the end.
+  [geometry `strayend`, for a settings row, `.ac-actrow` and the access list]
 - An icon-only × anywhere in the kit is `CloseButton`. [`apps/web/test/dialog-primitive.test.ts`]
 - An icon button shows its plate on hover, held down and while on (`aria-pressed`), in a header too: never only its
   icon's colour, but for two on purpose, a sidebar row's actions (over the row's own plate) and the toast's × (no plate

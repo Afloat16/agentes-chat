@@ -1861,6 +1861,7 @@ function presenceOf(state: FakeState, userId: string): Pick<Person, "online" | "
 }
 
 export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
+  const removedRules = new Map<string, ApprovalRule>();
   const log = (method: string, ...args: unknown[]): void => {
     state.calls.push({ method, args });
   };
@@ -5179,6 +5180,17 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         const list = state.approvalRules?.[agentId] ?? [];
         if (!list.some((r) => r.id === ruleId)) throw new ApiError(404, "not_found", "Rule not found");
         if (state.approvalRules) state.approvalRules[agentId] = list.filter((r) => r.id !== ruleId);
+        const gone = list.find((r) => r.id === ruleId);
+        if (gone) removedRules.set(ruleId, gone);
+      },
+      restoreRule: async (orgId, agentId, ruleId) => {
+        log("approvals.restoreRule", orgId, agentId, ruleId);
+        const gone = removedRules.get(ruleId);
+        if (!gone) throw new ApiError(404, "not_found", "Rule not found");
+        state.approvalRules = {
+          ...state.approvalRules,
+          [agentId]: [...(state.approvalRules?.[agentId] ?? []), { ...gone, id: id("rule") }],
+        };
       },
       covers: async (orgId) => {
         log("approvals.covers", orgId);

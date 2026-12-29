@@ -58,7 +58,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { paysHere } from "@/lib/store";
+import { planNextHere } from "@/lib/store";
 import { useOrg } from "@/providers/org";
 import {
   Button,
@@ -848,7 +848,7 @@ function GateWait({
   if (gate.state === "loading") wait = <SkeletonList rows={2} />;
   else if (gate.state === "billing") {
     // A hold stops the Model Gateway for keys too, and paying happens on the web.
-    wait = <InfoCard icon="pause">{planHoldPhoneLine(t, org ? paysHere(can(org, "manage_billing")) : false)}</InfoCard>;
+    wait = <InfoCard icon="pause">{planHoldPhoneLine(t, planNextHere(org))}</InfoCard>;
   } else if (gate.state === "preparing") {
     const setup = gate.view;
     // A hold decides when anything runs there: it speaks alone. The wait is the app's own (its steps, the time left,

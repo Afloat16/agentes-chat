@@ -14,6 +14,7 @@ import type {
 } from "@agenteschat/client";
 import {
   ROUTINE_HOOK_METHODS,
+  useAiStatus,
   useChannels,
   useDms,
   useMachineOutages,
@@ -29,6 +30,7 @@ import {
   useRoutinesBulk,
   useRuleDescribe,
 } from "@agenteschat/client";
+import { runNeedsAi } from "@agenteschat/client/lib/ai-way-out";
 import { approvalTitle, ownActionName, routineVaultKey, splitOwnActions } from "@agenteschat/client/lib/approval-words";
 import { createsRoutinesFor, managesAgent } from "@agenteschat/client/lib/audience";
 import { itemWhen } from "@agenteschat/client/lib/calendar";
@@ -172,6 +174,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FoldedBody } from "@/chat/FoldedBody";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { AiWayOutButton } from "@/components/AiWayOut";
 import { CancelAhead } from "@/components/ApprovalItem";
 import { AskAgentButton } from "@/components/AskAgentButton";
 import { useActors } from "@/components/actors";
@@ -1470,8 +1473,8 @@ function RoutineDetails({
               {runs.isLoading && list.length === 0 && <LoadingList count={3} avatar={false} />}
               {list.length > 0 && (
                 <ol className="routine-runs">
-                  {list.slice(0, 30).map((x) => (
-                    <RunItem key={x.id} run={x} routine={r} />
+                  {list.slice(0, 30).map((x, i) => (
+                    <RunItem key={x.id} run={x} routine={r} newest={runs.isSuccess && i === 0} />
                   ))}
                 </ol>
               )}
@@ -1948,12 +1951,16 @@ const RUN_NODE_ICON: Record<RunStatus, IconName> = { ok: "check", silent: "dash"
 /**
  * One run: its outcome in plain words ("Contou o que achou", "Pulada: a anterior ainda estava rodando",
  * "Parada por Walter"), the agent's words when the viewer may read them, and where to go: the agent's
- * message ("Abrir na conversa") or the approval it waits for.
+ * message ("Abrir na conversa") or the approval it waits for. The newest, held or failed by its agent's AI, has the way
+ * out (`runNeedsAi`).
  */
-function RunItem({ run: x, routine: r }: { run: RoutineRun; routine: Routine }) {
+function RunItem({ run: x, routine: r, newest }: { run: RoutineRun; routine: Routine; newest: boolean }) {
   const { t, i18n } = useTranslation();
   const actors = useActors();
   const say = useSay();
+  const { org } = useOrg();
+  const ai = useAiStatus(org.id, newest).data?.agents.find((a) => a.agentId === r.agentId);
+  const needsAi = newest && runNeedsAi(x, ai);
   const pixel = runPixelStatus(x.status);
   // A run in line is drawn as waiting: only one at work gets the running mark.
   const atWork = isRunAtWork(x.status, x.code) && x.status !== "queued";
@@ -1971,7 +1978,10 @@ function RunItem({ run: x, routine: r }: { run: RoutineRun; routine: Routine }) 
             {outcome}
           </DetailsLink>
         ) : (
-          <b>{outcome}</b>
+          <div className="routine-runs__line ac-actline ac-actline--state">
+            <b>{outcome}</b>
+            {needsAi && <AiWayOutButton agentId={r.agentId} inline />}
+          </div>
         )}
         <RunScriptLine mark={x.script} />
         {words && (

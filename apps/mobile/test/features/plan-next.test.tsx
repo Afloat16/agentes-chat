@@ -1,0 +1,114 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import type { Message } from "@agenteschat/client";
+import { asked, type FakeState, GENERAL_ID, press, seedState, settle, show, words } from "../render";
+
+const { Platform } = await import("react-native");
+const { NoAiCard } = await import("../../src/features/ai/NoAiCard");
+const { endOnboarding, onboardingNow, openOnboarding } = await import("../../src/features/onboarding/draft");
+const { OnboardingPage } = await import("../../src/features/onboarding/OnboardingFlow");
+
+const { OS } = Platform;
+const on = (os: "ios" | "android") => Object.assign(Platform, { OS: os });
+afterEach(() => {
+  Object.assign(Platform, { OS });
+  const open = onboardingNow();
+  if (open) endOnboarding(open.id);
+});
+
+const EMAIL = "The plan's details come by email.";
+const WEB = "Choose one on the web, at agentes.chat.";
+const ADMIN = "I'll answer here once an admin sorts out the agentes.chat plan.";
+
+/** The workspace on a billing hold, `role` its reader's. */
+function held(role: "owner" | "member", reason = "payment"): FakeState {
+  const state = seedState();
+  const org = state.me?.organizations[0];
+  if (org) Object.assign(org, { role, standing: { state: "hold", reason } });
+  return state;
+}
+const agentId = seedState().agents[0]?.id ?? "";
+const kept: Message = {
+  id: "m-kept",
+  channelId: GENERAL_ID,
+  threadId: null,
+  author: { type: "agent", id: agentId },
+  body: "",
+  mentionedAgentIds: [],
+  agentRunId: "r-kept",
+  meta: { bodyCode: "no_ai", noAi: { agentId, forUserId: "u-walter", reason: "plan_hold", intent: "task" } },
+  createdAt: new Date().toISOString(),
+};
+
+describe("a message kept for after the plan says what comes next to its reader", () => {
+  const said = async (state: FakeState) => {
+    await show(<NoAiCard message={kept} />, {
+      state,
+      server: (api) => {
+        const { computerSetup } = api.machines;
+        api.machines.computerSetup = async (orgId) => ({ ...(await computerSetup(orgId)), mode: "external" });
+      },
+    });
+    return words();
+  };
+
+  test("an owner on an iPhone is told their email has it, never to wait for an admin nor where to pay", async () => {
+    on("ios");
+    const first = await said(held("owner"));
+    expect(first).toContain(`I'll answer here once the workspace has an agentes.chat plan. ${EMAIL}`);
+    expect(first).not.toContain(ADMIN);
+    expect(first).not.toContain(WEB);
+    // Past the first plan no email is promised, and there is still nobody else to wait for.
+    const ended = await said(held("owner", "ended"));
+    expect(ended).toContain("I'll answer here once the workspace subscribes to agentes.chat again.");
+    expect(ended).not.toContain(EMAIL);
+    expect(ended).not.toContain(ADMIN);
+  });
+
+  test("on Android an owner reads where, and a member anywhere reads who can", async () => {
+    on("android");
+    expect(await said(held("owner"))).toContain(WEB);
+    expect(await said(held("member"))).toContain(ADMIN);
+    on("ios");
+    expect(await said(held("member"))).toContain(ADMIN);
+  });
+});
+
+describe("the first run's plan step", () => {
+  /** A workspace waiting for its first plan, its agent met: the plan is the step left. */
+  const settingUp = () => {
+    const state = seedState();
+    state.authConfig = { billingUrl: "https://billing.example.com" };
+    state.me?.organizations.push({
+      id: "org-new",
+      name: "Bakery",
+      role: "owner",
+      onboarding: { step: "agents", generalChannelId: GENERAL_ID },
+      standing: { state: "hold", reason: "payment" },
+    });
+    return state;
+  };
+  const enter = async () => {
+    openOnboarding({ another: "Acme", leave: null });
+    const { state } = await show(<OnboardingPage step="plan" />, { state: settingUp() });
+    await settle(10);
+    const note = words();
+    await press("Go to the workspace");
+    await settle(10);
+    return { note, saved: asked(state, "orgs.saveOnboarding").at(-1) };
+  };
+
+  test("on an iPhone it says the email has the rest, and has it sent as the workspace opens", async () => {
+    on("ios");
+    const { note, saved } = await enter();
+    expect(note).toContain(EMAIL);
+    expect(note).not.toContain(WEB);
+    expect(saved).toEqual(["org-new", { finished: true, planByEmail: true }]);
+  });
+
+  test("on Android it says where, and the email keeps its hour", async () => {
+    on("android");
+    const { note, saved } = await enter();
+    expect(note).toContain(WEB);
+    expect(saved).toEqual(["org-new", { finished: true }]);
+  });
+});

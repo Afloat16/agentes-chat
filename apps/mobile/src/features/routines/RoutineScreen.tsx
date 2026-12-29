@@ -147,7 +147,7 @@ function RoutinePage({ routine: r, refetch }: { routine: Routine; refetch: () =>
   const perDay = r.trigger.type === "schedule" ? runsPerDay(r.trigger.rule ?? null, r.trigger.cron) : 0;
   const busy = r.active ? busyOnComputer(r.brain, perDay, { selfHost, namesComputer }) : null;
 
-  const standing = useStanding(r, controls, works);
+  const standing = useStanding(r, controls, works, runs.data?.[0]);
   const runNow = useRunNow(r, controls);
   const settings = useRoutineSettings(r);
   const glass = useRoutineGlass(r);

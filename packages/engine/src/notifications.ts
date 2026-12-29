@@ -641,6 +641,8 @@ const MERGING: ReadonlySet<NotificationKind> = new Set([
   // One per approval card: requests joining it update it, read or not (`notifyApproval`).
   "approval",
   "app_created",
+  // An ask (`askAdmins`) made again while the first is unread adds who asked; once read or done, it comes as a new row.
+  "admin_ask",
   // A widget's alerts while one is unread: the latest words replace the older ones.
   "widget_alert",
   // An agent's changes to a skill gather in one row while unread (`notifySkillUpdate` `edited`); its other notices

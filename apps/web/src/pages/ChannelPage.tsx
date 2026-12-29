@@ -102,6 +102,7 @@ import {
   useSteerStore,
   usesBrowser,
   useTakesReports,
+  useTalkPlace,
   useTaskManager,
   useThreadActivity,
   useThreadInfo,
@@ -568,13 +569,7 @@ import { ChannelWelcome, colorOf } from "@/components/Sky";
 import { isStoppable, StopButton, useContinueRun, useStopRun, useWasContinued } from "@/components/StopRun";
 import { SearchResultsPanel } from "@/components/search/SearchResultsPanel";
 import { skillLine, skillTitle } from "@/components/skills/common";
-import {
-  NobodyAnswersHint,
-  nobodyAnswers,
-  TalkAskLines,
-  TalkComposerHint,
-  useLockedMentions,
-} from "@/components/TalkAsks";
+import { TalkAskSlot, TalkComposerHint, TalkPlaceContext, useLockedMentions } from "@/components/TalkAsks";
 import { TeamChecks } from "@/components/TeamChecks";
 import { ReplyChips } from "@/components/TeamPlan";
 import { TeamStalledBanner } from "@/components/TeamStalled";
@@ -645,7 +640,6 @@ import {
 import { usePageTitle } from "@/lib/page-title";
 import { reportPainted } from "@/lib/perf";
 import { hydrateSavedChat } from "@/lib/snapshot-store";
-import { nobodyAnswersSeen } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
 import { onInView } from "@/lib/unseen";
 import { useValueStore, type ValueStore } from "@/lib/value-store";
@@ -852,7 +846,6 @@ function DraftComposer({
   finishingHint,
   longNotice,
   onTyped,
-  silent,
   header,
   offer,
   escAgain,
@@ -875,8 +868,6 @@ function DraftComposer({
   finishingHint: ReactNode;
   longNotice: (text: string) => ReactNode;
   onTyped: (text: string) => void;
-  /** Where no agent answers me (`nobodyAnswers`): said the first time I write there, by this key. */
-  silent: string | undefined;
   /** What to do about an agent picked from outside the channel, while the text names it. */
   offer: { handle: string; line: ReactNode } | null;
   /** Esc was pressed once: what the second press does, over everything else while the box is empty. */
@@ -891,13 +882,11 @@ function DraftComposer({
     () => quotedDraft(text, [...quotedBefore, ...kept]),
     [text, kept, quotedBefore],
   );
-  const untold = nobodyAnswersSeen.useFresh(silent ?? "") && silent !== undefined;
   const finishing = handed !== undefined && /:\s*$/.test(handed) && text === handed;
   const tooLong = tooLongToSend(text);
   const locked = useLockedMentions(text);
   const sessions = useSessionSearch(text);
   const offered = offer && mentionsHandle(text, offer.handle) ? offer.line : null;
-  const saysSilent = !header && !offered && !finishing && locked.length === 0 && untold && text.trim() !== "";
   return (
     <Composer
       {...props}
@@ -913,14 +902,9 @@ function DraftComposer({
           finishingHint
         ) : locked.length > 0 ? (
           <TalkComposerHint agents={locked} />
-        ) : saysSilent ? (
-          <NobodyAnswersHint />
         ) : undefined)
       }
-      onSend={(_, opts) => {
-        if (saysSilent) nobodyAnswersSeen.mark(silent);
-        onSend(draft.get().trim(), opts);
-      }}
+      onSend={(_, opts) => onSend(draft.get().trim(), opts)}
       value={field}
       onChange={(words) => {
         const v = withField(prefix, words);
@@ -1632,7 +1616,6 @@ function ChannelView({
         .filter((a): a is Agent => Boolean(a)),
     [members.data, dir.agentById],
   );
-  const silence = can(org, "talk_to_agents") && nobodyAnswers(channelAgents);
   // What the channel suggests or picks for me goes to an agent that answers me (`canTalk`: who manages agents can't
   // talk to a locked one either), one people can read: a handle that is an id only when every agent's is.
   const queueMachine = useAgentsMachineId(useMemo(() => channelAgents.map((a) => a.id), [channelAgents]));
@@ -2174,6 +2157,18 @@ function ChannelView({
   // Questions the agents asked other agents from here, drawn inside the replies that asked them: how their answers'
   // notices draw, and which ones the working line leaves to a reply near the end (a run at work draws none yet).
   const consultRows = useMemo(() => timeline.flatMap((i) => (i.kind === "message" ? [i.message] : [])), [timeline]);
+  // Where no agent answers me, my last message says so (`talkLinesOf`): in a channel and its plain threads (a mission's
+  // and a handed task's answer by who takes part). A thread's root says it in the channel.
+  const lastRow = gap ? undefined : consultRows.at(-1);
+  const speaks = kind === "channel" && !thread?.mission && !thread?.context && can(org, "talk_to_agents");
+  const talkPlace = useTalkPlace(
+    org.id,
+    channel.id,
+    me.user.id,
+    thread && !lastRow?.threadId ? undefined : lastRow,
+    speaks ? channelAgents : null,
+    dir.memberByHandle,
+  );
   const liveRuns = useMemo(() => new Set(slots.map((slot) => slot.runId)), [slots]);
   const consultGroups = useConsultGroups(channel.id, consultRows, liveRuns, consultId);
 
@@ -4189,23 +4184,25 @@ function ChannelView({
                               />
                             ) : (
                               <LivePresenceScope ids={liveFileIds}>
-                                <Timeline
-                                  items={repliesPending || introPending || seeking ? NO_ROWS : timeline}
-                                  // Held rows aren't its first load: counted then, they would all enter as new ones.
-                                  ready={serverRead && !repliesPending && !introPending && !seeking}
-                                  slots={gap ? NO_SLOTS : slots}
-                                  runKeys={runKeys.current}
-                                  divider={divider}
-                                  channelId={channel.id}
-                                  runVisible={runVisible}
-                                  dmPersonId={thread ? undefined : chrome?.dmPersonId}
-                                  consultGroups={consultGroups}
-                                  seenId={thread ? null : seenId}
-                                  from={repliesPending || introPending || seeking ? 0 : firstRow}
-                                  codingRoot={session}
-                                  codingAction={codingAction}
-                                  openThreadId={panel?.id ?? null}
-                                />
+                                <TalkPlaceContext.Provider value={talkPlace}>
+                                  <Timeline
+                                    items={repliesPending || introPending || seeking ? NO_ROWS : timeline}
+                                    // Held rows aren't its first load: counted then, they would all enter as new ones.
+                                    ready={serverRead && !repliesPending && !introPending && !seeking}
+                                    slots={gap ? NO_SLOTS : slots}
+                                    runKeys={runKeys.current}
+                                    divider={divider}
+                                    channelId={channel.id}
+                                    runVisible={runVisible}
+                                    dmPersonId={thread ? undefined : chrome?.dmPersonId}
+                                    consultGroups={consultGroups}
+                                    seenId={thread ? null : seenId}
+                                    from={repliesPending || introPending || seeking ? 0 : firstRow}
+                                    codingRoot={session}
+                                    codingAction={codingAction}
+                                    openThreadId={panel?.id ?? null}
+                                  />
+                                </TalkPlaceContext.Provider>
                                 {codingAction && !codingAction.messageId && codingAction.content}
                                 {repliesPending && (
                                   <LoadingConversation count={Math.min((thread?.replyCount ?? 0) + 1, 6)} />
@@ -4423,7 +4420,6 @@ function ChannelView({
                                         }
                                       : null
                                   }
-                                  silent={!chrome && !thread && silence ? `${me.user.id}.${channel.id}` : undefined}
                                   onFocus={() => sendIntent("focus")}
                                   escAgain={escLine}
                                   header={
@@ -5288,7 +5284,7 @@ function LiveNotices({ channelId }: { channelId: string }) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const notices = useLive((s) => s.notices[channelId]);
-  // Its plan's: the line under my message says it, with the way out (`TalkAskLines`).
+  // Its plan's: the line under my message says it, with the way out (`TalkAskSlot`).
   const shown = notices?.filter(
     (n) => n.code !== "audience.plan_owner_only" || !planKeepsOut(dir.agentById.get(n.agentId)),
   );
@@ -6659,10 +6655,10 @@ const MessageLine = memo(function MessageLine({
             : undefined
         }
         foot={
-          receipted ? (
+          receipted || own ? (
             <>
-              <MessageReceipts message={m} part="line" reportedFailures={reportedFailures} />
-              {m.author.type === "person" && m.mentionedAgentIds.length > 0 && <TalkAskLines message={m} />}
+              {receipted && <MessageReceipts message={m} part="line" reportedFailures={reportedFailures} />}
+              {m.author.type === "person" && !m.deleted && <TalkAskSlot message={m} />}
             </>
           ) : undefined
         }
@@ -6688,20 +6684,22 @@ const MessageLine = memo(function MessageLine({
           <Parts resetKey={m}>
             {liveFailed && !failureSaid && (
               <div className="ac-msg__error-row" role="alert">
-                <p className="ac-msg__error ac-iconline">
-                  <Icon name="alert" size={16} />
-                  {/* A known code is said in words; the stored error (a computer's code) only on hover, unless the
-                      words already say what it said. */}
-                  <span title={!refusal && failedWhy && !live.errorParams?.detail ? live.error : undefined}>
-                    {runFailureLine(t, name, { code: live.errorCode, params: live.errorParams }, i18n.language) ??
-                      (runErrorWords(live.error)
-                        ? t("channel.runFailed", { agent: name, reason: live.error })
-                        : t("channel.runFailedNoReason", { agent: name }))}
-                  </span>
-                </p>
-                {live.agentId && (
-                  <FailedRunFix code={live.errorCode} params={live.errorParams} agentId={live.agentId} />
-                )}
+                <div className="ac-msg__error-line ac-actline ac-actline--state">
+                  <p className="ac-msg__error ac-iconline">
+                    <Icon name="alert" size={16} />
+                    {/* A known code is said in words; the stored error (a computer's code) only on hover, unless the
+                        words already say what it said. */}
+                    <span title={!refusal && failedWhy && !live.errorParams?.detail ? live.error : undefined}>
+                      {runFailureLine(t, name, { code: live.errorCode, params: live.errorParams }, i18n.language) ??
+                        (runErrorWords(live.error)
+                          ? t("channel.runFailed", { agent: name, reason: live.error })
+                          : t("channel.runFailedNoReason", { agent: name }))}
+                    </span>
+                  </p>
+                  {live.agentId && (
+                    <FailedRunFix code={live.errorCode} params={live.errorParams} agentId={live.agentId} />
+                  )}
+                </div>
                 <CloseButton onClick={() => dismissRun(live.runId)} />
               </div>
             )}

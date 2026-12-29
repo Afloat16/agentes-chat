@@ -783,6 +783,11 @@ export const ptBR = {
     accept: "Aceitar e entrar na {{org}}",
     signedInAs: "Você entrou como {{email}}.",
     askNew: "Pedir um novo convite",
+    /** No convite de um workspace cheio e num link cheio: um e-mail para quem convidou (`name`: o primeiro nome). */
+    tell: "Avisar {{name}}",
+    tellNoName: "Avisar quem te convidou",
+    /** Embaixo do botão, depois do aviso. */
+    tellComes: "Quando houver lugar, este mesmo link funciona.",
     askedNew: "Pedido enviado",
     askNewFailed:
       "Não deu para pedir por aqui. Alguém pode ter cancelado este link ou mandado um convite mais novo. Procure o e-mail de convite mais recente ou fale com quem convidou você.",
@@ -824,7 +829,10 @@ export const ptBR = {
     expiredComes: "Quando mandarem, o convite novo chega no seu e-mail.",
     expiredNoEmail: "Peça um novo a {{name}}.",
     goneTitle: "Este convite não vale mais.",
-    goneLead: "Pode ter sido cancelado. Fale com quem te convidou.",
+    goneLead: "Pode ter sido cancelado, ou o workspace não existe mais. Fale com quem te convidou.",
+    /** Um convite ou link de um workspace que não recebe ninguém agora. */
+    pausedTitle: "Este workspace não está recebendo ninguém agora.",
+    pausedLead: "Não há nada errado com o seu link. Fale com quem o enviou.",
     entering: "Entrando na {{org}}",
     enteringReady: "Sua conta já está pronta.",
     personalName: "Workspace de {{name}}",
@@ -880,8 +888,8 @@ export const ptBR = {
       closedText: "Peça um novo a quem mandou.",
       // A link that took all the people it may (ADR 0184).
       fullTitle: "Este link já recebeu todas as pessoas que podia.",
-      fullLead: "Peça um link novo a {{name}}.",
-      fullLeadNoName: "Peça um link novo a quem mandou.",
+      fullLead: "Peça a {{name}} para aumentar o limite, e este mesmo link volta a funcionar.",
+      fullLeadNoName: "Peça a quem mandou para aumentar o limite, e este mesmo link volta a funcionar.",
       // Signed out where email goes out: one question per screen, then the page waits for the answer (ADR 0090).
       hello: "Oi. Este é o convite da {{org}}.",
       emailLead: "Qual é o seu e-mail?",
@@ -1024,6 +1032,8 @@ export const ptBR = {
       teamExamples: "Atendimento · Financeiro · Relatórios",
       personalLine: "Uma visão mais simples, com todos os recursos.",
       teamLine: "A visão completa, com canais e pessoas.",
+      cost: "A partir de {{price}} por mês. Os agentes pensam com o plano do Claude ou do ChatGPT que você já tem.",
+      costAny: "O agentes.chat é pago por mês. Os agentes pensam com o plano do Claude ou do ChatGPT que você já tem.",
       activities: {
         agenda: "Agenda do dia",
         home: "Casa",
@@ -3845,7 +3855,7 @@ export const ptBR = {
       set_agent_approvals_level: "Mudar as aprovações de <b>{{agent}}</b> para <b>{{level}}</b>",
       set_agent_approvals_level_workspace: "Fazer <b>{{agent}}</b> seguir as aprovações do workspace",
       /** "Aprovar sempre" from the conversation: `actions`, what it covers, as the approval card's button says it. */
-      approve_always: "Aprovar sempre <b>{{actions}}</b> de <b>{{agent}}</b>",
+      approve_always: "Deixar <b>{{agent}}</b> fazer <b>{{actions}}</b> sem perguntar",
       approve_always_off: "Voltar a pedir aprovação antes de <b>{{actions}}</b> de <b>{{agent}}</b>",
       invite_people: "Convidar <b>{{emails}}</b> para o workspace.",
       /** Under it: the roles every address gets ("Vendas e Suporte"). `count`: how many roles. */
@@ -4227,6 +4237,8 @@ export const ptBR = {
     },
     locked: "Quem conecta a IA de {{name}}: um admin, com uma chave de API, ou {{owner}}, com o próprio plano.",
     lockedAdmins: "Só um admin pode conectar uma IA.",
+    /** Onde um agente que tem IA fica parado por causa dela (limite do plano, chave recusada): abre o Quem pensa. */
+    useAnother: "Usar outra IA",
     useOwn: "Usar {{plan}} em {{computer}}",
     /** The agent's owner is a role: whoever holds it connects the AI too. */
     lockedRole: "Quem conecta a IA de {{name}}: um admin ou quem tem {{role}}.",
@@ -4433,6 +4445,7 @@ export const ptBR = {
     },
     billing: "Um plano entra no computador do workspace, e o computador vem com um plano ativo do agentes.chat.",
     billingWeb: "Escolha um na web, em agentes.chat.",
+    billingEmail: "Os detalhes do plano chegam por e-mail.",
     /**
      * A plan's line in the pickers when it doesn't run on the computer's system (`planOffSystem`), in place of its
      * tiers: `system` is "Windows", "macOS"…
@@ -4523,8 +4536,13 @@ export const ptBR = {
     },
     chatgptCode: {
       title: "Permita o login com código no ChatGPT",
-      text: "Em Configurações\u00a0›\u00a0Segurança, ligue o login com código de dispositivo para o Codex. No Business ou Enterprise, quem\u00a0administra\u00a0liga.",
+      text: "No Business ou Enterprise, quem\u00a0administra\u00a0liga.",
+      switch: "Login com código de dispositivo para o Codex",
+      where: "Configurações\u00a0›\u00a0Segurança",
       open: "Abrir as configurações do ChatGPT",
+      on: "Já está ligado",
+      slow: "Este login continua valendo. Se o ChatGPT não deixar você terminar, confira se o login com código está ligado.",
+      how: "Ver como ligar",
     },
     zaiTeam: "Num plano de equipe, use a chave da página Team\u00a0Plan.",
     who: {
@@ -5236,8 +5254,11 @@ export const ptBR = {
     denied: "{{name}} não vai responder esta mensagem.",
     /** Over the composer, while the draft names an agent that doesn't answer me. */
     composer: "{{name}} ainda não responde a você. Depois de enviar, você pode pedir para falar.",
-    /** Em cima do campo, na primeira vez que escrevo num canal cujos agentes não me respondem. */
-    nobodyHere: "Nenhum agente daqui responde a você ainda. Mencione um para ver por quê.",
+    /** Embaixo da minha última mensagem, num canal onde nenhum agente me responde: a quem respondem (`owner`: o primeiro nome). */
+    nobodyOwner_one: "{{agents}} só responde a {{owner}} por enquanto.",
+    nobodyOwner_other: "{{agents}} só respondem a {{owner}} por enquanto.",
+    /** O mesmo, quando respondem a pessoas diferentes. */
+    nobodySome: "Os agentes daqui só respondem a algumas pessoas por enquanto.",
     /** Under the person's message, for whoever looks after the agent. */
     requestTitle: "{{person}} quer falar com {{name}}",
     requestSub: "Ainda não está em Quem pode falar.",
@@ -7249,12 +7270,19 @@ export const ptBR = {
       rightHandDecided: "Pedidos aprovados por <b>{{name}}</b> por você hoje: {{count}}",
       rightHandPaused: "<b>{{name}}</b> parou de aprovar por você: você desfez 3 decisões nesta semana",
       /** "Pedir a um admin" (`admin_ask`): who asked, and what. */
-      adminAskChannel: "<b>{{name}}</b> pede para adicionar <b>{{agent}}</b> a #{{label}}",
+      adminAskChannel_one: "<b>{{names}}</b> pede para adicionar <b>{{agent}}</b> a #{{label}}",
+      adminAskChannel_other: "<b>{{names}}</b> pedem para adicionar <b>{{agent}}</b> a #{{label}}",
       talkRequest: "<b>{{name}}</b> quer falar com <b>{{agent}}</b>",
       adminAskCreate: "<b>{{name}}</b> pede para poder criar agentes",
-      adminAskWebhook: "<b>{{name}}</b> pede para ligar o webhook do {{service}} para rotinas",
-      adminAskVoice: "<b>{{name}}</b> pede para ligar as mensagens de voz",
-      adminAskConnector: "<b>{{name}}</b> pede para você conectar {{service}}",
+      adminAskWebhook_one: "<b>{{names}}</b> pede para ligar o webhook do {{service}} para rotinas",
+      adminAskWebhook_other: "<b>{{names}}</b> pedem para ligar o webhook do {{service}} para rotinas",
+      adminAskVoice_one: "<b>{{names}}</b> pede para ligar as mensagens de voz",
+      adminAskVoice_other: "<b>{{names}}</b> pedem para ligar as mensagens de voz",
+      adminAskConnector_one: "<b>{{names}}</b> pede para você conectar {{service}}",
+      adminAskConnector_other: "<b>{{names}}</b> pedem para você conectar {{service}}",
+      /** O agente está parado por causa da IA: limite do plano, conta desconectada, chave recusada ou nenhuma IA. */
+      adminAskAi_one: "<b>{{names}}</b> pede uma IA para <b>{{agent}}</b>, que não consegue responder agora",
+      adminAskAi_other: "<b>{{names}}</b> pedem uma IA para <b>{{agent}}</b>, que não consegue responder agora",
       invitationAccepted: "<b>{{name}}</b> aceitou seu convite e entrou na {{org}}",
       invitationAcceptedAny: "<b>{{name}}</b> aceitou seu convite",
       reaction_one: "<b>{{names}}</b> reagiu à sua mensagem",
@@ -8326,11 +8354,13 @@ export const ptBR = {
       connectorsPersonal: "Os seus apps",
       builtin: "Ferramentas nativas",
       always: {
-        title: "Aprovado sempre",
+        title: "Faz sem perguntar",
         help: "Roda sem pedir, com qualquer valor.",
         by: "Aprovado por {{name}} · {{when}}",
         byNobody: "Aprovado · {{when}}",
         remove: "Voltar a pedir: {{what}}",
+        kept: 'Roda sem pedir em "{{level}}"',
+        added: "{{name}} não pede mais para isso.",
         removed: "{{name}} volta a pedir para isso.",
       },
     },
@@ -16847,7 +16877,6 @@ export const ptBR = {
     label: "Em quais repositórios",
     all: "Todos os repositórios",
     none: "Nenhum repositório",
-    noneChosen: "Nenhum repositório escolhido.",
     wholeAccount: "Toda a conta {{owner}}",
     wholeAccountHelp_one: "{{count}} repositório hoje, e os que entrarem depois",
     wholeAccountHelp_other: "{{count}} repositórios hoje, e os que entrarem depois",
@@ -16863,7 +16892,6 @@ export const ptBR = {
     options: "Opções de {{repo}}",
     gone: "{{repo}} não existe mais",
     goneHelp: "Não existe mais ou saiu do GitHub conectado",
-    emptyError: "Escolha pelo menos um repositório ou volte para Todos.",
     dialogTitle: "Repositórios do {{name}}",
     dialogTitle_female: "Repositórios da {{name}}",
     search: "Buscar repositório",
@@ -18711,33 +18739,64 @@ export const ptBR = {
       /** More agents than the sentence names: `count` is how many more (always 2 or more). */
       someMore: "{{names}} e mais {{count}} podem usar.",
       nobody: "Nenhum agente pode usar ainda.",
+      which: "Qual agente vai usar?",
+      nobodyYet: "Ninguém por enquanto",
       asks_one: "{{count}} ação pede aprovação no chat.",
       asks_other: "{{count}} ações pedem aprovação no chat.",
       adjust: "Ajustar",
       ok: "Pronto",
     },
-    /** The routine that comes on with the connection (ADR 0242): what it does, with the agent's name in it. */
+    /** The routine that comes on with the connection (ADR 0242). */
     routine: {
-      inbox: "{{name}} lê seus e-mails e te manda no privado o que precisa de resposta, já com rascunho.",
-      dayPlan: "{{name}} olha sua agenda e te manda no privado as reuniões do dia e o que preparar.",
-      failed: "{{name}} confere recusas, reembolsos e contestações e te manda no privado.",
-      leads: "{{name}} vê quem chegou no CRM e te manda no privado por quem começar.",
-      tickets: "{{name}} procura chamados esperando resposta e te manda no privado, com sugestão de resposta.",
-      late: "{{name}} procura tarefas atrasadas e te manda no privado quem cuida de cada uma.",
-      traffic: "{{name}} olha os números do site e te manda no privado o que mudou contra a semana anterior.",
-      openPrs: "{{name}} vê os PRs esperando revisão e te manda no privado o que olhar primeiro.",
-      errors: "{{name}} confere os erros novos e te manda no privado o que precisa de atenção.",
+      offer: {
+        inbox: {
+          title: "Me diga quais e-mails pedem resposta",
+          text: "{{when}}, {{name}} te manda uma mensagem direta com eles e um rascunho de cada resposta.",
+        },
+        dayPlan: {
+          title: "Me diga o plano do dia",
+          text: "{{when}}, {{name}} te manda uma mensagem direta com as reuniões do dia, as tarefas que vencem e o que vem primeiro.",
+        },
+        failed: {
+          title: "Me avise de problemas com pagamentos",
+          text: "{{when}}, {{name}} te manda uma mensagem direta com as recusas, os reembolsos e as contestações.",
+        },
+        leads: {
+          title: "Me diga quem chegou no CRM",
+          text: "{{when}}, {{name}} te manda uma mensagem direta com os contatos novos e o próximo passo com cada um.",
+        },
+        tickets: {
+          title: "Me diga quais chamados pedem resposta",
+          text: "{{when}}, {{name}} te manda uma mensagem direta com eles e uma sugestão de resposta para cada um.",
+        },
+        late: {
+          title: "Me diga quais tarefas estão atrasadas",
+          text: "{{when}}, {{name}} te manda uma mensagem direta com elas, quem cuida de cada uma e há quanto tempo venceram.",
+        },
+        traffic: {
+          title: "Me diga como vai o meu site",
+          text: "{{when}}, {{name}} te manda uma mensagem direta com os números da última semana e o que mudou contra a anterior.",
+        },
+        openPrs: {
+          title: "Me diga quais PRs esperam revisão",
+          text: "{{when}}, {{name}} te manda uma mensagem direta com eles e o que olhar primeiro.",
+        },
+        errors: {
+          title: "Me avise de erros novos",
+          text: "{{when}}, {{name}} te manda uma mensagem direta com eles e onde no código acontecem.",
+        },
+      },
+      /** In `{{name}}`'s place while no agent is picked: it follows "when" and precedes the verb. */
+      picked: "o agente que você escolher",
       /** Nobody may read the mailbox yet: no routine is made. */
       noAgent: "Dê acesso a um agente acima e ele cuida disso para você.",
       /** Its line while the routines and the agents load. */
       preparing: "Preparando a rotina…",
       who: "Quem faz",
       when: "Quando",
-      /** Its switch, for a screen reader. */
-      on: "Criar a rotina {{name}}",
       created: "Rotina criada: {{name}}",
       /** Its first run starts at once. */
-      createdDetail: "{{agent}} já começou: o primeiro resumo chega no seu privado.",
+      createdDetail: "{{agent}} já começou: o primeiro resumo chega por mensagem direta.",
       undo: "Desfazer",
       undone: "Rotina desfeita",
       notCreated: "Não deu para criar a rotina. Dá para criar em Rotinas.",
@@ -18797,8 +18856,11 @@ export const ptBR = {
     url: "Endereço do banco",
     urlPlaceholder: "postgres://usuario:senha@host/banco",
     urlInvalid: "Cole um endereço que comece com postgres://, ou preencha os campos em Avançado.",
+    found_one: "O servidor tem {{count}} banco.",
+    found_other: "O servidor tem {{count}} bancos.",
     scope: "Quais bancos",
     scopeOne: "Só este banco",
+    scopeReads: "Os agentes vão ler {{name}}.",
     scopeAll: "Todos do servidor",
     scopeAllHelp: "Para quem tem um banco por cliente. Os agentes veem a lista e escolhem o banco em cada consulta.",
     prefix: "Só os que começam com",
@@ -18863,7 +18925,6 @@ export const ptBR = {
         "Esse usuário não consegue abrir nenhum banco desse servidor. Confira as permissões ou o começo do nome.",
     },
     connect: "Conectar",
-    connectedToast: "{{name}} conectado.",
     connectedToastAll_one: "{{name}} conectado com {{count}} banco.",
     connectedToastAll_other: "{{name}} conectado com {{count}} bancos.",
     count_one: "{{count}} banco",
@@ -18890,7 +18951,7 @@ export const ptBR = {
       tables: "Vendo as tabelas…",
     },
     canWrite:
-      "Esse usuário pode alterar dados. Os agentes só leem mesmo assim, mas o mais seguro é um usuário só de leitura (veja como criar no passo 1).",
+      "Esse usuário pode alterar dados. Os agentes só leem mesmo assim, mas o mais seguro é um usuário só de leitura.",
     toolsLead: "O que os agentes podem fazer em {{name}}. Por enquanto eles só leem: nada é alterado no banco.",
     action: {
       list_tables: { name: "Listar tabelas", text: "Vê quais tabelas e views existem." },
@@ -18962,9 +19023,7 @@ export const ptBR = {
     company: { gmail: "Google", outlook: "Microsoft" },
     oauthText: "Você entra com a sua conta {{company}} e volta para cá.",
     continueWith: "Conectar com {{company}}",
-    returned: "E-mail conectado. Agora escolha o que os agentes podem fazer.",
     failed: "Não deu para conectar o e-mail. Tente de novo.",
-    connectedToast: "{{address}} conectado.",
     imapText: {
       icloud: "Os agentes entram no seu iCloud com uma senha de app, nunca com a sua senha da Apple.",
       gmail: "Os agentes entram no seu Gmail com uma senha de app, nunca com a sua senha do Google.",
@@ -19047,6 +19106,7 @@ export const ptBR = {
       },
     },
     whoLead: "As regras de cada agente (pastas, remetentes, para quem envia) ficam na página do agente.",
+    whoReaches: "Quem fala com o agente também pode usar esta caixa por ele.",
     status: { pending: "Conectando", active: "Ativo", needs_reconnect: "Precisa reconectar" },
     reconnect: "Reconectar",
     reconnectName: "Reconectar {{name}}",
@@ -19069,7 +19129,6 @@ export const ptBR = {
       invalid: "Use um e-mail, como contato@suaempresa.com.",
       newFrom: "E-mails novos saem de",
       newFromHelp: "Respostas saem sempre pelo endereço que recebeu o e-mail.",
-      later: "Dá para mudar depois em Endereços.",
       saved: "Endereços de {{address}} salvos.",
     },
     agent: {
@@ -19603,6 +19662,8 @@ export const ptBR = {
       headersWithSignIn:
         "Este servidor pede login, e o login ainda não leva cabeçalhos. Remova os cabeçalhos para entrar, ou conecte com uma chave de API.",
       headersUnreadable: "Não deu para ler os cabeçalhos salvos. Digite de novo, ou remova.",
+      keyRefused: "Esta chave não foi aceita. Copie de novo ou crie outra.",
+      keyUnchecked: "O serviço não respondeu, então não deu para conferir a chave. Tente de novo daqui a pouco.",
       noOAuth: "O servidor MCP não entra por OAuth, então não usa um app seu. Conecte com uma chave de API.",
       oauthDiscovery:
         "O servidor MCP entra por OAuth, mas não deu para ler os dados de login dele em {{host}}. Tente de novo daqui a alguns minutos.",
@@ -25266,7 +25327,7 @@ export const ptBR = {
   },
   /** The billing service (ADR 0079): this server shows no plan, price or currency, only the way there. */
   billing: {
-    open: "Abrir plano e cobrança",
+    open: "Abrir página de cobrança",
     opening: "Abrindo…",
     failed: "Não deu para abrir agora. Tente de novo em instantes.",
     adminsOnly: "Só quem é dono ou admin do workspace cuida do plano do agentes.chat.",
@@ -25278,6 +25339,15 @@ export const ptBR = {
     plan: "Plano",
     planMonth: "{{plan}}, mensal",
     planYear: "{{plan}}, anual",
+    nextCharge: "Próxima cobrança",
+    chargeOn: "{{amount}} em {{date}}",
+    tax: "Mais impostos onde se aplicam.",
+    ends: "O plano termina",
+    late: "O último pagamento não passou.",
+    lateUntil: "Os agentes seguem trabalhando até {{date}}.",
+    latePayer: "{{payer}} paga este workspace e pode atualizar o pagamento.",
+    lateAsk: "Quem paga este workspace pode atualizar o pagamento.",
+    onWeb: "Troque o cartão, baixe faturas ou cancele na web, em agentes.chat.",
     people: "Pessoas",
     storage: "Armazenamento",
     usedOf: "{{used}} de {{limit}}",

@@ -458,7 +458,7 @@ export type OpenTarget =
   | {
       to: "/org/$orgId/agents/$agentId";
       params: { agentId: string };
-      search?: { sec: "brain" | "audience"; brain?: "model" } | { tab: "email"; mail?: string };
+      search?: { sec: "brain" | "audience"; brain?: "model" | "switch" } | { tab: "email"; mail?: string };
     }
   | { to: "/org/$orgId/dm/person/$userId"; params: { userId: string }; search?: { m: string } }
   | { to: "/org/$orgId/issues/$number"; params: { number: string }; search?: { m: string } }
@@ -608,6 +608,13 @@ export function openTarget(n: AppNotification): OpenTarget | null {
     };
   if (n.kind === "admin_ask" && n.latest.reason === "voice")
     return { to: "/org/$orgId/settings/$section", params: { section: "voice" } };
+  // An AI for an agent that stands still: its page, with "Who thinks" open on its accounts.
+  if (n.kind === "admin_ask" && n.latest.reason === "agent_ai" && s.agentId)
+    return {
+      to: "/org/$orgId/agents/$agentId",
+      params: { agentId: s.agentId },
+      search: { sec: "brain", brain: "switch" },
+    };
   // Someone accepted an invitation (ADR 0090): a conversation with them, to say hi.
   if (n.kind === "invitation_accepted") {
     const who = n.actors[0];

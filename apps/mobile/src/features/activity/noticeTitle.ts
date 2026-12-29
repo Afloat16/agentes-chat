@@ -37,7 +37,7 @@ function cardAskLine(t: TFunction, n: AppNotification): string | null {
     n.source.action === "team_proposal"
       ? t("notifications.what.changeRequestTeam", { name, count: n.latest.agents ?? 0 })
       : n.source.action === "connect_app"
-        ? t("notifications.what.adminAskConnector", { name, service: label })
+        ? t("notifications.what.adminAskConnector", { names: name, count: 1, service: label })
         : t("notifications.what.changeRequestSkill", { name, skill: label });
   return sentence.replace(/<\/?b>/g, "");
 }

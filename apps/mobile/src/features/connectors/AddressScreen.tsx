@@ -5,6 +5,7 @@ import { useOwnApp } from "@agenteschat/client/lib/own-app";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
   BLANK_HEADER,
+  connectProblemField,
   connectsWithoutKey,
   type HeaderRefused,
   type HeaderRow,
@@ -101,6 +102,8 @@ export function AddressScreen({
   const [headersOpen, setHeadersOpen] = useState(false);
   const [refused, setRefused] = useState<HeaderRefused | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** What is wrong with the key, under its field until another is typed. */
+  const [keyError, setKeyError] = useState<string | null>(null);
   /** Its vendor keeps services like agentes.chat out (`connector.closed_to_gateways`): no way to sign in to offer. */
   const [closed, setClosed] = useState(false);
   const address = url.trim();
@@ -146,6 +149,10 @@ export function AddressScreen({
     errorHaptic();
     setError(text);
   };
+  const oopsKey = (text: string) => {
+    errorHaptic();
+    setKeyError(text);
+  };
   const ended = (end: ConnectEnd) => {
     if (end.kind === "done") return goBack();
     if (end.kind === "closed") return setBack(end.ownApp === true);
@@ -169,7 +176,9 @@ export function AddressScreen({
       return oops(end.text);
     }
     const refusal = headerRefused(headerRows, headers, end.error);
-    if (!refusal) return oops(end.text);
+    if (!refusal) {
+      return way === "key" && connectProblemField(end.error) === "key" ? oopsKey(end.text) : oops(end.text);
+    }
     errorHaptic();
     setAdvanced(true);
     setHeadersOpen(true);
@@ -178,9 +187,10 @@ export function AddressScreen({
   const submit = async () => {
     if (!isServerUrl(address)) return oops(t("mobile.connectors.addressInvalid"));
     setError(null);
+    setKeyError(null);
     setRefused(null);
     const typed = way === "key" && !(connectsWithoutKey(headers, []) && key.trim() === "");
-    if (typed && key.trim().length < 8) return oops(t("mobile.connectors.keyShort"));
+    if (typed && key.trim().length < 8) return oopsKey(t("mobile.connectors.keyShort"));
     const name = label.trim() || undefined;
     ended(
       await actions.byAddress({
@@ -199,12 +209,16 @@ export function AddressScreen({
       <GroupedList>
         <KeyField
           value={key}
-          onChange={setKey}
+          onChange={(value) => {
+            setKey(value);
+            setKeyError(null);
+          }}
           label={t("mobile.connectors.keyLabel", { name: host })}
           placeholder={t("mobile.connectors.keyLabel", { name: host })}
           onSubmit={() => void submit()}
         />
       </GroupedList>
+      {keyError ? <GroupedFooter wrong>{keyError}</GroupedFooter> : null}
     </>
   );
 

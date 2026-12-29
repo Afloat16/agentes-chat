@@ -9,6 +9,7 @@ import {
   useSteerState,
 } from "@agenteschat/client";
 import { listNames } from "@agenteschat/client/lib/activity";
+import { isAiFailure, isSideOffer } from "@agenteschat/client/lib/ai-way-out";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import {
   failedRunFix,
@@ -51,6 +52,7 @@ import { openAgentView } from "../agents/view-link";
 import { openAgentAi, openAgentModel } from "../ai/AgentAiScreen";
 import { openConnectAi } from "../ai/NoAiCard";
 import { Note, OpenPage, usePlanHold } from "../ai/parts";
+import { useAiWayOut } from "../ai/way-out";
 import { useProblemReports } from "../report/ReportProblemButton";
 import { ReportProblemSheet } from "../report/ReportProblemSheet";
 import { AgentFace, Face } from "../shared/Face";
@@ -102,9 +104,14 @@ interface RowAction {
   icon: IconName;
   onPress: () => void;
   loading?: boolean;
+  disabled?: boolean;
 }
 
-/** The same key, model and report actions stay available when the job's report owns recovery. */
+/**
+ * What can be done about an agent's failed answer: the place's own action first, and always in sight beside it the one
+ * that ends the cause (another key, model or account, or whom to ask for it), since trying again fails the same way
+ * until then. A ⋯ holds the rest. The same under a message and under a stopped job's report.
+ */
 export function FailureActions({
   failedAgent,
   code,
@@ -136,24 +143,27 @@ export function FailureActions({
     },
     params,
   );
+  const way = useAiWayOut(failedAgent ?? "");
+  const cure: RowAction | null =
+    fix && failedAgent
+      ? {
+          label: t(fix === "useKey" ? "noAi.rightHand.useKey" : `usageCard.${fix}`),
+          icon: "key",
+          onPress: () =>
+            fix === "useKey"
+              ? openConnectAi({ agentId: failedAgent, intent: "api_key" })
+              : fix === "changeModel"
+                ? openAgentModel(failedAgent)
+                : fix === "chooseTools"
+                  ? openAgentView(failedAgent, "access")
+                  : openAgentAi(failedAgent),
+        }
+      : way && isAiFailure(code)
+        ? { label: way.label, icon: way.to === "ask" ? "send" : "key", disabled: way.disabled, onPress: way.onPress }
+        : null;
   const all: RowAction[] = [
     ...first,
-    ...(fix && failedAgent
-      ? [
-          {
-            label: t(fix === "useKey" ? "noAi.rightHand.useKey" : `usageCard.${fix}`),
-            icon: "key" as const,
-            onPress: () =>
-              fix === "useKey"
-                ? openConnectAi({ agentId: failedAgent, intent: "api_key" })
-                : fix === "changeModel"
-                  ? openAgentModel(failedAgent)
-                  : fix === "chooseTools"
-                    ? openAgentView(failedAgent, "access")
-                    : openAgentAi(failedAgent),
-          },
-        ]
-      : []),
+    ...(cure ? [cure] : []),
     ...(runId && reports && sheet
       ? [
           {
@@ -167,19 +177,28 @@ export function FailureActions({
   ];
   const [main, ...others] = all;
   if (!main) return null;
+  const beside = others.length === 1 ? others[0] : others.find((a) => a === cure);
+  const rest = others.filter((a) => a !== beside);
   const button = (a: RowAction, variant: "secondary" | "text") => (
-    <Button variant={variant} size="sm" label={a.label} loading={a.loading ?? false} onPress={a.onPress} />
+    <Button
+      variant={variant}
+      size="sm"
+      label={a.label}
+      loading={a.loading ?? false}
+      disabled={a.disabled ?? false}
+      onPress={a.onPress}
+    />
   );
   return (
     <>
-      {button(main, "secondary")}
-      {others.length === 1 && others[0] ? button(others[0], "text") : null}
-      {others.length > 1 ? (
+      {button(main, main === cure && !fix && way && isSideOffer(way.to) ? "text" : "secondary")}
+      {beside ? button(beside, "text") : null}
+      {rest.length > 0 ? (
         <IconButton
           icon="more"
           small
           label={t("common.more")}
-          onPress={() => showActionSheet(t("common.more"), others)}
+          onPress={() => showActionSheet(t("common.more"), rest)}
         />
       ) : null}
     </>

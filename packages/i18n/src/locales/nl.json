@@ -739,6 +739,9 @@
     "accept": "Accepteren en meedoen met {{org}}",
     "signedInAs": "Je bent ingelogd als {{email}}.",
     "askNew": "Om een nieuwe uitnodiging vragen",
+    "tell": "{{name}} laten weten",
+    "tellNoName": "Laat het weten aan wie je uitnodigde",
+    "tellComes": "Zodra er plek is, werkt deze zelfde link.",
     "askedNew": "Verzoek verstuurd",
     "askNewFailed": "We konden het niet vanaf hier vragen. Iemand heeft deze link misschien geannuleerd of een nieuwere uitnodiging gestuurd. Zoek de nieuwste uitnodigingsmail, of vraag het aan wie je heeft uitgenodigd.",
     "from": "Uitgenodigd door {{name}}",
@@ -775,7 +778,9 @@
     "expiredComes": "Zodra die hem verstuurt, komt de nieuwe uitnodiging in je mailbox.",
     "expiredNoEmail": "Vraag {{name}} om een nieuwe.",
     "goneTitle": "Deze uitnodiging werkt niet meer.",
-    "goneLead": "Misschien is hij geannuleerd. Neem contact op met wie je heeft uitgenodigd.",
+    "goneLead": "Misschien is hij geannuleerd, of bestaat de werkruimte niet meer. Neem contact op met wie je heeft uitgenodigd.",
+    "pausedTitle": "Deze werkruimte laat nu niemand toe.",
+    "pausedLead": "Er is niets mis met je link. Neem contact op met wie hem stuurde.",
     "entering": "Naar {{org}}",
     "enteringReady": "Je account is klaar.",
     "personalName": "Werkruimte van {{name}}",
@@ -829,8 +834,8 @@
       "closedTitle": "Deze link werkt niet meer.",
       "closedText": "Vraag wie hem stuurde om een nieuwe.",
       "fullTitle": "Deze link heeft al iedereen opgenomen die hij kon.",
-      "fullLead": "Vraag {{name}} om een nieuwe link.",
-      "fullLeadNoName": "Vraag wie hem stuurde om een nieuwe link.",
+      "fullLead": "Vraag {{name}} om de limiet te verhogen, dan werkt deze zelfde link weer.",
+      "fullLeadNoName": "Vraag wie hem stuurde om de limiet te verhogen, dan werkt deze zelfde link weer.",
       "hello": "Hoi. Dit is de uitnodiging van {{org}}.",
       "emailLead": "Wat is je e-mailadres?",
       "haveAccountSignIn": "Heb je al een account? Log in",
@@ -963,6 +968,8 @@
       "teamExamples": "Klantenservice · Financiën · Rapporten",
       "personalLine": "Een eenvoudigere weergave, met alle functies.",
       "teamLine": "De volledige weergave, met kanalen en mensen.",
+      "cost": "Vanaf {{price}} per maand. Agents denken met het Claude- of ChatGPT-abonnement dat je al hebt.",
+      "costAny": "agentes.chat betaal je per maand. Agents denken met het Claude- of ChatGPT-abonnement dat je al hebt.",
       "activities": {
         "agenda": "Dagplanning",
         "home": "Thuis",
@@ -3566,7 +3573,7 @@
       "set_approvals_level_every": "Goedkeuringen van alle agents op <b>{{level}}</b> zetten, ook hun eigen keuzes",
       "set_agent_approvals_level": "Goedkeuringen van <b>{{agent}}</b> op <b>{{level}}</b> zetten",
       "set_agent_approvals_level_workspace": "<b>{{agent}}</b> de goedkeuringen van de workspace laten volgen",
-      "approve_always": "<b>{{actions}}</b> voor <b>{{agent}}</b> altijd goedkeuren",
+      "approve_always": "<b>{{agent}}</b> <b>{{actions}}</b> laten doen zonder te vragen",
       "approve_always_off": "Weer vragen vóór <b>{{actions}}</b> voor <b>{{agent}}</b>",
       "invite_people": "<b>{{emails}}</b> uitnodigen voor de werkruimte.",
       "invite_roles_one": "Met de rol {{roles}}.",
@@ -3906,6 +3913,7 @@
     },
     "locked": "Wie de AI van {{name}} koppelt: een beheerder, met een API-sleutel, of {{owner}}, met een eigen abonnement.",
     "lockedAdmins": "Alleen een beheerder kan een AI koppelen.",
+    "useAnother": "Andere AI gebruiken",
     "useOwn": "{{plan}} op {{computer}} gebruiken",
     "lockedRole": "Wie de AI van {{name}} koppelt: een beheerder of wie de rol {{role}} heeft.",
     "lockedOwner": "Alleen de eigenaar van de agent koppelt er een abonnement aan.",
@@ -4058,6 +4066,7 @@
     },
     "billing": "Een abonnement meldt zich aan op de computer van de workspace, en die computer hoort bij een actief agentes.chat-abonnement.",
     "billingWeb": "Kies er een op het web, op agentes.chat.",
+    "billingEmail": "De details van het abonnement komen per e-mail.",
     "offSystem": "Werkt nog niet op {{system}}",
     "offSystemSome_one": "{{names}} werkt nog niet op {{system}}",
     "offSystemSome_other": "{{names}} werken nog niet op {{system}}",
@@ -4159,8 +4168,13 @@
     },
     "chatgptCode": {
       "title": "Sta inloggen met een code toe in ChatGPT",
-      "text": "Zet in Instellingen › Beveiliging inloggen met apparaatcode aan voor Codex. Bij Business of Enterprise doet een beheerder dat.",
-      "open": "ChatGPT-instellingen openen"
+      "text": "Bij Business of Enterprise zet een beheerder het aan.",
+      "switch": "Inloggen met apparaatcode voor Codex",
+      "where": "Instellingen › Beveiliging",
+      "open": "ChatGPT-instellingen openen",
+      "on": "Het staat aan",
+      "slow": "Deze inlogpoging is nog geldig. Laat ChatGPT je niet verdergaan? Kijk dan of inloggen met een code aanstaat.",
+      "how": "Bekijk hoe je het aanzet"
     },
     "zaiTeam": "Gebruik bij een teamabonnement de sleutel van je Team Plan-pagina.",
     "who": {
@@ -4799,7 +4813,9 @@
     "sentTeam": "Verzoek gestuurd naar wie voor {{name}} zorgt. {{name}} antwoordt hier als het mag.",
     "denied": "{{name}} antwoordt niet op dit bericht.",
     "composer": "{{name}} antwoordt je nog niet. Na het versturen kun je vragen om te praten.",
-    "nobodyHere": "Geen agent hier antwoordt je nog. Noem er een om te zien waarom.",
+    "nobodyOwner_one": "{{agents}} antwoordt voorlopig alleen {{owner}}.",
+    "nobodyOwner_other": "{{agents}} antwoorden voorlopig alleen {{owner}}.",
+    "nobodySome": "De agents hier antwoorden voorlopig alleen bepaalde mensen.",
     "requestTitle": "{{person}} wil met {{name}} praten",
     "requestSub": "Nog niet bij ‘Wie mag praten’.",
     "once": "Deze keer antwoorden",
@@ -6678,12 +6694,18 @@
       "approvalCoverEnded": "<b>{{name}}</b> heeft gestopt wie voor je goedkeurt",
       "rightHandDecided": "Verzoeken die <b>{{name}}</b> vandaag voor je goedkeurde: {{count}}",
       "rightHandPaused": "<b>{{name}}</b> keurt niet meer voor je goed: je hebt deze week 3 beslissingen ongedaan gemaakt",
-      "adminAskChannel": "<b>{{name}}</b> vraagt je <b>{{agent}}</b> toe te voegen aan #{{label}}",
+      "adminAskChannel_one": "<b>{{names}}</b> vraagt je <b>{{agent}}</b> toe te voegen aan #{{label}}",
+      "adminAskChannel_other": "<b>{{names}}</b> vragen je <b>{{agent}}</b> toe te voegen aan #{{label}}",
       "talkRequest": "<b>{{name}}</b> wil met <b>{{agent}}</b> praten",
       "adminAskCreate": "<b>{{name}}</b> vraagt om agents te mogen maken",
-      "adminAskWebhook": "<b>{{name}}</b> vraagt je de {{service}}-webhook voor routines in te stellen",
-      "adminAskVoice": "<b>{{name}}</b> vraagt je spraakberichten aan te zetten",
-      "adminAskConnector": "<b>{{name}}</b> vraagt je {{service}} te koppelen",
+      "adminAskWebhook_one": "<b>{{names}}</b> vraagt je de {{service}}-webhook voor routines in te stellen",
+      "adminAskWebhook_other": "<b>{{names}}</b> vragen je de {{service}}-webhook voor routines in te stellen",
+      "adminAskVoice_one": "<b>{{names}}</b> vraagt je spraakberichten aan te zetten",
+      "adminAskVoice_other": "<b>{{names}}</b> vragen je spraakberichten aan te zetten",
+      "adminAskConnector_one": "<b>{{names}}</b> vraagt je {{service}} te koppelen",
+      "adminAskConnector_other": "<b>{{names}}</b> vragen je {{service}} te koppelen",
+      "adminAskAi_one": "<b>{{names}}</b> vraagt om een AI voor <b>{{agent}}</b>, die nu niet kan antwoorden",
+      "adminAskAi_other": "<b>{{names}}</b> vragen om een AI voor <b>{{agent}}</b>, die nu niet kan antwoorden",
       "invitationAccepted": "<b>{{name}}</b> heeft je uitnodiging geaccepteerd en doet mee in {{org}}",
       "invitationAcceptedAny": "<b>{{name}}</b> heeft je uitnodiging geaccepteerd",
       "reaction_one": "<b>{{names}}</b> heeft op je bericht gereageerd",
@@ -7654,11 +7676,13 @@
       "connectorsPersonal": "Je apps",
       "builtin": "Ingebouwde tools",
       "always": {
-        "title": "Altijd goedgekeurd",
+        "title": "Doet zonder te vragen",
         "help": "Wordt uitgevoerd zonder te vragen, met elke waarde.",
         "by": "Goedgekeurd door {{name}} · {{when}}",
         "byNobody": "Goedgekeurd · {{when}}",
         "remove": "Weer vragen: {{what}}",
+        "kept": "Wordt uitgevoerd zonder te vragen bij \"{{level}}\"",
+        "added": "{{name}} vraagt hier niet meer om.",
         "removed": "{{name}} vraagt hier weer om."
       }
     },
@@ -15795,7 +15819,6 @@
     "label": "Welke repositories",
     "all": "Alle repositories",
     "none": "Geen repositories",
-    "noneChosen": "Geen repositories gekozen.",
     "wholeAccount": "Alles van {{owner}}",
     "wholeAccountHelp_one": "{{count}} repository nu, en alle die later worden toegevoegd",
     "wholeAccountHelp_other": "{{count}} repositories nu, en alle die later worden toegevoegd",
@@ -15810,7 +15833,6 @@
     "options": "Opties voor {{repo}}",
     "gone": "{{repo}} bestaat niet meer",
     "goneHelp": "Hij bestaat niet meer of zit niet meer in de gekoppelde GitHub",
-    "emptyError": "Kies minstens één repository of ga terug naar Alle.",
     "dialogTitle": "Repositories van {{name}}",
     "search": "Repositories zoeken",
     "noMatchHelp": "Alleen repositories van accounts die aan GitHub gekoppeld zijn, verschijnen hier. Staat hij in een ander account, installeer de GitHub-app daar.",
@@ -17894,28 +17916,59 @@
       "some_other": "{{names}} kunnen het gebruiken.",
       "someMore": "{{names}} en nog {{count}} kunnen het gebruiken.",
       "nobody": "Nog geen agent kan het gebruiken.",
+      "which": "Welke agent gebruikt het?",
+      "nobodyYet": "Nog niemand",
       "asks_one": "{{count}} actie vraagt om goedkeuring in de chat.",
       "asks_other": "{{count}} acties vragen om goedkeuring in de chat.",
       "adjust": "Aanpassen",
       "ok": "Klaar"
     },
     "routine": {
-      "inbox": "{{name}} leest je e-mails en stuurt je in een DM wat een antwoord nodig heeft, al met een concept.",
-      "dayPlan": "{{name}} kijkt in je agenda en stuurt je in een DM de afspraken van vandaag en wat je moet voorbereiden.",
-      "failed": "{{name}} controleert weigeringen, terugbetalingen en geschillen en stuurt je een DM.",
-      "leads": "{{name}} ziet wie er in het CRM is binnengekomen en zegt je in een DM met wie je begint.",
-      "tickets": "{{name}} zoekt tickets die op een antwoord wachten en stuurt ze je in een DM, met een voorgesteld antwoord.",
-      "late": "{{name}} zoekt achterstallige taken en zegt je in een DM wie elke taak oppakt.",
-      "traffic": "{{name}} bekijkt de cijfers van de site en zegt je in een DM wat er veranderde ten opzichte van de week ervoor.",
-      "openPrs": "{{name}} bekijkt de PR's die op een review wachten en zegt je in een DM waar je eerst naar moet kijken.",
-      "errors": "{{name}} controleert de nieuwe fouten en zegt je in een DM wat aandacht nodig heeft.",
+      "offer": {
+        "inbox": {
+          "title": "Vertel me welke e-mails een antwoord nodig hebben",
+          "text": "{{when}} stuurt {{name}} je een direct bericht met deze e-mails en een concept van elk antwoord."
+        },
+        "dayPlan": {
+          "title": "Vertel me het plan voor vandaag",
+          "text": "{{when}} stuurt {{name}} je een direct bericht met de afspraken van vandaag, de taken die af moeten en wat eerst komt."
+        },
+        "failed": {
+          "title": "Vertel me over betaalproblemen",
+          "text": "{{when}} stuurt {{name}} je een direct bericht met de weigeringen, terugbetalingen en geschillen."
+        },
+        "leads": {
+          "title": "Vertel me wie er nieuw is in het CRM",
+          "text": "{{when}} stuurt {{name}} je een direct bericht met de nieuwe contacten en de volgende stap voor elk."
+        },
+        "tickets": {
+          "title": "Vertel me welke tickets een antwoord nodig hebben",
+          "text": "{{when}} stuurt {{name}} je een direct bericht met deze tickets en een voorgesteld antwoord voor elk."
+        },
+        "late": {
+          "title": "Vertel me welke taken te laat zijn",
+          "text": "{{when}} stuurt {{name}} je een direct bericht met deze taken, wie ze oppakt en hoe laat ze zijn."
+        },
+        "traffic": {
+          "title": "Vertel me hoe mijn site het doet",
+          "text": "{{when}} stuurt {{name}} je een direct bericht met de cijfers van vorige week en wat er veranderde ten opzichte van de week ervoor."
+        },
+        "openPrs": {
+          "title": "Vertel me welke PR's op een review wachten",
+          "text": "{{when}} stuurt {{name}} je een direct bericht met deze PR's en waar je eerst naar moet kijken."
+        },
+        "errors": {
+          "title": "Vertel me over nieuwe fouten",
+          "text": "{{when}} stuurt {{name}} je een direct bericht met deze fouten en waar in de code ze optreden."
+        }
+      },
+      "picked": "de agent die je kiest",
       "noAgent": "Geef hierboven een agent toegang en die regelt dit voor je.",
       "preparing": "Routine wordt klaargezet…",
       "who": "Wie het doet",
       "when": "Wanneer",
-      "on": "De routine {{name}} maken",
       "created": "Routine gemaakt: {{name}}",
-      "createdDetail": "{{agent}} is begonnen: de eerste samenvatting komt in je DM.",
+      "createdDetail": "{{agent}} is begonnen: de eerste samenvatting komt in een direct bericht.",
       "undo": "Ongedaan maken",
       "undone": "Routine ongedaan gemaakt",
       "notCreated": "De routine kon niet worden gemaakt. Je kunt hem maken bij Routines.",
@@ -17969,8 +18022,11 @@
     "url": "Adres van de database",
     "urlPlaceholder": "postgres://user:wachtwoord@host/db",
     "urlInvalid": "Plak een adres dat begint met postgres://, of vul de velden onder Geavanceerd in.",
+    "found_one": "De server heeft {{count}} database.",
+    "found_other": "De server heeft {{count}} databases.",
     "scope": "Welke databases",
     "scopeOne": "Alleen deze database",
+    "scopeReads": "Agents lezen {{name}}.",
     "scopeAll": "Alle op de server",
     "scopeAllHelp": "Voor één database per klant. Agents zien de lijst en kiezen bij elke query de database.",
     "prefix": "Alleen namen die beginnen met",
@@ -18032,7 +18088,6 @@
       "no_databases": "Deze gebruiker kan geen enkele database op deze server openen. Controleer de rechten of het begin van de naam."
     },
     "connect": "Koppelen",
-    "connectedToast": "{{name}} gekoppeld.",
     "connectedToastAll_one": "{{name}} verbonden met {{count}} database.",
     "connectedToastAll_other": "{{name}} verbonden met {{count}} databases.",
     "count_one": "{{count}} database",
@@ -18054,7 +18109,7 @@
       "databases": "Databases bekijken…",
       "tables": "De tabellen bekijken…"
     },
-    "canWrite": "Deze gebruiker kan data wijzigen. Agents lezen hoe dan ook alleen, maar het veiligst is een gebruiker die alleen kan lezen (zie in stap 1 hoe je die maakt).",
+    "canWrite": "Deze gebruiker kan data wijzigen. Agents lezen hoe dan ook alleen, maar het veiligst is een gebruiker die alleen kan lezen.",
     "toolsLead": "Wat agents kunnen doen in {{name}}. Voorlopig lezen ze alleen: er wordt niets gewijzigd in de database.",
     "action": {
       "list_tables": {
@@ -18146,9 +18201,7 @@
     },
     "oauthText": "Je logt in met je {{company}}-account en komt dan hier terug.",
     "continueWith": "Verbinden met {{company}}",
-    "returned": "Mail gekoppeld. Kies nu wat agents mogen doen.",
     "failed": "Kon de mail niet koppelen. Probeer het opnieuw.",
-    "connectedToast": "{{address}} gekoppeld.",
     "imapText": {
       "icloud": "Agents loggen in op je iCloud met een app-wachtwoord, nooit met je Apple-wachtwoord.",
       "gmail": "Agents loggen in op je Gmail met een app-wachtwoord, nooit met je Google-wachtwoord.",
@@ -18250,6 +18303,7 @@
       }
     },
     "whoLead": "De regels van elke agent (mappen, afzenders, naar wie hij verstuurt) staan op de pagina van de agent.",
+    "whoReaches": "Iedereen die met de agent praat, kan deze mailbox via de agent gebruiken.",
     "status": {
       "pending": "Verbinden",
       "active": "Actief",
@@ -18275,7 +18329,6 @@
       "invalid": "Gebruik een e-mailadres, zoals hallo@jouwbedrijf.nl.",
       "newFrom": "Nieuwe mails gaan uit vanaf",
       "newFromHelp": "Antwoorden gaan altijd uit vanaf het adres waar de mail naartoe is gestuurd.",
-      "later": "Je kunt dit later wijzigen bij Adressen.",
       "saved": "Adressen van {{address}} opgeslagen."
     },
     "agent": {
@@ -18784,6 +18837,8 @@
       "headersTooMany": "Een server neemt hooguit {{max}} headers. Verwijder er één om een andere toe te voegen.",
       "headersWithSignIn": "Deze server vraagt om in te loggen, en een login kan nog geen headers meesturen. Verwijder de headers om in te loggen, of koppel met een API-sleutel.",
       "headersUnreadable": "De opgeslagen headers konden niet worden gelezen. Vul ze opnieuw in of verwijder ze.",
+      "keyRefused": "Deze sleutel is niet geaccepteerd. Kopieer hem opnieuw of maak een nieuwe.",
+      "keyUnchecked": "De dienst reageerde niet, dus de sleutel kon niet worden gecontroleerd. Probeer het zo meteen opnieuw.",
       "noOAuth": "De MCP-server meldt niet aan met OAuth en neemt dus geen eigen app aan. Verbind hem met een API-sleutel.",
       "oauthDiscovery": "De MCP-server meldt aan met OAuth, maar de aanmeldgegevens op {{host}} konden niet worden gelezen. Probeer het over een paar minuten opnieuw.",
       "ownClientInUse": "Er melden nog accounts aan met de eerder opgeslagen app. Verbreek die eerst en wijzig hem dan.",
@@ -24023,7 +24078,7 @@
     "moving": "Je abonnement gaat naar {{name}}. Het is er over ongeveer een minuut."
   },
   "billing": {
-    "open": "Abonnement en facturatie openen",
+    "open": "Factureringspagina openen",
     "opening": "Openen…",
     "failed": "Kon het nu niet openen. Probeer het zo opnieuw.",
     "adminsOnly": "Alleen de eigenaren en beheerders van de werkruimte beheren het agentes.chat-abonnement.",
@@ -24033,6 +24088,15 @@
     "plan": "Abonnement",
     "planMonth": "{{plan}}, maandelijks",
     "planYear": "{{plan}}, jaarlijks",
+    "nextCharge": "Volgende betaling",
+    "chargeOn": "{{amount}} op {{date}}",
+    "tax": "Plus belasting waar die geldt.",
+    "ends": "Abonnement eindigt",
+    "late": "De laatste betaling is niet gelukt.",
+    "lateUntil": "De agents werken door tot {{date}}.",
+    "latePayer": "{{payer}} betaalt voor deze werkruimte en kan de betaling bijwerken.",
+    "lateAsk": "Degene die voor deze werkruimte betaalt, kan de betaling bijwerken.",
+    "onWeb": "Wijzig de kaart, haal facturen op of zeg op via het web, op agentes.chat.",
     "people": "Mensen",
     "storage": "Opslag",
     "usedOf": "{{used}} van {{limit}}",

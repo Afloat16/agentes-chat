@@ -125,6 +125,26 @@ describe("connecting a server by its address", () => {
   });
 });
 
+describe("a key that doesn't connect", () => {
+  const REFUSED = "This key wasn't accepted. Copy it again, or make a new one.";
+
+  test("refused, or not checked: said under it, the key kept, until another is typed", async () => {
+    let refusal = refuse("connector.key_refused");
+    await form({ mcpUrl: ADDRESS, initialAgentIds: ADA_ID, advanced: "1" }, { state: mine(), answer: () => refusal() });
+    await press("API key");
+    await type(/ key$/, "half-a-key");
+    await press("Connect");
+    expect(words()).toContain(REFUSED);
+    expect(field(/ key$/).value).toBe("half-a-key");
+    refusal = refuse("connector.busy");
+    await press("Connect");
+    expect(words()).not.toContain(REFUSED);
+    expect(words()).toContain("The service didn't answer, so this key couldn't be checked. Try again in a moment.");
+    await type(/ key$/, "a-whole-key");
+    expect(words()).not.toContain("couldn't be checked");
+  });
+});
+
 describe("the headers an account already has", () => {
   const again = { mode: "reconnect", advanced: "1" };
   const STAY = "Saved: X\u2011Tenant. It stays unless you type new ones.";

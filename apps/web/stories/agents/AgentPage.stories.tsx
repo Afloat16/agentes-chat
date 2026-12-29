@@ -93,6 +93,38 @@ export const AppDialog: StoryObj = {
   ...screen(page("?tab=access"), { prepare: apps("normal"), play: async () => openRow("Slack") }),
   tags: ["narrow"],
 };
+const alwaysAsks = (state: FakeState) => {
+  const ada = state.agents.find((a) => a.id === ADA_ID);
+  if (ada) ada.approvalsLevel = "always";
+  return state;
+};
+/** She always asks: every action is under "Asks for approval", and the one kept says when it would run without. */
+export const AppDialogAlwaysAsks: StoryObj = {
+  ...screen(page("?tab=access"), {
+    state: alwaysAsks,
+    prepare: apps("normal"),
+    play: async () => openRow("Slack"),
+  }),
+  tags: ["narrow"],
+};
+/** A member who may not change it: what she does without asking, then what she asks for. */
+export const AppDialogMember: StoryObj = screen(page("?tab=access"), {
+  state: asMember,
+  prepare: apps("normal"),
+  play: async () => openRow("Slack"),
+});
+/** One of its switches turned on, saved at once: the toast says it, with Undo, over the open dialog. */
+export const AppDialogSwitched: StoryObj = {
+  ...screen(page("?tab=access"), {
+    prepare: apps("normal"),
+    play: async () => {
+      await openRow("Slack");
+      await userEvent.click(await body().findByRole("switch", { name: "Archive channel" }, { timeout: 5000 }));
+      await expect(await body().findByText("Ada won't ask for this again.", {}, { timeout: 5000 })).toBeVisible();
+    },
+  }),
+  tags: ["narrow"],
+};
 /** A mailbox's: its level and rules, saved together. */
 export const AppDialogMailbox: StoryObj = screen(page("?tab=access"), {
   prepare: apps("normal"),
@@ -144,6 +176,32 @@ export const AppDialogWorstCase: StoryObj = {
     play: async () => openRow("Financial reporting and quarterly consolidation, Southern Europe"),
   }),
   tags: ["narrow"],
+};
+/** She always asks, with a rule kept for a branch whose name has no end: its × stays on the words' first line. */
+export const AppDialogAlwaysAsksWorstCase: StoryObj = {
+  ...screen(page("?tab=access"), {
+    state: (state) => {
+      state.approvalRules = {
+        [ADA_ID]: [
+          {
+            id: "rule-branch",
+            connectionId: "srv-slack",
+            server: "Slack",
+            tool: "request_branch_push",
+            toolLabel: "",
+            action:
+              "northwind-industries-holdings/checkout-and-payments:release/2027-01-quarterly-consolidation-southern-europe",
+            createdByUserId: "u-walter",
+            createdAt: "2026-10-01T12:00:00.000Z",
+          },
+        ],
+      };
+      return alwaysAsks(state);
+    },
+    prepare: apps("normal"),
+    play: async () => openRow("Slack"),
+  }),
+  tags: ["long-text", "narrow"],
 };
 /** Drive at Read and write: its ⓘ says what that gives her, deleting files included. */
 export const ToolsAndAccessDrive: StoryObj = screen(page("?tab=access"), {

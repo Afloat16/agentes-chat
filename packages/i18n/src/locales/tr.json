@@ -739,6 +739,9 @@
     "accept": "Kabul et ve {{org}} çalışma alanına katıl",
     "signedInAs": "{{email}} olarak giriş yaptınız.",
     "askNew": "Yeni bir davet iste",
+    "tell": "{{name}} kişisine haber ver",
+    "tellNoName": "Sizi davet eden kişiye haber ver",
+    "tellComes": "Yer açıldığında bu aynı bağlantı çalışır.",
     "askedNew": "İstek gönderildi",
     "askNewFailed": "Buradan isteyemedik. Biri bu bağlantıyı iptal etmiş ya da daha yeni bir davet göndermiş olabilir. En son davet e-postasına bakın ya da sizi davet eden kişiye sorun.",
     "from": "Davet eden: {{name}}",
@@ -775,7 +778,9 @@
     "expiredComes": "Gönderdiğinde yeni davet e-postanıza gelir.",
     "expiredNoEmail": "{{name}} kişisinden yenisini isteyin.",
     "goneTitle": "Bu davet artık geçerli değil.",
-    "goneLead": "İptal edilmiş olabilir. Sizi davet eden kişiyle konuşun.",
+    "goneLead": "İptal edilmiş ya da çalışma alanı artık yok olabilir. Sizi davet eden kişiyle konuşun.",
+    "pausedTitle": "Bu çalışma alanı şu anda kimseyi almıyor.",
+    "pausedLead": "Bağlantınızda bir sorun yok. Onu gönderen kişiyle konuşun.",
     "entering": "{{org}} çalışma alanına katılınıyor",
     "enteringReady": "Hesabınız hazır.",
     "personalName": "Çalışma alanı: {{name}}",
@@ -829,8 +834,8 @@
       "closedTitle": "Bu bağlantı artık çalışmıyor.",
       "closedText": "Gönderen kişiden yenisini isteyin.",
       "fullTitle": "Bu bağlantı alabileceği herkesi zaten aldı.",
-      "fullLead": "{{name}} kişisinden yeni bir bağlantı isteyin.",
-      "fullLeadNoName": "Bağlantıyı gönderen kişiden yeni bir bağlantı isteyin.",
+      "fullLead": "{{name}} kişisinden sınırı yükseltmesini isteyin, bu aynı bağlantı yeniden çalışır.",
+      "fullLeadNoName": "Bağlantıyı gönderen kişiden sınırı yükseltmesini isteyin, bu aynı bağlantı yeniden çalışır.",
       "hello": "Merhaba. Bu, {{org}} çalışma alanının daveti.",
       "emailLead": "E-postanız nedir?",
       "haveAccountSignIn": "Zaten bir hesabınız var mı? Giriş yapın",
@@ -963,6 +968,8 @@
       "teamExamples": "Müşteri desteği · Finans · Raporlar",
       "personalLine": "Tüm özellikleriyle daha sade bir görünüm.",
       "teamLine": "Kanallar ve kişilerle tam görünüm.",
+      "cost": "Aylık {{price}} ile başlar. Ajanlar, zaten sahip olduğun Claude veya ChatGPT planıyla düşünür.",
+      "costAny": "agentes.chat aylık ücretlidir. Ajanlar, zaten sahip olduğun Claude veya ChatGPT planıyla düşünür.",
       "activities": {
         "agenda": "Günün ajandası",
         "home": "Ev",
@@ -3561,7 +3568,7 @@
       "set_approvals_level_every": "Tüm ajanların onaylarını <b>{{level}}</b> yap, kendi seçimleri de dahil",
       "set_agent_approvals_level": "<b>{{agent}}</b> onaylarını <b>{{level}}</b> yap",
       "set_agent_approvals_level_workspace": "<b>{{agent}}</b> workspace onaylarına uysun",
-      "approve_always": "<b>{{agent}}</b> için <b>{{actions}}</b> her zaman onayla",
+      "approve_always": "<b>{{agent}}</b>, <b>{{actions}}</b> işlemini sormadan yapsın",
       "approve_always_off": "<b>{{agent}}</b> için <b>{{actions}}</b> öncesinde yeniden onay iste",
       "invite_people": "Çalışma alanına davet et: <b>{{emails}}</b>.",
       "invite_roles_one": "{{roles}} rolüyle.",
@@ -3887,6 +3894,7 @@
     },
     "locked": "{{name}} için yapay zekayı kim bağlar: API anahtarıyla bir yönetici ya da kendi planıyla {{owner}}.",
     "lockedAdmins": "Yapay zekayı yalnızca bir yönetici bağlayabilir.",
+    "useAnother": "Başka bir yapay zeka kullan",
     "useOwn": "{{computer}} üzerinde {{plan}} kullan",
     "lockedRole": "{{name}} için yapay zekayı kim bağlar: bir yönetici ya da {{role}} rolüne sahip olanlar.",
     "lockedOwner": "Ajana planı yalnızca sahibi bağlar.",
@@ -4037,6 +4045,7 @@
     },
     "billing": "Plan, çalışma alanının bilgisayarında oturum açar ve bilgisayar etkin bir agentes.chat planıyla gelir.",
     "billingWeb": "Web'de, agentes.chat'te bir plan seç.",
+    "billingEmail": "Planın ayrıntıları e-postayla gelir.",
     "offSystem": "Henüz {{system}} üzerinde çalışmıyor",
     "offSystemSome_one": "{{names}} henüz {{system}} üzerinde çalışmıyor",
     "offSystemSome_other": "{{names}} henüz {{system}} üzerinde çalışmıyor",
@@ -4137,8 +4146,13 @@
     },
     "chatgptCode": {
       "title": "ChatGPT'de kodla girişe izin verin",
-      "text": "Ayarlar › Güvenlik bölümünde Codex için cihaz koduyla girişi açın. Business veya Enterprise planında bunu bir yönetici yapar.",
-      "open": "ChatGPT ayarlarını aç"
+      "text": "Business veya Enterprise planında bunu bir yönetici açar.",
+      "switch": "Codex için cihaz koduyla giriş",
+      "where": "Ayarlar › Güvenlik",
+      "open": "ChatGPT ayarlarını aç",
+      "on": "Zaten açık",
+      "slow": "Bu giriş hâlâ geçerli. ChatGPT tamamlamanıza izin vermezse kodla girişin açık olduğunu kontrol edin.",
+      "how": "Nasıl açılacağını gör"
     },
     "zaiTeam": "Ekip planındaysanız Team Plan sayfanızdaki anahtarı kullanın.",
     "who": {
@@ -4776,7 +4790,9 @@
     "sentTeam": "İstek {{name}} ile ilgilenenlere gönderildi. İzin verilirse {{name}} burada yanıtlar.",
     "denied": "{{name}} bu mesaja yanıt vermeyecek.",
     "composer": "{{name}} henüz size yanıt vermiyor. Gönderdikten sonra konuşmak için isteyebilirsiniz.",
-    "nobodyHere": "Buradaki hiçbir ajan henüz size yanıt vermiyor. Nedenini görmek için birinden bahsedin.",
+    "nobodyOwner_one": "{{agents}} şimdilik yalnızca {{owner}} kişisine yanıt veriyor.",
+    "nobodyOwner_other": "{{agents}} şimdilik yalnızca {{owner}} kişisine yanıt veriyor.",
+    "nobodySome": "Buradaki ajanlar şimdilik yalnızca bazı kişilere yanıt veriyor.",
     "requestTitle": "{{person}}, {{name}} ile konuşmak istiyor",
     "requestSub": "Henüz “Kimler konuşabilir” listesinde değil.",
     "once": "Bu sefer yanıtla",
@@ -6650,12 +6666,18 @@
       "approvalCoverEnded": "<b>{{name}}</b> sizin yerinize onaylayan kişiyi kaldırdı",
       "rightHandDecided": "<b>{{name}}</b> adlı yardımcının bugün sizin yerinize onayladığı istekler: {{count}}",
       "rightHandPaused": "<b>{{name}}</b> artık sizin yerinize onaylamıyor: bu hafta 3 kararını geri aldınız",
-      "adminAskChannel": "<b>{{name}}</b>, <b>{{agent}}</b> ajanını #{{label}} kanalına eklemenizi istiyor",
+      "adminAskChannel_one": "<b>{{names}}</b>, <b>{{agent}}</b> ajanını #{{label}} kanalına eklemenizi istiyor",
+      "adminAskChannel_other": "<b>{{names}}</b>, <b>{{agent}}</b> ajanını #{{label}} kanalına eklemenizi istiyor",
       "talkRequest": "<b>{{name}}</b>, <b>{{agent}}</b> ile konuşmak istiyor",
       "adminAskCreate": "<b>{{name}}</b>, ajan oluşturabilmek istiyor",
-      "adminAskWebhook": "<b>{{name}}</b>, rutinler için {{service}} webhook'unu kurmanızı istiyor",
-      "adminAskVoice": "<b>{{name}}</b>, sesli mesajları açmanızı istiyor",
-      "adminAskConnector": "<b>{{name}}</b>, {{service}} bağlamanı istiyor",
+      "adminAskWebhook_one": "<b>{{names}}</b>, rutinler için {{service}} webhook'unu kurmanızı istiyor",
+      "adminAskWebhook_other": "<b>{{names}}</b>, rutinler için {{service}} webhook'unu kurmanızı istiyor",
+      "adminAskVoice_one": "<b>{{names}}</b>, sesli mesajları açmanızı istiyor",
+      "adminAskVoice_other": "<b>{{names}}</b>, sesli mesajları açmanızı istiyor",
+      "adminAskConnector_one": "<b>{{names}}</b>, {{service}} bağlamanı istiyor",
+      "adminAskConnector_other": "<b>{{names}}</b>, {{service}} bağlamanı istiyor",
+      "adminAskAi_one": "<b>{{names}}</b>, şu an yanıt veremeyen <b>{{agent}}</b> için bir yapay zeka istiyor",
+      "adminAskAi_other": "<b>{{names}}</b>, şu an yanıt veremeyen <b>{{agent}}</b> için bir yapay zeka istiyor",
       "invitationAccepted": "<b>{{name}}</b> davetinizi kabul etti ve {{org}} çalışma alanına katıldı",
       "invitationAcceptedAny": "<b>{{name}}</b> davetinizi kabul etti",
       "reaction_one": "<b>{{names}}</b> mesajınıza tepki verdi",
@@ -7596,11 +7618,13 @@
       "connectorsPersonal": "Uygulamalarınız",
       "builtin": "Yerleşik araçlar",
       "always": {
-        "title": "Her zaman onaylı",
+        "title": "Sormadan yapar",
         "help": "Hangi değerlerle olursa olsun sormadan çalışır.",
         "by": "{{name}} onayladı · {{when}}",
         "byNobody": "Onaylandı · {{when}}",
         "remove": "Yeniden sor: {{what}}",
+        "kept": "\"{{level}}\" seçiliyken sormadan çalışır",
+        "added": "{{name}} bunu bir daha sormayacak.",
         "removed": "{{name}} bunu yeniden soracak."
       }
     },
@@ -15657,7 +15681,6 @@
     "label": "Hangi depolar",
     "all": "Tüm depolar",
     "none": "Depo yok",
-    "noneChosen": "Hiç depo seçilmedi.",
     "wholeAccount": "{{owner}} hesabının tamamı",
     "wholeAccountHelp_one": "Bugün {{count}} depo ve sonradan eklenecek her depo",
     "wholeAccountHelp_other": "Bugün {{count}} depo ve sonradan eklenecek her depo",
@@ -15672,7 +15695,6 @@
     "options": "{{repo}} seçenekleri",
     "gone": "{{repo}} artık yok",
     "goneHelp": "Artık yok ya da bağlı GitHub hesabından çıktı",
-    "emptyError": "En az bir depo seçin ya da Tümü seçeneğine dönün.",
     "dialogTitle": "{{name}} depoları",
     "search": "Depo ara",
     "noMatchHelp": "Yalnızca GitHub'a bağlı hesapların depoları görünür. Depo başka bir hesaptaysa GitHub uygulamasını oraya yükleyin.",
@@ -17756,28 +17778,59 @@
       "some_other": "{{names}} kullanabilir.",
       "someMore": "{{names}} ve {{count}} kişi daha kullanabilir.",
       "nobody": "Henüz hiçbir ajan kullanamıyor.",
+      "which": "Hangi ajan kullansın?",
+      "nobodyYet": "Şimdilik hiçbiri",
       "asks_one": "{{count}} işlem sohbette onay ister.",
       "asks_other": "{{count}} işlem sohbette onay ister.",
       "adjust": "Ayarla",
       "ok": "Tamam"
     },
     "routine": {
-      "inbox": "{{name}} e-postalarınızı okur ve yanıt gerektirenleri taslağıyla birlikte size doğrudan mesajla gönderir.",
-      "dayPlan": "{{name}} takviminize bakar ve günün toplantılarını ve neyin hazırlanacağını size doğrudan mesajla gönderir.",
-      "failed": "{{name}} retleri, iadeleri ve itirazları kontrol eder ve size doğrudan mesajla yazar.",
-      "leads": "{{name}} CRM'e kimlerin geldiğine bakar ve size doğrudan mesajla kimden başlayacağınızı söyler.",
-      "tickets": "{{name}} yanıt bekleyen talepleri bulur ve önerilen bir yanıtla size doğrudan mesajla gönderir.",
-      "late": "{{name}} geciken görevleri bulur ve her biriyle kimin ilgilendiğini size doğrudan mesajla söyler.",
-      "traffic": "{{name}} sitenin rakamlarına bakar ve önceki haftaya göre neyin değiştiğini size doğrudan mesajla söyler.",
-      "openPrs": "{{name}} inceleme bekleyen PR'lara bakar ve önce neye bakacağınızı size doğrudan mesajla söyler.",
-      "errors": "{{name}} yeni hataları kontrol eder ve neyin ilgi gerektirdiğini size doğrudan mesajla söyler.",
+      "offer": {
+        "inbox": {
+          "title": "Yanıt bekleyen e-postaları bana bildir",
+          "text": "{{when}}, {{name}} size bu e-postaları ve her yanıtın taslağını içeren bir doğrudan mesaj gönderir."
+        },
+        "dayPlan": {
+          "title": "Günün planını bana bildir",
+          "text": "{{when}}, {{name}} size bugünkü toplantıları, süresi dolan görevleri ve neyin önce geldiğini içeren bir doğrudan mesaj gönderir."
+        },
+        "failed": {
+          "title": "Ödeme sorunlarını bana bildir",
+          "text": "{{when}}, {{name}} size retleri, iadeleri ve itirazları içeren bir doğrudan mesaj gönderir."
+        },
+        "leads": {
+          "title": "CRM'e yeni gelenleri bana bildir",
+          "text": "{{when}}, {{name}} size yeni kişileri ve her biri için sonraki adımı içeren bir doğrudan mesaj gönderir."
+        },
+        "tickets": {
+          "title": "Yanıt bekleyen talepleri bana bildir",
+          "text": "{{when}}, {{name}} size bu talepleri ve her biri için önerilen bir yanıtı içeren bir doğrudan mesaj gönderir."
+        },
+        "late": {
+          "title": "Geciken görevleri bana bildir",
+          "text": "{{when}}, {{name}} size bu görevleri, kimin ilgilendiğini ve ne kadar geciktiklerini içeren bir doğrudan mesaj gönderir."
+        },
+        "traffic": {
+          "title": "Sitemin durumunu bana bildir",
+          "text": "{{when}}, {{name}} size geçen haftanın rakamlarını ve önceki haftaya göre neyin değiştiğini içeren bir doğrudan mesaj gönderir."
+        },
+        "openPrs": {
+          "title": "İnceleme bekleyen PR'ları bana bildir",
+          "text": "{{when}}, {{name}} size bu PR'ları ve önce neye bakacağınızı içeren bir doğrudan mesaj gönderir."
+        },
+        "errors": {
+          "title": "Yeni hataları bana bildir",
+          "text": "{{when}}, {{name}} size bu hataları ve kodun neresinde oluştuklarını içeren bir doğrudan mesaj gönderir."
+        }
+      },
+      "picked": "seçtiğiniz ajan",
       "noAgent": "Yukarıda bir ajana erişim verin, bununla o ilgilensin.",
       "preparing": "Rutin hazırlanıyor…",
       "who": "Kim yapacak",
       "when": "Ne zaman",
-      "on": "{{name}} rutinini oluştur",
       "created": "Rutin oluşturuldu: {{name}}",
-      "createdDetail": "{{agent}} başladı: ilk özet doğrudan mesajınıza gelecek.",
+      "createdDetail": "{{agent}} başladı: ilk özet doğrudan mesajla gelecek.",
       "undo": "Geri al",
       "undone": "Rutin geri alındı",
       "notCreated": "Rutin oluşturulamadı. Rutinler'den oluşturabilirsiniz.",
@@ -17831,8 +17884,11 @@
     "url": "Veritabanı adresi",
     "urlPlaceholder": "postgres://user:password@host/db",
     "urlInvalid": "postgres:// ile başlayan bir adres yapıştırın ya da Gelişmiş altındaki alanları doldurun.",
+    "found_one": "Sunucuda {{count}} veritabanı var.",
+    "found_other": "Sunucuda {{count}} veritabanı var.",
     "scope": "Hangi veritabanları",
     "scopeOne": "Yalnızca bu veritabanı",
+    "scopeReads": "Ajanlar {{name}} veritabanını okuyacak.",
     "scopeAll": "Sunucudakilerin tümü",
     "scopeAllHelp": "Her müşteri için ayrı veritabanı olanlar için. Ajanlar listeyi görür ve her sorguda veritabanını seçer.",
     "prefix": "Yalnızca adı şununla başlayanlar",
@@ -17894,7 +17950,6 @@
       "no_databases": "Bu kullanıcı bu sunucudaki hiçbir veritabanını açamıyor. İzinlerini veya adın başını kontrol edin."
     },
     "connect": "Bağla",
-    "connectedToast": "{{name}} bağlandı.",
     "connectedToastAll_one": "{{name}} {{count}} veritabanıyla bağlandı.",
     "connectedToastAll_other": "{{name}} {{count}} veritabanıyla bağlandı.",
     "count_one": "{{count}} veritabanı",
@@ -17916,7 +17971,7 @@
       "databases": "Veritabanlarına bakılıyor…",
       "tables": "Tablolara bakılıyor…"
     },
-    "canWrite": "Bu kullanıcı verileri değiştirebilir. Ajanlar zaten yalnızca okur ama en güvenlisi salt okunur bir kullanıcıdır (nasıl oluşturulacağını 1. adımda görün).",
+    "canWrite": "Bu kullanıcı verileri değiştirebilir. Ajanlar zaten yalnızca okur ama en güvenlisi salt okunur bir kullanıcıdır.",
     "toolsLead": "Ajanların {{name}} içinde yapabilecekleri. Şimdilik yalnızca okurlar: veritabanında hiçbir şey değişmez.",
     "action": {
       "list_tables": {
@@ -18008,9 +18063,7 @@
     },
     "oauthText": "{{company}} hesabınızla giriş yapıp buraya geri dönersiniz.",
     "continueWith": "{{company}} ile bağlan",
-    "returned": "E-posta bağlandı. Şimdi ajanların neler yapabileceğini seçin.",
     "failed": "E-posta bağlanamadı. Tekrar deneyin.",
-    "connectedToast": "{{address}} bağlandı.",
     "imapText": {
       "icloud": "Ajanlar iCloud'unuza Apple şifrenizle değil, bir uygulama şifresiyle giriş yapar.",
       "gmail": "Ajanlar Gmail'inize Google şifrenizle değil, bir uygulama şifresiyle giriş yapar.",
@@ -18112,6 +18165,7 @@
       }
     },
     "whoLead": "Her ajanın kuralları (klasörler, gönderenler, kime gönderdiği) ajanın sayfasındadır.",
+    "whoReaches": "Ajanla konuşan herkes bu posta kutusunu onun aracılığıyla kullanabilir.",
     "status": {
       "pending": "Bağlanıyor",
       "active": "Etkin",
@@ -18137,7 +18191,6 @@
       "invalid": "Bir e-posta kullanın, örneğin merhaba@sirketiniz.com.",
       "newFrom": "Yeni e-postalar şu adresten gider",
       "newFromHelp": "Yanıtlar her zaman e-postanın gönderildiği adresten gider.",
-      "later": "Bunu daha sonra Adresler bölümünden değiştirebilirsiniz.",
       "saved": "{{address}} adresleri kaydedildi."
     },
     "agent": {
@@ -18646,6 +18699,8 @@
       "headersTooMany": "Bir sunucu en çok {{max}} başlık alır. Yenisini eklemek için birini kaldırın.",
       "headersWithSignIn": "Bu sunucu giriş istiyor ve giriş henüz başlık taşıyamıyor. Giriş yapmak için başlıkları kaldırın ya da API anahtarıyla bağlayın.",
       "headersUnreadable": "Kayıtlı başlıklar okunamadı. Yeniden yazın ya da kaldırın.",
+      "keyRefused": "Bu anahtar kabul edilmedi. Yeniden kopyalayın ya da yeni bir tane oluşturun.",
+      "keyUnchecked": "Hizmet yanıt vermedi, bu yüzden anahtar kontrol edilemedi. Birazdan tekrar deneyin.",
       "noOAuth": "MCP sunucusu OAuth ile giriş yapmıyor, bu yüzden kendi uygulamanı kabul etmez. Bir API anahtarıyla bağla.",
       "oauthDiscovery": "MCP sunucusu OAuth ile giriş yapıyor, ancak {{host}} adresindeki giriş bilgileri okunamadı. Birkaç dakika sonra yeniden dene.",
       "ownClientInUse": "Önceden kaydedilen uygulamayla giriş yapan hesaplar hâlâ var. Önce onların bağlantısını kes, sonra değiştir.",
@@ -23825,7 +23880,7 @@
     "moving": "Planın {{name}} alanına taşınıyor. Yaklaşık bir dakika içinde orada olur."
   },
   "billing": {
-    "open": "Plan ve faturalandırmayı aç",
+    "open": "Faturalandırma sayfasını aç",
     "opening": "Açılıyor…",
     "failed": "Şu anda açılamadı. Birazdan tekrar deneyin.",
     "adminsOnly": "Çalışma alanının agentes.chat planını yalnızca sahipleri ve yöneticileri yönetir.",
@@ -23835,6 +23890,15 @@
     "plan": "Plan",
     "planMonth": "{{plan}}, aylık",
     "planYear": "{{plan}}, yıllık",
+    "nextCharge": "Sonraki ödeme",
+    "chargeOn": "{{date}} tarihinde {{amount}}",
+    "tax": "Geçerli olduğu yerlerde vergiler eklenir.",
+    "ends": "Planın bitişi",
+    "late": "Son ödeme gerçekleşmedi.",
+    "lateUntil": "Ajanlar {{date}} tarihine kadar çalışmaya devam eder.",
+    "latePayer": "Bu çalışma alanının ödemesini {{payer}} yapıyor ve ödemeyi güncelleyebilir.",
+    "lateAsk": "Bu çalışma alanının ödemesini yapan kişi ödemeyi güncelleyebilir.",
+    "onWeb": "Web'de, agentes.chat'te kartı değiştirin, faturaları alın veya aboneliği iptal edin.",
     "people": "Kişiler",
     "storage": "Depolama",
     "usedOf": "{{used}} / {{limit}}",

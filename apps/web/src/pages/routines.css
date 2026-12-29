@@ -477,6 +477,10 @@
   background: var(--agent);
   color: var(--on-agent);
 }
+/* The outcome and the way out of what holds it. */
+.routine-runs__line {
+  font-size: var(--text-sm);
+}
 /* "Esperando sua aprovação" opens the request; "Abrir na conversa", the agent's message. */
 .routine-runs__link {
   display: block;

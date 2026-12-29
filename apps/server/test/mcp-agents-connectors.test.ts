@@ -44,7 +44,7 @@ const tickets: ToolSource = {
 const mcpConnect: McpConnect = async (connection, headers) => {
   if (new URL(connection.serverUrl).hostname === "down.example.com")
     throw new Error(`connect failed with ${headers.authorization}`);
-  if (headers.authorization !== `Bearer ${BEARER}`) throw new Error("401");
+  if (![BEARER, "example-key"].some((key) => headers.authorization === `Bearer ${key}`)) throw new Error("401");
   return {
     listTools: async () => [
       { name: "search_tickets", description: "Search tickets", inputSchema: { type: "object" }, readOnlyHint: true },
@@ -394,8 +394,8 @@ describe("connectors", () => {
       api_key: BEARER,
       idempotency_key: "desk-2",
     });
-    // A server that doesn't answer is connected with the reason its tools weren't read, the key taken out of it.
-    expect((data(down) as { server: { tools_error: string } }).server.tools_error).toContain("[hidden]");
+    // A server that doesn't answer isn't connected: the key it couldn't check is in none of the words.
+    expect(down.isError).toBe(true);
     expect(JSON.stringify(down)).not.toContain(BEARER);
     const audit = await t.db.select().from(schema.auditLog).where(eq(schema.auditLog.orgId, orgId));
     expect(JSON.stringify(audit)).not.toContain(BEARER);

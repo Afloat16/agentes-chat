@@ -18,6 +18,7 @@ export * from "./api/agent-email";
 export * from "./api/agent-proxies";
 export * from "./api/ai-hub";
 export * from "./api/apps";
+export * from "./api/billing";
 export * from "./api/client";
 export * from "./api/context";
 export * from "./api/databases";

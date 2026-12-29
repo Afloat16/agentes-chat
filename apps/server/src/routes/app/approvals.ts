@@ -15,6 +15,7 @@ import {
   memoryJudging,
   RIGHT_HAND_CAPS,
   removeApprovalRule,
+  restoreAgentRule,
   runApprovalNow,
   setMyCover,
   setRightHandApprovals,
@@ -658,6 +659,25 @@ export function approvalRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, agentId, ruleId } = c.req.valid("param");
       await removeApprovalRule(db, c.get("user").id, orgId, agentId, ruleId);
+      return c.body(null, 204);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/organizations/{orgId}/agents/{agentId}/approval-rules/{ruleId}",
+      tags,
+      security,
+      summary: "Undo of a rule the caller took off: the agent runs that kind without asking again",
+      description:
+        "`ruleId` is the removed rule's; the one kept again has an id of its own. 404 for one someone else removed.",
+      request: { params: AgentParams.extend({ ruleId: z.uuid() }) },
+      responses: { ...noContent, ...errors },
+    }),
+    async (c) => {
+      const { orgId, agentId, ruleId } = c.req.valid("param");
+      await restoreAgentRule(db, c.get("user").id, orgId, agentId, ruleId);
       return c.body(null, 204);
     },
   );

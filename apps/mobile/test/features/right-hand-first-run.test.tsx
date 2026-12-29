@@ -7,8 +7,8 @@ const { FirstRunCard } = await import("../../src/features/right-hand/FirstRun");
 const { SetupStepScreen } = await import("../../src/features/agents/setup/SetupStepScreen");
 const { Platform } = await import("react-native");
 
-const WHO = {
-  ios: "Whoever runs this workspace can sort this out.",
+const NEXT = {
+  ios: "The plan's details come by email.",
   android: "Choose one on the web, at agentes.chat.",
 };
 
@@ -32,7 +32,7 @@ async function onHold(reason: string | null) {
 const row = (start: string) => controls().filter((name) => name.startsWith(start));
 
 test.each(["ios", "android"] as const)(
-  "waiting for its first plan, on %s it leads with the plan in words only: where it is sorted out, with no way to pay",
+  "waiting for its first plan, on %s it leads with the plan in words only: what comes next, with no way to pay",
   async (os) => {
     const was = Platform.OS;
     try {
@@ -40,7 +40,7 @@ test.each(["ios", "android"] as const)(
       await onHold("payment");
       // The one row there, with nothing to press.
       expect(controls()).toEqual([expect.stringMatching(/^Turn the team on\..*\(off\)$/)]);
-      expect(words()).toContain(WHO[os]);
+      expect(words()).toContain(NEXT[os]);
     } finally {
       Object.assign(Platform, { OS: was });
     }
@@ -53,7 +53,9 @@ test.each(["unpaid", "ended"])(
     await onHold(reason);
     expect(row("Turn the team on.")).toEqual([]);
     expect(row("A plan signs in on the workspace's computer")).toEqual([expect.stringMatching(/\(off\)$/)]);
-    expect(words()).toContain(WHO.ios);
+    // On an iPhone its owner is told of no email there, and never to wait for whoever runs the workspace: they do.
+    expect(words()).not.toContain(NEXT.ios);
+    expect(words()).not.toContain("Whoever runs this workspace");
   },
 );
 

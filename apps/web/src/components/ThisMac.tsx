@@ -1,5 +1,5 @@
 import { useConfirmDevice, useMe } from "@agenteschat/client";
-import { Alert, Button, Icon, type IconName, SettingNote } from "@agenteschat/ui";
+import { Alert, Button, EventPillAction, Icon, type IconName, SettingNote } from "@agenteschat/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -311,12 +311,12 @@ export function ReconnectThisMacButton({ orgId, primary = false }: { orgId: stri
   );
 }
 
-/** "Ver no app": the menu bar's popover, where this Mac answers access requests. */
-export function ShowRequestsButton() {
+/** "Ver no app" on a request's line: the menu bar's popover, where this Mac answers access requests. */
+export function ShowRequestsAction() {
   const { t } = useTranslation();
   return (
-    <Button size="sm" icon="computer" onClick={() => void thisMac.showRequests().catch(() => {})}>
+    <EventPillAction onClick={() => void thisMac.showRequests().catch(() => {})}>
       {t("machines.thisMac.seeRequest")}
-    </Button>
+    </EventPillAction>
   );
 }

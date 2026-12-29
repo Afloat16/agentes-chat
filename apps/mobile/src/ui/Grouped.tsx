@@ -789,12 +789,13 @@ function Row({
     setTail((was) => (was?.x === next?.x && was?.y === next?.y ? was : next));
     if (labelLines !== 1) linesOf("label")(e);
   };
-  // Past two lines of text, or with more under them (`below`): the row is tall, its label starting where a one-line
-  // row's does, and what leads and ends it on the label's first line. Up to two (a label and its small line, or a label
-  // that wraps once) everything is centred on the row: on the label's first line the icon stood above the words and the
-  // small line read as hanging under it.
+  // Past two lines of text, or with more under them (`below`, a button that went under): the row is tall, its label
+  // starting where a one-line row's does, and what leads and ends it on the label's first line. Up to two (a label and
+  // its small line, or a label that wraps once) everything is centred on the row: on the label's first line the icon
+  // stood above the words and the small line read as hanging under it.
   const wraps = laid.label + (sub ? laid.sub : 0) + (summary ? 1 : 0) > 2;
-  const tall = !flat && (Boolean(below) || Boolean(belowText) || ((labelLines !== 1 || subLines !== 1) && wraps));
+  const tall =
+    !flat && (Boolean(below) || Boolean(belowText) || actionUnder || ((labelLines !== 1 || subLines !== 1) && wraps));
   // A media row's head (its lead, its label and its end) with a label that wraps: on the label's first line.
   const headFirst = flat && laid.label > 1;
   const line = alignToLabel(tall || headFirst, separate) ? textLineOf("body", fontScale) : null;

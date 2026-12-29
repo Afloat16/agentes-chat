@@ -1019,6 +1019,9 @@ describe("a request the agent asked for again, and a connector's message", () =>
       params: { to: ["ana@example.com"], subject: "Oi", html: "<p>Oi <b>Ana</b></p>" },
     };
     expect(approvalLetter(send)).toMatchObject({ to: "ana@example.com", body: "Oi Ana", reply: false });
+    // A link of an HTML text keeps where it leads.
+    const html = '<p>Oi <a class="x" href="https://files.example.com/a?b=1"><b>Ana</b></a></p>';
+    expect(approvalLetter({ ...send, params: { ...send.params, html } })?.body).toBe("Oi Ana (files.example.com)");
     // Its recipients are on the message, not again on the line.
     expect(approvalValues(send)).toEqual([]);
     // Through a tool that runs another by name.

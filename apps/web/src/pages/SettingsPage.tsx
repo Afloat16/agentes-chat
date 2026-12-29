@@ -26,7 +26,7 @@ import { errorText, keyRefusal } from "@agenteschat/client/lib/errors";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
 import { formatShortDate, formatUsd } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
-import { settingsSectionNameKey, settingsSectionTextKey } from "@agenteschat/client/lib/personal-view";
+import { settingsSectionNameKey } from "@agenteschat/client/lib/personal-view";
 import {
   isProviderId,
   keyFacts,
@@ -66,7 +66,7 @@ import {
   useScrollSides,
 } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AboutSection } from "@/components/AboutSettings";
 import { AccountSection } from "@/components/AccountSettings";
@@ -83,7 +83,6 @@ import { AiAccountsActions, AiAccountsTab, AiRow, UsesButton } from "@/component
 import { EndpointForm } from "@/components/ai/EndpointForm";
 import { JevSection } from "@/components/ai/Jev";
 import { usePlanHold } from "@/components/ai/plan-hold";
-import { BillingLinkButton } from "@/components/BillingLinkButton";
 import { CaptchaRecoverySwitch } from "@/components/CaptchaSettings";
 import { ConnectorsSection } from "@/components/Connectors";
 import type { ConnectStart } from "@/components/devices/ConnectDialog";
@@ -91,7 +90,7 @@ import { DevicePage } from "@/components/devices/DevicePage";
 import { DevicesSection } from "@/components/devices/DevicesSection";
 import { ImportExportSection } from "@/components/ImportFlow";
 import { IntegrationAppsSection } from "@/components/IntegrationApps";
-import { BillingMeters } from "@/components/Limits";
+import { PlanAndBilling } from "@/components/Limits";
 import { ErrorState, LoadingCards, LoadingList } from "@/components/Loading";
 import { MediaSettingsSection } from "@/components/MediaSettings";
 import { useNavDrawer } from "@/components/NavDrawer";
@@ -209,7 +208,6 @@ function Settings({
   // One short list of entries, each a page whose tabs are the sections it holds, every other section under Advanced
   // (a personal workspace's own short list, ADR 0159 §3). A section's own address marks its entry.
   const personal = isPersonal(org);
-  const opens = (id: SettingsSection) => visible.some((s) => s.id === id);
   // People joins a personal workspace's short list once someone else is a member (a family).
   const { others } = usePersonalView();
   const short = settingsShort(org, server, others);
@@ -254,9 +252,6 @@ function Settings({
     </li>
   );
 
-  // Plan and billing stands on AI and usage's page: its own address opens that page at it, so the entry the list marks
-  // is the page shown.
-  const page = current === "billing" ? "usage" : current;
   const sections = (
     <>
       {current === "account" && <AccountSection />}
@@ -290,16 +285,8 @@ function Settings({
       )}
       {current === "storage" && <StorageSection />}
       {current === "devices" && (device ? <DevicePage path={device} /> : <DevicesSection start={connect} />)}
-      {page === "usage" && (
-        <>
-          <UsageTabsSection person={person} opens={usageTab} />
-          {opens("billing") && (
-            <SettingsPart id="billing" here={current === "billing"}>
-              <BillingSection />
-            </SettingsPart>
-          )}
-        </>
-      )}
+      {current === "usage" && <UsageTabsSection person={person} opens={usageTab} />}
+      {current === "billing" && <PlanAndBilling />}
       {current === "import" && <ImportExportSection />}
       {current === "about" && <AboutSection />}
     </>
@@ -392,50 +379,6 @@ function Settings({
         </SettingsHeadSlot.Provider>
       </div>
     </div>
-  );
-}
-
-/**
- * A section that stands on another one's page: Plan and billing on AI and usage, a card with its own title (a second
- * page title there read as two pages in one). Opened by its own address (`here`), the page opens at it.
- */
-function SettingsPart({ id, here, children }: { id: "billing"; here: boolean; children: ReactNode }) {
-  const part = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (!here) return;
-    // After the router has put the page's scroll where it keeps it.
-    const frame = requestAnimationFrame(() => part.current?.scrollIntoView?.({ block: "start" }));
-    return () => cancelAnimationFrame(frame);
-  }, [here]);
-  // Named by its card's title (`settings-part-<id>`).
-  return (
-    <section ref={part} className="settings__section settings__part" aria-labelledby={`settings-part-${id}`}>
-      {children}
-    </section>
-  );
-}
-
-/**
- * Plano e cobrança (ADR 0079): people and files against the plan's limits; the plan, card and invoices live on the
- * billing service, opened signed in.
- */
-function BillingSection() {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  return (
-    <Card>
-      <CardHeader
-        id="settings-part-billing"
-        title={t(settingsSectionNameKey(org, "billing"))}
-        subtitle={t(settingsSectionTextKey(org, "billing"))}
-      />
-      <BillingMeters />
-      <div className="ac-acts">
-        <BillingLinkButton orgId={org.id} from="settings" icon="external">
-          {t("billing.open")}
-        </BillingLinkButton>
-      </div>
-    </Card>
   );
 }
 

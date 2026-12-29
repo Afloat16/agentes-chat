@@ -68,7 +68,7 @@ export const ActivityRow = memo(function ActivityRow({
   const when = useWhen();
   const toast = useToast();
   const refused = useErrorToast();
-  // No screen of its own in the app (the workspace's billing hold): its page on the web, so a tap is never a dead end.
+  // No screen of its own here (the workspace's billing hold): the page its web path opens, so a tap is never a dead end.
   const web = href ? null : notificationWebPath(n, orgId);
   const unread = n.readAt === null;
 

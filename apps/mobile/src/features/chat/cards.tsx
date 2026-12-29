@@ -77,7 +77,13 @@ import { router } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
 import { ApprovalDecision, type DecisionEntry, decisionMenu, useApprovalEntries } from "../approvals/ApprovalDecision";
 import { EmailFileLines, EmailFiles, filesApart } from "../approvals/EmailFiles";
-import { approvalRisk, approveAlwaysGroupEntries, decidedJustNow, waitingApprovals } from "../approvals/logic";
+import {
+  approvalRisk,
+  approveAlwaysGroupEntries,
+  decidedJustNow,
+  waitingApprovals,
+  writtenWords,
+} from "../approvals/logic";
 import {
   ApprovalAheadLine,
   ApprovalMark,
@@ -91,6 +97,7 @@ import {
   useCancelAhead,
   useRefuseApproval,
 } from "../approvals/parts";
+import { RequestLines } from "../approvals/RequestLines";
 import { useWhenAsks } from "../approvals/when-asks";
 import { chatHref } from "../links/logic";
 import { Face } from "../shared/Face";
@@ -592,6 +599,7 @@ function ApprovalGroupItem({ approval: a, place }: { approval: Approval; place: 
           <WhereLine where={where.card} />
         </View>
       ) : null}
+      <RequestLines approval={a} brief />
       <EmailFileLines files={a.email?.files} />
     </Pressable>
   );
@@ -600,7 +608,7 @@ function ApprovalGroupItem({ approval: a, place }: { approval: Approval; place: 
 /**
  * An approval in the conversation (ADR 0273, addendum of 2026-12-22): what it asks for (the action as the title and
  * where it acts, only for a connector and only what the title doesn't say, after its mark at the text's size) and the
- * agent's why, a touch on them opening the request's sheet with what it will write; at the title's line its ⋯ ("Always
+ * agent's why, a touch on them opening the request's sheet; the first lines of what it will write (`RequestLines`); at the title's line its ⋯ ("Always
  * approve", faint with why where it is off for me, when its agent asks, and the details); then "Refuse" beside
  * "Approve" (held for a second when the risk is high). No deadline counts down on it. Who can't decide reads who it
  * waits for. Decided, the key that did it says so (`answer.made`), and it stays its card: its title, the agent's why,
@@ -659,9 +667,10 @@ export function ApprovalAsk({
       // The agent's why only (its marks kept: code drawn as code), never a generic line under the head.
       lead={approvalWords(a) ?? ""}
       body={
-        ahead || a.email?.files?.length ? (
+        ahead || a.email?.files?.length || writtenWords(a) ? (
           <>
             {ahead ? <ApprovalAheadLine approval={a} /> : null}
+            <RequestLines approval={a} onRead={details} />
             <EmailFiles files={a.email?.files} />
           </>
         ) : undefined

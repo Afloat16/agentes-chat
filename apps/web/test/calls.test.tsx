@@ -1359,7 +1359,7 @@ describe("calls in a conversation", () => {
     expect(adaTile()).toBeTruthy();
   });
 
-  test("whoever can't fix it reads who can, with no button", async () => {
+  test("whoever can't fix it asks who can, in one press", async () => {
     await withAi({ code: "no_ai" }, {}, (state) => {
       const mine = state.me?.organizations[0];
       if (mine) Object.assign(mine, { role: "member", permissions: ["read", "talk_to_agents"] });
@@ -1370,9 +1370,11 @@ describe("calls in a conversation", () => {
     });
     await click(within(adaTile()).getByRole("button", { name: /Por que Ada/ }));
     const card = screen().getByRole("dialog", { name: /Por que Ada/ });
-    expect(card.textContent).toContain("Quem conecta a IA de Ada");
-    expect(card.textContent).toContain("João");
-    expect(within(card).queryByRole("button")).toBeNull();
+    expect(
+      within(card)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Pedir a João"]);
   });
 
   test("a limit says when it is back; a cause that is someone else's alone shows nothing here", async () => {

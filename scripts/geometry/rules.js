@@ -2486,18 +2486,23 @@
     },
     /** Optional logos, actions or switches must not move the other columns in an aligned settings section. */
     settingcols(out) {
+      const ACTION = ".ac-setrow__end > :not(.ac-switch, .ac-more, .ac-setrow__value)";
       for (const section of document.querySelectorAll(".ac-section--aligned")) {
         const rtl = style(section).direction === "rtl";
+        // Narrow, the actions stand under the titles, on one start edge instead of one end edge.
+        const under = (el) =>
+          el.getBoundingClientRect().top >=
+          el.closest(".ac-setrow").querySelector(".ac-setrow__title").getBoundingClientRect().bottom;
         for (const [selector, edge] of [
           [".ac-setrow__text .ac-setrow__title", rtl ? "right" : "left"],
-          [".ac-setrow__end > :not(.ac-switch, .ac-more, .ac-setrow__value)", rtl ? "left" : "right"],
+          [ACTION, rtl ? "left" : "right"],
           [".ac-setrow__end:has(> .ac-switch) > .ac-setrow__value", rtl ? "left" : "right"],
           [".ac-setrow__end > .ac-switch", rtl ? "left" : "right"],
         ]) {
           let first;
           for (const el of section.querySelectorAll(`:scope > .ac-setrow > ${selector}`)) {
             if (!seen(el)) continue;
-            const x = el.getBoundingClientRect()[edge];
+            const x = el.getBoundingClientRect()[selector === ACTION && under(el) ? (rtl ? "right" : "left") : edge];
             first ??= x;
             const px = Math.abs(x - first);
             if (px > 0.5) out.push({ rule: "settingcols", node: el, el: sig(el), box: sig(section), px });
@@ -4133,8 +4138,10 @@
       };
       const control = (el) => el.matches(CONTROL) || !!el.querySelector(CONTROL);
       for (const row of document.body.querySelectorAll("*")) {
-        // A settings row's end (its value, its control) stays on the row's end side, under the words or not.
-        if (!seen(row) || row.matches(".ac-setrow")) continue;
+        if (!seen(row)) continue;
+        // Words and what they name (a setting's value or control): the words fill their line, and what is under them, a
+        // lone control too, starts at their edge.
+        const named = row.matches(".ac-setrow, .ac-actrow, .ac-access__row");
         const s = style(row);
         if (!s.display.includes("flex") || s.flexDirection !== "row" || s.flexWrap !== "wrap" || s.direction === "rtl")
           continue;
@@ -4157,11 +4164,11 @@
         const firstOf = (line) => line.kids[0];
         const lastOf = (line) => line.kids[line.kids.length - 1];
         const anchored = lines.filter((l) => firstOf(l)[1].left <= start + 2 && lastOf(l)[1].right < end - 2);
-        if (!anchored.length) continue;
+        if (!anchored.length && !named) continue;
         const acts = anchored.some((l) => l.kids.some(([kid]) => control(kid)));
         for (const line of lines) {
           const [kid, k] = firstOf(line);
-          if (k.left > start + 2 && (toEnd || auto(kid)) && (acts || !control(kid)))
+          if (k.left > start + 2 && (toEnd || auto(kid)) && (acts || named || !control(kid)))
             out.push({
               rule: "strayend",
               node: kid,

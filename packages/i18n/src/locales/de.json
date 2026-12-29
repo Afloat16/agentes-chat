@@ -739,6 +739,9 @@
     "accept": "Annehmen und {{org}} beitreten",
     "signedInAs": "Du bist als {{email}} angemeldet.",
     "askNew": "Neue Einladung anfordern",
+    "tell": "{{name}} Bescheid geben",
+    "tellNoName": "Der einladenden Person Bescheid geben",
+    "tellComes": "Sobald Platz ist, funktioniert dieser Link wieder.",
     "askedNew": "Anfrage gesendet",
     "askNewFailed": "Von hier aus konnten wir nicht anfragen. Vielleicht hat jemand diesen Link storniert oder eine neuere Einladung geschickt. Such nach der neuesten Einladungs-E-Mail oder frag die Person, die dich eingeladen hat.",
     "from": "Eingeladen von {{name}}",
@@ -775,7 +778,9 @@
     "expiredComes": "Sobald sie verschickt ist, kommt die neue Einladung per E-Mail.",
     "expiredNoEmail": "Bitte {{name}} um eine neue.",
     "goneTitle": "Diese Einladung funktioniert nicht mehr.",
-    "goneLead": "Sie wurde vielleicht storniert. Sprich mit der Person, die dich eingeladen hat.",
+    "goneLead": "Sie wurde vielleicht storniert, oder ihr Workspace existiert nicht mehr. Sprich mit der Person, die dich eingeladen hat.",
+    "pausedTitle": "Dieser Workspace nimmt gerade niemanden auf.",
+    "pausedLead": "Mit deinem Link ist alles in Ordnung. Sprich mit der Person, die ihn geschickt hat.",
     "entering": "{{org}} wird beigetreten",
     "enteringReady": "Dein Konto ist bereit.",
     "personalName": "Workspace von {{name}}",
@@ -829,8 +834,8 @@
       "closedTitle": "Dieser Link funktioniert nicht mehr.",
       "closedText": "Bitte die Person, die ihn geschickt hat, um einen neuen.",
       "fullTitle": "Dieser Link hat schon alle Personen aufgenommen, die er konnte.",
-      "fullLead": "Bitte {{name}} um einen neuen Link.",
-      "fullLeadNoName": "Bitte die Person, die ihn geschickt hat, um einen neuen Link.",
+      "fullLead": "Bitte {{name}}, das Limit zu erhöhen, dann funktioniert dieser Link wieder.",
+      "fullLeadNoName": "Bitte die Person, die ihn geschickt hat, das Limit zu erhöhen, dann funktioniert dieser Link wieder.",
       "hello": "Hallo. Das ist die Einladung von {{org}}.",
       "emailLead": "Wie lautet deine E-Mail-Adresse?",
       "haveAccountSignIn": "Du hast schon ein Konto? Anmelden",
@@ -963,6 +968,8 @@
       "teamExamples": "Kundensupport · Finanzen · Berichte",
       "personalLine": "Eine einfachere Ansicht, mit allen Funktionen.",
       "teamLine": "Die volle Ansicht, mit Kanälen und Menschen.",
+      "cost": "Ab {{price}} pro Monat. Agenten denken mit dem Claude- oder ChatGPT-Abo, das du schon hast.",
+      "costAny": "agentes.chat wird monatlich bezahlt. Agenten denken mit dem Claude- oder ChatGPT-Abo, das du schon hast.",
       "activities": {
         "agenda": "Tagesplan",
         "home": "Zuhause",
@@ -3570,7 +3577,7 @@
       "set_approvals_level_every": "Freigaben aller Agenten auf <b>{{level}}</b> setzen, auch ihre eigenen Einstellungen",
       "set_agent_approvals_level": "Freigaben von <b>{{agent}}</b> auf <b>{{level}}</b> setzen",
       "set_agent_approvals_level_workspace": "<b>{{agent}}</b> wieder den Freigaben des Workspace folgen lassen",
-      "approve_always": "<b>{{actions}}</b> für <b>{{agent}}</b> immer freigeben",
+      "approve_always": "<b>{{agent}}</b> <b>{{actions}}</b> ohne Nachfrage machen lassen",
       "approve_always_off": "Vor <b>{{actions}}</b> für <b>{{agent}}</b> wieder fragen",
       "invite_people": "<b>{{emails}}</b> in den Workspace einladen.",
       "invite_roles_one": "Mit der Rolle {{roles}}.",
@@ -3910,6 +3917,7 @@
     },
     "locked": "Wer die KI von {{name}} verbindet: ein Admin, mit einem API-Schlüssel, oder {{owner}}, mit dem eigenen Abo.",
     "lockedAdmins": "Nur ein Admin kann eine KI verbinden.",
+    "useAnother": "Andere KI verwenden",
     "useOwn": "{{plan}} auf {{computer}} nutzen",
     "lockedRole": "Wer die KI von {{name}} verbindet: ein Admin oder Personen mit der Rolle {{role}}.",
     "lockedOwner": "Nur die Person, der der Agent gehört, verbindet ein Abo für ihn.",
@@ -4059,8 +4067,9 @@
         "unshare": "Nur für mich"
       }
     },
-    "billing": "Ein Abo meldet sich auf dem Computer des Workspace an, und den Computer gibt es mit einem aktiven agentes.chat-Abo.",
+    "billing": "Ein Abo meldet sich auf dem Computer des Workspace an, und den Computer gibt es mit einem aktiven agentes.chat-Tarif.",
     "billingWeb": "Wähle eines im Web, auf agentes.chat.",
+    "billingEmail": "Die Details zum Tarif kommen per E-Mail.",
     "offSystem": "Läuft noch nicht unter {{system}}",
     "offSystemSome_one": "{{names}} läuft noch nicht unter {{system}}",
     "offSystemSome_other": "{{names}} laufen noch nicht unter {{system}}",
@@ -4161,8 +4170,13 @@
     },
     "chatgptCode": {
       "title": "Anmeldung mit Code in ChatGPT erlauben",
-      "text": "Aktiviere unter Einstellungen › Sicherheit die Anmeldung per Gerätecode für Codex. Bei Business oder Enterprise macht das ein Admin.",
-      "open": "ChatGPT-Einstellungen öffnen"
+      "text": "Bei Business oder Enterprise schaltet das ein Admin ein.",
+      "switch": "Anmeldung per Gerätecode für Codex",
+      "where": "Einstellungen › Sicherheit",
+      "open": "ChatGPT-Einstellungen öffnen",
+      "on": "Ist eingeschaltet",
+      "slow": "Diese Anmeldung gilt weiter. Wenn ChatGPT dich nicht weiterlässt, prüfe, ob die Anmeldung mit Code eingeschaltet ist.",
+      "how": "So schaltest du sie ein"
     },
     "zaiTeam": "Nutze bei einem Team-Abo den Schlüssel von der Seite deines Team-Abos.",
     "who": {
@@ -4803,7 +4817,9 @@
     "sentTeam": "Anfrage an alle gesendet, die sich um {{name}} kümmern. {{name}} antwortet hier, wenn es erlaubt wird.",
     "denied": "{{name}} wird auf diese Nachricht nicht antworten.",
     "composer": "{{name}} antwortet dir noch nicht. Nach dem Senden kannst du um ein Gespräch bitten.",
-    "nobodyHere": "Hier antwortet dir noch kein Agent. Erwähne einen, um zu sehen, warum.",
+    "nobodyOwner_one": "{{agents}} antwortet vorerst nur {{owner}}.",
+    "nobodyOwner_other": "{{agents}} antworten vorerst nur {{owner}}.",
+    "nobodySome": "Die Agenten hier antworten vorerst nur einigen Personen.",
     "requestTitle": "{{person}} möchte mit {{name}} sprechen",
     "requestSub": "Noch nicht unter „Wer schreiben darf“.",
     "once": "Dieses Mal antworten",
@@ -6680,12 +6696,18 @@
       "approvalCoverEnded": "<b>{{name}}</b> hat deine Vertretung für Freigaben beendet",
       "rightHandDecided": "Heute von <b>{{name}}</b> für dich freigegebene Anfragen: {{count}}",
       "rightHandPaused": "<b>{{name}}</b> gibt nicht mehr für dich frei: Du hast diese Woche 3 Entscheidungen rückgängig gemacht",
-      "adminAskChannel": "<b>{{name}}</b> bittet dich, <b>{{agent}}</b> zu #{{label}} hinzuzufügen",
+      "adminAskChannel_one": "<b>{{names}}</b> bittet dich, <b>{{agent}}</b> zu #{{label}} hinzuzufügen",
+      "adminAskChannel_other": "<b>{{names}}</b> bitten dich, <b>{{agent}}</b> zu #{{label}} hinzuzufügen",
       "talkRequest": "<b>{{name}}</b> möchte mit <b>{{agent}}</b> sprechen",
       "adminAskCreate": "<b>{{name}}</b> möchte Agenten erstellen dürfen",
-      "adminAskWebhook": "<b>{{name}}</b> bittet dich, den {{service}}-Webhook für Routinen einzurichten",
-      "adminAskVoice": "<b>{{name}}</b> bittet dich, Sprachnachrichten einzuschalten",
-      "adminAskConnector": "<b>{{name}}</b> bittet dich, {{service}} zu verbinden",
+      "adminAskWebhook_one": "<b>{{names}}</b> bittet dich, den {{service}}-Webhook für Routinen einzurichten",
+      "adminAskWebhook_other": "<b>{{names}}</b> bitten dich, den {{service}}-Webhook für Routinen einzurichten",
+      "adminAskVoice_one": "<b>{{names}}</b> bittet dich, Sprachnachrichten einzuschalten",
+      "adminAskVoice_other": "<b>{{names}}</b> bitten dich, Sprachnachrichten einzuschalten",
+      "adminAskConnector_one": "<b>{{names}}</b> bittet dich, {{service}} zu verbinden",
+      "adminAskConnector_other": "<b>{{names}}</b> bitten dich, {{service}} zu verbinden",
+      "adminAskAi_one": "<b>{{names}}</b> bittet um eine KI für <b>{{agent}}</b>: Antworten geht gerade nicht",
+      "adminAskAi_other": "<b>{{names}}</b> bitten um eine KI für <b>{{agent}}</b>: Antworten geht gerade nicht",
       "invitationAccepted": "<b>{{name}}</b> hat deine Einladung angenommen und ist {{org}} beigetreten",
       "invitationAcceptedAny": "<b>{{name}}</b> hat deine Einladung angenommen",
       "reaction_one": "<b>{{names}}</b> hat auf deine Nachricht reagiert",
@@ -7627,11 +7649,13 @@
       "connectorsPersonal": "Deine Apps",
       "builtin": "Integrierte Tools",
       "always": {
-        "title": "Immer freigegeben",
+        "title": "Erledigt ohne Nachfrage",
         "help": "Läuft ohne Nachfrage, mit beliebigen Werten.",
         "by": "Freigegeben von {{name}} · {{when}}",
         "byNobody": "Freigegeben · {{when}}",
         "remove": "Wieder fragen: {{what}}",
+        "kept": "Läuft ohne Nachfrage bei „{{level}}“",
+        "added": "{{name}} fragt dafür nicht mehr nach.",
         "removed": "{{name}} fragt dafür wieder nach."
       }
     },
@@ -15728,7 +15752,6 @@
     "label": "Welche Repositorys",
     "all": "Alle Repositorys",
     "none": "Keine Repositorys",
-    "noneChosen": "Keine Repositorys ausgewählt.",
     "wholeAccount": "Alle von {{owner}}",
     "wholeAccountHelp_one": "{{count}} Repository heute und alle, die später dazukommen",
     "wholeAccountHelp_other": "{{count}} Repositorys heute und alle, die später dazukommen",
@@ -15744,7 +15767,6 @@
     "options": "Optionen für {{repo}}",
     "gone": "{{repo}} existiert nicht mehr",
     "goneHelp": "Es existiert nicht mehr oder ist nicht mehr im verbundenen GitHub",
-    "emptyError": "Wähle mindestens ein Repository oder geh zurück zu Alle.",
     "dialogTitle": "Repositorys von {{name}}",
     "dialogTitle_female": "Repositorys von {{name}}",
     "search": "Repositorys suchen",
@@ -17831,28 +17853,59 @@
       "some_other": "{{names}} können ihn nutzen.",
       "someMore": "{{names}} und {{count}} weitere können ihn nutzen.",
       "nobody": "Noch kann ihn kein Agent nutzen.",
+      "which": "Welcher Agent nutzt es?",
+      "nobodyYet": "Vorerst keiner",
       "asks_one": "{{count}} Aktion fragt im Chat nach Freigabe.",
       "asks_other": "{{count}} Aktionen fragen im Chat nach Freigabe.",
       "adjust": "Anpassen",
       "ok": "Fertig"
     },
     "routine": {
-      "inbox": "{{name}} liest deine E-Mails und schickt dir per Direktnachricht, was eine Antwort braucht, schon mit Entwurf.",
-      "dayPlan": "{{name}} schaut in deinen Kalender und schickt dir per Direktnachricht die Termine des Tages und was vorzubereiten ist.",
-      "failed": "{{name}} prüft Ablehnungen, Erstattungen und Streitfälle und schreibt dir per Direktnachricht.",
-      "leads": "{{name}} sieht, wer ins CRM gekommen ist, und sagt dir per Direktnachricht, mit wem du anfangen solltest.",
-      "tickets": "{{name}} findet Tickets, die auf eine Antwort warten, und schickt sie dir per Direktnachricht, mit einem Antwortvorschlag.",
-      "late": "{{name}} findet überfällige Aufgaben und sagt dir per Direktnachricht, wer sich um jede kümmert.",
-      "traffic": "{{name}} schaut sich die Zahlen der Website an und sagt dir per Direktnachricht, was sich gegenüber der Vorwoche geändert hat.",
-      "openPrs": "{{name}} schaut sich die PRs an, die auf ein Review warten, und sagt dir per Direktnachricht, was zuerst dran ist.",
-      "errors": "{{name}} prüft die neuen Fehler und sagt dir per Direktnachricht, was Aufmerksamkeit braucht.",
+      "offer": {
+        "inbox": {
+          "title": "Sag mir, welche E-Mails eine Antwort brauchen",
+          "text": "{{when}} schickt dir {{name}} eine Direktnachricht mit diesen E-Mails und einem Entwurf für jede Antwort."
+        },
+        "dayPlan": {
+          "title": "Sag mir, was heute ansteht",
+          "text": "{{when}} schickt dir {{name}} eine Direktnachricht mit den Terminen des Tages, den fälligen Aufgaben und dem, was zuerst kommt."
+        },
+        "failed": {
+          "title": "Sag mir, wenn es Zahlungsprobleme gibt",
+          "text": "{{when}} schickt dir {{name}} eine Direktnachricht mit den Ablehnungen, Erstattungen und Streitfällen."
+        },
+        "leads": {
+          "title": "Sag mir, wer neu im CRM ist",
+          "text": "{{when}} schickt dir {{name}} eine Direktnachricht mit den neuen Kontakten und dem nächsten Schritt für jeden."
+        },
+        "tickets": {
+          "title": "Sag mir, welche Tickets eine Antwort brauchen",
+          "text": "{{when}} schickt dir {{name}} eine Direktnachricht mit diesen Tickets und einem Antwortvorschlag für jedes."
+        },
+        "late": {
+          "title": "Sag mir, welche Aufgaben überfällig sind",
+          "text": "{{when}} schickt dir {{name}} eine Direktnachricht mit diesen Aufgaben, wer sich um sie kümmert und wie lange sie überfällig sind."
+        },
+        "traffic": {
+          "title": "Sag mir, wie meine Website läuft",
+          "text": "{{when}} schickt dir {{name}} eine Direktnachricht mit den Zahlen der letzten Woche und dem, was sich gegenüber der Vorwoche geändert hat."
+        },
+        "openPrs": {
+          "title": "Sag mir, welche PRs auf ein Review warten",
+          "text": "{{when}} schickt dir {{name}} eine Direktnachricht mit diesen PRs und dem, was zuerst dran ist."
+        },
+        "errors": {
+          "title": "Sag mir, wenn es neue Fehler gibt",
+          "text": "{{when}} schickt dir {{name}} eine Direktnachricht mit diesen Fehlern und der Stelle im Code, an der sie auftreten."
+        }
+      },
+      "picked": "der gewählte Agent",
       "noAgent": "Gib oben einem Agenten Zugriff, dann kümmert er sich darum.",
       "preparing": "Routine wird vorbereitet…",
       "who": "Wer es macht",
       "when": "Wann",
-      "on": "Routine {{name}} erstellen",
       "created": "Routine erstellt: {{name}}",
-      "createdDetail": "{{agent}} hat angefangen: Die erste Zusammenfassung kommt in deine Direktnachricht.",
+      "createdDetail": "{{agent}} hat angefangen: Die erste Zusammenfassung kommt per Direktnachricht.",
       "undo": "Rückgängig",
       "undone": "Routine rückgängig gemacht",
       "notCreated": "Die Routine konnte nicht erstellt werden. Du kannst sie unter Routinen erstellen.",
@@ -17906,8 +17959,11 @@
     "url": "Adresse der Datenbank",
     "urlPlaceholder": "postgres://benutzer:passwort@host/db",
     "urlInvalid": "Füg eine Adresse ein, die mit postgres:// beginnt, oder füll die Felder unter Erweitert aus.",
+    "found_one": "Der Server hat {{count}} Datenbank.",
+    "found_other": "Der Server hat {{count}} Datenbanken.",
     "scope": "Welche Datenbanken",
     "scopeOne": "Nur diese Datenbank",
+    "scopeReads": "Agenten lesen {{name}}.",
     "scopeAll": "Alle auf dem Server",
     "scopeAllHelp": "Für eine Datenbank pro Kunde. Agenten sehen die Liste und wählen bei jeder Abfrage die Datenbank.",
     "prefix": "Nur Namen, die beginnen mit",
@@ -17969,7 +18025,6 @@
       "no_databases": "Dieser Benutzer kann keine Datenbank auf diesem Server öffnen. Prüfe seine Rechte oder den Namensanfang."
     },
     "connect": "Verbinden",
-    "connectedToast": "{{name}} verbunden.",
     "connectedToastAll_one": "{{name}} mit {{count}} Datenbank verbunden.",
     "connectedToastAll_other": "{{name}} mit {{count}} Datenbanken verbunden.",
     "count_one": "{{count}} Datenbank",
@@ -17991,7 +18046,7 @@
       "databases": "Datenbanken werden angesehen…",
       "tables": "Tabellen werden angesehen…"
     },
-    "canWrite": "Dieser Benutzer kann Daten ändern. Agenten lesen sowieso nur, aber am sichersten ist ein Benutzer mit reinem Lesezugriff (wie du einen erstellst, steht in Schritt 1).",
+    "canWrite": "Dieser Benutzer kann Daten ändern. Agenten lesen sowieso nur, aber am sichersten ist ein Benutzer mit reinem Lesezugriff.",
     "toolsLead": "Was Agenten in {{name}} tun können. Vorerst lesen sie nur: In der Datenbank wird nichts geändert.",
     "action": {
       "list_tables": {
@@ -18083,9 +18138,7 @@
     },
     "oauthText": "Du meldest dich mit deinem {{company}}-Konto an und kommst hierher zurück.",
     "continueWith": "Mit {{company}} verbinden",
-    "returned": "E-Mail verbunden. Wähle jetzt, was Agenten tun dürfen.",
     "failed": "Die E-Mail konnte nicht verbunden werden. Versuch es noch einmal.",
-    "connectedToast": "{{address}} verbunden.",
     "imapText": {
       "icloud": "Agenten melden sich mit einem App-Passwort bei deiner iCloud an, nie mit deinem Apple-Passwort.",
       "gmail": "Agenten melden sich mit einem App-Passwort bei deinem Gmail an, nie mit deinem Google-Passwort.",
@@ -18187,6 +18240,7 @@
       }
     },
     "whoLead": "Die Regeln jedes Agenten (Ordner, Absender, Empfänger) stehen auf der Seite des Agenten.",
+    "whoReaches": "Wer mit dem Agenten spricht, kann dieses Postfach über ihn nutzen.",
     "status": {
       "pending": "Wird verbunden",
       "active": "Aktiv",
@@ -18212,7 +18266,6 @@
       "invalid": "Gib eine E-Mail-Adresse ein, etwa hallo@deinefirma.de.",
       "newFrom": "Neue E-Mails gehen raus von",
       "newFromHelp": "Antworten gehen immer von der Adresse raus, an die die E-Mail ging.",
-      "later": "Du kannst das später unter Adressen ändern.",
       "saved": "Adressen von {{address}} gespeichert."
     },
     "agent": {
@@ -18721,6 +18774,8 @@
       "headersTooMany": "Ein Server nimmt höchstens {{max}} Header. Entferne einen, um einen weiteren hinzuzufügen.",
       "headersWithSignIn": "Dieser Server verlangt eine Anmeldung, und eine Anmeldung kann noch keine Header mitsenden. Entferne die Header, um dich anzumelden, oder verbinde ihn mit einem API-Schlüssel.",
       "headersUnreadable": "Die gespeicherten Header konnten nicht gelesen werden. Gib sie neu ein oder entferne sie.",
+      "keyRefused": "Dieser Schlüssel wurde nicht akzeptiert. Kopiere ihn noch einmal oder erstelle einen neuen.",
+      "keyUnchecked": "Der Dienst hat nicht geantwortet, daher ließ sich der Schlüssel nicht prüfen. Versuche es gleich noch einmal.",
       "noOAuth": "Der MCP-Server meldet sich nicht per OAuth an und nimmt daher keine eigene App. Verbinde ihn mit einem API-Schlüssel.",
       "oauthDiscovery": "Der MCP-Server meldet sich per OAuth an, aber seine Anmeldedaten bei {{host}} ließen sich nicht lesen. Versuche es in ein paar Minuten noch einmal.",
       "ownClientInUse": "Es melden sich noch Konten mit der zuvor gespeicherten App an. Trenne sie zuerst und ändere sie dann.",
@@ -23905,7 +23960,7 @@
     "moving": "Dein Tarif wird nach {{name}} verschoben. In etwa einer Minute ist er da."
   },
   "billing": {
-    "open": "Tarif und Abrechnung öffnen",
+    "open": "Abrechnungsseite öffnen",
     "opening": "Wird geöffnet…",
     "failed": "Konnte gerade nicht geöffnet werden. Versuch es gleich noch einmal.",
     "adminsOnly": "Nur Inhaber und Admins des Workspace verwalten seinen agentes.chat-Tarif.",
@@ -23915,6 +23970,15 @@
     "plan": "Tarif",
     "planMonth": "{{plan}}, monatlich",
     "planYear": "{{plan}}, jährlich",
+    "nextCharge": "Nächste Zahlung",
+    "chargeOn": "{{amount}} am {{date}}",
+    "tax": "Zuzüglich Steuern, wo sie anfallen.",
+    "ends": "Tarif endet",
+    "late": "Die letzte Zahlung ist nicht durchgegangen.",
+    "lateUntil": "Die Agenten arbeiten bis {{date}} weiter.",
+    "latePayer": "{{payer}} bezahlt diesen Workspace und kann die Zahlung aktualisieren.",
+    "lateAsk": "Wer diesen Workspace bezahlt, kann die Zahlung aktualisieren.",
+    "onWeb": "Karte ändern, Rechnungen holen oder kündigen, alles im Web, auf agentes.chat.",
     "people": "Personen",
     "storage": "Speicher",
     "usedOf": "{{used}} von {{limit}}",

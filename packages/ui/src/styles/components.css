@@ -738,7 +738,7 @@ html:not([data-pointer]) .ac-btn:focus-visible {
   .ac-link--action::after {
     content: "";
     position: absolute;
-    inset: calc(-1 * var(--space-3)) 0;
+    inset: min(-1 * var(--space-3), (100% - var(--touch-target)) / 2) 0;
   }
 }
 html:not([data-pointer]) .ac-link:focus-visible {
@@ -2199,7 +2199,8 @@ html:not([data-pointer]) .ac-msg__time--details:focus-visible {
  * the middle of a reason that wraps. The reason takes the text's size and reading line, so its words stand where a
  * message's would at every text size and look. The × (32, on touch too) hangs over that line by as much as it outgrows
  * it, so the row is as tall as its words. Its fix (a key, a model) goes on a line of its own under the reason, where
- * the words start (after the 16px alert and its 6px gap): beside it, it squeezed a long reason to a word per line.
+ * the words start (after the 16px alert and its 6px gap): beside it, it squeezed a long reason to a word per line. A
+ * side offer (another AI, whom to ask), words alone, stands beside a reason that leaves it room on its one line.
  */
 .ac-msg__error-row {
   display: grid;
@@ -2207,7 +2208,7 @@ html:not([data-pointer]) .ac-msg__time--details:focus-visible {
   column-gap: 6px;
   align-items: start;
 }
-.ac-msg__error-row > .ac-msg__error {
+.ac-msg__error-row > .ac-msg__error-line > .ac-msg__error {
   min-width: 0;
   margin: 0;
   font-size: var(--msg-text);
@@ -2216,12 +2217,13 @@ html:not([data-pointer]) .ac-msg__time--details:focus-visible {
 .ac-msg__error-row > .ac-btn--icon {
   margin-block: calc((var(--msg-line) - var(--control-h-sm)) / 2);
 }
-/* In the reason's column only: spanning the ×'s too, its width went to that column, sized by its content. */
-.ac-msg__error-row > .ac-btn:not(.ac-btn--icon) {
-  grid-area: 2 / 1;
-  justify-self: start;
-  margin-block-start: var(--space-2);
+/* What fixes it starts at the reason's words, past its icon. */
+.ac-msg__error-line.ac-actline > :not(:first-child) {
   margin-inline-start: calc(16px + 6px);
+}
+.ac-msg__error-line > .ac-link--action {
+  font-size: var(--msg-text);
+  line-height: var(--msg-line);
 }
 /* A name too long for its line breaks inside the pill, each line's piece a whole pill, instead of running out of the
    message. */
@@ -2468,8 +2470,9 @@ html:not([data-pointer]) .ac-msg__time--details:focus-visible {
   white-space: normal;
   text-align: left;
 }
-/* Its second button is a key lifted off the card: on the card's own gray a gray plate reads as a quiet link. */
-.ac-approval__actions
+/* Its second button, and one ending the line of a card in a message, is a key lifted off the card: on the card's own
+   gray a gray plate reads as a quiet link. */
+:is(.ac-approval__actions, .ac-msgcard > .ac-actline > .ac-acts)
 > .ac-btn:not(
   .ac-btn--primary,
   .ac-btn--ghost,
@@ -2733,7 +2736,7 @@ html:not([data-pointer]) .ac-msg__time--details:focus-visible {
   font-size: var(--text-sm);
 }
 .ac-eventpill__action.ac-link--action::after {
-  inset-block: calc((var(--control-h-sm) - var(--touch-target)) / 2);
+  inset-block: calc((100% - var(--touch-target)) / 2);
 }
 /* A request waiting for someone: its words in ink, what it asks for the kit's small button. */
 .ac-eventpill--waiting .ac-eventpill__text {
@@ -5151,6 +5154,10 @@ html:not([data-pointer]) .ac-row:focus-visible {
   margin: 0;
   padding-inline-end: var(--space-1);
 }
+/* Its way out ends in words alone (`Button variant="link"`): as far from the edge as the sentence starts. */
+.ac-notice:has(> .ac-link--action, > .ac-acts > .ac-link--action:last-child) {
+  padding-inline-end: var(--space-3);
+}
 /* Words alone: a small control's corner, or one line of them is a pill, which is a label. */
 .ac-notice:has(> :only-child) {
   border-radius: var(--control-r-sm);
@@ -5218,10 +5225,11 @@ html:not([data-pointer]) .ac-row:focus-visible {
   .ac-notice:has(> .ac-notice__close) > .ac-notice__text {
     padding-inline-end: var(--control-h-sm);
   }
-  .ac-notice.ac-actline > :first-child {
+  .ac-notice.ac-actline:not(:has(> .ac-link--action, > .ac-acts > .ac-link--action:only-child)) > :first-child {
     flex-basis: 100%;
   }
-  .ac-notice.ac-actline:has(> .ac-iconline) > :not(:first-child) {
+  .ac-notice.ac-actline:has(> .ac-iconline)
+    > :not(:first-child, .ac-link--action, :has(> .ac-link--action:only-child)) {
     margin-inline-start: 0;
   }
   /* Two plated ways out share the line, or take one each once they wrap: never two widths under each other. Grown,
@@ -5252,6 +5260,13 @@ html:not([data-pointer]) .ac-row:focus-visible {
   z-index: var(--z-toast);
   width: min(420px, calc(100% - 32px));
   height: 0;
+}
+/* A dialog whose one button closes it saves each change as it is made: its toasts take the room beside it, never over
+   that button. In a narrower window there is no such room, and on a phone they stand over the button (below). */
+@media (min-width: 1200px) {
+  body:has(> .ac-dialog[data-state="open"] > .ac-dialog__foot > .ac-btn:only-child) .ac-toasts {
+    width: min(420px, calc(50% - var(--dialog-md) / 2 - var(--space-4) - var(--space-3)));
+  }
 }
 .ac-toast {
   --toast-lift: calc(-1 * (var(--toast-y, 0px) + var(--toast-n, 0) * var(--space-2)));
@@ -7167,6 +7182,9 @@ html:not([data-pointer]) .ac-switch:not([data-state="checked"]):focus-visible {
     transition:
       opacity var(--dur-base) var(--out),
       transform var(--dur-base) var(--out);
+  }
+  .ac-toasts {
+    transition: translate var(--dur-base) var(--out);
   }
   @starting-style {
     .ac-toast {
@@ -13499,6 +13517,7 @@ html:not([data-pointer]) .ac-recur__day:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
+  justify-content: space-between;
   gap: 0 var(--space-3);
   min-width: 0;
   margin-top: calc(-1 * var(--space-6));
@@ -13507,8 +13526,9 @@ html:not([data-pointer]) .ac-recur__day:focus-visible {
 .ac-pagehead__row:has(> .ac-pagehead__actions) + .ac-pagehead__metaline {
   margin-top: calc(-1 * var(--space-4));
 }
-/* The counts keep one line: when they and the control don't fit side by side, the control goes under them. Words
-   longer than the whole line still wrap rather than end in "…": they are the line's point, and a phone has no hover. */
+/* The counts keep one line: when they and the control don't fit side by side, the control goes under them, from their
+   edge. Words longer than the whole line still wrap rather than end in "…": they are the line's point, and a phone has
+   no hover. */
 .ac-pagehead__metaline > .ac-pagehead__meta {
   contain: none;
   flex: 1 1 auto;
@@ -13519,7 +13539,6 @@ html:not([data-pointer]) .ac-recur__day:focus-visible {
   align-items: center;
   gap: var(--space-2);
   flex: none;
-  margin-left: auto;
 }
 .ac-pagehead__bar {
   display: flex;
@@ -14967,6 +14986,10 @@ html:not([data-pointer]) .ac-filter__option:focus-visible {
     bottom: calc(12px + env(safe-area-inset-bottom, 0px));
     width: auto;
   }
+  /* A sheet whose one button closes it saves each change as it is made: the toast stands over the button, never on it. */
+  body:has(> .ac-dialog[data-state="open"] > .ac-dialog__foot > .ac-btn:only-child) .ac-toasts {
+    translate: 0 calc(-1 * (var(--control-h-md) + var(--space-3)));
+  }
   .ac-toast {
     left: 0;
   }
@@ -16037,7 +16060,9 @@ html:not([data-pointer])
   font-size: var(--text-md);
 }
 /* Too narrow for the words beside a wide end (a choice of three on a phone or in the agent's panel), the end goes
-   under them, on the same side, instead of squeezing them to a word a line or running out of the card. */
+   under them, from their start edge, instead of squeezing them to a word a line or running out of the card. The words
+   take a line's spare room first, by a grow far over the end's: beside them the end keeps its width at the row's end,
+   under them it has the whole line and starts where they do. */
 .ac-setrow {
   display: flex;
   flex-wrap: wrap;
@@ -16045,7 +16070,7 @@ html:not([data-pointer])
   gap: var(--space-2) var(--space-4);
 }
 .ac-setrow__text {
-  flex: 1 1 220px;
+  flex: 9999 1 220px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -16104,6 +16129,10 @@ label.ac-setrow__title {
 .ac-setrow:is(.ac-setrow--toggle, .ac-setrow--open) > .ac-setrow__text {
   flex-basis: 160px;
 }
+/* So does a lone icon button (a ⋯, a copy, an ×). */
+.ac-setrow:has(> .ac-setrow__end > :is(.ac-more, .ac-btn--icon, .ac-btn--glyph):only-child) > .ac-setrow__text {
+  flex-basis: 160px;
+}
 /* What opens under the row: its own line, from the row's start edge, the row's full width, its parts 12 apart. */
 .ac-setrow__under {
   flex: 1 1 100%;
@@ -16120,31 +16149,40 @@ label.ac-setrow__title {
 .ac-setrow__end {
   display: inline-flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
   align-items: center;
   gap: var(--space-2);
-  flex: none;
+  flex: 1 1 auto;
   max-width: 100%;
-  margin-left: auto;
 }
-/* A lone select at the end grows to the row's whole width once it goes under the words (a control is as wide as its
-   stack), and keeps its own width beside them: the words take a line's spare room first, by a grow far over its. */
-.ac-setrow:has(> .ac-setrow__end > .ac-select:only-child) > .ac-setrow__text {
-  flex-grow: 9999;
+/* An × at the end: its ink ends on the row's edge, as in a row of actions (`.ac-acts`). */
+.ac-setrow__end > .ac-btn--glyph:last-child {
+  margin-inline-end: calc(-1 * (var(--ghost-plate) + var(--glyph-air, 0px)));
 }
-.ac-setrow__end:has(> .ac-select:only-child),
+/* A switch, a chevron or an icon button keeps the row's end under the words too, what stands before it at their start. */
+.ac-setrow__end > :is(.ac-switch, .ac-setrow__chevron, .ac-more, .ac-btn--icon, .ac-btn--glyph) {
+  margin-inline-start: auto;
+}
+.ac-setrow__end > :is(.ac-switch, .ac-more, .ac-btn--icon, .ac-btn--glyph) ~ * {
+  margin-inline-start: 0;
+}
+/* A long value or chip wraps beside the switch or the chevron after it, never leaving it a line of its own. */
+.ac-setrow__end:has(> :is(.ac-setrow__value, .ac-chip) + :is(.ac-switch, .ac-setrow__chevron):last-child) {
+  flex-wrap: nowrap;
+}
+/* A ghost button's words, not its plate, start on the words' edge, as under a page's counts. */
+:is(.ac-setrow__end, .ac-pagehead__metaacts) > .ac-btn--ghost:first-child:not(.ac-btn--icon) {
+  margin-inline-start: calc(-1 * var(--ghost-plate));
+  padding-inline-start: var(--ghost-plate);
+}
+/* A lone select grows to the row's whole width once it goes under the words: a control is as wide as its stack. */
 .ac-setrow__end > .ac-select:only-child {
   flex: 1 1 auto;
 }
 /* `fit` (`SettingRow`): the end beside the words only while the title and each line under it fit on one line there;
-   else it takes its own line under them, from their start edge (a lone select across the row). Decided by the
-   content at any width, never a breakpoint: a phone's group never has its choice fight its title for one line. */
+   else it goes under them. Decided by the content at any width, never a breakpoint: a phone's group never has its
+   choice fight its title for one line. */
 .ac-setrow--fit > .ac-setrow__text {
-  flex: 9999 1 content;
-}
-.ac-setrow--fit > .ac-setrow__end {
-  flex: 1 1 auto;
-  justify-content: flex-start;
+  flex-basis: content;
 }
 /* A value before its control (the plan a row uses: its logo and name). */
 .ac-setrow__value {
@@ -16407,7 +16445,8 @@ html:not([data-pointer]) .ac-setrow--open:focus-visible {
     max-inline-size: 30cqi;
   }
 }
-/* On narrow rows the menu sits by the title. Keep the action and the labelled switch together below. */
+/* On narrow rows the menu sits by the title. Below, on one line, the action from the title's edge and the labelled
+   switch at the row's end. */
 @container ac-aligned (max-width: 519px) {
   .ac-section--aligned > .ac-setrow > .ac-setrow__text {
     grid-column: 1 / -1;
@@ -16425,6 +16464,7 @@ html:not([data-pointer]) .ac-setrow--open:focus-visible {
   }
   .ac-section--aligned > .ac-setrow > .ac-setrow__end > :not(.ac-more, .ac-switch, .ac-setrow__value) {
     grid-column: 1 / value;
+    justify-self: start;
   }
   .ac-section--aligned:not(:has(> .ac-setrow > .ac-setrow__end > :is(.ac-switch, .ac-setrow__value)))
     > .ac-setrow
@@ -16768,11 +16808,15 @@ html:not([data-pointer]) .ac-carousel__arrow:focus-visible {
     row-gap: var(--space-2);
   }
   .ac-access__row:not(:has(> .ac-access__level)) > .ac-mediarow__head {
-    flex: 1 1 auto;
+    flex: 9999 1 auto;
     flex-direction: column;
     max-width: calc(100% - var(--mediarow-face) - var(--space-3));
   }
+  /* Under the name the level starts at the row's edge, its × at the end. */
   .ac-access__row > .ac-mediarow__end:not(.ac-access__level) {
+    flex: 1 1 auto;
+  }
+  .ac-access__row > .ac-mediarow__end > :is(.ac-close, .ac-access__slot) {
     margin-inline-start: auto;
   }
 }
@@ -17233,7 +17277,7 @@ html:not([data-pointer]) .ac-carousel__arrow:focus-visible {
 /*
  * A row of words and the one small control that ends it and keeps its place (a setting's switch, its one select, a
  * chevron): side by side while the words keep a line of 24 characters (or all of them, when shorter), else the control
- * goes under them, at the row's end. Words with actions (buttons, links) are an `.ac-actline` (below). The row is
+ * goes under them, from their start edge. Words with actions (buttons, links) are an `.ac-actline` (below). The row is
  * `.ac-actrow`, its words `.ac-actrow__text`, what follows them its control; a lead icon before them stays on their
  * first line. Mirrored by the landing's copy of this file. After every component's rules but MediaRow's, so it wins
  * over a component's own rules for the same boxes.
@@ -17250,8 +17294,10 @@ html:not([data-pointer]) .ac-carousel__arrow:focus-visible {
   max-width: max-content;
   min-width: 0;
 }
-.ac-actrow > .ac-actrow__text + * {
-  margin-inline-start: auto;
+/* At the two ends while both fit one line, else the control starts its own. A lead before the words (a box, a face) is
+   an `.ac-tailrow`'s: here it would be spread apart from them. */
+.ac-actrow:has(> .ac-actrow__text:first-child) {
+  justify-content: space-between;
 }
 /* Words that are a box's label: the whole row toggles it, not only the words. What follows them stays its own. */
 .ac-actrow:has(> label.ac-actrow__text) {
@@ -17300,6 +17346,13 @@ html:not([data-pointer]) .ac-carousel__arrow:focus-visible {
    the words they centre on them, as a notice's and a section head's do. */
 .ac-actline--middle {
   align-items: center;
+}
+/* A line that says a state: the button that ends it goes on a row of its own, a side offer (`Button variant="link"`)
+   stays beside the words while it fits, adding nothing to their height. */
+.ac-actline--state:has(> .ac-btn) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
 }
 
 /*

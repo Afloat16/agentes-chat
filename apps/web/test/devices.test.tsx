@@ -927,7 +927,7 @@ describe("Connect a device", () => {
     await click(within(dialog).getByRole("button", { name: "Done" }));
     expect(stepsOf(dialog)).toEqual(["done folded", "current", "waiting folded", "waiting folded"]);
     // Ticked by hand: opened again from its title, it may be unticked.
-    await click(within(dialog).getByRole("button", { name: "Turn on Developer options" }));
+    await click(within(dialog).getByRole("button", { name: "Turn on Developer options (done)" }));
     expect(stepsOf(dialog)).toEqual(["done", "current folded", "waiting folded", "waiting folded"]);
     await click(within(dialog).getByRole("button", { name: "Not done yet" }));
     expect(stepsOf(dialog)).toEqual(["current", "waiting folded", "waiting folded", "waiting folded"]);
@@ -952,7 +952,7 @@ describe("Connect a device", () => {
     await refetch(services);
     // Seen, even before Allow: every step before it ticks by itself, and none may be unticked.
     expect(stepsOf(dialog)).toEqual(["done folded", "done folded", "done folded", "needs"]);
-    await click(within(dialog).getByRole("button", { name: "Turn on Developer options" }));
+    await click(within(dialog).getByRole("button", { name: "Turn on Developer options (done)" }));
     expect(within(dialog).queryByRole("button", { name: "Not done yet" })).toBeNull();
     await click(within(dialog).getByRole("button", { name: "Tap Allow on the phone" }));
     const allow = dialog.querySelector('.dv-step[data-state="needs"]');

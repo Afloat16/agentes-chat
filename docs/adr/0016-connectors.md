@@ -206,3 +206,16 @@ Each server process asked each connected server for its whole list again a minut
 It saves nothing on a server whose `initialize` is never twice the same, such as instructions that carry the current time: each greeting and each call reads as another server. While agents call it, every process lists it once a minute, as before this change; between calls, each about every five minutes.
 
 **A tool that turns destructive while its server announces nothing.** When the server also says another version or other instructions, as a deploy often does, it is found by the next greeting (under 6 minutes) or by the first call to it, which itself still runs at the old level. When it says nothing at all, the old level goes on for up to 33 minutes while agents use the connection, until the claim after that listing; it was about two minutes. More processes make it shorter, since the first one to list it stores the level for all. After an idle spell the first turn still has the old list, as before. Nothing cheaper finds it: `tools/list` is a `POST` with no validator to compare, so knowing that a list is the same takes the whole list.
+
+## Addendum (2026-12-29): a key is tried before it is kept
+
+A key was stored as typed and its server asked for tools after, with a refusal swallowed: a wrong or half-copied key ended on "connected", and no agent could use it. Reconectar with a wrong key also replaced the one that worked.
+
+- **Tried first** (`tryKey`, `connectors/connections.ts`), with the listing the connect makes anyway: `connectCustomServer` stores what the server answered (`syncCustomTools`), so it is asked once. A catalog service with an MCP server (GitHub, Sentry, Linear) is asked for its tools the same way. Our own connectors and git hosts already asked for the account.
+- **Refused** is `connector.key_refused`: an HTTP 401 or 403, any 400 of a service we know (the key is all the request has that others there don't: GitHub answers so to one that isn't in a shape of its own), or elsewhere a 400 or a JSON-RPC error whose words are about a key or who asks. A key that can't go in a header (cut short with "…" by the page it was copied from, a curly quote, a line break) is refused without asking the server (`checkKey`). Nothing is stored, and an account keeps the key it had.
+- **Not checked** is another answer: `connector.busy` for a service we know, `connector.mcp_unreachable` or `connector.mcp_status` at an address a person typed, which may be what is wrong (`connector.address_unreachable` for a git host's). It isn't stored either.
+- **The server's own words stay out** of the error and the log, since they may repeat the key. The log has the host and the status.
+- **Request headers with no key** (ADR 0186) are tried too: refused, the server asks for a key, as when its door refuses them.
+- **On the web and the phone** the form stays with the key in it and says which it was under the key's field, over the link to where that service makes keys. An address that leads to no server is said under the address on the web, while its field is there to type it again; else under the key.
+
+What remains: some servers list their tools to anyone and check the key only when a tool is called (about one in ten of the one-click ones). A wrong key still connects there, and the agent's first call says so.

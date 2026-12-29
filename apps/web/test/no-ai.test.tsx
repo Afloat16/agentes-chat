@@ -670,6 +670,14 @@ describe("no AI connected: above the composer", () => {
     expect(screen().getByRole("dialog", { name: "Conectar uma IA" })).toBeTruthy();
     cleanup();
 
+    // João's account, and she stands still: another AI for whoever may change hers.
+    const theirs = status();
+    if (theirs.agents[0]?.signedOut) theirs.agents[0].signedOut.ownerUserId = "u-joao";
+    await open(walters(seedState({ aiStatus: theirs }), ADA_ID), `agents/${ADA_ID}`);
+    const stopped = lineOf("Ada não consegue pensar: o login de Trabalho acabou.");
+    expect(within(stopped).getByRole("button", { name: "Conectar uma IA" })).toBeTruthy();
+    cleanup();
+
     // João's account, another thinking for her meanwhile: the line alone.
     await open(seedState({ aiStatus: status("Pessoal") }), `agents/${ADA_ID}`);
     const via = lineOf("O login de Trabalho acabou: Ada pensa com Pessoal por enquanto.");
@@ -910,7 +918,7 @@ describe("the agent's no-AI card", () => {
     // Connect, already on ChatGPT's sign-in.
     const add = screen().getByRole("dialog");
     expect(screenOf(add)).toBe("Seu plano do ChatGPT");
-    expect(within(add).getByRole("button", { name: "Entrar com ChatGPT" })).toBeTruthy();
+    expect(within(add).getByRole("button", { name: "Já está ligado" })).toBeTruthy();
   });
 
   test("the open ChatGPT panel unlocks when the runner reports Codex installed", async () => {
@@ -1087,14 +1095,15 @@ describe("the agent's no-AI card", () => {
     expect(within(cardRow()).queryByRole("button", { name: "Usar Claude em MacBook" })).toBeNull();
   });
 
-  test("someone without the rights is told who connects it (an admin with a key, the owner with a plan)", async () => {
+  test("someone without the rights asks her owner in one press", async () => {
     const state = withCard();
     if (state.me?.organizations[0]) state.me.organizations[0].role = "member";
     await open(state);
-    // No Conectar that leads nowhere: the card itself says who can.
-    expect(cardRow().textContent).toContain(
-      "Quem conecta a IA de Ada: um admin, com uma chave de API, ou João, com o próprio plano.",
-    );
+    // No Conectar that leads nowhere: the button names who can.
+    await click(within(cardRow()).getByRole("button", { name: "Pedir a João" }), 4);
+    expect(state.calls.filter((c) => c.method === "notifications.askAdmins").map((c) => c.args[1])).toEqual([
+      { what: "agent_ai", agentId: ADA_ID },
+    ]);
     expect(within(cardRow()).queryByRole("button", { name: "Conectar uma IA" })).toBeNull();
   });
 
@@ -1113,7 +1122,7 @@ describe("the agent's no-AI card", () => {
     const state = withCard({ reason: "plan_limit" });
     if (state.me?.organizations[0]) state.me.organizations[0].role = "member";
     await open(state);
-    expect(cardRow().textContent).toContain("Só um admin pode conectar uma IA.");
+    expect(within(cardRow()).getByRole("button", { name: "Pedir a João" })).toBeTruthy();
     expect(within(cardRow()).queryByRole("button", { name: "Usar uma chave de API" })).toBeNull();
   });
 });

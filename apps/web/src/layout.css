@@ -1645,7 +1645,6 @@ html:not([data-pointer]) .member-row--add:focus-visible {
 }
 /* How often it was used, at the foot's end: beside where it came from when both fit, else under it at the end. */
 .memory-item__used {
-  margin-left: auto;
   font-size: var(--text-sm);
   color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
@@ -4377,11 +4376,6 @@ html:not([data-pointer]) .settings__link:focus-visible {
   flex-direction: column;
   gap: var(--space-4);
 }
-/* A part standing on another section's page (Plan and billing under AI and usage) is as far from that section as its
-   groups are from each other: on its last list's edge it read as one of that list's. */
-.settings__part {
-  margin-top: var(--space-2);
-}
 /* A workspace being deleted: the section's controls greyed out at once (ADR 0088 §7), laid out as without it. */
 .settings__frozen {
   display: flex;
@@ -5029,11 +5023,11 @@ html:not([data-pointer]) .settings__link:focus-visible {
 .cflow-routine[data-off] .cflow-routine__words b {
   color: var(--ink-muted);
 }
-/* Loading: the sentence's line and the two selects as their shapes, at their size. */
+/* Loading: the sentence's two lines and the two selects as their shapes, at their size. */
 .cflow-routine__wait {
-  display: flex;
+  display: grid;
   align-items: center;
-  height: 20px;
+  height: 36px;
 }
 .cflow-routine__select {
   height: var(--control-h-sm);
@@ -9976,6 +9970,30 @@ html:not([data-pointer]) .newag__addrow:focus-visible {
   font-size: var(--text-xs);
   font-weight: 650;
 }
+.agp-addacct__step[data-state="done"] > i {
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+  color: var(--ok);
+}
+.agp-addacct__step[data-state="next"] > i {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--line2);
+  color: var(--ink-muted);
+}
+.agp-addacct__step[data-state="next"] b {
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+.agp-addacct__step[data-state="done"] b {
+  color: var(--ink2);
+  font-weight: 500;
+}
+.agp-addacct__open {
+  align-self: flex-start;
+}
+/* A setting drawn under a step's words: apart from them as the step's button is from it. */
+.agp-addacct__text > .dv-setting {
+  margin-block-start: var(--space-1);
+}
 .agp-addacct__text {
   flex: 1;
   min-width: 0;
@@ -12892,7 +12910,8 @@ html:not([data-pointer]) .ac-typing__see:focus-visible {
    configurações do ChatGPT" at 320). */
 @media (max-width: 640px) {
   .ai-panel__row > .ac-btn,
-  .agp-addacct__step > .ac-btn {
+  .agp-addacct__step > .ac-btn,
+  .agp-addacct .agp-addacct__acts > * {
     max-width: 100%;
     height: auto;
     min-height: var(--control-h-sm);
@@ -12906,8 +12925,15 @@ html:not([data-pointer]) .ac-typing__see:focus-visible {
     flex-basis: 100%;
     width: 100%;
   }
-  .agp-addacct__step.ac-iconline > .ac-btn {
+  .agp-addacct__step.ac-iconline > :is(.ac-btn, .agp-addacct__acts) {
     margin-left: 0;
+  }
+  /* A step's two buttons fill that width together, one under the other once they don't fit side by side. */
+  .agp-addacct__step > .agp-addacct__acts {
+    flex-basis: 100%;
+  }
+  .agp-addacct__acts > * {
+    flex: 1 1 auto;
   }
   /* The panel's one main button under its form (the endpoint's "Concluir") as wide as the panel, as a card's is. */
   .ai-panel .ai-endpoint__foot > :only-child {
@@ -12915,11 +12941,11 @@ html:not([data-pointer]) .ac-typing__see:focus-visible {
   }
   /* Its icon stays on the first line, as an `.ac-iconline` lead does, and one line still makes a 32px button. */
   @supports (top: 1lh) {
-    :is(.ai-panel__row, .agp-addacct__step) > .ac-btn {
+    :is(.ai-panel__row, .agp-addacct__step, .agp-addacct__acts) > .ac-btn {
       align-items: flex-start;
       padding-block: calc((var(--control-h-sm) - 1lh) / 2);
     }
-    :is(.ai-panel__row, .agp-addacct__step) > .ac-btn > .ac-icon:first-child {
+    :is(.ai-panel__row, .agp-addacct__step, .agp-addacct__acts) > .ac-btn > .ac-icon:first-child {
       translate: 0 calc(0.5lh - var(--cap-mid) - 50%);
     }
   }

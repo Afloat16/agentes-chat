@@ -1533,7 +1533,8 @@ export function AskDone({
 /**
  * A request still waiting for someone, as one pill like the decided ones (`AskDone`), never a card: its sentence in
  * ink. Waiting for the viewer (`forMe`), the breathing square as its mark and what it asks for as an
- * `EventPillAction primary` ("Connect", "Continue now"), the other actions plain; for someone else, `mark` quiet and no
+ * `EventPillAction primary` ("Connect", "Continue now"), the other actions and a side offer ("Use another AI") plain, so
+ * the line stays as tall as its words; for someone else, `mark` quiet and no
  * main action. What the sentence leaves out (the agent's why, an address, a command, who may press) goes `below`, in
  * `EventPillText`.
  */

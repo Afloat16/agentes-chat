@@ -1,4 +1,7 @@
-import { and, eq, isNull, schema } from "@agenteschat/db";
+import { and, eq, isNull, like, schema, sql } from "@agenteschat/db";
+import { agentAnsweredSince } from "./agent-answered";
+import { getAgent } from "./agents";
+import { agentManagerIds, agentOwnerIds } from "./audience";
 import { recordAudit } from "./audit";
 import { CONNECTOR_CATALOG } from "./connectors/catalog";
 import { serverKey } from "./connectors/oauth-mcp";
@@ -6,7 +9,7 @@ import { mcpPreset, serverUrlShown } from "./connectors/presets";
 import { ConflictError, NotFoundError, ValidationError } from "./errors";
 import { adminsOf, cardAskGroup } from "./notification-producers";
 import { type NotificationDeps, notify, resolveNotifications } from "./notifications";
-import { can, requirePermission } from "./organizations";
+import { can, type Membership, requirePermission } from "./organizations";
 import type { RolePermission } from "./permissions";
 import { speechOwnerIn } from "./speech-settings";
 import { hostOf } from "./vault/views";
@@ -21,6 +24,8 @@ import { hostOf } from "./vault/views";
  * `connector`: connect the service an agent's Connect card names (`messageId`, `offer_connect_app`), or the one the
  * asker was refused at (`connector`: its id in the connectors catalog, or a server's address); connecting it
  * anywhere answers the ask, settles the card and wakes that agent (`settleConnectCards`).
+ * `agent_ai`: get an agent an AI that answers (its plan at the limit, its sign-in ended, its key refused, none at all):
+ * its owner hears, else who manages it; done once the agent has answered with an AI (`settleAgentAiAsks`).
  */
 export type AdminAsk =
   | { what: "channel_agent"; channelId: string; agentId: string }
@@ -28,10 +33,11 @@ export type AdminAsk =
   | { what: "webhook"; provider: string }
   | { what: "voice" }
   | { what: "connector"; messageId: string }
-  | { what: "connector"; connector: string };
+  | { what: "connector"; connector: string }
+  | { what: "agent_ai"; agentId: string };
 
-/** Who answers each ask, by the permission it needs; `voice` by who owns the server. */
-const DECIDES: Record<Exclude<AdminAsk["what"], "voice">, RolePermission> = {
+/** Who answers each ask, by the permission it needs; `voice` by who owns the server, `agent_ai` by who has the agent. */
+const DECIDES: Record<Exclude<AdminAsk["what"], "voice" | "agent_ai">, RolePermission> = {
   channel_agent: "manage_channels",
   create_agents: "manage_roles",
   webhook: "manage_connectors",
@@ -39,6 +45,8 @@ const DECIDES: Record<Exclude<AdminAsk["what"], "voice">, RolePermission> = {
 };
 
 const SERVICE_NAMES: Record<string, string> = { github: "GitHub", sentry: "Sentry" };
+
+const AGENT_AI_ASK = "admin-ask:agent_ai:";
 
 export const adminAskKey = (orgId: string, ask: AdminAsk, askerId: string) =>
   ask.what === "channel_agent"
@@ -49,16 +57,18 @@ export const adminAskKey = (orgId: string, ask: AdminAsk, askerId: string) =>
         ? `admin-ask:voice:${orgId}`
         : ask.what === "connector"
           ? `admin-ask:connector:${"messageId" in ask ? ask.messageId : `${orgId}:${serverKey(ask.connector)}`}`
-          : `admin-ask:create_agents:${askerId}`;
+          : ask.what === "agent_ai"
+            ? `${AGENT_AI_ASK}${ask.agentId}`
+            : `admin-ask:create_agents:${askerId}`;
 
 /**
- * Sends the ask to everyone who may do it. Refused to someone who may do it themselves (`admin_ask.self`). Asking again
- * merges into the same row (one per channel and agent, per service, per asker), so repeats don't pile up.
+ * Sends the ask to everyone who may do it. Refused to someone who may do it themselves (`admin_ask.self`). Asked again
+ * while its row (one per channel and agent, per service, per asker) is unread, that row gains who asked; once it was
+ * read or done, a new row comes.
  */
 export async function askAdmins(deps: NotificationDeps, actorId: string, orgId: string, ask: AdminAsk) {
   const membership = await requirePermission(deps.db, actorId, orgId, "read");
-  const voiceOwner = ask.what === "voice" ? await speechOwnerIn(deps.db, orgId) : null;
-  const mine = ask.what === "voice" ? voiceOwner?.userId === actorId : can(membership, DECIDES[ask.what]);
+  const { to, mine, label } = await decidersOf(deps, actorId, orgId, ask, membership);
   if (mine) throw new ConflictError("You can do this yourself", "admin_ask.self");
   const source: { channelId?: string; agentId?: string; connector?: string; label?: string } = {};
   if (ask.what === "channel_agent") {
@@ -79,6 +89,7 @@ export async function askAdmins(deps: NotificationDeps, actorId: string, orgId: 
     if (!channel || !agent) throw new NotFoundError("Channel or agent not found");
     Object.assign(source, { channelId: ask.channelId, agentId: ask.agentId, label: channel.name });
   }
+  if (ask.what === "agent_ai") Object.assign(source, { agentId: ask.agentId, label });
   if (ask.what === "connector" && "connector" in ask) Object.assign(source, serviceSource(ask.connector));
   if (ask.what === "connector" && "messageId" in ask) {
     Object.assign(source, await connectCardSource(deps, orgId, ask.messageId));
@@ -87,8 +98,7 @@ export async function askAdmins(deps: NotificationDeps, actorId: string, orgId: 
   }
   const sent = await notify(deps, {
     orgId,
-    userIds:
-      ask.what === "voice" ? (voiceOwner ? [voiceOwner.userId] : []) : await adminsOf(deps, orgId, DECIDES[ask.what]),
+    userIds: to,
     kind: "admin_ask",
     groupKey: adminAskKey(orgId, ask, actorId),
     waiting: ask.what === "channel_agent",
@@ -109,6 +119,35 @@ export async function askAdmins(deps: NotificationDeps, actorId: string, orgId: 
     details: "connector" in ask ? { ...ask, connector: serverUrlShown(ask.connector) } : { ...ask },
   });
   return { sent: sent.length };
+}
+
+/** Whom the ask goes to, and whether the asker is one of them. */
+async function decidersOf(
+  deps: NotificationDeps,
+  actorId: string,
+  orgId: string,
+  ask: AdminAsk,
+  membership: Membership,
+): Promise<{ to: string[]; mine: boolean; label?: string }> {
+  if (ask.what === "voice") {
+    const owner = await speechOwnerIn(deps.db, orgId);
+    return { to: owner ? [owner.userId] : [], mine: owner?.userId === actorId };
+  }
+  if (ask.what === "agent_ai") {
+    const agent = await getAgent(deps.db, orgId, ask.agentId);
+    if (!agent || agent.archivedAt) throw new NotFoundError("Agent not found");
+    const [owners, managers] = await Promise.all([
+      agentOwnerIds(deps.db, orgId, agent),
+      agentManagerIds(deps.db, orgId, agent.id),
+    ]);
+    return {
+      to: owners.length > 0 ? owners : managers,
+      mine: owners.includes(actorId) || managers.includes(actorId),
+      label: agent.name,
+    };
+  }
+  const key = DECIDES[ask.what];
+  return { to: await adminsOf(deps, orgId, key), mine: can(membership, key) };
 }
 
 /** The service an ask names itself: a catalog entry, else a server by its address, called by its host. */
@@ -143,3 +182,22 @@ export const resolveChannelAgentAsks = (deps: NotificationDeps, orgId: string, c
     groupKey: adminAskKey(orgId, { what: "channel_agent", channelId, agentId }, ""),
     kind: "admin_ask",
   }).catch(() => 0);
+
+/** Closes the open asks for an agent's AI whose agent answered with one since (a sweep, every workspace's). */
+export async function settleAgentAiAsks(deps: NotificationDeps): Promise<number> {
+  const { notifications: n } = schema;
+  const over = await deps.db
+    .select({ id: n.id, orgId: n.orgId })
+    .from(n)
+    .where(
+      and(
+        isNull(n.doneAt),
+        eq(n.kind, "admin_ask"),
+        like(n.groupKey, `${AGENT_AI_ASK}%`),
+        agentAnsweredSince(sql`${n.orgId}`, sql`(${n.source}->>'agentId')::uuid`, sql`${n.updatedAt}`),
+      ),
+    );
+  for (const orgId of new Set(over.map((r) => r.orgId)))
+    await resolveNotifications(deps, orgId, { ids: over.filter((r) => r.orgId === orgId).map((r) => r.id) });
+  return over.length;
+}

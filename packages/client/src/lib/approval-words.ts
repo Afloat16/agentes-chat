@@ -15,6 +15,7 @@ import {
 import { humanize } from "./custom-tools";
 import { formatShortDate, formatTime, isUuid, lowerFirst, relativeDay } from "./format";
 import { agentGrammar } from "./grammar";
+import { linkedName } from "./table";
 import { sentLine, sentText } from "./text";
 import { catalogLabel, labelIsName, toolKey } from "./tool-labels";
 import { firstVerb, nameWords, partsOf, toolName } from "./tool-review";
@@ -510,6 +511,9 @@ export function approvalReadsOnly(
 
 /** Where a connector's send or reply call carries the message's text. */
 const BODY_KEYS = ["text", "body", "html", "message", "content"] as const;
+/** A link of an HTML text: its address between any quotes, and what it is on. Bounded, so no odd text reads slowly. */
+const HTML_LINK =
+  /<a\s[^<>]{0,2000}?\bhref\s{0,9}=\s{0,9}["']?([^"'\s>]{1,4000})(?=["'\s>])[^<>]{0,2000}>([\s\S]{0,2000}?)<\/a\s{0,9}>/gi;
 const LETTER_VERB = /(^|_)(send|reply|forward|draft)(_|$)/i;
 
 /**
@@ -532,7 +536,11 @@ export function approvalLetter(
   const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const key = BODY_KEYS.find((k) => text(params[k]));
   if (!key) return null;
-  const body = key === "html" ? text(params[key]).replace(/<[^>]+>/g, " ") : text(params[key]);
+  const words = text(params[key]);
+  const body =
+    key === "html"
+      ? words.replace(HTML_LINK, (_, href: string, name: string) => linkedName(name, href)).replace(/<[^>]+>/g, " ")
+      : words;
   const to = Array.isArray(params.to) ? params.to.filter((v) => typeof v === "string").join(", ") : text(params.to);
   return {
     subject: sentLine(text(params.subject)),

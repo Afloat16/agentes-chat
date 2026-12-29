@@ -96,10 +96,9 @@ export function AboutSection() {
           )}
           <SettingRow id="about-source" title={t("settings.about.source")}>
             <Out href={source}>
-              <span className="ac-iconline">
-                {shownAddress(source)}
-                <Icon name="external" size={14} />
-              </span>
+              {shownAddress(source)}
+              {"\u00a0"}
+              <Icon name="external" size={14} inline />
             </Out>
           </SettingRow>
           {server.ahead > 0 && (

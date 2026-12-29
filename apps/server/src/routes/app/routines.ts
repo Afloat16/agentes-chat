@@ -247,6 +247,10 @@ const RoutineRun = z
       description: "A webhook routine's run: how many calls it carried (`/runs/{runId}/calls` reads them).",
     }),
     script: RunScriptMark.optional().openapi({ description: "What its script did (ADR 0317)." }),
+    aiBack: z.literal(true).optional().openapi({
+      description:
+        "The newest run failed, and the routine's agent has answered with its AI since (its runs' list only).",
+    }),
     finishedAt: z.string().nullable(),
   })
   .openapi("RoutineRun");

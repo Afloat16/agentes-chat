@@ -31,6 +31,7 @@ import { useOwnApp } from "@agenteschat/client/lib/own-app";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
   BLANK_HEADER,
+  connectProblemField,
   connectsWithoutKey,
   type HeaderRefused,
   type HeaderRow,
@@ -308,6 +309,8 @@ function Form({
   const wayInAdvanced = hasAdvanced && advanced && ways.length > 1 && !(refusal && way === "own");
   const [key, setKey] = useState("");
   const [error, setError] = useState<string | null>(problem);
+  /** What is wrong with the key, under its field until another is typed. */
+  const [keyError, setKeyError] = useState<string | null>(null);
   // A Telegram bot connects with the token @BotFather gives, a Clarity project with its Data Export token: not an API
   // key, and each says where to get its own.
   const ownToken = def?.id === "telegram" || def?.id === "clarity" ? def.id : null;
@@ -349,6 +352,14 @@ function Form({
     errorHaptic();
     setError(text);
   };
+  const oopsKey = (text: string) => {
+    errorHaptic();
+    setKeyError(text);
+  };
+  const typeKey = (value: string) => {
+    setKey(value);
+    setKeyError(null);
+  };
   /** Where a connect landed: a new sign-in that came back as another connection takes its screen's place. */
   let moved = false;
   const landing = {
@@ -382,7 +393,9 @@ function Form({
       return;
     }
     const refusal = headerRefused(headerRows, headers, end.error);
-    if (!refusal) return oops(end.text);
+    if (!refusal) {
+      return way === "key" && connectProblemField(end.error) === "key" ? oopsKey(end.text) : oops(end.text);
+    }
     errorHaptic();
     setAdvanced(true);
     setHeadersOpen(true);
@@ -409,12 +422,13 @@ function Form({
     // check or to send.
     if (canHeaders && connectsWithoutKey(headers, savedHeaders) && key.trim() === "") return signIn();
     setError(null);
+    setKeyError(null);
     setRefused(null);
     if (ownAddress && !ownUrl) return oops(t("connectors.serverUrlInvalid"));
     if (gitAddress && (typedAddress ? !isGitHostAddress(typedAddress) : gitAddress === "required")) {
       return oops(t("connectFlow.git.addressInvalid"));
     }
-    if (key.trim().length < 8) return oops(t("mobile.connectors.keyShort"));
+    if (key.trim().length < 8) return oopsKey(t("mobile.connectors.keyShort"));
     if (byAddress) {
       return ended(
         actions.byAddress(
@@ -453,8 +467,9 @@ function Form({
             {...NEXT_FIELD}
           />
         ) : null}
-        <KeyField value={key} onChange={setKey} label={keyLabel} onSubmit={() => void submitKey()} />
+        <KeyField value={key} onChange={typeKey} label={keyLabel} onSubmit={() => void submitKey()} />
       </GroupedList>
+      {keyError ? <GroupedFooter wrong>{keyError}</GroupedFooter> : null}
       {keyPage ? (
         <UnderGroup>
           <Button

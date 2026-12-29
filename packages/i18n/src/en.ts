@@ -807,6 +807,11 @@ export const en = {
     accept: "Accept and join {{org}}",
     signedInAs: "You're signed in as {{email}}.",
     askNew: "Ask for a new invitation",
+    /** On a full workspace's invitation and a full link: an email to whoever invited (`name`: their first name). */
+    tell: "Tell {{name}}",
+    tellNoName: "Tell whoever invited you",
+    /** Under the button once they were told. */
+    tellComes: "Once there's room, this same link works.",
     askedNew: "Request sent",
     askNewFailed:
       "We couldn't ask from here. Someone may have cancelled this link or sent a newer invitation. Look for the latest invitation email, or ask whoever invited you.",
@@ -850,7 +855,10 @@ export const en = {
     expiredComes: "Once they send it, the new invitation comes to your email.",
     expiredNoEmail: "Ask {{name}} for a new one.",
     goneTitle: "This invitation no longer works.",
-    goneLead: "It may have been cancelled. Talk to whoever invited you.",
+    goneLead: "It may have been cancelled, or its workspace is gone. Talk to whoever invited you.",
+    /** An invitation or a link of a workspace that takes nobody now. */
+    pausedTitle: "This workspace isn't taking anyone in right now.",
+    pausedLead: "There's nothing wrong with your link. Talk to whoever sent it.",
     entering: "Joining {{org}}",
     enteringReady: "Your account is ready.",
     /**
@@ -911,8 +919,8 @@ export const en = {
       closedText: "Ask whoever sent it for a new one.",
       // A link that took all the people it may (ADR 0184).
       fullTitle: "This link has reached its limit.",
-      fullLead: "Ask {{name}} for a new link.",
-      fullLeadNoName: "Ask whoever sent it for a new link.",
+      fullLead: "Ask {{name}} to raise it, and this same link works again.",
+      fullLeadNoName: "Ask whoever sent it to raise it, and this same link works again.",
       // Signed out where email goes out: one question per screen, then the page waits for the answer (ADR 0090).
       hello: "Hi. This is {{org}}'s invitation.",
       emailLead: "What's your email?",
@@ -1071,6 +1079,13 @@ export const en = {
       /** The web's answers (ADR 0162): what each view is, under its title (the simpler keeps every feature). */
       personalLine: "A simpler view, with every feature.",
       teamLine: "The full view, with channels and people.",
+      /**
+       * Under the web's answers, only where a billing service runs: what a month costs from, for the answer picked
+       * (`{{price}}` as the billing service writes it, "$49"), and the AI each person brings.
+       */
+      cost: "From {{price}} a month. Agents think with the Claude or ChatGPT plan you already have.",
+      /** The same while the price list can't be read: no figure. */
+      costAny: "agentes.chat is paid by the month. Agents think with the Claude or ChatGPT plan you already have.",
       /** What each agent of a card's drawing does, on its pill: a few words. */
       activities: {
         agenda: "Daily agenda",
@@ -4122,8 +4137,8 @@ export const en = {
       set_approvals_level_every: "Set every agent's approvals to <b>{{level}}</b>, their own choices too",
       set_agent_approvals_level: "Set <b>{{agent}}</b>'s approvals to <b>{{level}}</b>",
       set_agent_approvals_level_workspace: "Make <b>{{agent}}</b> follow the workspace's approvals",
-      /** "Aprovar sempre" from the conversation: `actions`, what it covers, as the approval card's button says it. */
-      approve_always: "Always approve <b>{{actions}}</b> for <b>{{agent}}</b>",
+      /** "Aprovar sempre" from the conversation: `actions`, what the agent then does without asking. */
+      approve_always: "Let <b>{{agent}}</b> do <b>{{actions}}</b> without asking",
       /** Takes an "Aprovar sempre" back: `actions`, what it covered. */
       approve_always_off: "Ask again before <b>{{actions}}</b> for <b>{{agent}}</b>",
       /** `emails`: every address on the card, in a list ("ana@example.com, bia@example.com"). */
@@ -4496,6 +4511,8 @@ export const en = {
     },
     locked: "Who connects {{name}}'s AI: an admin, with an API key, or {{owner}}, with their own plan.",
     lockedAdmins: "Only an admin can connect an AI.",
+    /** Wherever an agent that has an AI stands still for it (its plan's limit, a refused key): its Who thinks opens. */
+    useAnother: "Use another AI",
     /** One click: the agent moves to the person's computer whose own Claude or ChatGPT sign-in is there. */
     useOwn: "Use {{plan}} on {{computer}}",
     /** The agent's owner is a role: whoever holds it connects the AI too. */
@@ -4702,6 +4719,8 @@ export const en = {
     billing: "A plan signs in on the workspace's computer, and the computer comes with an active agentes.chat plan.",
     /** After `billing`, on the phone, where paying isn't offered. */
     billingWeb: "Choose one on the web, at agentes.chat.",
+    /** In its place on the iPhone, where the app can't say that: an email about the plan goes to its owner. */
+    billingEmail: "The plan's details come by email.",
     /**
      * A plan's line in the pickers when it doesn't run on the computer's system (`planOffSystem`), in place of its
      * tiers: `system` is "Windows", "macOS"…
@@ -4803,8 +4822,19 @@ export const en = {
     },
     chatgptCode: {
       title: "Allow sign-in with a code in ChatGPT",
-      text: "In Settings\u00a0›\u00a0Security, turn on device code sign-in for Codex. On Business or Enterprise, an admin\u00a0does\u00a0it.",
+      text: "On Business or Enterprise, an admin turns\u00a0it\u00a0on.",
+      /** The setting's name in ChatGPT, then where it is: a small drawing of its row on the web, words on the phone. */
+      switch: "Device code sign-in for Codex",
+      where: "Settings\u00a0›\u00a0Security",
       open: "Open ChatGPT settings",
+      /** The person's own word that the setting is on, which lets the sign-in start. */
+      on: "It's on",
+      /**
+       * The sign-in has waited a while, with a button that shows the first step again. The person may still be typing a
+       * password there, or the setting may be off: true in both.
+       */
+      slow: "This sign-in still works. If ChatGPT doesn't let you finish, check that its sign-in with a code is on.",
+      how: "See how to turn it on",
     },
     zaiTeam: "On a team plan, use the key from your Team\u00a0Plan\u00a0page.",
     who: {
@@ -5560,8 +5590,14 @@ export const en = {
     denied: "{{name}} won't answer this message.",
     /** Over the composer, while the draft names an agent that doesn't answer me. */
     composer: "{{name}} doesn't answer you yet. You can ask to talk after sending.",
-    /** Over the composer, the first time I write in a channel whose agents don't answer me. */
-    nobodyHere: "No agent here answers you yet. Mention one to see why.",
+    /**
+     * Under my last message, in a channel where no agent answers me: whom they answer (`owner`: a first name). Its
+     * button is `audience.plan.ask`.
+     */
+    nobodyOwner_one: "{{agents}} answers only {{owner}} for now.",
+    nobodyOwner_other: "{{agents}} answer only {{owner}} for now.",
+    /** The same, where they answer different people. */
+    nobodySome: "The agents here answer only some people for now.",
     /** Under the person's message, for whoever looks after the agent. */
     requestTitle: "{{person}} wants to talk to {{name}}",
     requestSub: "Not in “Who can talk” yet.",
@@ -7659,12 +7695,19 @@ export const en = {
       rightHandDecided: "Requests <b>{{name}}</b> approved for you today: {{count}}",
       rightHandPaused: "<b>{{name}}</b> stopped approving for you: you undid 3 of their decisions this week",
       /** "Pedir a um admin" (`admin_ask`): who asked, and what. */
-      adminAskChannel: "<b>{{name}}</b> asks you to add <b>{{agent}}</b> to #{{label}}",
+      adminAskChannel_one: "<b>{{names}}</b> asks you to add <b>{{agent}}</b> to #{{label}}",
+      adminAskChannel_other: "<b>{{names}}</b> ask you to add <b>{{agent}}</b> to #{{label}}",
       talkRequest: "<b>{{name}}</b> wants to talk to <b>{{agent}}</b>",
       adminAskCreate: "<b>{{name}}</b> asks to be able to create agents",
-      adminAskWebhook: "<b>{{name}}</b> asks you to set up the {{service}} webhook for routines",
-      adminAskVoice: "<b>{{name}}</b> asks you to turn on voice messages",
-      adminAskConnector: "<b>{{name}}</b> asks you to connect {{service}}",
+      adminAskWebhook_one: "<b>{{names}}</b> asks you to set up the {{service}} webhook for routines",
+      adminAskWebhook_other: "<b>{{names}}</b> ask you to set up the {{service}} webhook for routines",
+      adminAskVoice_one: "<b>{{names}}</b> asks you to turn on voice messages",
+      adminAskVoice_other: "<b>{{names}}</b> ask you to turn on voice messages",
+      adminAskConnector_one: "<b>{{names}}</b> asks you to connect {{service}}",
+      adminAskConnector_other: "<b>{{names}}</b> ask you to connect {{service}}",
+      /** The agent stands still for its AI: a plan's limit, a sign-in that ended, a refused key, or none at all. */
+      adminAskAi_one: "<b>{{names}}</b> asks for an AI for <b>{{agent}}</b>, who can't answer now",
+      adminAskAi_other: "<b>{{names}}</b> ask for an AI for <b>{{agent}}</b>, who can't answer now",
       invitationAccepted: "<b>{{name}}</b> accepted your invitation and joined {{org}}",
       invitationAcceptedAny: "<b>{{name}}</b> accepted your invitation",
       reaction_one: "<b>{{names}}</b> reacted to your message",
@@ -8719,12 +8762,17 @@ export const en = {
       setAll: "Change all",
       connectorsPersonal: "Your apps",
       builtin: "Built-in tools",
+      /** `title`: a heading over the actions the agent does without asking first. */
       always: {
-        title: "Always approved",
+        title: "Does without asking",
         help: "Runs without asking, with any values.",
         by: "Approved by {{name}} · {{when}}",
         byNobody: "Approved · {{when}}",
         remove: "Ask again: {{what}}",
+        /** A rule the agent holds while it is set to Always ask. `level`: `approvalsLevel.risky.title`, the one that reads it. */
+        kept: 'Runs without asking at "{{level}}"',
+        /** Over the action's own name, in a toast. */
+        added: "{{name}} won't ask for this again.",
         removed: "{{name}} will ask for this again.",
       },
     },
@@ -17278,7 +17326,6 @@ export const en = {
     label: "Which repositories",
     all: "All repositories",
     none: "No repositories",
-    noneChosen: "No repositories chosen.",
     wholeAccount: "All of {{owner}}",
     wholeAccountHelp_one: "{{count}} repository today, and any added later",
     wholeAccountHelp_other: "{{count}} repositories today, and any added later",
@@ -17293,7 +17340,6 @@ export const en = {
     options: "Options for {{repo}}",
     gone: "{{repo}} no longer exists",
     goneHelp: "It no longer exists or left the connected GitHub",
-    emptyError: "Choose at least one repository or go back to All.",
     dialogTitle: "{{name}}'s repositories",
     search: "Search repositories",
     noMatchHelp:
@@ -19214,33 +19260,70 @@ export const en = {
       /** More agents than the sentence names: `count` is how many more (always 2 or more). */
       someMore: "{{names}} and {{count}} more can use it.",
       nobody: "No agent can use it yet.",
+      /** The title as a mailbox or a database has connected, over a check per agent with the likeliest one on. */
+      which: "Which agent uses it?",
+      /** The quiet button beside Done there: it ends with no agent. */
+      nobodyYet: "Nobody yet",
       asks_one: "{{count}} action asks for approval in the chat.",
       asks_other: "{{count}} actions ask for approval in the chat.",
       adjust: "Adjust",
       ok: "Done",
     },
-    /** The routine that comes on with the connection (ADR 0242): what it does, with the agent's name in it. */
+    /** The routine that comes on with the connection (ADR 0242). */
     routine: {
-      inbox: "{{name}} reads your emails and sends you a DM with what needs a reply, plus a draft.",
-      dayPlan: "{{name}} looks at your calendar and sends you a DM with today's meetings and what to prepare.",
-      failed: "{{name}} checks declines, refunds and disputes and sends you a DM.",
-      leads: "{{name}} sees who came into the CRM and sends you a DM with who to start with.",
-      tickets: "{{name}} finds tickets waiting for a reply and sends them to you in a DM, with a suggested reply.",
-      late: "{{name}} finds overdue tasks and sends you a DM with who looks after each one.",
-      traffic: "{{name}} looks at your site's numbers and sends you a DM with what changed from the week before.",
-      openPrs: "{{name}} looks at the PRs waiting for review and sends you a DM with what to look at first.",
-      errors: "{{name}} checks the new errors and sends you a DM with what needs attention.",
+      /**
+       * Per app: its switch, told to the agent as the person would, and its line. `{{when}}` is the rule's own sentence
+       * ("Monday to Friday, at 9:00 AM and 2:00 PM"), so no time is written here. The routine keeps its template's name.
+       */
+      offer: {
+        inbox: {
+          title: "Tell me which emails need a reply",
+          text: "{{when}}, {{name}} sends you a direct message with them and a draft of each reply.",
+        },
+        dayPlan: {
+          title: "Tell me the plan for the day",
+          text: "{{when}}, {{name}} sends you a direct message with today's meetings, the tasks due and what comes first.",
+        },
+        failed: {
+          title: "Tell me about payment problems",
+          text: "{{when}}, {{name}} sends you a direct message with the declined payments, refunds and disputes.",
+        },
+        leads: {
+          title: "Tell me who's new in the CRM",
+          text: "{{when}}, {{name}} sends you a direct message with the new contacts and the next step for each.",
+        },
+        tickets: {
+          title: "Tell me which tickets need a reply",
+          text: "{{when}}, {{name}} sends you a direct message with them and a suggested reply for each.",
+        },
+        late: {
+          title: "Tell me which tasks are overdue",
+          text: "{{when}}, {{name}} sends you a direct message with them, who owns each one and how late it is.",
+        },
+        traffic: {
+          title: "Tell me how my site is doing",
+          text: "{{when}}, {{name}} sends you a direct message with last week's numbers and what changed from the week before.",
+        },
+        openPrs: {
+          title: "Tell me which PRs are waiting for review",
+          text: "{{when}}, {{name}} sends you a direct message with them and what to look at first.",
+        },
+        errors: {
+          title: "Tell me about new errors",
+          text: "{{when}}, {{name}} sends you a direct message with them and where in the code they happen.",
+        },
+      },
+      /** In `{{name}}`'s place while no agent is picked: it follows "when" and precedes the verb. */
+      picked: "the agent you pick",
       /** Nobody may read the mailbox yet: no routine is made. */
       noAgent: "Give an agent access above and they take care of this for you.",
       /** Its line while the routines and the agents load. */
       preparing: "Getting the routine ready…",
       who: "Who does it",
       when: "When",
-      /** Its switch, for a screen reader. */
-      on: "Create the routine {{name}}",
       created: "Routine created: {{name}}",
       /** Its first run starts at once. */
-      createdDetail: "{{agent}} has started: the first summary arrives in your DM.",
+      createdDetail: "{{agent}} has started: the first summary arrives in a direct message.",
       undo: "Undo",
       undone: "Routine undone",
       notCreated: "Couldn't create the routine. You can create it in Routines.",
@@ -19301,8 +19384,13 @@ export const en = {
     url: "Database address",
     urlPlaceholder: "postgres://user:password@host/db",
     urlInvalid: "Paste an address that starts with postgres://, or fill in the fields under Advanced.",
+    /** Over "Which databases", asked only where the server has more than one. */
+    found_one: "The server has {{count}} database.",
+    found_other: "The server has {{count}} databases.",
     scope: "Which databases",
     scopeOne: "Just this database",
+    /** Under that choice: the database it is. `name` comes between backticks. */
+    scopeReads: "Agents will read {{name}}.",
     scopeAll: "All on the server",
     scopeAllHelp: "For one database per customer. Agents see the list and pick the database in each query.",
     prefix: "Only names starting with",
@@ -19366,7 +19454,6 @@ export const en = {
       no_databases: "This user can't open any database on this server. Check its permissions or the start of the name.",
     },
     connect: "Connect",
-    connectedToast: "{{name}} connected.",
     connectedToastAll_one: "{{name}} connected with {{count}} database.",
     connectedToastAll_other: "{{name}} connected with {{count}} databases.",
     count_one: "{{count}} database",
@@ -19392,8 +19479,7 @@ export const en = {
       databases: "Looking at the databases…",
       tables: "Looking at the tables…",
     },
-    canWrite:
-      "This user can change data. Agents only read anyway, but a read-only user is safest (see how to create one in step 1).",
+    canWrite: "This user can change data. Agents only read anyway, but a read-only user is safest.",
     toolsLead: "What agents can do in {{name}}. For now they only read: nothing is changed in the database.",
     action: {
       list_tables: { name: "List tables", text: "Sees which tables and views exist." },
@@ -19462,9 +19548,7 @@ export const en = {
     company: { gmail: "Google", outlook: "Microsoft" },
     oauthText: "You sign in with your {{company}} account and come back here.",
     continueWith: "Connect with {{company}}",
-    returned: "Email connected. Now choose what agents can do.",
     failed: "Couldn't connect the email. Try again.",
-    connectedToast: "{{address}} connected.",
     imapText: {
       icloud: "Agents sign in to your iCloud with an app password, never your Apple password.",
       gmail: "Agents sign in to your Gmail with an app password, never your Google password.",
@@ -19547,6 +19631,8 @@ export const en = {
       },
     },
     whoLead: "Each agent's rules (folders, senders, who they send to) are on the agent's page.",
+    /** Under the list of agents that asks which one uses a mailbox just connected, where other people talk to one. */
+    whoReaches: "Anyone who talks to the agent can use this mailbox through them.",
     status: { pending: "Connecting", active: "Active", needs_reconnect: "Needs reconnecting" },
     reconnect: "Reconnect",
     reconnectName: "Reconnect {{name}}",
@@ -19569,7 +19655,6 @@ export const en = {
       invalid: "Use an email, like hello@yourcompany.com.",
       newFrom: "New emails go out from",
       newFromHelp: "Replies always go out from the address the email was sent to.",
-      later: "You can change this later in Addresses.",
       saved: "Addresses of {{address}} saved.",
     },
     agent: {
@@ -20130,6 +20215,9 @@ export const en = {
         "This server asks for a sign-in, and a sign-in can't carry headers yet. Remove the headers to sign in, or connect with an API key.",
       /** Reconnecting an account whose saved headers, kept encrypted, could no longer be opened. */
       headersUnreadable: "The saved headers couldn't be read. Type them again, or remove them.",
+      /** A key typed to connect a service, tried before it is kept: refused, or its server didn't say. */
+      keyRefused: "This key wasn't accepted. Copy it again, or make a new one.",
+      keyUnchecked: "The service didn't answer, so this key couldn't be checked. Try again in a moment.",
       noOAuth: "The MCP server doesn't sign in with OAuth, so it takes no app of yours. Connect it with an API key.",
       oauthDiscovery:
         "The MCP server signs in with OAuth, but its sign-in details at {{host}} couldn't be read. Try again in a few minutes.",
@@ -26086,7 +26174,7 @@ export const en = {
   },
   /** The billing service (ADR 0079): this server shows no plan, price or currency, only the way there. */
   billing: {
-    open: "Open plan and billing",
+    open: "Open billing page",
     opening: "Opening…",
     failed: "Couldn't open it now. Try again in a moment.",
     adminsOnly: "Only the workspace's owners and admins manage its agentes.chat plan.",
@@ -26107,6 +26195,22 @@ export const en = {
     plan: "Plan",
     planMonth: "{{plan}}, monthly",
     planYear: "{{plan}}, yearly",
+    /** When the plan is charged next, beside it: the label, and its value where the person sees the amount ("$39"). */
+    nextCharge: "Next charge",
+    chargeOn: "{{amount}} on {{date}}",
+    /** Under it, only where an amount shows: the amount is before tax. */
+    tax: "Plus tax where it applies.",
+    /** In its place once the plan stops renewing: the label of the day it ends. */
+    ends: "Plan ends",
+    /** A late payment, first on Plan and billing while the agents still work, then how long they do. */
+    late: "The last payment didn't go through.",
+    lateUntil: "The agents keep working until {{date}}.",
+    /** To whoever else manages billing: only the payer updates the payment. `{{payer}}`: a person's name. */
+    latePayer: "{{payer}} pays for this workspace and can update it.",
+    /** The same when the payer's name can't be shown. */
+    lateAsk: "Whoever pays for this workspace can update it.",
+    /** On Android's page, which has no button there: where the plan is managed. */
+    onWeb: "Change the card, get invoices or cancel on the web, at agentes.chat.",
     people: "People",
     /** The plan's one storage number: Drive's files and the workspace computer together. */
     storage: "Storage",

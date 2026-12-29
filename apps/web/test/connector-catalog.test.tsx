@@ -1164,6 +1164,8 @@ describe("the app store: a dialog", () => {
       {},
     ]);
     expect(toasts()).toEqual(["GitHub conectado.Ada já começou a rotina PRs esperando revisão.Ajustar"]);
+    // Pressed once the store, whose return it was, is gone too.
+    await act(async () => Bun.sleep(300));
     await toastAction("Ajustar");
     expect(conn().querySelector(".ac-dialog__title")?.textContent).toBe("GitHubMCP");
     expect(conn().textContent).toContain("Conectado como acme");
@@ -1299,7 +1301,11 @@ describe("the connect flow: straight to the service, one notice with Ajustar, th
     expect(conn().textContent).toContain("Conectado como mcp.linear.app");
     expect(within(conn()).getByRole("button", { name: /^Quem usa/ }).textContent).toContain("Todos os 2 agentes usam.");
     expect(within(conn()).getByRole("button", { name: /^O que podem fazer/ }).textContent).toContain("5 ferramentas");
-    expect(within(conn()).getByRole("switch", { name: "Tarefas atrasadas" }).getAttribute("aria-checked")).toBe("true");
+    expect(
+      within(conn())
+        .getByRole("switch", { name: "Me diga quais tarefas estão atrasadas" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
 
     // What they can do: the tools by the level they came in at (ADR 0016 addendum of 2026-12-09), what asks first.
     await openRow("O que podem fazer");

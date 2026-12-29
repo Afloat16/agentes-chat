@@ -24,8 +24,8 @@ import {
 } from "@agenteschat/client/lib/first-areas";
 import { firstName, toYmd } from "@agenteschat/client/lib/format";
 import { settingUp } from "@agenteschat/client/lib/guards";
+import type { PlanNextKey } from "@agenteschat/client/lib/no-ai";
 import { landingOf, type OnboardingStepId, type PhoneStep, phoneRail } from "@agenteschat/client/lib/onboarding";
-import { can } from "@agenteschat/client/lib/permissions";
 import { finishOnboarding, isRightHand, RIGHT_HAND_DEFAULT } from "@agenteschat/client/lib/right-hand";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -40,7 +40,7 @@ import { signOut } from "@/features/account";
 import { markArrival } from "@/features/arrival/marker";
 import { agentLook } from "@/features/shared/logic";
 import { analytics } from "@/lib/analytics";
-import { paysHere } from "@/lib/store";
+import { planNextHere } from "@/lib/store";
 import { SettingUpOrg, useOrgGate } from "@/providers/org";
 import { Button, LineIcon, Text, useTheme } from "@/ui";
 import { AuthLink } from "@/ui/auth/AuthLink";
@@ -380,7 +380,9 @@ function FirstRunStep({ pushed, root }: { pushed: PushedStep | undefined; root: 
     updateOnboarding({ finishing: true });
     try {
       const { orgId: id, generalChannelId } = target;
-      const done = await finishOnboarding(api, id);
+      // The phone that names no place to pay says an email has it: that email goes now.
+      const planByEmail = planNextHere(mine) === "connectAi.billingEmail";
+      const done = await finishOnboarding(api, id, planByEmail ? { planByEmail } : {});
       analytics.track("onboarding_finished", { how });
       const landing = how === "import" ? null : landingOf(how, personal);
       const dm =
@@ -814,7 +816,7 @@ function FirstRunStep({ pushed, root }: { pushed: PushedStep | undefined; root: 
           agent={firstAgent}
           area={area}
           personal={personal}
-          mayPay={paysHere(can(mine, "manage_billing"))}
+          next={planNextHere(mine)}
           progress={progress}
           pending={pending}
           failedLine={failedLine}
@@ -980,7 +982,7 @@ function PlanStep({
   agent,
   area,
   personal,
-  mayPay,
+  next,
   progress,
   pending,
   failedLine,
@@ -991,7 +993,7 @@ function PlanStep({
   agent: Agent;
   area: FirstArea | "custom" | null;
   personal: boolean;
-  mayPay: boolean;
+  next: PlanNextKey | null;
   progress: string | undefined;
   pending: boolean;
   failedLine: ReactNode;
@@ -1007,7 +1009,7 @@ function PlanStep({
       progress={progress}
       agent={stepAgentOf(agent)}
       places={nextAreas(personal, madeFor).slice(0, PLAN_PLACES)}
-      words={planWords(t, { area: madeFor, name: agent.name, org, personal, mayPay })}
+      words={planWords(t, { area: madeFor, name: agent.name, org, personal, next })}
       appsLine={appsLine(t, i18n.language, on)}
       pending={pending}
       onEnter={onEnter}

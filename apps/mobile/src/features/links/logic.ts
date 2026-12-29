@@ -28,6 +28,7 @@ export type AppHref =
   | `/chat/${string}?thread=${string}&handoff=${string}`
   | `/agent/${string}`
   | `/agent-model/${string}`
+  | `/agent-ai/${string}`
   | `/agent-email/${string}`
   | `/agent-email-thread/${string}?thread=${string}`
   | `/computer/${string}`
@@ -328,6 +329,8 @@ export function notificationHref(
   if (n.kind === "approval") return isSafeId(s.approvalId) ? `/approval/${s.approvalId}` : null;
   // A sign-in on another device: Conta, where a new password on the web ends every other session.
   if (n.kind === "new_sign_in") return "/me/account";
+  if (n.kind === "admin_ask" && n.latest?.reason === "agent_ai")
+    return isSafeId(s.agentId) ? `/agent-ai/${s.agentId}` : null;
   // The agent's model left its plan's list: its model, to choose another.
   if (n.kind === "plan_model_dropped") return isSafeId(s.agentId) ? `/agent-model/${s.agentId}` : null;
   // An agent paused on its budget: its page, where its budget is raised.
@@ -374,7 +377,8 @@ export function notificationHref(
   // A device's notice (someone's agent on it, asking for it, waiting for it, a computer asking to join): the device.
   const device = deviceNoticeOf(n);
   if (device) return deviceHref(device);
-  // An agent held on agentes.chat Cloud: its page, where the hold shows. The workspace's own hold: the web's.
+  // An agent held on agentes.chat Cloud: its page, where the hold shows. The workspace's own hold: Plan and
+  // billing by its web path (`openWebPath`), which the iPhone never opens.
   if (n.kind === "org_standing") return isSafeId(s.agentId) ? `/agent/${s.agentId}` : null;
   // The month's Composio calls are counted in Uso.
   if (n.kind === "composio_limit") return "/usage";
@@ -437,8 +441,8 @@ export function waitingHref(n: AppNotification, ai?: Pick<AiStatus, "any" | "age
 }
 
 /**
- * The web page of an item the app has no screen for (the workspace's billing hold), opened in the
- * browser so a tap is never a dead end; null when there is none either.
+ * The web page of an item with no screen of its own here (the workspace's billing hold), so a tap is never a dead end:
+ * `openWebPath` opens it, in the app where it has that page; null when there is none either.
  */
 export function notificationWebPath(
   n: Pick<AppNotification, "kind" | "source" | "actors" | "latest">,

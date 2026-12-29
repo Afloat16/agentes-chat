@@ -709,9 +709,6 @@ html:not([data-pointer]) .call-zoom:focus-within > .call-zoom__bar {
   align-items: center;
   gap: var(--space-2);
 }
-.call-strip__acts {
-  margin-inline-start: auto;
-}
 
 .call-clock {
   color: var(--muted);

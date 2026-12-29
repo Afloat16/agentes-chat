@@ -956,7 +956,8 @@ export function RequestDone({
 /**
  * A request still waiting, as the same event pill it becomes once decided (`RequestDone`): its words in ink, and
  * - waiting for the viewer (`mine`): the pulsing pixel square (`WaitMark`) and what it asks for as the `primary`
- *   `EventPillAction` ("Connect", "Continue now"), the other actions plain after it;
+ *   `EventPillAction` ("Connect", "Continue now"), the other actions plain after it, a side offer ("Use another AI")
+ *   plain too: the line stays as tall as its words;
  * - waiting for someone else (or for something, a computer): a quiet icon and no primary action.
  * Its words stay one sentence: a why, what a proposal gives or a command go under the frame (`below`), or behind
  * "See details" (`more`). Never a card inside it.
@@ -974,7 +975,7 @@ export function RequestOpen({
   className,
   ...rest
 }: Omit<HTMLAttributes<HTMLDivElement>, "children"> & {
-  /** It waits for the viewer: the pulsing mark, and its main action is `primary`. */
+  /** It waits for the viewer: the pulsing mark, and its main action is `primary` unless it is a side offer. */
   mine: boolean;
   /** The quiet mark while it waits for someone else; `"square"`: the waiting square, still. */
   icon?: IconName | "square";

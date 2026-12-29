@@ -943,6 +943,8 @@ export interface InvitationPreview {
    * deleted: nobody can ask or join with it (ADR 0068).
    */
   closed?: true;
+  /** With `closed`: its workspace takes nobody now, so a new invitation wouldn't open either. */
+  paused?: true;
   /** A link opened signed in: where that person stands (on a link that no longer works, only a member's). */
   you?: JoinStatus;
   /** An email invitation: until when it works. */
@@ -6041,6 +6043,8 @@ export interface RoutineRun {
   calls?: number;
   /** What its script did (ADR 0317); absent when it has none. */
   script?: RoutineRunScript;
+  /** The routine's newest run failed, and its agent has answered with its AI since (its runs' own list only). */
+  aiBack?: true;
   finishedAt: string | null;
 }
 
@@ -7086,7 +7090,9 @@ export type AdminAsk =
   /** Who manages connectors, to connect what an agent's Connect card (its message) names. */
   | { what: "connector"; messageId: string }
   /** The same, for a service by its id in the catalog, or a server by its address. */
-  | { what: "connector"; connector: string };
+  | { what: "connector"; connector: string }
+  /** The agent's owner, else who manages it, to get it an AI that answers. */
+  | { what: "agent_ai"; agentId: string };
 
 /** A switch on a computer (`RunnerTools`' keys): `POST …/access/allow` turns one on, `…/access/reduce` off. */
 export type MachineTool = MachineToolName | "browser" | "desktop" | "terminal";
@@ -10179,6 +10185,8 @@ export interface MailAccountUpdate {
   askActions?: MailActionName[];
   /** The mailbox's other addresses (replaces the list). */
   aliases?: string[];
+  /** The list `aliases` was made from: nothing changes when the saved one is another by now. */
+  aliasesWere?: string[];
   /** One of `address` or `aliases`; null = `address`. */
   defaultFrom?: string | null;
 }
@@ -10268,6 +10276,11 @@ export interface DatabaseConnection {
   suggestedHidden: string[];
   /** Agents that can read it. */
   agents: { agentId: string }[];
+}
+
+/** A database just connected, and how many others of its server the same user can open (its own `postgres` aside). */
+export interface DatabaseConnected extends DatabaseConnection {
+  otherDatabases: number;
 }
 
 /** Why a database didn't connect (`422 { error }`). */

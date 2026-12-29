@@ -556,8 +556,12 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
     databases: {
       list: async (orgId) =>
         (await request<{ connections: DatabaseConnection[] }>(`${org(orgId)}/databases`)).connections,
-      connect: async (orgId, input) =>
-        (await request<{ connection: DatabaseConnection }>(`${org(orgId)}/databases`, { json: input })).connection,
+      connect: async (orgId, input) => {
+        const r = await request<{ connection: DatabaseConnection; otherDatabases: number }>(`${org(orgId)}/databases`, {
+          json: input,
+        });
+        return { ...r.connection, otherDatabases: r.otherDatabases };
+      },
       update: async (orgId, connectionId, input) =>
         (
           await request<{ connection: DatabaseConnection }>(`${org(orgId)}/databases/${enc(connectionId)}`, {
@@ -1622,6 +1626,11 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<void>(`${org(orgId)}/agents/${enc(agentId)}/approval-rules`, { json: input }),
       removeRule: (orgId, agentId, ruleId) =>
         request<void>(`${org(orgId)}/agents/${enc(agentId)}/approval-rules/${enc(ruleId)}`, { method: "DELETE" }),
+      restoreRule: (orgId, agentId, ruleId) =>
+        request<void>(`${org(orgId)}/agents/${enc(agentId)}/approval-rules/${enc(ruleId)}`, {
+          method: "PUT",
+          json: {},
+        }),
       covers: (orgId) => request<ApprovalCovers>(`${org(orgId)}/me/approval-cover`),
       setCover: (orgId, input) =>
         request<ApprovalCovers>(`${org(orgId)}/me/approval-cover`, { method: "PUT", json: input }),

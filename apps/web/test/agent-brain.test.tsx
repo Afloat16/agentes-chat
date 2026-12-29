@@ -371,7 +371,7 @@ describe("Quem pensa: the draft", () => {
   test("only real differences count", () => {
     expect(changedKeys(saved, { brain: { ...api } })).toEqual([]);
     expect(sameBrain(api, { ...api, model: "opus" })).toBe(true);
-    expect(changedKeys(saved, { brain: { brain: "claude_code", model: null } }).map((c) => c.key)).toEqual(["brain"]);
+    expect(changedKeys(saved, { brain: { brain: "claude_code", model: null } })).toEqual(["brain"]);
   });
 });
 

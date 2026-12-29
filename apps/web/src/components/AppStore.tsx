@@ -41,7 +41,7 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type AppStoreRequest, appStoreReturn } from "@/components/app-store-context";
-import { ConnectFlow, codingConnectFlow, type FlowState, useConnectorReturn } from "@/components/ConnectFlow";
+import { ConnectFlow, codingConnectFlow, useConnectorReturn } from "@/components/ConnectFlow";
 import {
   type CatalogEntry,
   findEntries,
@@ -54,12 +54,12 @@ import {
   type StoreTab,
   useCatalogEntries,
 } from "@/components/ConnectorCatalog";
-import { DatabaseConnectFlow, type DatabaseFlowState } from "@/components/DatabaseConnect";
+import { DatabaseConnectFlow } from "@/components/DatabaseConnect";
 import type { ConnectStart } from "@/components/devices/ConnectDialog";
 import { useDevices } from "@/components/devices/queries";
 import { ErrorState } from "@/components/Loading";
 import { MaestriDialog, type MaestriFlow } from "@/components/MaestriDialog";
-import { MailConnectFlow, type MailFlowState, mailChoices } from "@/components/MailConnect";
+import { MailConnectFlow, mailChoices } from "@/components/MailConnect";
 import { useOrg } from "@/components/org-context";
 import { PluginFlow, type PluginFlowState } from "@/components/plugins/PluginFlow";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -141,7 +141,7 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
   const databases = useDatabases(org.id);
   const [shown, setShown] = useState(request.store);
   const [app, setApp] = useState<string | null>(null);
-  const [flow, setFlow] = useState<FlowState | null>(null);
+  const [flow, setFlow] = useState(request.flow ?? null);
   // What the request opens over the store comes once the store is up: two dialogs opened in one commit hide each
   // other from assistive technology (each hides the rest of the page as it opens), so the one on top would be unread.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per request, which is this store's own (its key)
@@ -153,8 +153,8 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
   useConnectorReturn({ connected: request.connected, outcome: request.outcome, onFlow: setFlow, store: true });
   const githubApp = useGitHubApp(org.id, admin);
   const severalPeople = useDirectory(org.id).members.length > 1;
-  const [mailFlow, setMailFlow] = useState<MailFlowState | null>(null);
-  const [dbFlow, setDbFlow] = useState<DatabaseFlowState | null>(null);
+  const [mailFlow, setMailFlow] = useState(request.mailFlow ?? null);
+  const [dbFlow, setDbFlow] = useState(request.dbFlow ?? null);
   const [pluginFlow, setPluginFlow] = useState<PluginFlowState | null>(null);
   const pluginCatalog = usePluginCatalog(org.id, admin);
   const installs = usePlugins(org.id, admin);

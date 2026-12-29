@@ -115,7 +115,7 @@ describe("Meta Ads on a server of one's own", () => {
     expect(noButton(/^Continuar no/)).toBeNull();
 
     await press("Pronto");
-    expect(steps()).toEqual({ open: "Dê este endereço ao app", done: ["Crie um app na Meta"] });
+    expect(steps()).toEqual({ open: "Dê este endereço ao app", done: ["Crie um app na Meta (concluído)"] });
     expect(flow().textContent).toContain("https://chat.example.com/api/app/connectors/oauth/callback");
     // The focus follows the step: the button that opened it is gone.
     expect(document.activeElement?.textContent).toBe("Copiar");
@@ -124,8 +124,8 @@ describe("Meta Ads on a server of one's own", () => {
     const id = within(flow()).getByRole("textbox", { name: "Cole o ID do app" });
     expect(document.activeElement).toBe(id);
     // A finished step opens again from its title, and goes back to where the person was.
-    await press("Dê este endereço ao app");
-    expect(steps().open).toBe("Dê este endereço ao app");
+    await press("Dê este endereço ao app (concluído)");
+    expect(steps().open).toBe("Dê este endereço ao app (concluído)");
     await press("Pronto");
     expect(steps().open).toBe("Cole o ID do app");
 
@@ -264,7 +264,10 @@ describe("back from the service's page without connecting", () => {
     expect(asked).toEqual([]);
     expect(left).toEqual([]);
     expect(flow().textContent).toContain(said);
-    expect(steps()).toEqual({ open: "Cole o ID do app", done: ["Crie um app na Meta", "Dê este endereço ao app"] });
+    expect(steps()).toEqual({
+      open: "Cole o ID do app",
+      done: ["Crie um app na Meta (concluído)", "Dê este endereço ao app (concluído)"],
+    });
     expect(within(flow()).getByRole("textbox", { name: "Cole o ID do app" })).toHaveProperty("value", "1234567890");
     expect(button("Continuar no Meta Ads")).toBeTruthy();
   });

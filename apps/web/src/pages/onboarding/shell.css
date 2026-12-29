@@ -265,6 +265,9 @@ html:not([data-pointer]) .onbw__me:focus-visible {
   line-height: 22px;
   text-wrap: pretty;
 }
+.onbx__lead[data-pending] {
+  visibility: hidden;
+}
 .onbx > * {
   flex: none;
 }

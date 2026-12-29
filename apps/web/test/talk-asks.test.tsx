@@ -105,52 +105,104 @@ describe("asking to talk to an agent that doesn't answer you", () => {
     expect(document.body.textContent).not.toContain("Depois de enviar, você pode pedir para falar.");
   });
 
-  test("where no agent answers me, the composer says so the first time I write, never again", async () => {
-    const said = "Nenhum agente daqui responde a você ainda. Mencione um para ver por quê.";
+  /** Every agent answers only João. */
+  const allJoaos = () => {
     const state = onlyOwner();
-    for (const a of state.agents) a.audience = { mode: "owner", userIds: [] };
-    await go(state);
-    const box = screen().getByRole("combobox", { name: /Mensagem para/ }) as HTMLTextAreaElement;
-    expect(document.body.textContent).not.toContain(said);
-    await typeIn(box, "alguém viu o relatório?");
-    expect(document.body.textContent).toContain(said);
-    await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
+    for (const a of state.agents) {
+      a.audience = { mode: "owner", userIds: [] };
+      a.ownerUserId = "u-joao";
+    }
+    return state;
+  };
+  const box = () => screen().getByRole("combobox", { name: /Mensagem para/ }) as HTMLTextAreaElement;
+  const send = async (text: string) => {
+    await typeIn(box(), text);
+    await act(async () => fireEvent.keyDown(box(), { key: "Enter" }));
+    await settle(6);
+  };
+  const said = /só respondem? a João por enquanto\./g;
+  const times = () => document.body.textContent?.match(said)?.length ?? 0;
+
+  test("where no agent answers me, every message says who they answer, once, under the last one", async () => {
+    const state = await go(allJoaos());
+    expect(times()).toBe(0);
+    await send("alguém viu o relatório?");
+    expect(times()).toBe(1);
+    await send("e o de ontem?");
+    expect(times()).toBe(1);
+    const last = state.messages.find((m) => m.body === "e o de ontem?");
+    expect(row(last?.id ?? "").textContent).toMatch(said);
+    await click(screen().getByRole("button", { name: "Pedir a João" }));
     await settle(4);
-    await typeIn(box, "e o de ontem?");
-    expect(document.body.textContent).not.toContain(said);
+    expect(state.calls.find((c) => c.method === "notifications.askToTalk")?.args[1]).toMatchObject({
+      messageId: last?.id,
+    });
+    expect(row(last?.id ?? "").textContent).toContain("Pedido enviado a João.");
+    expect(screen().queryByRole("button", { name: "Pedir a João" })).toBeNull();
+    // While it waits, the next message says so instead of asking him again.
+    await send("alguém?");
+    expect(screen().queryByRole("button", { name: "Pedir a João" })).toBeNull();
+    expect(row(state.messages.find((m) => m.body === "alguém?")?.id ?? "").textContent).toContain(
+      "Pedido enviado a João.",
+    );
   });
 
   test("the right hand answering me changes nothing: alone, it stays silent there too", async () => {
-    localStorage.clear();
-    const state = onlyOwner();
-    for (const a of state.agents) a.audience = { mode: "owner", userIds: [] };
+    const state = allJoaos();
     withRightHand(state);
     await go(state);
-    await typeIn(
-      screen().getByRole("combobox", { name: /Mensagem para/ }) as HTMLTextAreaElement,
-      "alguém viu o relatório?",
-    );
-    expect(document.body.textContent).toContain("Nenhum agente daqui responde a você ainda");
+    await send("alguém viu o relatório?");
+    expect(times()).toBe(1);
   });
 
-  test("a message sent while another line showed doesn't use this one up", async () => {
-    localStorage.clear();
-    const state = onlyOwner();
-    for (const a of state.agents) a.audience = { mode: "owner", userIds: [] };
+  test("where the agents wait for a mention, a message that names nobody says nothing: whom they answer isn't why", async () => {
+    const state = allJoaos();
+    for (const a of state.agents) state.autoReply[`${a.id}:${ENG_ID}`] = false;
     await go(state);
-    const box = screen().getByRole("combobox", { name: /Mensagem para/ }) as HTMLTextAreaElement;
-    await typeIn(box, "@ada viu o relatório?");
-    expect(document.body.textContent).not.toContain("Nenhum agente daqui responde a você ainda");
-    await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
-    await settle(4);
-    await typeIn(box, "e o de ontem?");
-    expect(document.body.textContent).toContain("Nenhum agente daqui responde a você ainda");
+    await send("alguém viu o relatório?");
+    expect(times()).toBe(0);
   });
 
-  test("where one agent answers me, the composer says nothing", async () => {
+  test("a message for a person or for everyone, or where one agent answers me, says nothing", async () => {
+    const state = await go(allJoaos());
+    const joao = state.members.find((m) => m.userId === "u-joao");
+    await send(`@${joao?.handle} viu o relatório?`);
+    expect(times()).toBe(0);
+    await send("@todos a reunião mudou para as 15h");
+    expect(times()).toBe(0);
+    cleanup();
     await go(onlyOwner());
-    const box = screen().getByRole("combobox", { name: /Mensagem para/ }) as HTMLTextAreaElement;
-    await typeIn(box, "alguém viu o relatório?");
-    expect(document.body.textContent).not.toContain("Nenhum agente daqui responde a você ainda");
+    await send("alguém viu o relatório?");
+    expect(document.body.textContent).not.toMatch(/por enquanto/);
+  });
+
+  test("who looks after the agent decides under a message that named nobody", async () => {
+    const state = seedState();
+    state.messages.push({
+      id: "m-nobody",
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "person", id: "u-joao" },
+      body: "alguém consegue olhar?",
+      mentionedAgentIds: [],
+      agentRunId: null,
+      createdAt: new Date().toISOString(),
+    });
+    state.talkAsks = [
+      {
+        id: "ask-2",
+        agentId: ADA_ID,
+        channelId: ENG_ID,
+        messageId: "m-nobody",
+        requesterUserId: "u-joao",
+        status: "pending",
+        decidedByUserId: null,
+        sentTo: [],
+        canDecide: true,
+        createdAt: new Date().toISOString(),
+      },
+    ];
+    await go(state);
+    expect(row("m-nobody").textContent).toContain("João quer falar com Ada");
   });
 });

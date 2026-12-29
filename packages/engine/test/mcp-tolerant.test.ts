@@ -115,7 +115,7 @@ afterEach(async () => {
 describe("a server whose tools can't be read", () => {
   test("says why (and logs it) instead of 0 tools; Tentar de novo that works clears it", async () => {
     f = await setup();
-    const mode = { down: true };
+    const mode = { down: false };
     const connect: McpConnect = async () => over(chattyServer(mode));
     const warned: unknown[] = [];
     const deps = {
@@ -132,14 +132,17 @@ describe("a server whose tools can't be read", () => {
       label: "CNPJ",
     });
     if (started.status !== "connected") throw new Error(`expected connected, got ${started.status}`);
-    expect(started.server.tools).toEqual([]);
-    expect(started.server.toolsError).toContain("upstream timed out");
+    const names = ["buscar_empresas", "consultar_cnpj"];
+    mode.down = true;
+    const read = await refreshCustomServer(deps, f.owner.id, f.org.id, started.server.id);
+    expect(read.tools.map((t) => t.name)).toEqual(names);
+    expect(read.toolsError).toContain("upstream timed out");
     expect(warned).toHaveLength(1);
 
     mode.down = false;
     const fresh = await refreshCustomServer(deps, f.owner.id, f.org.id, started.server.id);
     expect(fresh.toolsError).toBeNull();
-    expect(fresh.tools.map((t) => t.name)).toEqual(["buscar_empresas", "consultar_cnpj"]);
+    expect(fresh.tools.map((t) => t.name)).toEqual(names);
   });
 
   test("a server that lists a name twice connects with one tool of it, the last", async () => {
@@ -167,7 +170,7 @@ describe("a server whose tools can't be read", () => {
 
   test("a failure after the tools were read is still an error, not a quiet refresh", async () => {
     f = await setup();
-    const mode = { down: true, unstorable: false };
+    const mode = { unstorable: false };
     const deps = {
       db: f.db,
       keyWrappers: [f.keyWrapper],
@@ -181,7 +184,7 @@ describe("a server whose tools can't be read", () => {
       label: "CNPJ",
     });
     if (started.status !== "connected") throw new Error(`expected connected, got ${started.status}`);
-    Object.assign(mode, { down: false, unstorable: true });
+    mode.unstorable = true;
     await expect(refreshCustomServer(deps, f.owner.id, f.org.id, started.server.id)).rejects.toThrow();
   });
 });
