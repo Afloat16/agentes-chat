@@ -61,6 +61,9 @@ check. [advisory]: nothing fails yet.
 - A field lets go of the keyboard first and the page changes after it (`onceDrawn` in
   `features/shared/KeepsKeys.tsx`), or what floats over the keyboard jumps. Glass comes and goes by its `on`,
   never by an opacity. [advisory]
+- What takes the clock and the battery away, or their colours, asks through `StatusBar` (`expo-status-bar`): on the
+  iPhone the app's window answers for it, and a window of our own over it answers as the app's does (`MenuWindow` in
+  `modules/finger-menu`), or the phone's look shows while it is up (ADR 0310). [advisory]
 - Words in a box of a set height are given all the height they take (`RichBlock`), and the box cuts what passes it: an
   iPhone otherwise cuts the last line in the middle of a word. A box with a `maxHeight` hands it down as well, so a long
   text in it measures no taller than the cut. One that asks how tall its text is, to offer the rest, cuts it with
