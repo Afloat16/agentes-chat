@@ -273,6 +273,8 @@ export function createMissionRunToolSource(deps: Omit<MissionDeps, "db">): ToolS
   };
   return {
     name: "mission-run-bridge",
+    // Not the mission's own tools: other sources give tools of the same names.
+    serves: [PERMISSION_TOOL],
     async tools(ctx, listed) {
       const bridge = ctx.bridge;
       if (!bridge || bridge.taskId || !ctx.runId) return [];

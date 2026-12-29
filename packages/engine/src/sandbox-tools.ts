@@ -2775,35 +2775,40 @@ export function createSandboxToolSource(
     ...(keepsRunning(computerInfo) ? [keepTool(requireApproval, computerInfo, holds)] : []),
   ];
 
+  /** The names of all of them. */
+  const names = [
+    "run_code",
+    "run_skill_script",
+    "write_file",
+    "read_file",
+    "review_media",
+    "list_files",
+    "search_files",
+    "export_file",
+    "upload_file",
+    "import_file",
+    "computer_status",
+    MAKE_KEY_TOOL,
+    REQUEST_SECRET_TOOL,
+    "start_task",
+    "list_tasks",
+    "task_status",
+    "cancel_task",
+    "request_folder_access",
+    "keep_running",
+  ];
+
   return {
     name: "sandbox",
+    // The browser and an open mission give tools of these two names.
+    serves: names.filter((n) => n !== REQUEST_SECRET_TOOL && n !== "start_task"),
     async tools(ctx, run) {
       // Agents without the grant: the gateway hides these anyway; skip the settings lookup.
       const keys = await grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId);
       const granted =
         keys.has(grantKey(null, SANDBOX_SCOPE)) ||
         keys.has(grantKey(null, SANDBOX_FILES_SCOPE)) ||
-        [
-          "run_code",
-          "run_skill_script",
-          "write_file",
-          "read_file",
-          "review_media",
-          "list_files",
-          "search_files",
-          "export_file",
-          "upload_file",
-          "import_file",
-          "computer_status",
-          MAKE_KEY_TOOL,
-          REQUEST_SECRET_TOOL,
-          "start_task",
-          "list_tasks",
-          "task_status",
-          "cancel_task",
-          "request_folder_access",
-          "keep_running",
-        ].some((n) => keys.has(grantKey(null, toolAllowScope(n))));
+        names.some((n) => keys.has(grantKey(null, toolAllowScope(n))));
       // `request_secret` only when it is this agent's to use here; otherwise the browser offers its own (ADR 0040).
       const secretsHere = isAllowed(toolAccess(keys, { name: REQUEST_SECRET_TOOL, scope: SANDBOX_SCOPE }));
       const keep = (tools: ToolDefinition[]) =>
@@ -2826,9 +2831,11 @@ export function createSandboxToolSource(
         await deviceRoster(ctx.db, ctx.orgId),
         computer.kind === "machine" ? computer.machineId : null,
       );
-      const holds = keepsRunning(computer)
-        ? await holdsText({ db: ctx.db, ...(deps.pubsub ? { pubsub: deps.pubsub } : {}) }, ctx.orgId, ctx.agentId)
-        : "";
+      // Words of a description alone.
+      const holds =
+        !run?.alone && keepsRunning(computer)
+          ? await holdsText({ db: ctx.db, ...(deps.pubsub ? { pubsub: deps.pubsub } : {}) }, ctx.orgId, ctx.agentId)
+          : "";
       const tools = keep(
         build(settings.requireApproval, settings.execTimeoutSeconds, computer, ctx.threadRootId, devices, holds),
       );

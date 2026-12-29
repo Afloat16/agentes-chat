@@ -2748,6 +2748,8 @@ export function createBrowserToolSource(
 
   return {
     name: "browser",
+    // Not `request_secret`: the computer's tools give it too.
+    serves: [...definitions.map((t) => t.name), "browser_profile"],
     readPage,
     screens,
     async tools(ctx, run) {

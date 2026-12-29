@@ -69,6 +69,7 @@ import { countToolCall, sharedConnectorKey } from "../connector-usage";
 import { actionLevel, namesAChange, nameWords, openEnded } from "../connectors/classify";
 import { COMPOSIO_EXECUTOR, isComposioSlug } from "../connectors/custom";
 import { missingConnectors, type ServerCatalog } from "../connectors/listing";
+import { connectorsForUrl } from "../connectors/sites";
 import { answersAgentsOnly, cardOrigin, consultationOrigin } from "../consultations";
 import { type AskedMeasureDeps, measureAsked } from "../context/asked-measure";
 import { recordOutcome } from "../context/outcomes";
@@ -1058,6 +1059,7 @@ export function createToolGateway(deps: {
           authority,
           claimed,
           calling,
+          alone: sources !== deps.sources,
           mission: () => (mission ??= missionOfRun(ctx)),
           sandbox: () => (sandbox ??= getSandboxSettings(ctx.db, ctx.orgId)),
           profiles: () => (profiles ??= browserProfilesFor(ctx.db, ctx.orgId, ctx.agentId)),
@@ -1112,11 +1114,16 @@ export function createToolGateway(deps: {
     return byName;
   }
 
-  /** What a call of `name` is looked up in: the source that alone gives it, or all of them when it doesn't now. */
+  /**
+   * What a call of `name` is looked up in (`found`): the source that alone gives it, or all of them when it doesn't
+   * now. `every`: all of them, for what the call asks of the agent's other tools, read once and only then.
+   */
   async function toolsFor(name: string, ctx: ToolContext, authority: Promise<RunAuthority | null>) {
+    let whole: ReturnType<typeof allTools> | undefined;
+    const every = () => (whole ??= allTools(ctx, authority, ctx.readRun, true));
     const its = deps.sources.filter((source) => source.serves?.includes(name));
     const found = its.length ? await allTools(ctx, authority, ctx.readRun, true, its) : undefined;
-    return found?.has(name) ? found : allTools(ctx, authority, ctx.readRun, true);
+    return { found: found?.has(name) ? found : await every(), every };
   }
 
   /**
@@ -2036,6 +2043,8 @@ export function createToolGateway(deps: {
   }
 
   return {
+    /** Read by tests alone: what each source of this server gives, and which names it says it alone gives. */
+    sources: deps.sources as readonly ToolSource[],
     list,
     granted,
 
@@ -2045,7 +2054,7 @@ export function createToolGateway(deps: {
       // Who is behind the run decides what it may do: listing already hid refused tools, this is the call. Read once,
       // for the sources too.
       const behind = authorityOf(ctx);
-      const [all, authority, [level, rules], sealed] = await Promise.all([
+      const [{ found, every }, authority, [level, rules], sealed] = await Promise.all([
         toolsFor(raw.name, ctx, behind),
         behind,
         levelAndWholeToolRules(ctx, ctx.runId !== ""),
@@ -2054,6 +2063,7 @@ export function createToolGateway(deps: {
       // The caller's own context hears it too: where the run posts next follows its thread (`replyThreadOf`).
       if (sealed?.connectionIds) ctx.confidential = true;
       const asksOut = sealed?.connectionIds ? await asksOutsideThread(ctx, authority) : false;
+      let all = found;
       // Still being written: a tool that can starts on what is there, anything else waits for all of it.
       const first = all.get(raw.name);
       const early =
@@ -2095,6 +2105,7 @@ export function createToolGateway(deps: {
       }
       let directoryTool: ToolDefinition | undefined;
       let unknownInDirectory: string | null = null;
+      if (!all.has(call.name)) all = await every();
       if (!all.has(call.name)) {
         const usable = await grantedFor(ctx, authority, all, undefined, [level, rules]);
         const blocked = async () => {
@@ -2489,15 +2500,15 @@ export function createToolGateway(deps: {
         const { person_said: said, ...asked } = call.input;
         call = { ...call, input: asked };
         if (deps.catalog) {
-          const tools = { usable: await grantedFor(ctx, authority, all), all: [...all.values()] };
+          const tools = { usable: await grantedFor(ctx, authority, every()), all: [...(await every()).values()] };
           const way = await connectorFirst(ctx, deps.catalog, asked, String(said ?? ""), tools).catch(() => null);
           if (way) return finish({ content: way, data: { code: "secret.connector_first" } });
         }
       }
       // A page of a service we connect natively: the connector is suggested first, once per conversation.
       const opens = tool.connectionId || !deps.catalog || fromApp(authority) ? [] : browserOpens(tool.name, call.input);
-      if (deps.catalog && opens.length > 0) {
-        const tools = { usable: await grantedFor(ctx, authority, all), all: [...all.values()] };
+      if (deps.catalog && opens.some((url) => connectorsForUrl(url).length > 0)) {
+        const tools = { usable: await grantedFor(ctx, authority, every()), all: [...(await every()).values()] };
         const first = await browserFirst(ctx, deps.catalog, opens, tools).catch(() => null);
         if (first) {
           return finish({

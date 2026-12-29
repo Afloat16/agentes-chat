@@ -519,6 +519,11 @@ export interface ListedFor {
    * doesn't apply now and what to do instead.
    */
   calling?: true;
+  /**
+   * Read to run a call of a tool this source `serves`, and no other source is asked: nobody reads a description, so one
+   * that takes reads of its own may go without. A call of `find_tools` reads them all, and is never this.
+   */
+  alone?: boolean;
   /** `missionOfRun`, `getSandboxSettings` and `browserProfilesFor`, read when a source first asks, once for all. */
   mission?(): Promise<RunMission | null>;
   sandbox?(): Promise<SandboxSettings>;

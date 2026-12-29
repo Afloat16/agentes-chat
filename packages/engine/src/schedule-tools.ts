@@ -1565,5 +1565,10 @@ export function createScheduleToolSource(
       isError: true,
     }),
   };
-  return { name: "schedule", tools: async (ctx) => (ctx.background ? [...tools, runApproved] : tools) };
+  return {
+    name: "schedule",
+    // Not `runApproved`: the action it stands for is another source's.
+    serves: tools.map((t) => t.name),
+    tools: async (ctx) => (ctx.background ? [...tools, runApproved] : tools),
+  };
 }

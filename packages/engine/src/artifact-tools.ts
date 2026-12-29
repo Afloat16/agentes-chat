@@ -750,5 +750,5 @@ export function createArtifactToolSource(
       },
     },
   ];
-  return { name: "artifacts", tools: async () => tools };
+  return { name: "artifacts", serves: tools.map((t) => t.name), tools: async () => tools };
 }

@@ -1027,10 +1027,8 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
     },
   });
 
-  return {
-    name: "web",
-    tools: async () => [search, fetchTool, imageSearch, ...(deps.artifacts ? [showImage(deps.artifacts)] : [])],
-  };
+  const tools = [search, fetchTool, imageSearch, ...(deps.artifacts ? [showImage(deps.artifacts)] : [])];
+  return { name: "web", serves: tools.map((t) => t.name), tools: async () => tools };
 }
 
 /** Runs whose shown pictures are counted at once: past it the oldest count is dropped. */

@@ -772,7 +772,7 @@ export function createFollowUpToolSource(deps: { pubsub?: PubSub }): ToolSource 
       },
     },
   ];
-  return { name: "follow-ups", tools: async () => tools };
+  return { name: "follow-ups", serves: tools.map((t) => t.name), tools: async () => tools };
 }
 
 /**

@@ -405,6 +405,7 @@ export function createAskAgentToolSource(
   };
   return {
     name: "consultations",
+    serves: [ASK_AGENT_TOOL, TELL_AGENT_TOOL],
     tools: async (ctx) => {
       const tell = createTellAgentTool(deps);
       // A personal workspace (ADR 0159): the same tools, about the person's own agents.
