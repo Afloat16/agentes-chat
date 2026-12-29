@@ -40,6 +40,7 @@ import { useOrg } from "@/providers/org";
 import { Button, haptics, Icon, IconButton, LineIcon, PAGE_X, Pressable, slopOf, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { CARD_PAD, CHAT_CARD_EDGES, SCREEN_X, SPACE, TOUCH } from "@/ui/rhythm";
+import { drawnAt } from "@/ui/text-scale";
 import { chatHref, routineHref } from "../links/logic";
 import { askToStopRun } from "../routines/hooks";
 import { AgentFace } from "../shared/Face";
@@ -329,7 +330,7 @@ function WorkBubble({
   const page = useIsPage();
   const titleSize = text && chatTitleOf(text, page);
   const quietSize = text && chatQuietOf(text, page);
-  const lineHeight = (titleSize?.lineHeight ?? 20) * Math.min(fontScale, CHAT_TEXT_MAX_SCALE);
+  const lineHeight = drawnAt(titleSize?.lineHeight ?? 20, Math.min(fontScale, CHAT_TEXT_MAX_SCALE));
   const top = workCardTop(lineHeight, edges.y, halt ? TOUCH : 0);
   const frame = [styles.handed, card.style];
   const summary = [upperFirst(state, i18n.language), after].filter(Boolean).join(" · ");

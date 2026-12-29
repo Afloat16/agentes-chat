@@ -279,8 +279,9 @@ not tell whether it had worked, since the dialog looked almost the same either w
 - **The phone.** The key's page of Conectar uma IA ends the same way (`keyEnding` in `features/ai/logic.ts`), on the
   cover its first page has (`CoverStep`): the team, or the one agent the flow was for, under the day or the night
   (`ConnectScene` and `AgentScene` with `day` and `failed`), the title and its line, the button that offers the key to
-  everyone or opens the provider's page, and Done or Try again at the foot. Over a light day the clock and the back
-  arrow keep the theme's dark ink. A screen reader hears what took the page's place.
+  everyone or opens the provider's page, and Done or Try again at the foot. Over the day the clock and the back arrow
+  are white, as over the night (amended 2026-12-28: in the light theme they kept the page's dark ink, which reads worse
+  than white on the deep blue at the top of the day's sky). A screen reader hears what took the page's place.
 - New strings under `connectAi.result`. `connectAi.key.savedFor`, `savedAll`, `savedMade` and `savedOther` are gone,
   with `savedKeyLine`.
 

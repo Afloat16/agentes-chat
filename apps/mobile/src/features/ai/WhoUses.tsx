@@ -290,7 +290,6 @@ function WhoUsesStep({
         !who.loading && who.ai && !("key" in who.ai) ? <PlanAnswers ai={who.ai} agents={picked} busy={ending} /> : null
       }
       fields
-      day
       {...(failed
         ? {}
         : {
@@ -422,7 +421,6 @@ function NobodyYet({
       scene={(y, height) => <ConnectScene y={y} height={height} agents={dir.agents} mark={mark} day />}
       title={t(isKey ? "connectAi.result.saved" : "aiAccounts.addFlow.done", { label: name })}
       line={isKey ? lines.join(" ") : t(none ? "connectAi.forNewAgentsHint" : "aiHub.order.sub")}
-      day
       foot={
         <View style={styles.foot}>
           {make ? (

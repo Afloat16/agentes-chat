@@ -139,6 +139,8 @@ export const phone = {
   fontScale: 1,
   /** The screen's address parameters (`useLocalSearchParams`). */
   params: {} as Record<string, string>,
+  /** The clock's color a screen asks for over what is under it (`StatusBar`); null: the app's own. */
+  clock: null as "light" | "dark" | "auto" | null,
 };
 
 /** What the phone tells the app as it happens, by name: a listener a test calls with `tell`. */
@@ -299,6 +301,7 @@ export function resetPhone() {
     height: 844,
     fontScale: 1,
     params: {},
+    clock: null,
   });
   Object.assign(session, { asked: [], answer: null });
   Object.assign(audio, {
@@ -947,6 +950,7 @@ standIn("react-native", () => ({
   Dimensions: only("Dimensions", { get: () => WINDOW, addEventListener: listener }),
   PixelRatio: only("PixelRatio", {
     get: () => 3,
+    getFontScale: () => phone.fontScale,
     roundToNearestPixel: (n: number) => n,
   }),
   Appearance: { getColorScheme: () => "light", setColorScheme: noop, addChangeListener: listener },
@@ -1179,7 +1183,7 @@ function BarItems({ items }: { items: BarItem[] }) {
 function Bar({ options: o = {} }: { options?: Props }) {
   const slot = (render: Any) => (typeof render === "function" ? render({}) : null);
   return (
-    <div data-bar="">
+    <div data-bar="" data-tint={o.headerTintColor}>
       {slot(o.headerLeft)}
       <BarItems items={o.unstable_headerLeftItems?.({}) ?? []} />
       {o.headerTitle && typeof o.headerTitle === "function" ? slot(o.headerTitle) : o.title ? <h1>{o.title}</h1> : null}
@@ -1945,7 +1949,15 @@ standIn("expo-keep-awake", () => ({
       return () => void phone.awake--;
     }, []),
 }));
-standIn("expo-status-bar", () => ({ StatusBar: () => null }));
+standIn("expo-status-bar", () => ({
+  StatusBar: ({ style = "auto" }: Props) => {
+    useEffect(() => {
+      phone.clock = style;
+      return () => void Object.assign(phone, { clock: null });
+    }, [style]);
+    return null;
+  },
+}));
 standIn("expo-screen-orientation", () => ({
   OrientationLock: { DEFAULT: 0, PORTRAIT_UP: 3, LANDSCAPE: 5 },
   lockAsync: async () => {},

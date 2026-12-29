@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   APP_TEXT_SCALE,
+  androidSp,
   androidTracking,
   CHROME_MAX_SCALE,
   capsMiddle,
@@ -247,6 +248,32 @@ describe("the text variants", () => {
     expect(variantMetrics("android", "title", weights.bold)).toEqual({ ...M3.titleMedium, fontWeight: weights.bold });
     expect(variantMetrics("android", "body")).toBe(variantMetrics("android", "body"));
   });
+});
+
+test("Android 14 and up grow large letters less than small ones, as the system's own tables say", () => {
+  // Body (16/24) at each step of the system's text size setting, and between two of them.
+  const body = [1, 1.15, 1.3, 1.5, 1.8, 2].map((k) => [androidSp(16, k), androidSp(24, k)].map((n) => +n.toFixed(2)));
+  expect(body).toEqual([
+    [16, 24],
+    [18.1, 25.2],
+    [20.2, 26.4],
+    [23, 28],
+    [26, 32.8],
+    [28, 36],
+  ]);
+  expect(androidSp(16, 1.4)).toBeCloseTo((20.2 + 23) / 2, 6);
+  // A size it lists, one under them all and one past them all; smaller letters than the default shrink in a straight line.
+  expect(androidSp(14, 2)).toBe(26);
+  expect(androidSp(4, 2)).toBeCloseTo(8, 6);
+  expect(androidSp(120, 2)).toBeCloseTo(120, 6);
+  expect(androidSp(16, 0.85)).toBeCloseTo(13.6, 6);
+  // A larger setting or a larger size never draws smaller.
+  const steps = [1, 1.05, 1.1, 1.17, 1.3, 1.4, 1.5, 1.7, 1.8, 2];
+  for (let sp = 8; sp <= 40; sp++) {
+    const drawn = steps.map((k) => androidSp(sp, k));
+    expect(drawn).toEqual([...drawn].sort((a, b) => a - b));
+    for (const k of steps) expect(androidSp(sp + 1, k)).toBeGreaterThan(androidSp(sp, k));
+  }
 });
 
 test("an icon beside text centers a hair under the line's middle, where the small letters are", () => {

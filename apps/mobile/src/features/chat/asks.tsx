@@ -76,6 +76,7 @@ import { REQUEST_EDGES, SPACE, TOOL_H } from "@/ui/rhythm";
 import { rippleOf } from "@/ui/ripple";
 import { SparkCheck } from "@/ui/SparkCheck";
 import { os } from "@/ui/Text";
+import { drawnAt } from "@/ui/text-scale";
 import { weightOn, weights } from "@/ui/type-scale";
 import { waitingApprovals } from "../approvals/logic";
 import { approvalTitleText } from "../approvals/parts";
@@ -863,7 +864,7 @@ export function AskCard({
   const quietSize = said ? chatQuietOf(said, page) : null;
   // The title's first line as the system's text size draws it (a conversation's words grow up to their cap).
   const { fontScale } = useWindowDimensions();
-  const titleLineHeight = (titleSize?.lineHeight ?? TITLE_LINE) * Math.min(fontScale, CHAT_TEXT_MAX_SCALE);
+  const titleLineHeight = drawnAt(titleSize?.lineHeight ?? TITLE_LINE, Math.min(fontScale, CHAT_TEXT_MAX_SCALE));
   // What titles it (`askTitleOf`): what it asks for, the agent's words when they are what it asks, or its kind.
   const titled = askTitleOf({ kind, heading: Boolean(heading), lead, headless });
   const leadTitles = titled === "lead";

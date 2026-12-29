@@ -96,11 +96,11 @@ export const PAGE_FACE = 28;
 /** From the line that names the speaker to their words. */
 export const PAGE_UNDER_NAME = space[2];
 /**
- * How far down the face and the name's line start on that line, so they share one middle whatever the text size: the
+ * How far down the face and the name's line (`nameLine`, as drawn) start on that line, so they share one middle: the
  * smaller of the two stands in, and what wraps under the name never moves it off the face.
  */
-export function pageHeadOf(nameLine: number, fontScale: number): { face: number; words: number } {
-  const over = (PAGE_FACE - nameLine * Math.min(fontScale, CHAT_TEXT_MAX_SCALE)) / 2;
+export function pageHeadOf(nameLine: number): { face: number; words: number } {
+  const over = (PAGE_FACE - nameLine) / 2;
   return { face: Math.max(0, -over), words: Math.max(0, over) };
 }
 /** Where my own bubble may start on a page: it takes three quarters across, so mine never reads as a column of theirs. */
