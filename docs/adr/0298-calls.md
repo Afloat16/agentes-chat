@@ -473,9 +473,13 @@ plan never leaves its computer.
   The other CLIs start at each answer.
 - **On a key:** `gateway.stream` with `ownKeyOnly`, so the platform's key is never used. The agent's budget and the
   person's limit hold, as for its runs.
-- **Deadlines** are the server's: 5 seconds to the first word on an open process, 8 on one that starts, 15 for a CLI that
-  starts each time, 3 between words, 2,400 characters. Before a word there is one more try at most, the first one
-  stopped before it. After one, nothing else goes on with that answer.
+- **Deadlines** are the server's: 5 seconds to the first word on an open process, 8 on a key's model, 15 on a process
+  still opening (a computer that just woke is slow to start its first) and for a CLI that starts each time, 3 between
+  words, 2,400 characters. Before a word there is one more try at most, the first one stopped before it. After one,
+  nothing else goes on with that answer. A process counts as open once it answered in the last 10 minutes on a computer
+  that stayed awake, not when its computer says so, which it does as it starts one. One not open in those 15 seconds is
+  getting ready, and says so; the next time it is an answer that didn't come in time. All the waits of one answer end
+  within 22 seconds: the voice service gives up on it at 25.
 - **When it can't answer**, `/reply` refuses before any word with 409 `call.ai`: why (`ai`), the line to say (`say`) and
   whether it is for the speaker alone (`forYou`). `call_participants.ai` shows it to the call, with `people` when only
   some can't be answered. It is looked at as an agent or a person joins, at a refusal and every 15 seconds while
