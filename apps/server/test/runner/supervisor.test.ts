@@ -4351,6 +4351,45 @@ test.if(posix)("the login switch going away stops that login's running CLIs, and
 });
 
 test.if(posix)(
+  "only the server's own computer tells its organizations' accounts apart, not a runner with the computer to itself",
+  async () => {
+    const accounts = tempDir("accounts-");
+    dirs.push(accounts);
+    const ORG = "0193dddd-0000-7000-8000-000000000001";
+    const kept = path.join(accounts, "claude_code", SHARED_LOGIN);
+    mkdirSync(kept, { recursive: true });
+    writeFileSync(path.join(kept, "provider.json"), JSON.stringify({ provider: "glm", key: "not-a-real-key" }));
+    writeFileSync(`${kept}.org`, "0193dddd-0000-7000-8000-000000000002");
+    const look = async (managedBy?: "host") => {
+      const home = newHome();
+      // No token: it connects nowhere, and still says what is on the computer.
+      writeConfig({ mode: "system", orgId: ORG, ...(managedBy ? { managedBy } : {}) } as StoredConfig, home);
+      const daemon = new RunnerDaemon({
+        probeEgress: async () => null,
+        home,
+        mode: "start",
+        log: () => {},
+        watch: false,
+        executors: () => ({}),
+        self: { command: ["/opt/agentes-runner/agentes-runner"], compiled: true },
+        caffeinate: false,
+        systemAccounts: { root: accounts, chown: async () => {} },
+        selfCheck: async () => null,
+      });
+      daemon.start();
+      try {
+        return (await daemon.accountsList()).accounts.map((a) => a.id);
+      } finally {
+        await daemon.stop();
+      }
+    };
+    expect(await look("host")).toEqual([]);
+    expect(await look()).toEqual([SHARED_LOGIN]);
+  },
+  20_000,
+);
+
+test.if(posix)(
   "a system-mode runner hosts a shared CLI login's turns in root, and tells them apart by its marker",
   async () => {
     const home = newHome();

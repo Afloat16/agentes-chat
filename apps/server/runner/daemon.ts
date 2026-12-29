@@ -947,6 +947,7 @@ export class RunnerDaemon implements RequestObserver {
           }
         : {}),
       orgId: () => this.config?.orgId,
+      ...(system ? { accountsOrg: () => (this.stored?.managedBy === "host" ? this.stored.orgId : undefined) } : {}),
       log: opts.log,
       agySandbox: (state) => {
         agySandbox.keep(state);
