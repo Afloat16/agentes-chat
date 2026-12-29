@@ -2095,14 +2095,14 @@ pub fn check_reach(app: &AppHandle) {
 
 /// This Mac stays awake while the server runs here, for the agents' work and its nightly backup, and for people
 /// reaching it from their phones and computers (`caffeinate -i -w <the server>`, which ends by itself when the
-/// server does). Other systems: nothing.
-fn keep_awake(app: &AppHandle, server_pid: u32) {
+/// server does; during a backup, which stops the server, `pid` is the app's own). Other systems: nothing.
+fn keep_awake(app: &AppHandle, pid: u32) {
     if !cfg!(target_os = "macos") {
         return;
     }
     let_sleep(app);
     let spawned = Command::new("/usr/bin/caffeinate")
-        .args(["-i", "-w", &server_pid.to_string()])
+        .args(["-i", "-w", &pid.to_string()])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -2217,6 +2217,9 @@ pub fn load(app: &AppHandle) {
     if !runs(app) {
         return;
     }
+    if let Some(folder) = folder(app).filter(|f| !others(app, f)) {
+        drop_unfinished(&folder.backups());
+    }
     migrate_list(app);
     match hold.map(|h| hold_left(h.until, now_secs())) {
         Some(HoldLeft::UntilStart) => emit_status(app),
@@ -2326,7 +2329,7 @@ pub fn stop_by_hand(app: &AppHandle, forget: bool) {
 }
 
 /// Quitting, logging out, an update: the server finishes and stops (before the app goes), and a setup under way
-/// stops waiting.
+/// stops waiting. A backup under way is given up, its unfinished file with it.
 pub fn shutdown(app: &AppHandle) {
     app.state::<LocalServer>().cancel.store(true, SeqCst);
     let pid = {
@@ -2336,6 +2339,11 @@ pub fn shutdown(app: &AppHandle) {
     };
     if let Some(pid) = pid {
         stop_pid(pid, STOP_GRACE, || state(app).pid.is_none());
+    }
+    // `backup` sees the app quitting and ends its `tar`, which would go on without the app and leave its file.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while busy(app) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
     }
     if runs(app) {
         unserve_here(app);
@@ -2824,6 +2832,9 @@ fn reach_off(app: &AppHandle) -> Result<String, String> {
 /// `backups/agentes-<date>.tar.gz` (the two newest stay), then starts again.
 fn backup(app: &AppHandle) -> Result<String, String> {
     let folder = folder(app).ok_or("no folder")?;
+    if others(app, &folder) {
+        return Err("another app's data".into());
+    }
     let was_running = state(app).pid.is_some();
     make_private_dir(&folder.backups()).map_err(|e| e.to_string())?;
     let name = format!("agentes-{}.tar.gz", local_stamp().unwrap_or_else(stamp));
@@ -2831,28 +2842,22 @@ fn backup(app: &AppHandle) -> Result<String, String> {
     if was_running {
         stop(app, false);
     }
-    let parts: Vec<&str> = ["db", "files", ".env"].into_iter().filter(|p| folder.0.join(p).exists()).collect();
-    // Windows 10 and later carry `tar` too.
-    // Under a temporary name until it's whole: a quit in the middle (the night's update) never leaves a cut file
-    // that lists as the newest backup.
-    let tmp = folder.backups().join(format!("{name}.tmp"));
-    let tar = crate::outside::program(&mut Command::new("tar"))
-        .arg("-czf")
-        .arg(&tmp)
-        .arg("-C")
-        .arg(&folder.0)
-        .args(&parts)
-        .status();
-    let tar = tar.and_then(|s| if s.success() { fs::rename(&tmp, &out).map(|()| s) } else { Ok(s) });
-    if !tar.as_ref().is_ok_and(|s| s.success()) {
-        let _ = fs::remove_file(&tmp);
+    // Stopping the server let this Mac sleep, which would leave the backup half done and the server stopped.
+    keep_awake(app, std::process::id());
+    let quitting = || app.state::<crate::runners::Runners>().is_quitting();
+    let made = archive(&folder.0, &out, &quitting);
+    // A server started meanwhile (Start, the end of a stop "for an hour") still keeps this Mac awake.
+    let started = state(app).pid;
+    match started {
+        Some(pid) => keep_awake(app, pid),
+        None => let_sleep(app),
     }
-    if was_running {
+    if was_running && !quitting() {
         fresh_start(app);
         let _ = spawn(app, Phase::Starting);
     }
-    match tar {
-        Ok(s) if s.success() => {
+    match made {
+        Ok(()) => {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -2864,10 +2869,56 @@ fn backup(app: &AppHandle) -> Result<String, String> {
             emit_status(app);
             Ok(out.to_string_lossy().into_owned())
         }
-        _ => {
-            state(app).backup_problem = Some("backup");
-            emit_status(app);
+        Err(err) => {
+            note(app, format!("backup: {}", err.to_string().chars().take(500).collect::<String>()));
+            // A quit isn't a failure to tell the person about: the night's backup is tried again as the app opens.
+            if !quitting() {
+                state(app).backup_problem = Some("backup");
+                emit_status(app);
+            }
             Err("the copy didn't finish".into())
+        }
+    }
+}
+
+/// The data of `root` into `out`, a `tar.gz`, under a temporary name until it's whole: one cut short never lists as
+/// the newest backup. What an earlier one left goes first. Once `stop` says so it ends, and leaves nothing.
+fn archive(root: &Path, out: &Path, stop: &dyn Fn() -> bool) -> io::Result<()> {
+    if let Some(dir) = out.parent() {
+        drop_unfinished(dir);
+    }
+    let tmp = unfinished(out);
+    let parts = DATA_PARTS.into_iter().filter(|p| root.join(p).exists());
+    // Windows 10 and later carry `tar` too.
+    let mut tar = Command::new("tar");
+    tar.arg("-czf").arg(&tmp).arg("-C").arg(root).args(parts);
+    let made = crate::run_program(&mut tar, Duration::MAX, stop).and_then(|ran| match (ran.code, ran.cut) {
+        (Some(0), _) => fs::rename(&tmp, out),
+        (_, Some(_)) => Err(io::Error::other("given up, the app is quitting")),
+        (code, None) => Err(io::Error::other(format!("tar ended with {code:?}: {}", ran.err.trim()))),
+    });
+    if made.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    made
+}
+
+/// The name a backup has until it's whole.
+fn unfinished(backup: &Path) -> PathBuf {
+    let mut name = backup.as_os_str().to_owned();
+    name.push(".tmp");
+    name.into()
+}
+
+/// Removes the backups in `dir` that never finished: the app or the computer ended in the middle of one. Only in a
+/// folder that is this app's (`others`: another app may be writing one in its own), as the app starts and before a
+/// backup, which run one at a time, so never one being written.
+fn drop_unfinished(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with("agentes-") && name.ends_with(".tar.gz.tmp") {
+            let _ = fs::remove_file(entry.path());
         }
     }
 }
@@ -2921,7 +2972,13 @@ fn backup_files(dir: &Path) -> Vec<(SystemTime, PathBuf)> {
 fn copy_out(app: &AppHandle, file: &Path) -> bool {
     let Some(dir) = state(app).here.backup_copy.clone().map(PathBuf::from) else { return true };
     let Some(name) = file.file_name() else { return false };
-    let tmp = dir.join(format!("{}.tmp", name.to_string_lossy()));
+    // Copies the app's end cut short: only of the backups here, as another computer may copy to the same folder.
+    for (_, ours) in file.parent().map(backup_files).unwrap_or_default() {
+        if let Some(name) = ours.file_name() {
+            let _ = fs::remove_file(unfinished(&dir.join(name)));
+        }
+    }
+    let tmp = unfinished(&dir.join(name));
     let copied = dir.is_dir() && fs::copy(file, &tmp).is_ok() && fs::rename(&tmp, dir.join(name)).is_ok();
     if !copied {
         let _ = fs::remove_file(&tmp);
@@ -4010,6 +4067,46 @@ mod tests {
         // Tried tonight already (it failed): tomorrow.
         assert!(!due("2026-11-11-091500", Some("2026-11-10-030012"), Some("2026-11-11")));
         assert!(!due("nonsense", None, None));
+    }
+
+    #[test]
+    fn a_backup_leaves_no_unfinished_file() {
+        let root = temp("archive");
+        let backups = root.join("backups");
+        fs::create_dir_all(root.join("db")).unwrap();
+        fs::create_dir_all(&backups).unwrap();
+        fs::write(root.join("db/mark"), "data").unwrap();
+        let names = || {
+            let mut names: Vec<String> =
+                fs::read_dir(&backups).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+            names.sort();
+            names
+        };
+        for name in ["agentes-1.tar.gz", "agentes-2.tar.gz.tmp", "agentes-3.tar.gz.tmp", "upgrade-17-1.sql"] {
+            fs::write(backups.join(name), "earlier").unwrap();
+        }
+
+        // The app quits in the middle of one: nothing of it stays, nor of those cut short before. Data that doesn't
+        // compress, enough that `tar` is still writing when it is cut.
+        let mut noise = vec![0u8; 1024 * 1024];
+        getrandom::fill(&mut noise).unwrap();
+        fs::write(root.join("db/large"), noise.repeat(128)).unwrap();
+        let cut = backups.join("agentes-4.tar.gz");
+        let why = archive(&root, &cut, &|| unfinished(&cut).exists()).unwrap_err().to_string();
+        assert!(why.starts_with("given up"), "{why}");
+        fs::remove_file(root.join("db/large")).unwrap();
+        assert_eq!(names(), ["agentes-1.tar.gz", "upgrade-17-1.sql"]);
+
+        archive(&root, &backups.join("agentes-5.tar.gz"), &|| false).unwrap();
+        assert_eq!(names(), ["agentes-1.tar.gz", "agentes-5.tar.gz", "upgrade-17-1.sql"]);
+        let list = Command::new("tar").arg("-tzf").arg(backups.join("agentes-5.tar.gz")).output().unwrap();
+        assert!(String::from_utf8_lossy(&list.stdout).contains("db/mark"));
+
+        // One that can't be made says why, and leaves nothing either.
+        fs::remove_dir_all(root.join("db")).unwrap();
+        let why = archive(&root, &backups.join("agentes-6.tar.gz"), &|| false).unwrap_err().to_string();
+        assert!(why.starts_with("tar ended with"), "{why}");
+        assert_eq!(names(), ["agentes-1.tar.gz", "agentes-5.tar.gz", "upgrade-17-1.sql"]);
     }
 
     #[test]
