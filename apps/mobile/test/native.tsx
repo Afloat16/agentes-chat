@@ -762,7 +762,11 @@ function PlainInput({ ref, value, defaultValue, onChangeText, onSubmitEditing, e
       lastField = e.currentTarget;
       p.onFocus?.(press());
     },
-    onBlur: () => letsGo(() => p.onBlur?.(press())),
+    onBlur: () =>
+      letsGo(() => {
+        p.onBlur?.(press());
+        p.onEndEditing?.(press());
+      }),
     onKeyDown: (e: Any) => {
       if (e.key === "Enter") onSubmitEditing?.({ nativeEvent: { text: e.target.value } });
     },

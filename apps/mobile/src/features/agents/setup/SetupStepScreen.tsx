@@ -188,7 +188,7 @@ function AboutYouStep({ typed }: { typed: string | null }) {
       busy={save.isPending}
       action={{
         label: t("common.save"),
-        disabled: !text || !settings.isSuccess,
+        disabled: !text || !settings.data,
         onPress: () =>
           save.mutate(
             { context: text },
@@ -205,41 +205,52 @@ function AboutYouStep({ typed }: { typed: string | null }) {
       }}
     >
       <Gap />
-      <GroupedList>
-        {LIFE_AREAS.map((area) => (
-          <GroupedRow
-            key={area}
-            label={t(`teamPlan.lifeArea.${area}`)}
-            checked={picked.has(area)}
-            many
-            onPress={() => toggle(area)}
-          />
-        ))}
-      </GroupedList>
-      <GroupedHeader
-        {...(other
-          ? {}
-          : {
-              hint: {
-                name: t("common.about", { label: t("agentSetup.firstRun.about.linePersonal") }),
-                text: t("agentSetup.firstRun.about.optionalPersonal"),
-              },
-            })}
-      >
-        {t("agentSetup.firstRun.about.linePersonal")}
-      </GroupedHeader>
-      {/* The list draws the field's surface, as Edit agent's fields. */}
-      <GroupedList>
-        <TextArea
-          value={shown}
-          onChangeText={setLine}
-          accessibilityLabel={t("agentSetup.firstRun.about.linePersonal")}
-          minHeight={88}
-          scrollEnabled={false}
-          editable={!save.isPending}
-          style={styles.bare}
-        />
-      </GroupedList>
+      {/* Nothing to pick or write before what is saved is here: it would go over it unseen. */}
+      {!settings.data ? (
+        settings.isError ? (
+          <LoadFailed error={settings.error} onRetry={() => void settings.refetch()} />
+        ) : (
+          <Bones />
+        )
+      ) : (
+        <>
+          <GroupedList>
+            {LIFE_AREAS.map((area) => (
+              <GroupedRow
+                key={area}
+                label={t(`teamPlan.lifeArea.${area}`)}
+                checked={picked.has(area)}
+                many
+                onPress={() => toggle(area)}
+              />
+            ))}
+          </GroupedList>
+          <GroupedHeader
+            {...(other
+              ? {}
+              : {
+                  hint: {
+                    name: t("common.about", { label: t("agentSetup.firstRun.about.linePersonal") }),
+                    text: t("agentSetup.firstRun.about.optionalPersonal"),
+                  },
+                })}
+          >
+            {t("agentSetup.firstRun.about.linePersonal")}
+          </GroupedHeader>
+          {/* The list draws the field's surface, as Edit agent's fields. */}
+          <GroupedList>
+            <TextArea
+              value={shown}
+              onChangeText={setLine}
+              accessibilityLabel={t("agentSetup.firstRun.about.linePersonal")}
+              minHeight={88}
+              scrollEnabled={false}
+              editable={!save.isPending}
+              style={styles.bare}
+            />
+          </GroupedList>
+        </>
+      )}
     </SettingsPage>
   );
 }

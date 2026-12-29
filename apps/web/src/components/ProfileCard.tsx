@@ -361,7 +361,9 @@ function PersonCard({ userId, onDone }: { userId: string; onDone: () => void }) 
   // The roles they hold, top first (ADR 0085); who manages members gives and takes the ones below their own.
   const roleIds = person?.roleIds ?? member?.roleIds ?? [];
   const held = rolesOf({ roleIds }, roles);
-  const gives = can(org, "manage_members") && (!owner || org.role === "owner") && roles.some((r) => r.givable);
+  // Never before their own are here: a role given is saved with the ones they have.
+  const known = (person ?? member) !== undefined;
+  const gives = known && can(org, "manage_members") && (!owner || org.role === "owner") && roles.some((r) => r.givable);
   // A personal workspace's owner learns nothing from their own roles (ADR 0159): their card leaves them out; anyone
   // else's keeps them, and the "+" to give one.
   const ownRoles = isPersonal(org) && owner && userId === me.user.id;

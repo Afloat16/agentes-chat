@@ -392,15 +392,15 @@ function Form({ agent }: { agent: Agent }) {
   const planKind = agent.brain && agent.brain.kind !== "model" ? agent.brain.kind : null;
   const roles = useRoles(orgId).data?.roles ?? [];
   const update = useUpdateAgent(orgId, agent.id);
-  const [budget, setBudget] = useState(agent.monthlyBudgetUsd == null ? "" : String(agent.monthlyBudgetUsd));
+  const savedBudget = agent.monthlyBudgetUsd == null ? "" : String(agent.monthlyBudgetUsd);
+  // Only what is typed here and not saved yet: an untouched field follows the saved budget.
+  const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
+  const budget = budgetDraft ?? savedBudget;
+  const budgetSave = useUpdateAgent(orgId, agent.id);
   const g = agentGrammar(agent.name);
   const audience = audienceOf(agent);
   const picked = audience.mode === "people" ? audience.roleIds : [];
-  const save = (patch: Parameters<typeof update.mutate>[0], saved?: string) =>
-    update.mutate(patch, {
-      onError: failed,
-      ...(saved ? { onSuccess: () => toast({ title: saved, icon: "check" }) } : {}),
-    });
+  const save = (patch: Parameters<typeof update.mutate>[0]) => update.mutate(patch, { onError: failed });
   const saveBudget = () => {
     // Read as every agent's budget field reads it (Edit agent's): empty for none, a comma or a point for cents.
     const { amount, invalid } = readBudget(budget);
@@ -408,8 +408,17 @@ function Form({ agent }: { agent: Agent }) {
       toast({ title: t("agent.budgetInvalid"), icon: "x" });
       return;
     }
+    // Undone back to the saved amount while a save is on its way, that amount goes too.
+    const kept = budgetSave.isPending ? budgetSave.variables.monthlyBudgetUsd : agent.monthlyBudgetUsd;
+    if (amount === (kept ?? null)) {
+      if (!budgetSave.isPending) setBudgetDraft(null);
+      return;
+    }
     // A field saved as it is left: the toast says it took.
-    if (amount !== (agent.monthlyBudgetUsd ?? null)) save({ monthlyBudgetUsd: amount }, t("common.saved"));
+    budgetSave.mutateAsync({ monthlyBudgetUsd: amount }).then(() => {
+      setBudgetDraft((now) => (now === budgetDraft ? null : now));
+      toast({ title: t("common.saved"), icon: "check" });
+    }, failed);
   };
   // The people picked on the web stay; nobody and no role left picked: everyone again.
   const toggleRole = (id: string) => {
@@ -465,7 +474,7 @@ function Form({ agent }: { agent: Agent }) {
           {/* The same field as every agent's monthly budget, saved as it is left. */}
           <BudgetField
             value={budget}
-            onChangeText={setBudget}
+            onChangeText={setBudgetDraft}
             onEndEditing={saveBudget}
             label={t("rightHand.settings.budget")}
             placeholder={workspaceBudgetText(t, i18n.language, defaultBudget)}

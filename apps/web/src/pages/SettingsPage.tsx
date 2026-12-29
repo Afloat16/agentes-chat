@@ -92,7 +92,7 @@ import { DevicesSection } from "@/components/devices/DevicesSection";
 import { ImportExportSection } from "@/components/ImportFlow";
 import { IntegrationAppsSection } from "@/components/IntegrationApps";
 import { BillingMeters } from "@/components/Limits";
-import { ErrorState, LoadingList } from "@/components/Loading";
+import { ErrorState, LoadingCards, LoadingList } from "@/components/Loading";
 import { MediaSettingsSection } from "@/components/MediaSettings";
 import { useNavDrawer } from "@/components/NavDrawer";
 import { NoticePrefsSection } from "@/components/NoticePrefs";
@@ -446,31 +446,57 @@ function BillingSection() {
  * the time zone, name, checks and mode, and no tiles.
  */
 function GeneralSection() {
-  const { t } = useTranslation();
   const { org } = useOrg();
   const settings = useSettings(org.id);
+  return (
+    <>
+      {settings.data ? (
+        <GeneralForm key={org.id} settings={settings.data} />
+      ) : settings.isError ? (
+        <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />
+      ) : (
+        <LoadingCards count={2} />
+      )}
+      {/* Once the form's place has its first answer, so the form never pushes these down. */}
+      {settings.isFetched && (
+        <>
+          <TeamMemoryCard />
+          <UsageStatisticsCard />
+          <ProblemReportCard />
+          {org.role === "owner" && !org.deletion && <WorkspaceDangerCard org={org} />}
+        </>
+      )}
+    </>
+  );
+}
+
+/**
+ * What the settings fill. Drawn only once they are here: each field saves by itself, so one typed in while empty would
+ * replace what the workspace has.
+ */
+function GeneralForm({ settings }: { settings: OrgSettings }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
   const update = useUpdateSettings(org.id);
+  const nameSave = useUpdateSettings(org.id);
+  const contextSave = useUpdateSettings(org.id);
   const editable = can(org, "configure");
   const personal = isPersonal(org);
-  const [name, setName] = useState("");
-  const [context, setContext] = useState("");
-  const [timezone, setTimezone] = useState("");
+  // Only what is typed here and not saved yet: an untouched field follows the settings, so leaving it never puts an old
+  // copy back over a change made elsewhere.
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [contextDraft, setContextDraft] = useState<string | null>(null);
+  const name = nameDraft ?? settings.name;
+  const context = contextDraft ?? settings.context;
+  // What the server is about to keep: undone back to the saved text while a save is on its way, that text goes too.
+  const contextKept = (contextSave.isPending ? contextSave.variables.context : undefined) ?? settings.context;
   const [logo, setLogo] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [saved, setSaved] = useState(false);
-  const loaded = useRef<string | null>(null);
   const contextTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const savedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const contextRef = useRef<HTMLTextAreaElement>(null);
   const contextLimit = useTextLimit(FIELD_LIMITS.workspaceContext);
-  // Filled once per org: a refetch after a save must not undo what is being typed.
-  useEffect(() => {
-    if (!settings.data || loaded.current === org.id) return;
-    loaded.current = org.id;
-    setName(settings.data.name);
-    setContext(settings.data.context);
-    setTimezone(settings.data.timezone);
-  }, [settings.data, org.id]);
   useEffect(
     () => () => {
       clearTimeout(contextTimer.current);
@@ -479,33 +505,38 @@ function GeneralSection() {
     [],
   );
 
-  const save = (patch: Partial<OrgSettings>) => {
+  const save = (patch: Partial<OrgSettings>, onSaved?: () => void, by = update) => {
     if (!editable) return;
-    update.mutate(patch, {
-      onSuccess: () => {
+    // Its promise, not `mutate`'s callbacks: those are dropped when another field is saved before the answer.
+    by.mutateAsync(patch).then(
+      () => {
+        onSaved?.();
         setSaved(true);
         clearTimeout(savedTimer.current);
         savedTimer.current = setTimeout(() => setSaved(false), 1800);
       },
-    });
+      () => {},
+    );
   };
   const saveName = () => {
     const next = name.trim();
-    if (!next) {
-      setName(settings.data?.name ?? "");
-      return;
-    }
-    if (next !== settings.data?.name) save({ name: next });
+    if (!next) return setNameDraft(null);
+    // Shown as saved while its save is on its way: the words stay until the answer, which may be a refusal.
+    if (next === settings.name) return nameSave.isPending ? undefined : setNameDraft(null);
+    save({ name: next }, () => setNameDraft((now) => (now === nameDraft ? null : now)), nameSave);
   };
+  const saveContext = (value: string) =>
+    save({ context: value }, () => setContextDraft((now) => (now === value ? null : now)), contextSave);
   const changeContext = (value: string) => {
-    setContext(value);
     clearTimeout(contextTimer.current);
+    if (!contextSave.isPending && value === settings.context) return setContextDraft(null);
+    setContextDraft(value);
     if (overLimit(value, contextLimit)) return;
-    contextTimer.current = setTimeout(() => save({ context: value }), 800);
+    contextTimer.current = setTimeout(() => saveContext(value), 800);
   };
   const flushContext = () => {
     clearTimeout(contextTimer.current);
-    if (settings.data && context !== settings.data.context && !overLimit(context, contextLimit)) save({ context });
+    if (context !== contextKept && !overLimit(context, contextLimit)) saveContext(context);
   };
   const addIdea = (label: string) => {
     const value = `${context.replace(/\s*$/, "")}${context.trim() ? "\n\n" : ""}${label}: `;
@@ -541,7 +572,7 @@ function GeneralSection() {
         id="set-name"
         spellCheck={false}
         value={name}
-        onChange={(e) => setName(e.target.value)}
+        onChange={(e) => setNameDraft(e.target.value)}
         onBlur={saveName}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur();
@@ -553,10 +584,9 @@ function GeneralSection() {
   const zoneRow = (
     <SettingRow title={t("settings.timezone")} hint={t("settings.timezoneHelp")}>
       <ZoneSelect
-        value={timezone || "UTC"}
+        value={settings.timezone || "UTC"}
         onChange={(zone) => {
-          setTimezone(zone);
-          if (zone !== settings.data?.timezone) save({ timezone: zone });
+          if (zone !== settings.timezone) save({ timezone: zone });
         }}
         disabled={!editable}
         aria-label={t("settings.timezone")}
@@ -567,9 +597,9 @@ function GeneralSection() {
     <SettingRow title={actionCheck} hint={t(modeKey(org, "settings.actionCheckHelp"))}>
       <Switch
         id="set-action-check"
-        checked={settings.data?.actionCheck ?? true}
+        checked={settings.actionCheck}
         onCheckedChange={(on) => save({ actionCheck: on })}
-        disabled={!editable || !settings.data}
+        disabled={!editable}
       />
     </SettingRow>
   ); // Who the workspace is for (ADR 0159 §4): the mode it is in now and, for who configures it, the switch to the other.
@@ -654,17 +684,12 @@ function GeneralSection() {
       {personal ? contextCard : workspaceCard}
       {personal ? workspaceCard : contextCard}
 
-      <TeamMemoryCard />
-
-      <UsageStatisticsCard />
-      <ProblemReportCard />
-      {org.role === "owner" && !org.deletion && <WorkspaceDangerCard org={org} />}
       <OrgLogoDialog open={logo} onClose={() => setLogo(false)} />
       <WorkspaceModeDialog
         open={switching}
         to={personal ? "team" : "personal"}
         onClose={() => setSwitching(false)}
-        onSwitched={(next) => setName(next.name)}
+        onSwitched={() => setNameDraft(null)}
       />
     </>
   );

@@ -458,7 +458,11 @@ function RightHandForm({ agent }: { agent: Agent }) {
   const usesApi = useWorkspaceUsesApi(org.id);
   const defaultBudget = useSettings(org.id).data?.defaultAgentBudgetUsd;
   const { solo } = usePersonalView();
-  const [budget, setBudget] = useState(agent.monthlyBudgetUsd == null ? "" : String(agent.monthlyBudgetUsd));
+  const savedBudget = agent.monthlyBudgetUsd == null ? "" : String(agent.monthlyBudgetUsd);
+  // Only what is typed here and not saved yet: an untouched field follows the saved budget.
+  const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
+  const budget = budgetDraft ?? savedBudget;
+  const budgetSave = useUpdateAgent(org.id, agent.id);
   const [looking, setLooking] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [look, setLook] = useState(() => fullLook(lookOf(agent)));
@@ -482,7 +486,16 @@ function RightHandForm({ agent }: { agent: Agent }) {
     const amount = typed === "" ? null : Number(typed);
     if (amount !== null && (!Number.isFinite(amount) || amount < 0))
       return toast.show(t("agent.budgetInvalid"), "error");
-    if (amount !== (agent.monthlyBudgetUsd ?? null)) save({ monthlyBudgetUsd: amount });
+    // Undone back to the saved amount while a save is on its way, that amount goes too.
+    const kept = budgetSave.isPending ? budgetSave.variables.monthlyBudgetUsd : agent.monthlyBudgetUsd;
+    if (amount === (kept ?? null)) {
+      if (!budgetSave.isPending) setBudgetDraft(null);
+      return;
+    }
+    budgetSave.mutateAsync({ monthlyBudgetUsd: amount }).then(
+      () => setBudgetDraft((now) => (now === budgetDraft ? null : now)),
+      (e) => toast.show(errorText(t, e), "error"),
+    );
   };
   const list = modelOptions(
     t,
@@ -559,7 +572,7 @@ function RightHandForm({ agent }: { agent: Agent }) {
                   inputMode="decimal"
                   value={budget}
                   placeholder={workspaceBudgetText(t, i18n.language, defaultBudget)}
-                  onChange={(e) => setBudget(e.target.value)}
+                  onChange={(e) => setBudgetDraft(e.target.value)}
                   onBlur={saveBudget}
                   onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
                 />
