@@ -256,13 +256,19 @@ const POINTER = {
 /** Every Chrome `launch` started, by its profile. */
 const launched = new Map<string, { kill: (signal: number) => void }>();
 
+/** Whether a process still names one of those profiles: a Chrome, or a helper that outlives it. */
+function profilesInUse() {
+  const running = Bun.spawnSync(["ps", "-axww", "-o", "command"]).stdout.toString();
+  return [...launched.keys()].some((profile) => running.includes(profile));
+}
+
 /** A signal ends a script without its `finally`: its Chromes end here, and the profiles they would leave behind. */
 function endOnSignals() {
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP", "SIGALRM"] as const) {
     process.on(signal, () => {
       for (const chrome of launched.values()) chrome.kill(9);
-      // Its helpers end a moment after it, and write to the profile until then.
-      Bun.sleepSync(300);
+      // Its helpers end a moment after it, later on a busy machine, and write to the profile until then: 10 s at most.
+      for (let i = 0; i < 100 && profilesInUse(); i++) Bun.sleepSync(100);
       for (const profile of launched.keys()) rmSync(profile, { recursive: true, force: true, maxRetries: 10 });
       process.exit(128 + constants.signals[signal]);
     });

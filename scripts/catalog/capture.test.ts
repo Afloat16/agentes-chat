@@ -438,6 +438,44 @@ test("a capture stopped from outside leaves no Chrome, a SIGKILL's included, and
   }
 }, 120_000);
 
+test("a capture stopped while a helper of its Chrome is slow to end leaves no profile either", async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "catalog-slow-helper-"));
+  const chromes = () => processesOn(join(tmp, "catalog-chrome-"));
+  const signalAll = (lines: string[], signal: "SIGSTOP" | "SIGCONT" | "SIGKILL") => {
+    for (const line of lines) {
+      try {
+        process.kill(Number.parseInt(line, 10), signal);
+      } catch {
+        // Gone already.
+      }
+    }
+  };
+  const run = Bun.spawn(
+    [process.execPath, join(import.meta.dir, "capture.ts"), "--site", SITE, "--out", join(tmp, "out"), "--only", HANG],
+    { env: { ...process.env, TMPDIR: tmp }, stdout: "ignore", stderr: "ignore" },
+  );
+  try {
+    for (let i = 0; i < 100 && !chromes().length; i++) await Bun.sleep(100);
+    // Past Chrome's start, on the story that hangs.
+    await Bun.sleep(2_000);
+    // The helper that writes to the profile, held still for a second as a busy machine does.
+    const helpers = chromes().filter((line) => line.includes("NetworkService"));
+    expect(helpers).not.toEqual([]);
+    signalAll(helpers, "SIGSTOP");
+    run.kill("SIGTERM");
+    await Bun.sleep(1_000);
+    signalAll(helpers, "SIGCONT");
+    await run.exited;
+    for (let i = 0; i < 100 && chromes().length; i++) await Bun.sleep(100);
+    expect(chromes()).toEqual([]);
+    expect(readdirSync(tmp).filter((name) => name.startsWith("catalog-chrome-"))).toEqual([]);
+  } finally {
+    run.kill("SIGKILL");
+    signalAll(chromes(), "SIGKILL");
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}, 60_000);
+
 test("a picture has no see-through pixel: what Chrome did not draw takes the colour the page has there", async () => {
   const profile = mkdtempSync(join(tmpdir(), "catalog-chrome-"));
   const browser = await launch(findChrome(), profile);
