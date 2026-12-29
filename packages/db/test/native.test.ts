@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import fs, {
+  existsSync,
   type Mode,
   mkdirSync,
   mkdtempSync,
@@ -19,6 +20,7 @@ import {
   CHECKPOINT_AFTER_BYTES,
   CHECKPOINT_LOOK_MS,
   DatabaseInUseError,
+  DumpFormatError,
   dumpPglite,
   FOLDER_FILE,
   folderVersion,
@@ -102,6 +104,44 @@ test("a dump restores into a new folder, data and migrations included, and never
   await expect(restorePglite(copy, dump)).rejects.toThrow(/already holds a database/);
   // A dump and a restore of every migration: past 5 s on a shared CI runner.
 }, 30_000);
+
+const COPY_BLOCK = "COPY public.notes (id, body) FROM stdin;\n1\tHello\n\\.\n";
+/** What a dump holds before its rows, each with one quote that doesn't open a text. */
+const LONE_QUOTES = {
+  "a comment": "-- it's a comment\n",
+  "a name": `CREATE TABLE public."it's a name" (id integer);\n`,
+  "a function's body": `CREATE FUNCTION public.note() RETURNS integer LANGUAGE sql AS $_$ SELECT 1 /* it's one */ $_$;\n`,
+};
+
+test("a pg_dump with COPY blocks, or an archive, is refused with the options to use, before a database is made", async () => {
+  const folder = join(root, "refused");
+  const copies = Object.values(LONE_QUOTES).map((before) => before + COPY_BLOCK);
+  for (const dump of [...copies, "PGDMP\u0001\u0010\u0000", "toc.dat\u0000\u0000"]) {
+    const refused = restorePglite(folder, dump);
+    await expect(refused).rejects.toBeInstanceOf(DumpFormatError);
+    await expect(refused).rejects.toThrow("pg_dump --inserts --no-owner --no-privileges");
+    expect(existsSync(folder)).toBe(false);
+  }
+});
+
+test.each(Object.entries(LONE_QUOTES))(
+  "a dump with INSERTs restores when a text in it has a COPY block, after a quote in %s",
+  async (where, before) => {
+    const folder = join(root, `copy-in-a-text-after-${where}`);
+    const body = `It's how a dump's rows begin:\n${COPY_BLOCK}`;
+    await restorePglite(
+      folder,
+      `${before}CREATE TABLE public.notes (id integer, body text);
+INSERT INTO public.notes VALUES (1, '${body.replaceAll("'", "''")}');\n`,
+    );
+    const { pg, ready } = openPglite(folder);
+    await ready;
+    const { rows } = await pg.query("SELECT body FROM public.notes");
+    await pg.close();
+    expect(rows).toEqual([{ body }]);
+  },
+  30_000,
+);
 
 test("a dump finishes when the tables' names make a statement longer than 8 KiB", async () => {
   const folder = join(root, "long-names");

@@ -392,9 +392,37 @@ export async function dumpPglite(folder: string): Promise<string> {
   }
 }
 
-/** Runs a dump (`dumpPglite`, or `pg_dump --inserts` of a Postgres server) into a new database in `folder`. */
+/** `pg_dump`'s archives, which only `pg_restore` reads, by how they begin: `-Fc`, and the first file of a `-Ft`. */
+const ARCHIVE = /^(?:PGDMP|toc\.dat\0)/;
+/**
+ * The line that opens a block of COPY rows, or what may hold one that isn't: a quoted text, a name, a comment, a
+ * function's body. A doubled quote reads as two quoted texts side by side, which skips the same characters.
+ */
+const COPY_OR_QUOTED = /'[^']*'|"[^"]*"|--[^\n]*|(\$\w*\$)[\s\S]*?\1|^COPY .+ FROM stdin;\r?$/gm;
+
+function holdsCopy(dump: string): boolean {
+  for (const [piece] of dump.matchAll(COPY_OR_QUOTED)) if (piece.startsWith("COPY ")) return true;
+  return false;
+}
+
+/** The dump isn't SQL PGlite can run: `pg_dump` writes one only when asked to. */
+export class DumpFormatError extends Error {
+  constructor(found: string) {
+    super(
+      `This dump ${found}, which can't be restored here. Make it again with: pg_dump --inserts --no-owner --no-privileges`,
+    );
+    this.name = "DumpFormatError";
+  }
+}
+
+/**
+ * Runs a dump (`dumpPglite`, or `pg_dump --inserts --no-owner --no-privileges` of a Postgres server) into a new
+ * database in `folder`. One with COPY blocks, or an archive, is refused with a `DumpFormatError` before it is created.
+ */
 export async function restorePglite(folder: string, dump: string): Promise<void> {
   if (!isEmptyFolder(folder)) throw new Error(`${folder} already holds a database`);
+  if (ARCHIVE.test(dump)) throw new DumpFormatError("is a pg_dump archive (-Fc or -Ft)");
+  if (holdsCopy(dump)) throw new DumpFormatError("has its rows in COPY blocks");
   const { pg, ready } = openPglite(folder);
   try {
     await ready;
