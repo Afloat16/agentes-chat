@@ -3956,6 +3956,7 @@ async function executeRunInner(
         routine: Boolean(viaRoutine),
         mayPass: policy.mayPass,
         machines: deps.machines,
+        claudeCodeSession: granted.some((t) => t.name === "run_code" && t.claudeCodeSession === true),
         ai: { gateway: deps.gateway, machines: deps.machines },
         workspaceComputer: deps.workspaceComputer,
         unseal: brainOf(agent.brain) === "model",

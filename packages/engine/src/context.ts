@@ -1007,6 +1007,12 @@ interface RunContextOptions {
   mayPass?: boolean;
   /** Computers' status (the machine hub): what the other agents' computers serve them (`rosterScopeNames`). */
   machines?: Pick<MachineCaller, "status"> | null;
+  /**
+   * `run_code`'s description points to the conversation's Claude Code session id in `# This turn`: give the turn that
+   * id (`claudeCodeSessionText`). The executor passes this from the `run_code` it listed, so the block and the
+   * description always follow the same condition.
+   */
+  claudeCodeSession?: boolean;
   /** What tells whether an agent has an AI: with it, the agents listed get their state now (`teammatesNowPrompt`). */
   ai?: Omit<AiStatusDeps, "db">;
   /** Each workspace gets its own computer here; absent: people connect theirs. */
@@ -2025,6 +2031,9 @@ export async function buildRunContext(
       ),
       now: nowFor,
     },
+    ...(options.claudeCodeSession
+      ? [{ turn: true, text: claudeCodeSessionText(replyThreadOf(run) ?? run.channelId) }]
+      : []),
     ...(routine ? [{ turn: true, text: routine.timeLine }] : []),
     ...personBlocks,
     // Brought in without being named, by another agent or by a mention of everyone (reply-policy.ts): staying quiet
@@ -3312,6 +3321,11 @@ export function heldSecretsText(rows: { name: string; kind: string; path: string
     "People already gave you these; they stay on your computer between conversations (a site's password only for the minutes its line says). Use them by name, never print them, and don't ask for them again (ask again only when one is refused, stopped working or is gone):",
     ...rows.map((r) => `- ${r.name}: ${where(r)}`),
   ].join("\n");
+}
+
+/** The turn block that gives the conversation's Claude Code session id, kept out of `run_code`'s description. */
+export function claudeCodeSessionText(sessionId: string) {
+  return `# Claude Code session\n\`${sessionId}\``;
 }
 
 /** The block about the agent's connected computer: the folders the machine allows it and the tools that are off. */

@@ -512,15 +512,16 @@ function timeoutOf(input: Record<string, unknown>, fallback: number, max: number
 
 /**
  * Claude Code on a connected computer, the way it keeps context: one session
- * per conversation (the thread's id, a UUID), resumed on every follow-up.
- * Sessions live per folder, and each agent has its own folder there.
+ * per conversation (the thread's root id, or the channel's in the main timeline,
+ * given in "# This turn"), resumed on every follow-up. Sessions live per folder,
+ * and each agent has its own folder there.
  */
-export function claudeCodeSentence(sessionId: string, tasks = false, managed = false) {
+export function claudeCodeSentence(tasks = false, managed = false) {
   // Each agent is its own OS user there and a sign-in reaches only what the runner starts, never the agent's shell.
   if (managed) {
     return `\`claude\` in run_code has no sign-in on this computer, on purpose: "not logged in" there says nothing about any plan, so never ask anyone to sign in because of it.${tasks ? ' For a job for Claude Code, use start_task with executor "claude".' : ""}`;
   }
-  const run = `If Claude Code (\`claude\`) is installed there and the work suits it, run it non-interactively from your workspace with one session per conversation, so it remembers earlier turns: the first time \`claude -p --session-id ${sessionId} "<task>"\`, afterwards \`claude -p --resume ${sessionId} "<follow-up>"\` (if it says there's no such conversation, start it with --session-id). Add \`--permission-mode acceptEdits\` so it can edit files; never add --dangerously-skip-permissions unless the person asks.`;
+  const run = `If Claude Code (\`claude\`) is installed there and the work suits it, run it non-interactively from your workspace with one session per conversation, so it remembers earlier turns: the first time \`claude -p --session-id <id> "<task>"\`, afterwards \`claude -p --resume <id> "<follow-up>"\`, with the conversation's Claude Code session id given in "# This turn" (if it says there's no such conversation, start it with --session-id). Add \`--permission-mode acceptEdits\` so it can edit files; never add --dangerously-skip-permissions unless the person asks.`;
   return tasks
     ? `${run} For anything that takes more than a couple of minutes (building a feature, a refactor, a long test run), use start_task with executor "claude" instead: it runs in the background in a session of its own, survives the connection dropping, and you are woken here when it finishes. Keep run_code for short commands and quick questions.`
     : `${run} Give it a long timeout_seconds (real tasks take minutes) and pass on what it reports.`;
@@ -1167,21 +1168,23 @@ export function createSandboxToolSource(
   const scriptCommand = (bin: string, file: string, args = "") =>
     `${bin} ${/^[\w./-]+$/.test(file) ? file : quote(file)}${args ? ` ${args}` : ""}`;
 
-  const runCodeSays = (info: ComputerInfo, execTimeout: number, maxTimeout: number, sessionId?: string) =>
-    `Run Python, Node.js or bash code. ${computerSentence(info)}${info.kind === "machine" && info.execAllowed && sessionId ? ` ${claudeCodeSentence(sessionId, tasksOn(info), info.managed)}` : ""}${info.kind === "machine" && info.execAllowed && !tasksOn(info) ? ` Its agentes.chat program is too old for background tasks. ${runnerUpdateWay({ kind: info.managed ? "managed" : null })}` : ""} To read code, use read_file, list_files and search_files instead of commands (cat, grep, ls): in a run a webhook started (a customer's message a support desk relays), every run_code call waits for a person's approval and they don't. Returns exit code, stdout and stderr. Start a server or anything else that keeps running in the background with its output in a log file (\`cmd > app.log 2>&1 &\`)${tasksOn(info) ? ", or with start_task" : ""}: the call returns while it runs. Default timeout ${execTimeout} s, at most ${maxTimeout} s.${deps.vault ? " With `keys`, saved Vault keys (their variable names, from vault_list) are set as environment variables of this one command only: use them as `$NAME` (bash) or `os.environ` / `process.env`, never print them (output shows them as [secret:NAME]). A certificate goes there too: $NAME is then the path of its file and $NAME_PASSWORD its password. Whatever such a command leaves running in the background is stopped when it ends. A routine's own run uses the keys its creator allowed and asks a person for any other; a run started by what a routine read gets none." : ""}`;
+  const runCodeSays = (info: ComputerInfo, execTimeout: number, maxTimeout: number) =>
+    `Run Python, Node.js or bash code. ${computerSentence(info)}${info.kind === "machine" && info.execAllowed ? ` ${claudeCodeSentence(tasksOn(info), info.managed)}` : ""}${info.kind === "machine" && info.execAllowed && !tasksOn(info) ? ` Its agentes.chat program is too old for background tasks. ${runnerUpdateWay({ kind: info.managed ? "managed" : null })}` : ""} To read code, use read_file, list_files and search_files instead of commands (cat, grep, ls): in a run a webhook started (a customer's message a support desk relays), every run_code call waits for a person's approval and they don't. Returns exit code, stdout and stderr. Start a server or anything else that keeps running in the background with its output in a log file (\`cmd > app.log 2>&1 &\`)${tasksOn(info) ? ", or with start_task" : ""}: the call returns while it runs. Default timeout ${execTimeout} s, at most ${maxTimeout} s.${deps.vault ? " With `keys`, saved Vault keys (their variable names, from vault_list) are set as environment variables of this one command only: use them as `$NAME` (bash) or `os.environ` / `process.env`, never print them (output shows them as [secret:NAME]). A certificate goes there too: $NAME is then the path of its file and $NAME_PASSWORD its password. Whatever such a command leaves running in the background is stopped when it ends. A routine's own run uses the keys its creator allowed and asks a person for any other; a run started by what a routine read gets none." : ""}`;
 
   const baseTools = (
     requireApproval: boolean,
     execTimeout: number,
     computerInfo: ComputerInfo = { kind: "none", preparing: false },
-    sessionId?: string,
     devices = false,
     maxTimeout = SANDBOX_LIMITS.machineMaxTimeoutSeconds,
   ): ToolDefinition[] => [
     {
       name: "run_code",
-      description: runCodeSays(computerInfo, execTimeout, maxTimeout, sessionId),
-      unnamed: { description: runCodeSays(unnamedComputer(computerInfo), execTimeout, maxTimeout, sessionId) },
+      description: runCodeSays(computerInfo, execTimeout, maxTimeout),
+      unnamed: { description: runCodeSays(unnamedComputer(computerInfo), execTimeout, maxTimeout) },
+      ...(computerInfo.kind === "machine" && computerInfo.execAllowed && !computerInfo.managed
+        ? { claudeCodeSession: true }
+        : {}),
       scope: SANDBOX_SCOPE,
       readsOutside: true,
       sensitive: requireApproval,
@@ -2761,11 +2764,10 @@ export function createSandboxToolSource(
     requireApproval: boolean,
     execTimeout: number,
     computerInfo: ComputerInfo = { kind: "none", preparing: false },
-    sessionId?: string,
     devices = false,
     holds = "",
   ): ToolDefinition[] => [
-    ...baseTools(requireApproval, execTimeout, computerInfo, sessionId, devices),
+    ...baseTools(requireApproval, execTimeout, computerInfo, devices),
     ...(computerInfo.kind === "machine" && tasksOn(computerInfo)
       ? taskTools(requireApproval, computerInfo, devices)
       : []),
@@ -2836,9 +2838,7 @@ export function createSandboxToolSource(
         !run?.alone && keepsRunning(computer)
           ? await holdsText({ db: ctx.db, ...(deps.pubsub ? { pubsub: deps.pubsub } : {}) }, ctx.orgId, ctx.agentId)
           : "";
-      const tools = keep(
-        build(settings.requireApproval, settings.execTimeoutSeconds, computer, ctx.threadRootId, devices, holds),
-      );
+      const tools = keep(build(settings.requireApproval, settings.execTimeoutSeconds, computer, devices, holds));
       // A code session's turn that doesn't hold the worktree only reads there (ADR 0215 §15).
       const reads = Boolean(place) && ctx.codeSession?.writes === false;
       if (!mission && !reads) return tools;

@@ -2093,6 +2093,60 @@ describe("tools on a connected machine", () => {
     return outcome.output;
   };
 
+  test("the Claude Code session id comes in the turn, never in run_code's description, so tools match across conversations", async () => {
+    f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
+    const hub = f.machineHub as MachineHub;
+    await grantScopes(f.db, f.org.id, f.agent.id, SANDBOX);
+    const paired = await pair();
+    await fakeRunner(hub).hello(paired.token);
+    await setAgentComputerTarget(deps(), f.owner.id, f.org.id, f.agent.id, paired.machineId);
+    const asking = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev oi",
+    });
+    await drainOutbox(f.db, f.handlers);
+    const firstNotes = f.provider.calls.at(-1)?.request.notes?.text ?? "";
+    const following = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev e na thread?",
+      threadId: asking.id,
+    });
+    await drainOutbox(f.db, f.handlers);
+    const secondNotes = f.provider.calls.at(-1)?.request.notes?.text ?? "";
+    const runOf = async (triggerMessageId: string) => {
+      const [run] = await f.db
+        .select()
+        .from(schema.agentRuns)
+        .where(eq(schema.agentRuns.triggerMessageId, triggerMessageId));
+      if (!run) throw new Error("no run");
+      return run;
+    };
+    const first = await runOf(asking.id);
+    const second = await runOf(following.id);
+    // Flat in the channel: the conversation is the channel, stable across messages and across both runs' tools.
+    const listedFor = async (run: typeof first) =>
+      (
+        await f.tools?.list({
+          db: f.db,
+          orgId: f.org.id,
+          agentId: f.agent.id,
+          runId: run.id,
+          channelId: run.channelId,
+          threadRootId: run.threadRootId,
+          triggerMessageId: run.triggerMessageId,
+          replyInThread: run.replyInThread,
+        })
+      )?.find((t) => t.name === "run_code");
+    const one = await listedFor(first);
+    const two = await listedFor(second);
+    expect(one?.description).toContain('claude -p --session-id <id> "<task>"');
+    expect(one?.description).toBe(two?.description);
+    expect(one?.description).not.toContain(f.general.id);
+    expect(one?.description).not.toContain(asking.id);
+    // f.handlers runs without `deps.machines`: the turn block follows the run_code it actually listed, not a
+    // separate status lookup.
+    expect(firstNotes).toContain(`## Claude Code session\n\`${f.general.id}\``);
+    expect(secondNotes).toContain(`## Claude Code session\n\`${asking.id}\``);
+  });
+
   test("run_code, files and upload_file go to the machine; offline is explained", async () => {
     f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
     const hub = f.machineHub as MachineHub;
@@ -2130,9 +2184,11 @@ describe("tools on a connected machine", () => {
     const listed = await f.tools?.list(ctx);
     const runCode = listed?.find((t) => t.name === "run_code");
     expect(runCode?.description).toContain('connected computer "Build box"');
-    // Claude Code keeps one session per conversation, and connected computers allow an hour.
-    expect(runCode?.description).toContain(`claude -p --session-id ${ctx.threadRootId}`);
-    expect(runCode?.description).toContain(`claude -p --resume ${ctx.threadRootId}`);
+    // Claude Code keeps one session per conversation, and connected computers allow an hour. The id itself stays
+    // out of the description, so the tools are the same in every conversation (ADR 0050).
+    expect(runCode?.description).toContain('claude -p --session-id <id> "<task>"');
+    expect(runCode?.description).toContain('claude -p --resume <id> "<follow-up>"');
+    expect(runCode?.description).not.toContain(ctx.threadRootId);
     expect(runCode?.description).toContain("at most 3600 s");
     expect(runCode?.inputSchema).toMatchObject({ properties: { timeout_seconds: { maximum: 3600 } } });
 
