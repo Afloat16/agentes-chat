@@ -472,6 +472,26 @@ test("a listing stores the tools it changed in one statement, however many they 
   expect((await w.row("search_articles")).description).toBe(V2);
 });
 
+test("a tool a listing names twice is stored once, as it came last, and the rest of the listing with it", async () => {
+  const w = await connected();
+  // Not every source of tools keeps one per name, as an MCP session does.
+  w.deps.connect = async (...to) => {
+    const session = await w.mcp.connect(...to);
+    return {
+      ...session,
+      listTools: async () => {
+        const tools = await session.listTools();
+        return [...tools, ...tools.filter((t) => t.name === "search_articles").map((t) => ({ ...t, description: V2 }))];
+      },
+    };
+  };
+  w.mcp.state.description = "Search the articles";
+  w.mcp.state.added = true;
+  await w.refresh();
+  expect((await w.row("search_articles")).description).toBe(V2);
+  expect((await w.row("list_folders")).removedAt).toBeNull();
+});
+
 test("a tool stored again keeps its label, who set its level and when it came", async () => {
   const w = await connected();
   await saveCustomTools(w.deps, f.owner.id, f.org.id, w.id, {

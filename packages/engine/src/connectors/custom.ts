@@ -948,7 +948,9 @@ export async function syncCustomTools(deps: CustomDeps, c: ConnectorConnection, 
       );
     throw new ToolsUnreadable(reason, { cause: error });
   };
-  const { listed, info, instructions, account } = read ?? (await readServer(deps, c).catch(unreadable));
+  const { listed: answered, info, instructions, account } = read ?? (await readServer(deps, c).catch(unreadable));
+  // A name listed twice is one tool, the last: one statement can't write the same row twice (`storeListed`).
+  const listed = [...new Map(answered.map((t) => [t.name, t])).values()];
   if (account) await keepAccount(deps.db, c, account);
   const composio = composioServiceOf(c.serverUrl);
   const writeTools = composio
