@@ -2034,6 +2034,12 @@ describe("a turn end's reads and judgment", () => {
     expect(await decideTurnEnd(owed({ shownElsewhere }))).toMatchObject({ outcome: "continue", rule: "owed" });
     for (const end of [{ state }, { lastTurn: true }])
       expect(await decideTurnEnd(owed({ ...end, shownElsewhere }))).toEqual({ outcome: "done", rule: "owed_shown" });
+    // Not past a promise it still holds: nobody here read it, and ending as done would send it as the answer.
+    for (const end of [{ state }, { lastTurn: true }])
+      expect(await decideTurnEnd(owed({ ...end, owedHeld: true, shownElsewhere }))).toEqual({
+        outcome: "done",
+        rule: "owed_cap",
+      });
     // A long message is quoted cut.
     const long = await decideTurnEnd(owed({ owed: "a".repeat(5000) }));
     expect((long.nudge ?? "").length).toBeLessThan(1200);
