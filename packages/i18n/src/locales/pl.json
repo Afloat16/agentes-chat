@@ -70,9 +70,9 @@
     "unreachable": "Nie można teraz połączyć się z agentes.chat. Spróbuj za chwilę."
   },
   "reconnect": {
-    "device": "Ponowne łączenie… Brak internetu na tym urządzeniu.",
-    "server": "Ponowne łączenie… Serwer jest niedostępny lub się restartuje.",
-    "signedOut": "Wylogowano cię.",
+    "device": "Łączenie… Brak internetu",
+    "server": "Łączenie… Serwer nie odpowiada",
+    "signedOut": "Wylogowano cię",
     "retry": "Spróbuj teraz",
     "signIn": "Zaloguj się"
   },

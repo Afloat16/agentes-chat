@@ -66,10 +66,10 @@
     "unreachable": "agentes.chat ist gerade nicht erreichbar. Versuch es gleich noch einmal."
   },
   "reconnect": {
-    "device": "Neu verbinden… Kein Internet auf diesem Gerät.",
-    "server": "Neu verbinden… Der Server ist nicht erreichbar oder startet neu.",
-    "signedOut": "Du bist abgemeldet.",
-    "retry": "Jetzt erneut versuchen",
+    "device": "Neu verbinden… Kein Internet",
+    "server": "Neu verbinden… Server antwortet nicht",
+    "signedOut": "Du bist abgemeldet",
+    "retry": "Nochmal",
     "signIn": "Anmelden"
   },
   "roles": {

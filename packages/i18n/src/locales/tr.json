@@ -66,10 +66,10 @@
     "unreachable": "agentes.chat'e şu anda ulaşılamıyor. Birazdan tekrar deneyin."
   },
   "reconnect": {
-    "device": "Yeniden bağlanıyor… Bu cihazda internet yok.",
-    "server": "Yeniden bağlanıyor… Sunucuya ulaşılamıyor ya da yeniden başlatılıyor.",
-    "signedOut": "Oturumunuz kapandı.",
-    "retry": "Şimdi yeniden dene",
+    "device": "Bağlanıyor… İnternet yok",
+    "server": "Bağlanıyor… Sunucu yanıt vermiyor",
+    "signedOut": "Oturumunuz kapandı",
+    "retry": "Tekrar dene",
     "signIn": "Giriş yap"
   },
   "roles": {

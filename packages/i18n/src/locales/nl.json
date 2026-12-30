@@ -66,10 +66,10 @@
     "unreachable": "agentes.chat is nu niet bereikbaar. Probeer het zo opnieuw."
   },
   "reconnect": {
-    "device": "Opnieuw verbinden… Geen internet op dit apparaat.",
-    "server": "Opnieuw verbinden… De server is onbereikbaar of start opnieuw op.",
-    "signedOut": "Je bent uitgelogd.",
-    "retry": "Nu opnieuw proberen",
+    "device": "Herverbinden… Geen internet",
+    "server": "Herverbinden… Server reageert niet",
+    "signedOut": "Je bent uitgelogd",
+    "retry": "Nu proberen",
     "signIn": "Inloggen"
   },
   "roles": {

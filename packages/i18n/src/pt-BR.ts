@@ -85,10 +85,10 @@ export const ptBR = {
     unreachable: "Sem conexão com o agentes.chat agora. Tente de novo em instantes.",
   },
   reconnect: {
-    device: "Reconectando… Sem internet neste aparelho.",
-    server: "Reconectando… O servidor não responde ou está reiniciando.",
-    signedOut: "Sua sessão terminou.",
-    retry: "Tentar agora",
+    device: "Reconectando… Sem internet",
+    server: "Reconectando… Servidor sem resposta",
+    signedOut: "Sua sessão terminou",
+    retry: "Tentar já",
     signIn: "Entrar",
   },
   roles: {

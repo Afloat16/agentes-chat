@@ -68,10 +68,10 @@
     "unreachable": "No se puede conectar con agentes.chat ahora. Intenta de nuevo en un momento."
   },
   "reconnect": {
-    "device": "Reconectando… Sin internet en este dispositivo.",
-    "server": "Reconectando… El servidor no responde o se está reiniciando.",
-    "signedOut": "Tu sesión terminó.",
-    "retry": "Reintentar ahora",
+    "device": "Reconectando… Sin internet",
+    "server": "Reconectando… Servidor no responde",
+    "signedOut": "Tu sesión terminó",
+    "retry": "Reintentar",
     "signIn": "Iniciar sesión"
   },
   "roles": {
