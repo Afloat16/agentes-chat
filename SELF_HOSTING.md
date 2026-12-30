@@ -2478,7 +2478,7 @@ where it can reach them (`S3_*`, or Postgres without `FILES_DIR`), and one on th
 outside Docker a `PORT` of its own. The built-in database (on this computer, without Docker) belongs
 to one process and takes no worker.
 
-Each process brakes before the kernel stops it: its job slots stop growing past 70% of its container's
+Each process brakes before the kernel stops it: its job slots stop growing past 80% of its container's
 memory limit and its long jobs shed past 85%, so the limit is what decides when. Once workers take
 the runs, the app mostly holds the open apps' connections: give it `AGENTES_MEMORY=4g` and
 `OUTBOX_MAX_IN_FLIGHT_CEILING=32`, and each worker its own `AGENTES_WORKER_MEMORY` (`8g`, as above).
@@ -2487,7 +2487,8 @@ reconnects to the others, instead of the whole machine swapping.
 
 A worker whose memory keeps it from taking the runs that wait, for two minutes, stops on its own as for a
 deploy (its log says `starts over`) and hands its work back: `restart: unless-stopped`, as above, starts
-it again. Elsewhere, have your supervisor start it again after any exit, a clean one too.
+it again. Beside another worker it does so earlier, one at a time: once its memory only grew and passes 70%
+of its limit, at a minute when no run waits. Elsewhere, have your supervisor start it again after any exit, a clean one too.
 
 When a process is overloaded (its event loop late by over `LOAD_SHED_EVENT_LOOP_MS`, or a database
 connection slower than `LOAD_SHED_DB_WAIT_MS` to come), it turns new connections and the apps' reads
