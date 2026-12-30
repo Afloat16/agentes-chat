@@ -146,7 +146,14 @@ import {
   withDevice,
   withTaskLimit,
 } from "./machines";
-import { DISK_LAST_USE, diskWarnLevel, notifyComputerDiskFull, notifyComputerNoChrome } from "./notification-producers";
+import {
+  DISK_ASKED_MS,
+  DISK_LAST_USE,
+  DISK_REARM_USE,
+  diskWarnLevel,
+  notifyComputerDiskFull,
+  notifyComputerNoChrome,
+} from "./notification-producers";
 import { resolveNotifications } from "./notifications";
 import { recordDesktopStarted } from "./operator-events";
 import { enqueue } from "./outbox";
@@ -2355,13 +2362,28 @@ export function createMachineHub(deps: MachineHubDeps) {
     const wasWarned = diskWarnLevel(prev?.diskWarned, undefined);
     const use = next?.diskUse;
     const diskWarned = diskWarnLevel(prev?.diskWarned, use);
+    // The agents' one suggestion for this crossing stays taken until the disk is under `DISK_REARM_USE` and a week has
+    // gone by.
+    const askedOver =
+      prev?.diskAsked !== undefined &&
+      use !== undefined &&
+      use < DISK_REARM_USE &&
+      now.getTime() - Date.parse(prev.diskAsked) > DISK_ASKED_MS;
+    const report = next && JSON.stringify({ ...next, ...(diskWarned ? { diskWarned } : {}), at });
     const changed = await db
       .update(machines)
       .set({
         lastSeenAt: now,
         online: true,
         ...(networkTransition !== undefined ? { networkTransition } : {}),
-        ...(next ? { load: { ...next, ...(diskWarned ? { diskWarned } : {}), at } } : {}),
+        // `diskAsked` is read from the row as it is written: an agent may take it between the read above and this.
+        ...(report
+          ? {
+              load: askedOver
+                ? sql`${report}::jsonb`
+                : sql`${report}::jsonb || jsonb_strip_nulls(jsonb_build_object('diskAsked', ${machines.load}->'diskAsked'))`,
+            }
+          : {}),
         ...(browserTraffic ? { browserTraffic: { ...browserTraffic, at } } : {}),
         ...(conn.kind !== "managed" ? { egress: null } : egress ? { egress: { ...egress, at } } : {}),
       })

@@ -277,6 +277,8 @@ export interface MachineLoadRecord {
    * until it drops under 80%. `true`, from before the second line: the first.
    */
   diskWarned?: boolean | number;
+  /** The server's own mark: when an agent took the one suggestion to clear this disk (`takeSuggestion`), ISO time. */
+  diskAsked?: string;
   at: string;
 }
 
