@@ -24235,8 +24235,8 @@ export const en = {
       doing: "{{name}} {{doing}}",
       yourApproval: "{{name}} is waiting for your approval",
       yourAnswer: "{{name}} is waiting for your answer",
-      /** Work handed off, at work: the agent it went to and whoever handed it. */
-      helping: "{{to}} is working, asked by {{from}}",
+      /** Work handed off, at work: the agent it went to and whoever handed it. Short: its face moving says it works. */
+      helping: "{{to}} for {{from}}",
       /** The work handed off came back: whoever handed it writes now. */
       done: "{{to}} is done. {{from}} is writing",
       notDone: "{{to}} didn't finish. {{from}} is writing",

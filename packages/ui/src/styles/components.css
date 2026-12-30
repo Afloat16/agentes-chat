@@ -1977,9 +1977,13 @@ html:not([data-pointer]) .ac-msg--grouped:focus-within .ac-msg__gutter--aside > 
   vertical-align: top;
   max-width: 100%;
 }
-/* The head's gap already parts them from the time. */
+/* The head's gap already parts them from the time. Right after the name, the room is the name's: wrapped under it, they
+   start where it does. */
 .ac-msg__tags {
   min-width: 0;
+}
+.ac-msg__author > :has(+ .ac-msg__tags) {
+  margin-inline-end: var(--space-2);
 }
 .ac-msg__tags > :first-child {
   margin-inline-start: 0;
@@ -6319,9 +6323,33 @@ html:not([data-pointer]) .ac-color__hue:focus-visible {
 .ac-turn__out {
   grid-area: 1 / 1;
   min-width: 0;
+  white-space: nowrap;
+}
+.ac-turn__in,
+.ac-turn__out,
+.ac-turn__in:has(> b) > :is(b, .ac-who, .ac-typing__last) {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+/* One agent at work for another ("Atlas for Ada…"): short of room both names give way on the one line, a short one
+   last, so neither is ever cut away whole. */
+.ac-turn__in:has(> b):has(> :is(.ac-who, .ac-typing__last)) {
+  display: grid;
+  grid-auto-flow: column;
+  justify-content: start;
+  align-items: baseline;
+  white-space: pre;
+}
+.ac-turn__in:has(> b) .ac-who > b {
+  white-space: inherit;
+}
+/* Its "…" has an ink of its own: a light over the line's words (`background-clip: text`) never reaches it in WebKit. */
+.ac-typing__last {
+  color: var(--ink-muted);
+}
+/* First in its own box, never in the line: its face keeps the room a face has after a word. */
+.ac-turn__in:has(> b) .ac-who > .ac-avatar {
+  margin-inline-start: 0.2em;
 }
 .ac-turn__out {
   display: none;

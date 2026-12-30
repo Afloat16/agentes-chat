@@ -5829,6 +5829,11 @@ html:not([data-pointer]) .msg-reminder--link:focus-visible {
   border-radius: 2px;
   box-shadow: var(--focus-ring);
 }
+/* Who asked it, then "See conversation" as far from that as that is from what is before it; short of room, under it. */
+.msg-talker {
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+}
 .msg-reminder--then {
   margin-left: var(--space-1);
 }

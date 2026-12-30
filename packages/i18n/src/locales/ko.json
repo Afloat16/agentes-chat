@@ -21541,7 +21541,7 @@
       "doing": "{{name}} {{doing}}",
       "yourApproval": "{{name}}이(가) 내 승인을 기다려요",
       "yourAnswer": "{{name}}이(가) 내 답변을 기다려요",
-      "helping": "{{to}} 작업 중, {{from}} 요청",
+      "helping": "{{to}}, {{from}} 요청으로",
       "done": "{{to}}이(가) 끝냈어요. {{from}}이(가) 작성 중",
       "notDone": "{{to}}이(가) 끝내지 못했어요. {{from}}이(가) 작성 중",
       "handedOff": "{{to}}이(가) {{from}}이(가) 넘긴 일을 하는 중"

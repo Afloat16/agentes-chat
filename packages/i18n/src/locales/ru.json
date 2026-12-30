@@ -23660,7 +23660,7 @@
       "doing": "{{name}} {{doing}}",
       "yourApproval": "{{name}} ждёт вашего одобрения",
       "yourAnswer": "{{name}} ждёт вашего ответа",
-      "helping": "{{to}} работает по просьбе {{from}}",
+      "helping": "{{to}} для {{from}}",
       "done": "{{to}} закончил. {{from}} пишет",
       "notDone": "{{to}} не закончил. {{from}} пишет",
       "handedOff": "{{to}} работает над тем, что передал {{from}}"

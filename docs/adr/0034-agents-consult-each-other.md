@@ -212,5 +212,7 @@ person who asked got two names and no answer. This replaces the 2026-12-02 rule 
 - **No quote.** Neither app draws the quote of the 2026-11-25 addendum any more: `relays` is gone.
 - **The web's line moves like the phone's card.** The agent at work wears its aura on the talk line (`talkCardWorking`),
   never one in line or waiting, and the arrows are still.
-- **Who asked, not who is helped.** "Atlas helping Ada" said neither who asked nor who works. The working line says
-  "Atlas is working, asked by Ada", and the lists and the profile card "asked by Ada".
+- **Who asked, not who is helped.** "Atlas helping Ada" said neither who asked nor who works. The lists and the profile
+  card say "asked by Ada", the phone's working line "Working, asked by Ada" under Atlas's name. The web's is one line
+  with less room, and its moving face says that Atlas works: "Atlas for Ada". Short of room both names give way, and
+  neither is cut away whole.

@@ -357,7 +357,9 @@ export function ConsultHelpingTag({ consultation: c }: { consultation: RunConsul
   const from = agentGrammar(dir.agentById.get(c.agentId)?.name ?? t("channel.unknownAgent"));
   return (
     <span className="msg-reminder msg-talker">
-      {withAgentFace(t("chat.consultPanel.asked", { name: from.name, context: from.context }), from.name, c.agentId)}
+      <span>
+        {withAgentFace(t("chat.consultPanel.asked", { name: from.name, context: from.context }), from.name, c.agentId)}
+      </span>
       {actions?.openConsultation && (
         <>
           {" "}

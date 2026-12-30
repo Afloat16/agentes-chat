@@ -54369,7 +54369,7 @@
     "value": "{{name}} is waiting for your answer"
   },
   "chat.consult.helping": {
-    "value": "{{to}} is working, asked by {{from}}"
+    "value": "{{to}} for {{from}}"
   },
   "chat.consult.done": {
     "value": "{{to}} is done. {{from}} is writing"
