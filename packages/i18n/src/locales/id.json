@@ -6448,7 +6448,6 @@
     "newSignIn": {
       "line": "Login baru ke akunmu: {{device}}",
       "lineBare": "Akunmu masuk di perangkat lain",
-      "app": "aplikasi agentes",
       "github": "Akun GitHub @{{login}} ditautkan ke akunmu. Bukan kamu? Lepas tautannya di akunmu."
     },
     "what": {

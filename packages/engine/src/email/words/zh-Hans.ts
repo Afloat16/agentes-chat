@@ -626,7 +626,7 @@ export const words: EmailWords = {
     notYou: "不是你本人？请退出其他设备，然后设置新密码。点击此按钮即可完成这两项操作。",
     button: "查看最近的登录",
     why: "你收到这封邮件，是因为有人从新的浏览器或应用登录了你的 agentes.chat 账号。",
-    phoneApp: "agentes 应用",
+    phoneApp: "手机应用",
     desktopApp: "桌面应用",
   },
   githubLinked: {

@@ -771,7 +771,7 @@ export const words: EmailWords = {
       "Ce n'était pas vous ? Déconnectez vos autres appareils, puis créez un nouveau mot de passe. Les deux se trouvent derrière ce bouton.",
     button: "Voir les connexions récentes",
     why: "Vous recevez cet e-mail parce qu'une connexion à votre compte agentes.chat a eu lieu depuis un nouveau navigateur ou une nouvelle app.",
-    phoneApp: "app agentes",
+    phoneApp: "App mobile",
     desktopApp: "App de bureau",
   },
   githubLinked: {

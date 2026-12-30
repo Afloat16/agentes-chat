@@ -6698,7 +6698,6 @@
     "newSignIn": {
       "line": "Nieuwe login op je account: {{device}}",
       "lineBare": "Je account is ingelogd op een ander apparaat",
-      "app": "agentes-app",
       "github": "GitHub-account @{{login}} is aan je account gekoppeld. Was jij het niet? Ontkoppel het in je account."
     },
     "what": {

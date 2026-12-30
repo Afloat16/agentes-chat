@@ -763,7 +763,7 @@ export const words: EmailWords = {
       "Warst du das nicht? Melde deine anderen Geräte ab und leg ein neues Passwort fest. Beides findest du über diesen Button.",
     button: "Letzte Anmeldungen ansehen",
     why: "Du erhältst diese E-Mail, weil dein agentes.chat-Konto mit einem neuen Browser oder einer neuen App angemeldet wurde.",
-    phoneApp: "agentes-App",
+    phoneApp: "Handy-App",
     desktopApp: "Desktop-App",
   },
   githubLinked: {

@@ -6910,7 +6910,6 @@
     "newSignIn": {
       "line": "Nuevo inicio de sesión en tu cuenta: {{device}}",
       "lineBare": "Tu cuenta inició sesión en otro dispositivo",
-      "app": "app de agentes",
       "github": "La cuenta de GitHub @{{login}} se vinculó a tu cuenta. ¿No fuiste tú? Desvincúlala en tu cuenta."
     },
     "what": {

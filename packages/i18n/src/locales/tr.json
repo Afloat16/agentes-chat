@@ -6670,7 +6670,6 @@
     "newSignIn": {
       "line": "Hesabınızda yeni oturum açıldı: {{device}}",
       "lineBare": "Hesabınızda başka bir cihazdan oturum açıldı",
-      "app": "agentes uygulaması",
       "github": "@{{login}} GitHub hesabı hesabınıza bağlandı. Siz değil miydiniz? Hesabınızdan bağlantıyı kaldırın."
     },
     "what": {

@@ -666,7 +666,7 @@ export const words: EmailWords = {
     notYou: "본인이 아닌가요? 다른 기기를 로그아웃한 다음 새 비밀번호를 만드세요. 둘 다 이 버튼에서 할 수 있습니다.",
     button: "최근 로그인 보기",
     why: "agentes.chat 계정에 새로운 브라우저나 앱으로 로그인하여 이 이메일을 보내드립니다.",
-    phoneApp: "agentes 앱",
+    phoneApp: "휴대폰 앱",
     desktopApp: "데스크톱 앱",
   },
   githubLinked: {

@@ -745,7 +745,7 @@ export const words: EmailWords = {
       "Was jij dit niet? Log je andere apparaten uit en maak een nieuw wachtwoord. Beide vind je achter deze knop.",
     button: "Recente logins bekijken",
     why: "Je krijgt deze e-mail omdat er vanuit een nieuwe browser of app op je agentes.chat-account is ingelogd.",
-    phoneApp: "agentes-app",
+    phoneApp: "Telefoonapp",
     desktopApp: "Desktop-app",
   },
   githubLinked: {

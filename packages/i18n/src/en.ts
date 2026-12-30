@@ -7721,8 +7721,6 @@ export const en = {
       line: "New sign-in to your account: {{device}}",
       /** The device said nothing of itself. */
       lineBare: "Your account signed in on another device",
-      /** The phone app, in place of a browser's name. */
-      app: "agentes app",
       /** A GitHub account linked to the person through the server's GitHub App, on a server that sends no email. */
       github: "GitHub account @{{login}} was linked to your account. Not you? Unlink it in your account.",
     },

@@ -6916,7 +6916,6 @@
     "newSignIn": {
       "line": "Nouvelle connexion à votre compte : {{device}}",
       "lineBare": "Votre compte s'est connecté sur un autre appareil",
-      "app": "app agentes",
       "github": "Le compte GitHub @{{login}} a été associé à votre compte. Ce n’était pas vous ? Dissociez-le dans votre compte."
     },
     "what": {

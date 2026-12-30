@@ -744,7 +744,7 @@ export const words: EmailWords = {
       "¿No fuiste tú? Cierra la sesión de tus otros dispositivos y crea una contraseña nueva. Las dos cosas están detrás de este botón.",
     button: "Ver inicios de sesión recientes",
     why: "Recibiste este correo porque se inició sesión en tu cuenta de agentes.chat desde un navegador o una app nuevos.",
-    phoneApp: "app de agentes",
+    phoneApp: "App móvil",
     desktopApp: "App de escritorio",
   },
   githubLinked: {

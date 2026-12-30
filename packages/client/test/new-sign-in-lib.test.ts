@@ -22,7 +22,7 @@ test("a new sign-in says what the device said of itself, and opens the recent si
   const chrome = notice({ reason: "code", browser: "chrome 142", os: "windows", ip: "203.0.113.7" });
   expect(newSignInLine(en, chrome)).toBe("New sign-in to your account: Chrome 142 · Windows · 203.0.113.7");
   expect(newSignInLine(tFor("pt-BR"), notice({ reason: "link", browser: "app", os: "iOS" }))).toBe(
-    "Nova entrada na sua conta: app agentes · iOS",
+    "Nova entrada na sua conta: App de celular · iOS",
   );
   expect(newSignInLine(en, notice({}))).toBe("Your account signed in on another device");
   expect(newSignInLine(en, notice({ reason: "github", title: "eve-gh" }))).toBe(

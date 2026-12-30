@@ -7267,7 +7267,6 @@ export const ptBR = {
     newSignIn: {
       line: "Nova entrada na sua conta: {{device}}",
       lineBare: "Sua conta entrou em outro dispositivo",
-      app: "app agentes",
       github: "A conta do GitHub @{{login}} foi vinculada à sua conta. Não foi você? Desvincule na sua conta.",
     },
     what: {

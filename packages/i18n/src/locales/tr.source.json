@@ -16409,9 +16409,6 @@
   "notifications.newSignIn.lineBare": {
     "value": "Your account signed in on another device"
   },
-  "notifications.newSignIn.app": {
-    "value": "agentes app"
-  },
   "notifications.newSignIn.github": {
     "value": "GitHub account @{{login}} was linked to your account. Not you? Unlink it in your account."
   },

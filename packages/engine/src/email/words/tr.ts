@@ -714,7 +714,7 @@ export const words: EmailWords = {
       "Siz değil miydiniz? Diğer cihazlarınızın oturumunu kapatın, sonra yeni bir şifre oluşturun. İkisi de bu düğmenin arkasında.",
     button: "Son girişleri görün",
     why: "Bu e-postayı, agentes.chat hesabınıza yeni bir tarayıcı veya uygulamadan giriş yapıldığı için aldınız.",
-    phoneApp: "agentes uygulaması",
+    phoneApp: "Telefon uygulaması",
     desktopApp: "Masaüstü uygulaması",
   },
   githubLinked: {

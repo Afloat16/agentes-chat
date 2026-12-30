@@ -733,7 +733,7 @@ export const words: EmailWords = {
       "Non eri tu? Disconnetti gli altri dispositivi e crea una nuova password. Trovi entrambe le cose dietro questo pulsante.",
     button: "Vedi gli accessi recenti",
     why: "Ricevi questa email perché è stato effettuato l'accesso al tuo account agentes.chat da un nuovo browser o una nuova app.",
-    phoneApp: "app agentes",
+    phoneApp: "App per telefono",
     desktopApp: "App desktop",
   },
   githubLinked: {

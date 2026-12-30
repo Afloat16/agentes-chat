@@ -6429,7 +6429,6 @@
     "newSignIn": {
       "line": "你的账号有新的登录：{{device}}",
       "lineBare": "你的账号在另一台设备上登录了",
-      "app": "agentes 应用",
       "github": "GitHub 账号 @{{login}} 已关联到你的账号。不是你本人？请在你的账号中解除关联。"
     },
     "what": {

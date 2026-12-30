@@ -683,7 +683,7 @@ export const words: EmailWords = {
     notYou: "Bukan kamu? Keluarkan perangkatmu yang lain, lalu buat kata sandi baru. Keduanya ada di balik tombol ini.",
     button: "Lihat login terbaru",
     why: "Kamu menerima email ini karena akun agentes.chat kamu dimasuki dari browser atau aplikasi baru.",
-    phoneApp: "aplikasi agentes",
+    phoneApp: "Aplikasi ponsel",
     desktopApp: "Aplikasi desktop",
   },
   githubLinked: {

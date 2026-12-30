@@ -707,7 +707,7 @@ export const ptBR: Words = {
     notYou: "Não foi você? Saia dos outros aparelhos e crie uma senha nova. Os dois ficam atrás deste botão.",
     button: "Ver entradas recentes",
     why: "Você recebeu este e-mail porque alguém entrou na sua conta do agentes.chat por um navegador ou app novo.",
-    phoneApp: "app agentes",
+    phoneApp: "App de celular",
     desktopApp: "App de computador",
   },
   githubLinked: {

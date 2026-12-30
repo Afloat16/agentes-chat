@@ -705,7 +705,7 @@ export const words: EmailWords = {
       "心当たりがない場合は、ほかのデバイスをサインアウトし、新しいパスワードを作成してください。どちらもこのボタンの先にあります。",
     button: "最近のサインインを見る",
     why: "agentes.chat アカウントに新しいブラウザまたはアプリからサインインがあったため、このメールをお送りしています。",
-    phoneApp: "agentes アプリ",
+    phoneApp: "スマートフォンアプリ",
     desktopApp: "デスクトップアプリ",
   },
   githubLinked: {

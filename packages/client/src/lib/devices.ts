@@ -1612,7 +1612,7 @@ export function newSignInLine(t: TFunction, n: Pick<AppNotification, "latest">):
   if (n.latest.reason === "github") return t("notifications.newSignIn.github", { login: n.latest.title ?? "" });
   const named =
     browser === "app"
-      ? t("notifications.newSignIn.app")
+      ? t("signIns.recent.phone")
       : browser === "desktop"
         ? t("signIns.recent.desktop")
         : browser?.replace(/^\p{L}/u, (c) => c.toUpperCase());

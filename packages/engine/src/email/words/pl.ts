@@ -810,7 +810,7 @@ export const words: EmailWords = {
       "To nie Ty? Wyloguj swoje inne urządzenia, a potem ustaw nowe hasło. Jedno i drugie znajdziesz pod tym przyciskiem.",
     button: "Zobacz ostatnie logowania",
     why: "Dostajesz tę wiadomość, bo na Twoje konto agentes.chat zalogowano się z nowej przeglądarki lub aplikacji.",
-    phoneApp: "aplikacja agentes",
+    phoneApp: "Aplikacja mobilna",
     desktopApp: "Aplikacja na komputer",
   },
   githubLinked: {

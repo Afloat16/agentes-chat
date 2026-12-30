@@ -6700,7 +6700,6 @@
     "newSignIn": {
       "line": "Neue Anmeldung bei deinem Konto: {{device}}",
       "lineBare": "Dein Konto wurde auf einem anderen Gerät angemeldet",
-      "app": "agentes-App",
       "github": "Das GitHub-Konto @{{login}} wurde mit deinem Konto verknüpft. Warst du das nicht? Trenne es in deinem Konto."
     },
     "what": {

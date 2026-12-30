@@ -6426,7 +6426,6 @@
     "newSignIn": {
       "line": "내 계정에 새로 로그인했어요: {{device}}",
       "lineBare": "다른 기기에서 내 계정에 로그인했어요",
-      "app": "agentes 앱",
       "github": "GitHub 계정 @{{login}}이(가) 내 계정에 연결됐어요. 본인이 아니라면 내 계정에서 연결을 해제하세요."
     },
     "what": {

@@ -6924,7 +6924,6 @@
     "newSignIn": {
       "line": "Nuovo accesso al tuo account: {{device}}",
       "lineBare": "Il tuo account ha fatto l'accesso su un altro dispositivo",
-      "app": "app agentes",
       "github": "L’account GitHub @{{login}} è stato collegato al tuo account. Non sei stato tu? Scollegalo dal tuo account."
     },
     "what": {

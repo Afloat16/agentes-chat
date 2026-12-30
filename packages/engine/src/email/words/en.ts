@@ -787,7 +787,7 @@ export const en = {
     notYou: "Not you? Sign out your other devices, then set a new password. Both are behind this button." as Text,
     button: "See recent sign-ins",
     why: "You got this email because your agentes.chat account was signed in from a new browser or app.",
-    phoneApp: "agentes app",
+    phoneApp: "Phone app",
     desktopApp: "Desktop app",
   },
   /** An outside chat surface linked to the account (ADR 0187), or unlinked by it. */
