@@ -216,11 +216,12 @@ function Steps({ card, message }: { card: CallRecapCard; message: Pick<Message, 
       const answer = stepsAnswered(t, chosen, now, i18n.language);
       const { taken } = answer;
       leaveUnasked(waiting.filter((id) => !answer.done.has(id)));
-      setChoice((was) => ({
-        on: was.on.filter((id) => answer.why[id]),
-        edits: without(was.edits, answer.done),
-        why: answer.why,
-      }));
+      const settle = () =>
+        setChoice((was) => ({
+          on: was.on.filter((id) => answer.why[id]),
+          edits: without(was.edits, answer.done),
+          why: answer.why,
+        }));
       // One with something written stays in the list, which says it has its task.
       sayTaken(
         taken.filter(({ id }) => !edits[id]),
@@ -229,12 +230,18 @@ function Steps({ card, message }: { card: CallRecapCard; message: Pick<Message, 
       const count = Object.keys(answer.why).length;
       if (answer.done.size > 0) successHaptic();
       if (count === 0 && !taken.some(({ id }) => edits[id])) {
-        // Once the sheet is gone: an alert over one that is leaving (an agent that can't start) goes with it.
-        through(() => close(start));
+        // Once the sheet is gone: its rows keep their checks and what was written on the way down, and an alert over one
+        // that is leaving (an agent that can't start) goes with it.
+        const after = () => {
+          settle();
+          start();
+        };
+        through(() => close(after));
         // Somewhere else took the app meanwhile, and the sheet with it.
-        if (!done.current) start();
+        if (!done.current) after();
         return;
       }
+      settle();
       start();
       setSending(null);
       if (count === 0) return;

@@ -332,3 +332,6 @@ export function holdsText(whole: string, part: string) {
   }
   return false;
 }
+
+/** "Ada · Due tomorrow" breaks after its dot, never before it: a wrapped line doesn't open with one. */
+export const dotEndsLine = (text: string) => text.replaceAll(" · ", "\u00a0· ");
