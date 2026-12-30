@@ -27,6 +27,7 @@ import { recordAudit } from "./audit";
 import { runAuthorityById, runPerson, UUID } from "./authority";
 import { closedToRun } from "./calls/asked";
 import { requireChannelAccess } from "./channels";
+import { goesOnInSession } from "./coding/place";
 import { traceHandOff } from "./consultations";
 import { attributeSubject } from "./context/outcomes";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
@@ -2887,9 +2888,9 @@ export async function linkIssueToWork(
 
 /**
  * A card follows its work (ADR 0121 §4): queued → A fazer, working → Em andamento, waiting on a person, paused or
- * failed → the blocked badge in its stage, done → Feito (in review when the agent moved it there or a criterion is
- * still open; a merge that only this work held closes it then), stopped → back to A fazer. An update is an activity
- * event on it.
+ * failed → the blocked badge in its stage, done → Feito (in review when the agent moved it there, a criterion is
+ * still open or it goes on in a coding session; a merge that only this work held closes it then), stopped → back to
+ * A fazer. An update is an activity event on it.
  */
 export async function setWorkIssueState(
   deps: IssueDeps,
@@ -2906,12 +2907,13 @@ export async function setWorkIssueState(
   let status: IssueStatus = current.status;
   let blocked: IssueRow["blocked"] = null;
   const ended = input.ended ?? (view.status === "live" || view.status === "queued" ? null : view.status);
-  // A run ending "done" only means its turn ended: with criteria still open the work isn't finished, a person reviews it.
+  // A run ending "done" only means its turn ended: with criteria still open, or a coding session it opened, the work
+  // isn't finished, a person reviews it.
   if (ended === "done")
     status =
       current.status === "in_review" || current.status === "done"
         ? current.status
-        : current.criteria.some((c) => !c.done)
+        : current.criteria.some((c) => !c.done) || (await goesOnInSession(deps.db, work))
           ? "in_review"
           : "done";
   else if (ended === "canceled") status = "todo";

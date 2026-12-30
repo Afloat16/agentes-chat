@@ -25,15 +25,14 @@ import { activeConnection, activeService } from "../connectors/transport";
 import { ForbiddenError, ValidationError } from "../errors";
 import type { GitHubAppAccess } from "../git/github-call";
 import type { MachineCaller } from "../machine-hub";
-import { ownBody, ownTyped } from "../message-origin";
-import { getMessage } from "../messages";
+import { ownBody } from "../message-origin";
 import { codeRunning } from "../sandbox";
 import { assertCanWork } from "../standing";
 import { freshGrantedKeys, isAllowed, toolAccess } from "../tools/scopes";
 import type { ToolContext } from "../tools/types";
 import { codingComputers, installedCodingComputers, requireCodingComputer } from "./computers";
 import { declaredSource, readDeclaration, readingTools } from "./declared";
-import { requestedApp } from "./project-request";
+import { codingRequest, requestedApp } from "./project-request";
 import { projectOptions } from "./projects";
 import type { CodingMcpCall, CodingProvider, McpCodingAdapter, ProjectImport } from "./provider";
 import { bindCodingMcp, codingAdapters, codingLaunchTools, directCodingApps, pairedCodingApps } from "./registry";
@@ -163,17 +162,10 @@ export async function codingOptions(deps: CodingDeps, ctx: ToolContext, userId: 
   const [saved, connections, request, pairings] = await Promise.all([
     destination(db, orgId, agentId),
     mcpConnections(db, orgId),
-    deps.hub && ctx.triggerMessageId ? getMessage(db, orgId, ctx.triggerMessageId) : null,
+    deps.hub && ctx.triggerMessageId ? codingRequest(ctx, userId) : null,
     deps.hub ? codingPairings(db, orgId, userId) : [],
   ]);
-  const explicit =
-    request &&
-    request.channelId === ctx.channelId &&
-    request.authorUserId === userId &&
-    !request.deletedAt &&
-    ownTyped(request)
-      ? requestedApp([ownBody(request)])
-      : undefined;
+  const explicit = request ? requestedApp([ownBody(request)]) : undefined;
   const candidates = connections.flatMap(({ id, label, providers }) =>
     providers.map((provider) => ({ provider, targetId: id, label })),
   );

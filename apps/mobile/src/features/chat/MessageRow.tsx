@@ -341,6 +341,8 @@ interface RowProps {
   wordless?: true | undefined;
   /** Its name in a DM (`ChatRow.named`). */
   named?: true | undefined;
+  /** Its session's card shows in its thread too (`ChatRow.sharedRoot`). */
+  sharedRoot?: true | undefined;
   /** The exchanges right above that its first hand-off card stands for. */
   before?: readonly ConsultPairItem[] | undefined;
   /** The conversation's last message: on a page mine says under it when it went and who read it, until an answer. */
@@ -375,6 +377,7 @@ function RowBody({
   onCard,
   wordless,
   named: afterAnother,
+  sharedRoot,
   before,
   tail = false,
   lit = false,
@@ -484,8 +487,8 @@ function RowBody({
   // round): its words lose the mentions they open with.
   const reminding = reminder ? reminderOf(meta) : null;
   const reminderRoutine = reminding?.routineId ?? null;
-  const acknowledged = codingAcknowledged(m);
-  const coding = inThread && acknowledged ? null : codingLaunchOf(m);
+  // Its thread's header stands for the card, but for one that holds other sessions.
+  const coding = inThread && !sharedRoot && codingAcknowledged(m) ? null : codingLaunchOf(m);
   const body = reminding && rowBody ? reminderWords(rowBody) : rowBody;
   const workOver = Boolean(m.longWork && workIsOver(m.longWork));
   // The person's picks on a choice card (ADR 0124): compact lines, not a bubble.

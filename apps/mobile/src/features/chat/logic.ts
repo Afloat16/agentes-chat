@@ -657,6 +657,8 @@ export type ChatRow =
       wordless?: true;
       /** In a DM, right after another agent's message: its name, which the DM leaves out otherwise. */
       named?: true;
+      /** The root of a thread opened for a coding session that holds others too: its card shows there, as theirs do. */
+      sharedRoot?: true;
       /** The works its run handed over whose cards it draws (`placeConsults`). */
       works?: readonly WorkView[];
       /** Its run's questions drawn elsewhere here, space-joined: its pair row leaves them out. */

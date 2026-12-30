@@ -712,6 +712,7 @@ import {
   liveWorksHere,
   moveToBackground,
   pauseWorkTimer,
+  reportHome,
   resumeWorkTimer,
   returnedToWork,
   takeLocalMove,
@@ -4765,10 +4766,12 @@ async function executeRunInner(
     if (bridgedLines.length > 0) {
       resumeText = decidedCallsText(bridgedLines);
     }
-    // Where its reply lands: its conversation, or where a routine's background run reports (ADR 0053 §4), whose room
-    // nobody reads.
+    // Where its reply lands: its conversation, or where people read the report of a routine's background run (ADR 0053
+    // §4) or of work another agent handed it (ADR 0121), whose room none of them reads.
     const replyChannelId =
-      (run.background && routineBriefOf(triggerMessage?.meta)?.deliverTo.channelId) || run.channelId;
+      (run.background && routineBriefOf(triggerMessage?.meta)?.deliverTo.channelId) ||
+      (deciders.size > 0 && (await reportHome(db, run))) ||
+      run.channelId;
     const decidedLine = await decidedByLine(db, run.orgId, replyChannelId, deciders);
     if (decidedLine) resumeText = resumeText ? `${resumeText}\n\n${decidedLine}` : decidedLine;
     if (meanwhile) resumeText = resumeText ? `${resumeText}\n\n${meanwhile}` : meanwhile;
