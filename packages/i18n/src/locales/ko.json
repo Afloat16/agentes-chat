@@ -17034,6 +17034,21 @@
       "allLevel": "선택한 에이전트 모두의 접근 권한",
       "mixed": "혼합"
     },
+    "resources": {
+      "title": "광고 계정과 페이지",
+      "help": "에이전트는 선택한 항목만 사용합니다.",
+      "all": "모두 선택",
+      "search": "이름 또는 ID로 검색",
+      "adAccounts": "광고 계정",
+      "pages": "페이지",
+      "adAccountsOf_other": "광고 계정 {{count}}개 중 {{chosen}}개",
+      "pagesOf_other": "페이지 {{count}}개 중 {{chosen}}개",
+      "business": "비즈니스: {{name}}",
+      "noneAdAccounts": "공유된 광고 계정이 없습니다. 추가하려면 다시 연결하고 Meta 화면에서 선택하세요.",
+      "nonePages": "공유된 페이지가 없습니다. 추가하려면 다시 연결하고 Meta 화면에서 선택하세요.",
+      "failed": "Meta가 이 목록을 보내지 않았습니다.",
+      "saved": "이제 에이전트가 사용하는 항목: {{what}}"
+    },
     "adjust": "조정",
     "opening": "{{name}} 페이지를 여는 중…",
     "routineStarted": "{{agent}}이(가) {{name}} 루틴을 이미 시작했어요.",

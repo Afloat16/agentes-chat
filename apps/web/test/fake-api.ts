@@ -33,6 +33,7 @@ import type {
   ChannelOverride,
   ComposioUsage,
   Connection,
+  ConnectionResources,
   ConnectorCatalog,
   ConnectorDef,
   ConsultationConversation,
@@ -722,6 +723,8 @@ export interface FakeState {
   /** What each agent runs without asking ("Aprovar sempre"), by agent id; unset = none. */
   approvalRules?: Record<string, ApprovalRule[]>;
   connections: Connection[];
+  /** What a Meta Ads connection shares, by its id. */
+  connectionResources?: Record<string, ConnectionResources>;
   /**
    * GitHub App installations bound to the org and the server's app (`githubApp.info`); undefined = none, app not
    * installable. `uninstallRefused`: GitHub doesn't confirm a removal's uninstall. `callbackMissing`: this server's
@@ -5312,6 +5315,19 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         if (!conn) throw new ApiError(404, "not_found", "Connection not found");
         conn.label = label;
         return structuredClone(conn);
+      },
+      resources: async (_orgId, connectionId) => {
+        const shared = state.connectionResources?.[connectionId];
+        if (!shared) throw new ApiError(404, "not_found", "This connection has nothing to choose");
+        return structuredClone(shared);
+      },
+      setResources: async (orgId, connectionId, choice) => {
+        log("connectors.setResources", orgId, connectionId, choice);
+        const shared = state.connectionResources?.[connectionId];
+        if (!shared) throw new ApiError(404, "not_found", "This connection has nothing to choose");
+        if (choice.adAccounts !== undefined) shared.adAccounts.chosen = choice.adAccounts;
+        if (choice.pages !== undefined) shared.pages.chosen = choice.pages;
+        return { adAccounts: shared.adAccounts.chosen, pages: shared.pages.chosen };
       },
       takeOffAgent: async (orgId, connectionId, agentId) => {
         log("connectors.takeOffAgent", orgId, connectionId, agentId);

@@ -1,3 +1,4 @@
+import { and, eq, isNull, schema } from "@agenteschat/db";
 import type { ToolOutput } from "../../tools/types";
 import type { ConnectionSecret } from "../connections";
 import { graphAnswer, graphFetch } from "./meta";
@@ -5,6 +6,7 @@ import {
   json,
   type NativeCall,
   NativeError,
+  type NativeResource,
   type NativeService,
   type NativeTool,
   PAGE_MAX,
@@ -18,6 +20,7 @@ import {
  * without a person: campaigns, ad sets and ads are always created paused, `update` never touches status or budget,
  * and `activate` and `set_budget` ask every time. Of the Pages shared there it only reads: their names, and what they
  * published themselves (never comments or visitors' posts, which need a permission the sign-in doesn't ask for).
+ * People may narrow it to some of those ad accounts and Pages (`resources`): `withinResources` holds every tool to it.
  */
 
 export const MARKETING_API_VERSION = "v27.0";
@@ -120,10 +123,199 @@ const moneyInput = {
   description: "In the ad account's currency's smallest unit (cents): 5000 is 50.00.",
 } as const;
 
-const list = (path: string, fields: string) => async (input: Record<string, unknown>, call: NativeCall) => {
-  const page = await adsCall<{ data?: unknown[] }>(call, "GET", path, { fields, limit: String(pageSize(input.limit)) });
-  return json(page.data ?? []);
-};
+/**
+ * Every row of a list, page after page.
+ * ponytail: up to 1,000. Past them a row can't be picked, and a narrowed connection doesn't use it; search on Meta's
+ * side when a business shares more.
+ */
+async function everyRow<T>(call: Pick<NativeCall, "http" | "secret">, path: string, fields: string) {
+  const rows: T[] = [];
+  let after: string | undefined;
+  for (let i = 0; i < 10; i++) {
+    const page = await adsCall<{ data?: T[]; paging?: { cursors?: { after?: string }; next?: string } }>(
+      call,
+      "GET",
+      path,
+      { fields, limit: "100", after },
+    );
+    rows.push(...(page.data ?? []));
+    after = page.paging?.next ? page.paging.cursors?.after : undefined;
+    if (!after) break;
+  }
+  return rows;
+}
+
+/** What people narrowed the connection to, read at each call: a check taken off holds from the next one on. */
+async function resourcesOf(call: NativeCall) {
+  const { connectorConnections: c } = schema;
+  const [row] = await call.db
+    .select({ resources: c.resources })
+    .from(c)
+    .where(and(eq(c.id, call.connection.id), isNull(c.revokedAt)));
+  if (!row)
+    throw new NativeError("connector.refused", "This connection was just replaced or removed. Nothing was done.");
+  return row.resources ?? {};
+}
+
+const list =
+  (path: string, fields: string, kind: "adAccounts" | "pages") =>
+  async (input: Record<string, unknown>, call: NativeCall) => {
+    const only = (await resourcesOf(call))[kind];
+    if (only) {
+      const rows = await everyRow<{ id: string }>(call, path, fields);
+      return json(rows.filter((r) => only.includes(r.id)).slice(0, pageSize(input.limit)));
+    }
+    const page = await adsCall<{ data?: unknown[] }>(call, "GET", path, {
+      fields,
+      limit: String(pageSize(input.limit)),
+    });
+    return json(page.data ?? []);
+  };
+
+/** Where a creative names a Page: `page_id`, `sponsor_page_id`, a call to action's `page`, a post as `<page>_<post>`. */
+const NAMES_PAGE = /(^|_)page(_ids?)?$|^(actor|object)_id$/;
+const NAMES_POST = /(story|post)_id$/;
+/** Where it names an Instagram or Threads account, a post there, or a set of Pages: Meta doesn't say which Page's. */
+const NAMES_ELSEWHERE = /^((source_)?(instagram|ig|threads)_.*(id|url)|place_page_set_id)$/;
+/** Where it names a saved creative; with no key, the whole creative is its id. An `id` deeper in is a label's, say. */
+const NAMES_CREATIVE = /^((creative[_.])?id)?$/;
+
+/** An ad's own words, which may start as JSON does ("[New] …"). */
+const WORDS = /^(message|title|body|name|text|caption|(link_)?description)$/;
+
+/**
+ * Text that may be JSON, however Meta takes it: also as a JSON string, or after characters nobody sees. No JSON starts
+ * with two braces: that is a placeholder Meta fills in ("{{product.url}}").
+ */
+const LIKE_JSON = /^[\s\p{C}]*(["[]|\{(?!\{))/u;
+/** An id too long for a number, kept as it was written. */
+const keepId = (_key: string, value: unknown, at?: { source?: string }) =>
+  Number.isInteger(value) && !Number.isSafeInteger(value) ? (at?.source ?? value) : value;
+
+/**
+ * What JSON sent as text says, as deep as it was wrapped; other text, as it is. Anywhere but in the ad's words, text
+ * that looks like JSON and isn't is refused: Meta may read in it a Page nobody checked.
+ */
+function unwrapped(text: string, key: string): unknown {
+  if (!LIKE_JSON.test(text)) return text;
+  let inner: unknown;
+  try {
+    inner = JSON.parse(text, keepId);
+  } catch {
+    if (WORDS.test(key)) return text;
+    throw new NativeError("connector.refused", `Nothing was done: ${key || "the creative"} isn't valid JSON.`);
+  }
+  return typeof inner === "string" ? unwrapped(inner, key) : inner;
+}
+
+/**
+ * A creative whose JSON sent as text is written anew from what was read here (the ad's words stay as they are): Meta
+ * gets what was checked, and still text, which is all some fields take (`page_welcome_message`).
+ */
+function plain(value: unknown, key = ""): unknown {
+  if (typeof value === "string") {
+    const inner = WORDS.test(key) ? value : unwrapped(value, key);
+    return typeof inner === "string" ? inner : JSON.stringify(plain(inner, key));
+  }
+  if (Array.isArray(value)) return value.map((v) => plain(v, key));
+  if (value && typeof value === "object")
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, plain(v, k)]));
+  return value;
+}
+
+/**
+ * Every value a creative holds with its key, however deep; an `id` comes with what it is of ("adlabels.id"). An object
+ * in a Page's place stays one value, no Page's id.
+ */
+function leaves(value: unknown, key = ""): [key: string, value: string][] {
+  if (typeof value === "string") {
+    const inner = unwrapped(value, key);
+    return typeof inner === "string" ? [[key, inner]] : leaves(inner, key);
+  }
+  if (Array.isArray(value)) return value.flatMap((v) => leaves(v, key));
+  if (value && typeof value === "object" && !NAMES_PAGE.test(key))
+    return Object.entries(value).flatMap(([k, v]) => leaves(v, k === "id" && key ? `${key}.id` : k));
+  return [[key, String(value)]];
+}
+
+/** The Pages a creative names. One that names what Meta doesn't say the Page of is refused. */
+function pagesNamed(creative: [key: string, value: string][]) {
+  const elsewhere = creative.find(([key]) => NAMES_ELSEWHERE.test(key));
+  if (elsewhere)
+    throw new NativeError(
+      "connector.refused",
+      `This connection uses only some Pages, and Meta doesn't say which one ${elsewhere[0]} is of. Give a creative without it: the ad goes out as the Page.`,
+    );
+  return creative.flatMap(([key, value]) =>
+    NAMES_PAGE.test(key) ? [value] : NAMES_POST.test(key) ? [value.split("_")[0] ?? ""] : [],
+  );
+}
+
+const unnamedPage = () =>
+  new NativeError(
+    "connector.refused",
+    "This connection uses only some Pages, and this creative doesn't say which one it is from: give one that does (object_story_spec.page_id).",
+  );
+
+/** What says whose a saved creative is. */
+const CREATIVE_FIELDS =
+  "account_id,actor_id,effective_object_story_id,object_story_spec,instagram_user_id,source_instagram_media_id,source_threads_media_id,place_page_set_id";
+
+/** The input keys that name an ad account, or something in one. */
+const IN_ACCOUNT = ["account", "id", "campaign_id", "adset_id"];
+
+/**
+ * Refuses what the connection was narrowed away from, before anything is asked or changed there: an ad account, what is
+ * in one, a Page, and a creative of either. Returns the input to go on with.
+ */
+async function withinResources(input: Record<string, unknown>, call: NativeCall) {
+  const { adAccounts, pages } = await resourcesOf(call);
+  if (!adAccounts && !pages) return input;
+  const accountOn = (id: string) => {
+    if (adAccounts && !adAccounts.includes(id))
+      throw new NativeError(
+        "connector.refused",
+        `The ad account ${id} is turned off for agents in this connection. The ones it uses: list_ad_accounts.`,
+      );
+  };
+  const pagesOn = (named: string[]) => {
+    const off = named.find((id) => pages && !pages.includes(id));
+    if (off !== undefined)
+      throw new NativeError(
+        "connector.refused",
+        `The Page ${off} is turned off for agents in this connection. The ones it uses: list_pages.`,
+      );
+  };
+  for (const key of IN_ACCOUNT) {
+    if (!input[key]) continue;
+    const own = key === "account" || str(input[key]).startsWith("act_");
+    // Asked with only Pages narrowed too: a Page's id given here is in no ad account, and stops at that.
+    accountOn(own ? account(input[key]) : await accountOf(call, objectId(input[key])));
+  }
+  if (input.page_id) pagesOn([str(input.page_id)]);
+
+  const fields = input.fields as { creative?: unknown } | undefined;
+  const given = input.creative_id ? { creative_id: input.creative_id } : (input.creative ?? fields?.creative);
+  if (!given) return input;
+  const creative = plain(given);
+  const values = leaves(creative);
+  const named = pages ? pagesNamed(values) : [];
+  for (const [key, id] of values) {
+    if (!NAMES_CREATIVE.test(key)) continue;
+    const { account_id, ...saved } = await adsCall<{ account_id?: string }>(call, "GET", `/${objectId(id)}`, {
+      fields: pages ? CREATIVE_FIELDS : "account_id",
+    });
+    accountOn(account(account_id));
+    if (!pages) continue;
+    const its = pagesNamed(leaves(saved));
+    if (its.length === 0) throw unnamedPage();
+    named.push(...its);
+  }
+  if (pages && named.length === 0) throw unnamedPage();
+  pagesOn(named);
+  if (input.creative_id) return input;
+  return input.creative ? { ...input, creative } : { ...input, fields: { ...fields, creative } };
+}
 
 /** The ad account as Meta names it, so an answer never rests on what the agent was told. */
 async function adAccount(call: NativeCall, id: unknown) {
@@ -187,7 +379,7 @@ const tools: Record<string, NativeTool> = {
   list_ad_accounts: {
     description: "The ad accounts this connection reaches: id (act_…), name, status, currency and amount spent.",
     input: { properties: { limit: limitInput } },
-    run: list("/me/adaccounts", "id,name,account_status,currency,amount_spent,timezone_name"),
+    run: list("/me/adaccounts", "id,name,account_status,currency,amount_spent,timezone_name", "adAccounts"),
   },
   list_campaigns: {
     description: "An ad account's campaigns, newest first, with status and budgets, under the account's name and id.",
@@ -266,7 +458,7 @@ const tools: Record<string, NativeTool> = {
   list_pages: {
     description: "The Facebook Pages shared in the sign-in: id, name, category and followers.",
     input: { properties: { limit: limitInput } },
-    run: list("/me/accounts", "id,name,category,followers_count"),
+    run: list("/me/accounts", "id,name,category,followers_count", "pages"),
   },
   list_page_posts: {
     description:
@@ -530,13 +722,34 @@ async function signInHolds(call: NativeCall, work: () => Promise<ToolOutput>) {
   }
 }
 
+type Shared = { id: string; name?: string; business?: { name?: string } };
+
 export const metaAds: NativeService = {
   tools: Object.fromEntries(
     Object.entries(tools).map(([verb, tool]) => [
       verb,
-      { ...tool, run: (input, call) => signInHolds(call, async () => tool.run(input, call)) } satisfies NativeTool,
+      {
+        ...tool,
+        run: (input, call) => signInHolds(call, async () => tool.run(await withinResources(input, call), call)),
+      } satisfies NativeTool,
     ]),
   ),
+  async resources(secret, http) {
+    const read = (path: string, fields: string) =>
+      everyRow<Shared>({ secret, http }, path, fields).then(
+        (rows): NativeResource[] =>
+          rows.map((r) => ({ id: r.id, name: r.name || r.id, owner: r.business?.name ?? null })),
+        (error) => {
+          if (error instanceof NativeError && error.code === "connector.needs_reconnect") throw error;
+          return null;
+        },
+      );
+    const [adAccounts, pages] = await Promise.all([
+      read("/me/adaccounts", "id,name,business{id,name}"),
+      read("/me/accounts", "id,name"),
+    ]);
+    return { adAccounts, pages };
+  },
   async account(secret, http) {
     const me = await adsCall<{ id?: string; name?: string }>({ http, secret }, "GET", "/me", { fields: "id,name" });
     if (!me.id) throw new NativeError("connector.failed", "Meta didn't say which account signed in. Try again.");

@@ -17095,6 +17095,21 @@
       "allLevel": "Akses semua yang dipilih",
       "mixed": "Campuran"
     },
+    "resources": {
+      "title": "Akun iklan dan Halaman",
+      "help": "Agen hanya memakai yang dicentang.",
+      "all": "Pilih semua",
+      "search": "Cari berdasarkan nama atau ID",
+      "adAccounts": "Akun iklan",
+      "pages": "Halaman",
+      "adAccountsOf_other": "{{chosen}} dari {{count}} akun iklan",
+      "pagesOf_other": "{{chosen}} dari {{count}} Halaman",
+      "business": "Bisnis: {{name}}",
+      "noneAdAccounts": "Tidak ada akun iklan yang dibagikan. Untuk menambahkan, hubungkan ulang dan pilih di halaman Meta.",
+      "nonePages": "Tidak ada Halaman yang dibagikan. Untuk menambahkan, hubungkan ulang dan pilih di situs Meta.",
+      "failed": "Meta tidak mengirim daftar ini.",
+      "saved": "Agen sekarang memakai {{what}}."
+    },
     "adjust": "Sesuaikan",
     "opening": "Membuka halaman {{name}}…",
     "routineStarted": "{{agent}} sudah memulai rutinitas {{name}}.",

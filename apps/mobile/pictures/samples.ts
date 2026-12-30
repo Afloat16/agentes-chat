@@ -7,6 +7,7 @@ import type {
   TaskManagerView,
 } from "@agenteschat/client";
 import { ADA_ID, ATLAS_ID, ENG_ID, type FakeState, fakeMachinesOf, NOW } from "../../web/test/fake-api";
+import { connectMetaAds, listMetaAds, manyAccounts, oneAccount, oneClientOn } from "../../web/test/fakes/meta-ads";
 import { notification } from "../../web/test/fakes/notifications";
 import { departmentBudgets, departmentNoBudget, departmentShares } from "./departments";
 import { reposOfTheApp, reposOfTheAppToAsk, skillJustInstalled } from "./skills";
@@ -18,7 +19,7 @@ import { DM_ADA_ID } from "./worlds";
  * (`-sample agents-paused`). `state` goes in before the server is made, `server` changes what that one answers.
  */
 interface Sample {
-  state?: (state: FakeState) => void;
+  state?: (state: FakeState) => unknown;
   server?: (api: ApiClient) => void;
 }
 
@@ -362,6 +363,12 @@ export const SAMPLES: Record<string, Sample> = {
       };
     },
   },
+  /** `/connectors/resources?id=conn-meta`, `/connectors/conn-meta`: an agency's two clients, one of each on. */
+  "meta-ads": { state: (state) => connectMetaAds(state, oneClientOn()), server: listMetaAds },
+  /** `/connectors/resources?id=conn-meta&fresh=1`: 200 ad accounts, with a search. */
+  "meta-ads-many": { state: (state) => connectMetaAds(state, manyAccounts()), server: listMetaAds },
+  /** The same place with one ad account and no Page. */
+  "meta-ads-one": { state: (state) => connectMetaAds(state, oneAccount()), server: listMetaAds },
   /** `/chat/<the DM with Ada>`: a workspace waiting for its first plan, and its owner's message kept until then. */
   "plan-wait": {
     state: (state) => {

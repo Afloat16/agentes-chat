@@ -83,6 +83,8 @@ export const keys = {
   approvalTrigger: (orgId: string, approvalId: string) => ["org", orgId, "approval-trigger", approvalId] as const,
   catalog: ["connector-catalog"] as const,
   connections: (orgId: string) => ["org", orgId, "connections"] as const,
+  connectionResources: (orgId: string, connectionId: string) =>
+    ["org", orgId, "connection-resources", connectionId] as const,
   githubApp: (orgId: string) => ["org", orgId, "github-app"] as const,
   githubRepos: (orgId: string) => ["org", orgId, "github-repositories"] as const,
   githubAccess: (orgId: string) => ["org", orgId, "github-access"] as const,

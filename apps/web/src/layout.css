@@ -1559,6 +1559,7 @@ html:not([data-pointer]) .member-row--add:focus-visible {
 .scope-row__text {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
 }

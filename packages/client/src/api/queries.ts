@@ -180,6 +180,7 @@ import type {
   ChannelOverride,
   ComputerSetup,
   Connection,
+  ConnectionResources,
   CustomServer,
   DeletionProofInput,
   DirectMessage,
@@ -255,6 +256,7 @@ import type {
   Reminder,
   ReminderInput,
   ReplyRef,
+  ResourceChoice,
   RightHandApprovals,
   RightHandApprovalsInput,
   Role,
@@ -4860,15 +4862,19 @@ export function useCompleteOAuth(orgId: string) {
     // Its callers say why it failed in words of their own (oauthReturnText on the web), once.
     meta: { silent: true },
     // It may finish a catalog connection or a server connected by address (their own list), every agent's.
-    onSuccess: () =>
-      Promise.all([
+    onSuccess: (done) => {
+      // It may share other ad accounts and Pages now: the lists from before are never shown again. Not waited for, they
+      // come from the vendor.
+      if (done.connectionId) void qc.resetQueries({ queryKey: keys.connectionResources(orgId, done.connectionId) });
+      return Promise.all([
         qc.invalidateQueries({ queryKey: keys.connections(orgId) }),
         qc.invalidateQueries({ queryKey: keys.customServers(orgId) }),
         qc.invalidateQueries({ queryKey: keys.access(orgId) }),
         qc.invalidateQueries({ queryKey: keys.githubRepos(orgId) }),
         // The card that offered it is off the screen in the desktop app's window: read before it shows again.
         qc.invalidateQueries({ queryKey: keys.meetingGoogle, refetchType: "all" }),
-      ]),
+      ]);
+    },
   });
 }
 
@@ -5079,6 +5085,47 @@ export function useRemoveGitHubApp(orgId: string) {
   return useMutation({
     mutationFn: (id: string) => api.githubApp.remove(orgId, id),
     onSuccess: () => githubAppChanged(qc, orgId),
+  });
+}
+
+/** What a connection shares and which of it agents use (Meta Ads), read from its vendor. */
+export const useConnectionResources = (orgId: string, connectionId: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.connectionResources(orgId, connectionId),
+    queryFn: () => api.connectors.resources(orgId, connectionId),
+    enabled,
+    staleTime: 60_000,
+    retry: false,
+  });
+};
+
+/** Which of it agents use: a check moves at once, and back when the save fails. */
+export function useSetConnectionResources(orgId: string, connectionId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const queryKey = keys.connectionResources(orgId, connectionId);
+  const show = (choice: ResourceChoice) =>
+    qc.setQueryData<ConnectionResources>(
+      queryKey,
+      (now) =>
+        now && {
+          adAccounts: { ...now.adAccounts, ...(choice.adAccounts !== undefined && { chosen: choice.adAccounts }) },
+          pages: { ...now.pages, ...(choice.pages !== undefined && { chosen: choice.pages }) },
+        },
+    );
+  return useMutation({
+    mutationFn: (choice: ResourceChoice) => api.connectors.setResources(orgId, connectionId, choice),
+    onMutate: async (choice) => {
+      await qc.cancelQueries({ queryKey });
+      const before = qc.getQueryData<ConnectionResources>(queryKey);
+      show(choice);
+      return { before };
+    },
+    onError: (_error, _choice, saved) => {
+      if (saved?.before) qc.setQueryData(queryKey, saved.before);
+    },
+    onSuccess: show,
   });
 }
 

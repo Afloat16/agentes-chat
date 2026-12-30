@@ -17107,6 +17107,21 @@
       "allLevel": "所有已选智能体的权限",
       "mixed": "混合"
     },
+    "resources": {
+      "title": "广告账户和公共主页",
+      "help": "智能体只使用勾选的内容。",
+      "all": "全选",
+      "search": "按名称或 ID 搜索",
+      "adAccounts": "广告账户",
+      "pages": "公共主页",
+      "adAccountsOf_other": "{{count}} 个广告账户中的 {{chosen}} 个",
+      "pagesOf_other": "{{count}} 个公共主页中的 {{chosen}} 个",
+      "business": "企业：{{name}}",
+      "noneAdAccounts": "没有共享广告账户。如需添加，请重新连接并在 Meta 页面上选择。",
+      "nonePages": "没有共享公共主页。如需添加，请重新连接并在 Meta 页面上选择。",
+      "failed": "Meta 没有返回此列表。",
+      "saved": "智能体现在使用 {{what}}。"
+    },
     "adjust": "调整",
     "opening": "正在打开{{name}}的页面…",
     "routineStarted": "{{agent}}已经开始了{{name}}例程。",

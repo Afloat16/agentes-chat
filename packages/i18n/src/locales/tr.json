@@ -17636,6 +17636,23 @@
       "allLevel": "Seçilenlerin hepsinin erişimi",
       "mixed": "Karışık"
     },
+    "resources": {
+      "title": "Reklam hesapları ve Sayfalar",
+      "help": "Ajanlar yalnızca işaretli olanları kullanır.",
+      "all": "Tümünü seç",
+      "search": "Ada veya kimliğe göre ara",
+      "adAccounts": "Reklam hesapları",
+      "pages": "Sayfalar",
+      "adAccountsOf_one": "{{chosen}} / {{count}} reklam hesabı",
+      "adAccountsOf_other": "{{chosen}} / {{count}} reklam hesabı",
+      "pagesOf_one": "{{chosen}} / {{count}} Sayfa",
+      "pagesOf_other": "{{chosen}} / {{count}} Sayfa",
+      "business": "İşletme: {{name}}",
+      "noneAdAccounts": "Paylaşılan reklam hesabı yok. Eklemek için yeniden bağla ve Meta'nın ekranında seç.",
+      "nonePages": "Paylaşılan Sayfa yok. Eklemek için yeniden bağla ve Meta'nın ekranında seç.",
+      "failed": "Meta bu listeyi göndermedi.",
+      "saved": "Ajanlar artık şunları kullanıyor: {{what}}."
+    },
     "adjust": "Ayarla",
     "opening": "{{name}} sayfası açılıyor…",
     "routineStarted": "{{agent}}, {{name}} rutinini başlattı bile.",

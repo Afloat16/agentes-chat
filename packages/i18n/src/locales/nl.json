@@ -17774,6 +17774,23 @@
       "allLevel": "Toegang van alle gekozen agents",
       "mixed": "Gemengd"
     },
+    "resources": {
+      "title": "Advertentieaccounts en pagina's",
+      "help": "Agents gebruiken alleen wat is aangevinkt.",
+      "all": "Alles selecteren",
+      "search": "Zoeken op naam of ID",
+      "adAccounts": "Advertentieaccounts",
+      "pages": "Pagina's",
+      "adAccountsOf_one": "{{chosen}} van {{count}} advertentieaccount",
+      "adAccountsOf_other": "{{chosen}} van {{count}} advertentieaccounts",
+      "pagesOf_one": "{{chosen}} van {{count}} pagina",
+      "pagesOf_other": "{{chosen}} van {{count}} pagina's",
+      "business": "Bedrijf: {{name}}",
+      "noneAdAccounts": "Er is geen advertentieaccount gedeeld. Koppel opnieuw en kies er een op de site van Meta om het toe te voegen.",
+      "nonePages": "Er is geen pagina gedeeld. Koppel opnieuw en kies er een op de site van Meta om die toe te voegen.",
+      "failed": "Meta heeft deze lijst niet gestuurd.",
+      "saved": "Agents gebruiken nu {{what}}."
+    },
     "adjust": "Aanpassen",
     "opening": "Pagina van {{name}} wordt geopend…",
     "routineStarted": "{{agent}} is al met de routine {{name}} begonnen.",

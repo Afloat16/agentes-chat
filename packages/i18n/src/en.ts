@@ -19090,6 +19090,27 @@ export const en = {
       /** Its words while the agents picked have different levels. */
       mixed: "Mixed",
     },
+    /** Meta Ads: which of the ad accounts and Pages shared when signing in agents use. "Page" is Facebook's own word. */
+    resources: {
+      title: "Ad accounts and Pages",
+      help: "Agents only use what is checked.",
+      /** The check over a list of ad accounts, or of Pages: every one shown, on or off at once. */
+      all: "Select all",
+      search: "Search by name or ID",
+      adAccounts: "Ad accounts",
+      pages: "Pages",
+      adAccountsOf_one: "{{chosen}} of {{count}} ad account",
+      adAccountsOf_other: "{{chosen}} of {{count}} ad accounts",
+      pagesOf_one: "{{chosen}} of {{count}} Page",
+      pagesOf_other: "{{chosen}} of {{count}} Pages",
+      /** After an ad account's id: the business it belongs to on Meta. */
+      business: "Business: {{name}}",
+      noneAdAccounts: "No ad account was shared. To add one, reconnect and pick it on Meta's page.",
+      nonePages: "No Page was shared. To add one, reconnect and pick it on Meta's page.",
+      failed: "Meta didn't send this list.",
+      /** `what`: "1 of 3 Pages". */
+      saved: "Agents now use {{what}}.",
+    },
     adjust: "Adjust",
     opening: "Opening {{name}}'s page…",
     /** The connected toast's detail, when the app's routine started with it. */

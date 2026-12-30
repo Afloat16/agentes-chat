@@ -17040,6 +17040,21 @@
       "allLevel": "選んだエージェント全員のアクセス",
       "mixed": "混在"
     },
+    "resources": {
+      "title": "広告アカウントとページ",
+      "help": "エージェントはチェックしたものだけを使います。",
+      "all": "すべて選択",
+      "search": "名前またはIDで検索",
+      "adAccounts": "広告アカウント",
+      "pages": "ページ",
+      "adAccountsOf_other": "広告アカウント{{count}}件中{{chosen}}件",
+      "pagesOf_other": "ページ{{count}}件中{{chosen}}件",
+      "business": "ビジネス: {{name}}",
+      "noneAdAccounts": "共有された広告アカウントはありません。追加するには、再接続してMetaの画面で選んでください。",
+      "nonePages": "共有されたページはありません。追加するには、再接続してMetaの画面で選んでください。",
+      "failed": "Metaからこの一覧が届きませんでした。",
+      "saved": "エージェントが使うもの: {{what}}"
+    },
     "adjust": "調整",
     "opening": "{{name}}のページを開いています…",
     "routineStarted": "{{agent}}がルーティン「{{name}}」をもう始めました。",

@@ -29,9 +29,10 @@ export const BUDGET = {
    * app's pages share (238: the notifications of agents' own email, and its addresses shown with no unseen character,
    * ADR 0333; its pages load on their own; 239: a routine that waits for its agent's AI and not for the computer, a few
    * lines on code that already filled 238; 240: older messages read again after a lost connection, ADR 0268, and
-   * "Continue all" saying how many went on, a few lines on code that already filled 239).
+   * "Continue all" saying how many went on, a few lines on code that already filled 239; 241: the way to Meta Ads' ad
+   * accounts and Pages, ADR 0170, a few lines on code that already filled 240; their page loads on its own).
    */
-  chunk: 240,
+  chunk: 241,
   /**
    * One language's words (loaded with the app, the person's language only; 365: the widgets' six kinds, ADR 0135; 366:
    * an AI account its provider put on hold, a state of its own, and product analytics' note and switch, ADR 0274; 367:

@@ -43184,6 +43184,51 @@
   "connectorUse.who.mixed": {
     "value": "Mixed"
   },
+  "connectorUse.resources.title": {
+    "value": "Ad accounts and Pages"
+  },
+  "connectorUse.resources.help": {
+    "value": "Agents only use what is checked."
+  },
+  "connectorUse.resources.all": {
+    "value": "Select all"
+  },
+  "connectorUse.resources.search": {
+    "value": "Search by name or ID"
+  },
+  "connectorUse.resources.adAccounts": {
+    "value": "Ad accounts"
+  },
+  "connectorUse.resources.pages": {
+    "value": "Pages"
+  },
+  "connectorUse.resources.adAccountsOf": {
+    "value": {
+      "one": "{{chosen}} of {{count}} ad account",
+      "other": "{{chosen}} of {{count}} ad accounts"
+    }
+  },
+  "connectorUse.resources.pagesOf": {
+    "value": {
+      "one": "{{chosen}} of {{count}} Page",
+      "other": "{{chosen}} of {{count}} Pages"
+    }
+  },
+  "connectorUse.resources.business": {
+    "value": "Business: {{name}}"
+  },
+  "connectorUse.resources.noneAdAccounts": {
+    "value": "No ad account was shared. To add one, reconnect and pick it on Meta's page."
+  },
+  "connectorUse.resources.nonePages": {
+    "value": "No Page was shared. To add one, reconnect and pick it on Meta's page."
+  },
+  "connectorUse.resources.failed": {
+    "value": "Meta didn't send this list."
+  },
+  "connectorUse.resources.saved": {
+    "value": "Agents now use {{what}}."
+  },
   "connectorUse.adjust": {
     "value": "Adjust"
   },

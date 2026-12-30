@@ -3213,6 +3213,24 @@ export interface Connection {
   agentIds?: string[];
 }
 
+/** An ad account or a Page a connection's sign-in shares (`owner`: the business an ad account is of). */
+export interface ConnectionResource {
+  id: string;
+  name: string;
+  owner: string | null;
+}
+
+export type ConnectionResourceKind = "adAccounts" | "pages";
+
+/** What a connection shares, by kind: `items` null when the vendor didn't answer, `chosen` null when agents use all. */
+export type ConnectionResources = Record<
+  ConnectionResourceKind,
+  { items: ConnectionResource[] | null; chosen: string[] | null }
+>;
+
+/** Which of them agents use, saved a kind at a time: null, all of it. */
+export type ResourceChoice = Partial<Record<ConnectionResourceKind, string[] | null>>;
+
 /** An installation of our GitHub App bound to the organization (repository access for git and PRs). */
 export interface GitHubAppInstallation {
   id: string;

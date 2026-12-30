@@ -2,7 +2,8 @@
 
 - Status: Accepted (built: Telegram, X, Threads, Meta Ads, and TikTok's reads and drafts; TikTok's Direct Post and its
   card wait for TikTok's audit). Amended 2026-12-25 by ADR 0338: §4's links also serve Instagram's posts through
-  Composio, and may keep to one version of the file. Addendum 2026-12-29: Meta Ads reads Pages, and who tries an app in review
+  Composio, and may keep to one version of the file. Addendum 2026-12-29: Meta Ads reads Pages, which ad accounts and
+  Pages agents use, and who tries an app in review
 - Date: 2026-11-10
 - Extends: ADR 0016 (connectors: the workspace connects once, our scope catalog, agent grants), ADR 0107 (Composio only
   on its own OAuth app), ADR 0156 (tools of ours beside a catalog connector), ADR 0015 (Tool Gateway and approvals),
@@ -410,3 +411,17 @@ read behind a key, which `ComposioWay.auth` refuses. Clarity is a connector of o
 - **An app in review.** `CONNECTOR_REVIEW_USER_IDS` names who connects such a connector with this server's own app
   (`catalogFor`): their store and their sign-ins. Everyone else keeps Composio or "coming soon" (ADR 0107 §1). It is by
   person, since the store's list is read with no workspace.
+- **Which ad accounts and Pages.** A sign-in often shares more than one client's. Connecting ends on "Ad accounts and
+  Pages" (also after signing in again, later a row of the connection): each with its name and id, an ad account with the
+  business that owns it, all of them checked, each check saved at once. The choice is
+  `connector_connections.resources`: a list of ids per kind, or none, which is all of it and what is shared later too.
+  The server holds every tool to it at each call (`withinResources`, `meta-ads.ts`), read from the database and not
+  from the cached connection. A bare campaign, ad set or ad id is asked of Meta for its account, and a creative for
+  every Page it names, and each saved creative for its own Page and ad account. While only some Pages are on, an ad is
+  refused when it names no Page, can't be read, or names (itself or its saved creative) an Instagram or Threads account
+  or post, or a set of Pages: Meta doesn't say which Page those are of. JSON sent as text in a creative is
+  written anew from what was read here, so Meta can't read another Page in it, and stays text.
+  Turning on an ad made before checks its ad account, not its Page. The same account signed in again keeps the choice.
+  Another one, such as another business, starts with everything on, and so does any after the connection was removed
+  (disconnected here, or taken off on Meta's side). Agents, approvals and scopes stay as they were: this only narrows
+  what the connection reaches.

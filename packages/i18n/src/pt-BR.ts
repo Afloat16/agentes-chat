@@ -18583,6 +18583,25 @@ export const ptBR = {
       /** Its words while the agents picked have different levels. */
       mixed: "Vários",
     },
+    /** Meta Ads: quais das contas de anúncio e Páginas compartilhadas no login os agentes usam. */
+    resources: {
+      title: "Contas de anúncio e Páginas",
+      help: "Os agentes só usam o que está marcado.",
+      all: "Selecionar tudo",
+      search: "Buscar por nome ou ID",
+      adAccounts: "Contas de anúncio",
+      pages: "Páginas",
+      adAccountsOf_one: "{{chosen}} de {{count}} conta de anúncio",
+      adAccountsOf_other: "{{chosen}} de {{count}} contas de anúncio",
+      pagesOf_one: "{{chosen}} de {{count}} Página",
+      pagesOf_other: "{{chosen}} de {{count}} Páginas",
+      business: "Empresa: {{name}}",
+      noneAdAccounts:
+        "Nenhuma conta de anúncio foi compartilhada. Para adicionar, reconecte e escolha na página da Meta.",
+      nonePages: "Nenhuma Página foi compartilhada. Para adicionar, reconecte e escolha na página da Meta.",
+      failed: "A Meta não enviou esta lista.",
+      saved: "Agora os agentes usam {{what}}.",
+    },
     adjust: "Ajustar",
     opening: "Abrindo a página do {{name}}…",
     /** The connected toast's detail, when the app's routine started with it. */

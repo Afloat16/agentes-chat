@@ -3641,6 +3641,13 @@
       "when": 1798572791229,
       "tag": "0565_agent_mail_signature",
       "breakpoints": true
+    },
+    {
+      "idx": 567,
+      "version": "7",
+      "when": 1798582005927,
+      "tag": "0567_connection_resources",
+      "breakpoints": true
     }
   ]
 }

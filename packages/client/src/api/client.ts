@@ -175,6 +175,7 @@ import type {
   ComputerSetup,
   ComputerTarget,
   Connection,
+  ConnectionResources,
   ConnectLink,
   ConnectLinkState,
   ConnectOutcome,
@@ -366,6 +367,7 @@ import type {
   ReminderInput,
   RemovalPreview,
   RequestHeader,
+  ResourceChoice,
   RightHandApprovals,
   RightHandApprovalsInput,
   RightHandPlace,
@@ -1590,6 +1592,10 @@ export interface ApiClient {
     rename(orgId: string, connectionId: string, label: string): Promise<Connection>;
     /** Moves the person's own connection to the team (they must manage connectors). 409: the team already has it. */
     moveToTeam(orgId: string, connectionId: string): Promise<Connection>;
+    /** Meta Ads: the ad accounts and Pages its sign-in shares, read from Meta now, and which of them agents use. */
+    resources(orgId: string, connectionId: string): Promise<ConnectionResources>;
+    /** Null: all of a kind; one left out stays as it was. */
+    setResources(orgId: string, connectionId: string, choice: ResourceChoice): Promise<Required<ResourceChoice>>;
     /**
      * "Tirar de um agente": every grant the agent has on the connection goes (its person, who manages connectors or
      * agents, or the agent's owner). Any kind of connection, a mailbox aside.

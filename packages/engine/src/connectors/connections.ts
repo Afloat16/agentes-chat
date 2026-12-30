@@ -498,6 +498,8 @@ async function storeConnection(
         oauthClientId: input.oauthClientId ?? null,
         resource: input.resource ?? null,
         oauthScopes: input.oauthScopes ?? null,
+        // Another account (Meta Ads: another business) shares other things: all of them again.
+        resources: input.accountId && previous?.accountId === input.accountId ? previous.resources : null,
         createdByUserId: input.actorId,
         ownerUserId: owner,
       })

@@ -17711,6 +17711,23 @@
       "allLevel": "Zugriff aller Ausgewählten",
       "mixed": "Gemischt"
     },
+    "resources": {
+      "title": "Werbekonten und Seiten",
+      "help": "Agenten nutzen nur, was angekreuzt ist.",
+      "all": "Alle auswählen",
+      "search": "Nach Name oder ID suchen",
+      "adAccounts": "Werbekonten",
+      "pages": "Seiten",
+      "adAccountsOf_one": "{{chosen}} von {{count}} Werbekonto",
+      "adAccountsOf_other": "{{chosen}} von {{count}} Werbekonten",
+      "pagesOf_one": "{{chosen}} von {{count}} Seite",
+      "pagesOf_other": "{{chosen}} von {{count}} Seiten",
+      "business": "Unternehmen: {{name}}",
+      "noneAdAccounts": "Es wurde kein Werbekonto geteilt. Um eins hinzuzufügen, verbinde erneut und wähle es auf der Seite von Meta aus.",
+      "nonePages": "Es wurde keine Seite geteilt. Um eine hinzuzufügen, verbinde erneut und wähle sie bei Meta aus.",
+      "failed": "Meta hat diese Liste nicht gesendet.",
+      "saved": "Agenten nutzen jetzt {{what}}."
+    },
     "adjust": "Anpassen",
     "opening": "Seite von {{name}} wird geöffnet…",
     "routineStarted": "{{agent}} hat die Routine {{name}} schon gestartet.",
