@@ -1094,7 +1094,7 @@ struct Inner {
     launching: bool,
     generation: u64,
     on_purpose: bool,
-    /// The person's own Stop, since the last child: the end of the app's own stop (`backup`) doesn't undo it.
+    /// The person's own Stop, since the last child or Start: the end of the app's own stop (`backup`) doesn't undo it.
     by_hand: bool,
     answered: bool,
     failed: u32,
@@ -1169,8 +1169,10 @@ impl LocalServer {
         if inner.pid.is_some() || self.erasing.load(SeqCst) {
             return None;
         }
-        // Also when an earlier start is on its way: a Stop since then no longer holds.
+        // Also when an earlier start is on its way, or the app's own stop (`own_stop_over`): a Stop since then no
+        // longer holds.
         inner.on_purpose = false;
+        inner.by_hand = false;
         inner.failed = 0;
         if inner.phase != Some(Phase::Updating) {
             inner.phase = Some(Phase::Starting);
@@ -4346,6 +4348,14 @@ mod tests {
             server.own_stop_over();
             assert_eq!(server.inner().on_purpose, by_hand);
         }
+
+        // Stop, then Start, both before a backup's own stop is over: the Start is the one that counts.
+        *server.inner() = Inner { on_purpose: true, ..Inner::default() };
+        press_stop();
+        assert_eq!(server.ask_start(), Some(false));
+        server.own_stop_over();
+        assert!(server.turn(&|| false).is_some(), "its turn comes once the copy is done");
+        assert!(starts(), "the Start holds");
     }
 
     #[test]
