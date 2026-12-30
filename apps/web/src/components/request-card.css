@@ -243,6 +243,10 @@
   background: none;
   box-shadow: none;
 }
+/* A site with no icon: its letter, with no paper under it here, in the color of the words beside it. */
+.rq__where-mark .brw-site-icon--letter {
+  color: inherit;
+}
 .rq__where-mark :is(.connector-icon__mark, .connector-icon__img) {
   width: 100%;
   height: 100%;
