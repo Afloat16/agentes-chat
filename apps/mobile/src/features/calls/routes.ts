@@ -22,8 +22,8 @@ export interface AgentVoicePatch {
 
 /** The calls routes (`/api/app/organizations/{orgId}/…`, ADR 0297). */
 export interface CallsApi {
-  /** `guests`: people outside a direct conversation may be invited into its call. Absent from an older server: no. */
-  available(orgId: string): Promise<{ available: boolean; guests?: boolean; ownAi?: boolean }>;
+  /** As `CallsAvailability` in packages/client/src/calls/types.ts: what an older server leaves out is a no. */
+  available(orgId: string): Promise<{ available: boolean; guests?: boolean; visits?: boolean; ownAi?: boolean }>;
   live(orgId: string): Promise<CallView[]>;
   /** Who is in a live call now; the call's channel only where I may see it (never a DM). */
   presence(orgId: string): Promise<CallPresence[]>;

@@ -330,7 +330,7 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       summary:
         "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone, stop its work, keep its pace",
       description:
-        "Moves as the person who asked, with their permissions: a refusal (`recording.forbidden`, `call.invitee_not_found`, " +
+        "Moves as the person who asked, with their permissions: a refusal (`recording.forbidden`, `call.invitee_not_found`, `call.not_named`, " +
         "…) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off or work already over, is done. `pace` answers `kept`: false when who asked can't change the agent, so it holds for this call alone.",
       request: { body: body(VoiceControl) },
       responses: { 200: json(z.union([VoiceOk, VoiceKept])), ...errors },

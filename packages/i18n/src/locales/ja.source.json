@@ -68231,6 +68231,24 @@
   "call.spoken.askInChat": {
     "value": "I left a question in the chat."
   },
+  "call.spoken.own.question": {
+    "value": "{{question}} You can answer in our conversation."
+  },
+  "call.spoken.own.approval": {
+    "value": "I need your OK in our conversation before I go on."
+  },
+  "call.spoken.own.input": {
+    "value": "I need something from you in our conversation before I go on."
+  },
+  "call.spoken.own.noAi": {
+    "value": "I have no AI to work with right now, so I can't do this yet. Our conversation shows what's missing."
+  },
+  "call.spoken.own.inChat": {
+    "value": "The answer is in our conversation."
+  },
+  "call.spoken.own.askInChat": {
+    "value": "I left a question in our conversation."
+  },
   "call.spoken.wait.plan": {
     "value": "My plan is at its limit. I'll do this as soon as it resets."
   },

@@ -45,6 +45,7 @@ test("with no voice service nothing shows and every call route answers call.unav
     available: false,
     recording: false,
     guests: false,
+    visits: false,
     ownAi: false,
     agentCalls: false,
   });
@@ -145,6 +146,7 @@ test("a call in a voice channel: start, the live list, an agent in, the transcri
     available: true,
     recording: true,
     guests: false,
+    visits: false,
     ownAi: false,
     agentCalls: false,
   });
@@ -315,6 +317,7 @@ test("a phone app from before the forwarding unit's call client hears of no call
       available: false,
       recording: false,
       guests: false,
+      visits: false,
       ownAi: false,
       agentCalls: false,
     });
@@ -331,6 +334,7 @@ test("a phone app from before the forwarding unit's call client hears of no call
       available: true,
       recording: true,
       guests: false,
+      visits: false,
       ownAi: false,
       agentCalls: false,
     });
@@ -378,6 +382,7 @@ test("someone outside the workspace reads nothing of its calls", async () => {
     available: false,
     recording: false,
     guests: false,
+    visits: false,
     ownAi: false,
     agentCalls: false,
   });

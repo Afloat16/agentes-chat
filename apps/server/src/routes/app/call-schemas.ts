@@ -55,9 +55,14 @@ export const CallParticipant = z
   })
   .extend({
     ...CallMedia.shape,
-    guest: z.literal(true).optional().openapi({
-      description: "A person brought into a direct conversation's call who isn't in the conversation.",
-    }),
+    guest: z
+      .literal(true)
+      .optional()
+      .openapi({
+        description:
+          "Brought into a direct conversation's call without being in the conversation: a person, or an agent in another " +
+          "agent's call, which sees and hears only what happens from `joinedAt` on.",
+      }),
   })
   .openapi("CallParticipant");
 
@@ -325,6 +330,11 @@ export const CallsAvailable = z
     recording: z.boolean().openapi({ description: "Calls here can be recorded. False: hide Record." }),
     guests: z.boolean().openapi({
       description: "Anyone in the workspace can be brought into a direct call. False: only its conversation's people.",
+    }),
+    visits: z.boolean().openapi({
+      description:
+        "Any agent the person may talk to can come into another agent's direct call, where it sees and hears only what " +
+        "happens from then on. False: only the right hand.",
     }),
     ownAi: z.boolean().openapi({
       description:

@@ -18668,12 +18668,16 @@ html:not([data-pointer]) .ac-call-tile__pick:focus-visible {
     clip-path: inset(50%);
   }
 }
-/* The smallest squares (four in a 320 window): the words would cover the face and reach the menu. */
+/* The smallest tiles (four squares in a 320 window, the strip beside a shared screen): the words would cover the face
+   and reach the menu, or the loader that says "Connecting" by itself. */
 @container (max-width: 159px) {
-  .ac-call-tile__words {
+  .ac-call-tile__words,
+  .ac-call-tile[data-state="connecting"] .ac-call-tile__chip:not([data-control], [data-notice]) {
     position: absolute;
     width: 1px;
     height: 1px;
+    min-height: 0;
+    padding: 0;
     overflow: hidden;
     clip-path: inset(50%);
   }

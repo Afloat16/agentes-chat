@@ -28976,6 +28976,14 @@
       "inTurn": "Je termine d'abord autre chose. Je fais ça juste après.",
       "inChat": "La réponse est dans le chat.",
       "askInChat": "J'ai laissé une question dans le chat.",
+      "own": {
+        "question": "{{question}} Tu peux répondre dans notre conversation.",
+        "approval": "J'ai besoin de ton accord dans notre conversation avant de continuer.",
+        "input": "J'ai besoin de quelque chose de ta part dans notre conversation avant de continuer.",
+        "noAi": "Je n'ai pas d'IA pour travailler en ce moment, je ne peux donc pas encore le faire. Notre conversation indique ce qui manque.",
+        "inChat": "La réponse est dans notre conversation.",
+        "askInChat": "J'ai laissé une question dans notre conversation."
+      },
       "wait": {
         "plan": "Mon abonnement a atteint sa limite. Je le ferai dès qu'elle se réinitialisera.",
         "planAt": "Mon abonnement a atteint sa limite. Je le ferai {{when}}, quand elle se réinitialisera.",

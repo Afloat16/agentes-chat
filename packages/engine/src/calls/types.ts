@@ -37,7 +37,7 @@ export type CallParticipantView = {
   controlledBy?: string | null;
   /** Agents only: why its AI can't answer now; null while it can. */
   ai?: CallAgentAi | null;
-  /** People only: brought into a direct conversation's call from outside it. */
+  /** Brought into a direct conversation's call from outside it: a person, or an agent in another agent's (`visitedPerson`). */
   guest?: true;
 } & CallMediaView;
 

@@ -14,6 +14,7 @@ import {
   proposeCalendarEvent,
   resolveParticipants,
 } from "./calendar";
+import { closedToRun } from "./calls/asked";
 import { channelNamed } from "./lodi-actions/shared";
 import { rightHandReader } from "./right-hand";
 import { askedByRunOf } from "./runs";
@@ -98,7 +99,10 @@ function describeEvent(e: CalendarEventView, details: string, open: boolean) {
     .join("\n");
 }
 
-/** Whose calendar a run reads: its reader's own (`rightHandReader`), or what the agent may see where it runs. */
+/**
+ * Whose calendar a run reads: its reader's own (`rightHandReader`), but for what is held in a conversation closed to the
+ * run (`closedToRun`), or what the agent may see where it runs.
+ */
 async function sightOf(ctx: ToolContext) {
   const reader = await rightHandReader(ctx);
   const person = reader ?? (await runPerson(ctx.db, ctx.orgId, askedByRunOf(ctx)));
@@ -107,7 +111,9 @@ async function sightOf(ctx: ToolContext) {
     : await agentSearchChannels(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId, askedByRunOf(ctx));
   // Nobody is behind the run: of an event no channel here shows, no link, no names and no description.
   const open = (e: CalendarEventView) => person !== null || e.channelId !== null;
-  return { reader, person, channels, open };
+  const closed = reader ? await closedToRun(ctx.db, ctx.orgId, askedByRunOf(ctx)) : [];
+  const kept = (e: CalendarEventView | null) => !e?.channelId || !closed.includes(e.channelId);
+  return { reader, person, channels, open, kept };
 }
 
 /** The channel a call named by an agent is held in, as `person` sees it; what is wrong with the name otherwise. */
@@ -144,9 +150,9 @@ export function createCalendarToolSource(deps: CalendarDeps): ToolSource {
           const from = new Date();
           const to = new Date(from.getTime() + days * 86_400_000);
           const view = { db: ctx.db, calls: deps.calls };
-          const { reader, person, channels, open } = await sightOf(ctx);
+          const { reader, person, channels, open, kept } = await sightOf(ctx);
           const events = reader
-            ? await personEvents(view, reader, ctx.orgId, from, to)
+            ? (await personEvents(view, reader, ctx.orgId, from, to)).filter(kept)
             : await agentEvents(view, ctx.orgId, ctx.agentId, channels, person, from, to);
           if (events.length === 0) return { content: "No events." };
           events.sort((a, b) => a.start.localeCompare(b.start));
@@ -176,12 +182,12 @@ export function createCalendarToolSource(deps: CalendarDeps): ToolSource {
         try {
           const view = { db: ctx.db, calls: deps.calls };
           const id = str(input.id).trim();
-          const { reader, person, channels, open } = await sightOf(ctx);
+          const { reader, person, channels, open, kept } = await sightOf(ctx);
           const event = reader
             ? await personEvent(view, reader, ctx.orgId, id)
             : await agentEvent(view, ctx.orgId, ctx.agentId, channels, person, id);
           // Never the id as given: it is the caller's text, of any length, and may carry words to follow.
-          if (!event) return { content: EVENT_NOT_FOUND, isError: true };
+          if (!event || !kept(event)) return { content: EVENT_NOT_FOUND, isError: true };
           const [details = ""] = await eventDetails(ctx.db, ctx.orgId, [event], open);
           return { content: describeEvent(event, details, open(event)) };
         } catch (error) {

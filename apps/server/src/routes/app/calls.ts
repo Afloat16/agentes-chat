@@ -35,6 +35,7 @@ import {
   startRecording,
   stopAgentScreen,
   stopRecording,
+  visitsAvailable,
 } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
 import { apiError, errorResponse } from "../../http/errors";
@@ -190,7 +191,14 @@ export function callRoutes(deps: AppDeps) {
       const user = c.get("user");
       if (!(await allowed("read", user.id, READS))) return slow(c);
       const calls = deps.extras?.calls;
-      const none = { available: false, recording: false, guests: false, ownAi: false, agentCalls: false };
+      const none = {
+        available: false,
+        recording: false,
+        guests: false,
+        visits: false,
+        ownAi: false,
+        agentCalls: false,
+      };
       if (!calls || !joinsCalls(c.req.raw.headers)) return c.json(none, 200);
       // Each app asks this when it opens: a phone updated since it last registered its push rings from now on.
       if (c.req.header(APP_CLIENT_HEADER) === MOBILE_CLIENT) await notePhoneJoinsCalls(deps.db, user.id);
@@ -201,6 +209,7 @@ export function callRoutes(deps: AppDeps) {
           available,
           recording: available && (await recordingAvailable(calls)),
           guests: available && (await guestsAvailable(calls)),
+          visits: available && (await visitsAvailable(calls)),
           ownAi: available && (await callsOnOwnAi(calls, orgId)),
           agentCalls: await agentCallsOn(calls, orgId),
         },
@@ -451,7 +460,9 @@ export function callRoutes(deps: AppDeps) {
       summary: "Bring an agent into the call",
       description:
         "The same rules as talking to the agent here. An agent that isn't in the channel is added only for someone who " +
-        "may place it there (else 403 `call.agent_not_member`). It may answer `joining`: it joins in a moment.",
+        "may place it there (else 403 `call.agent_not_member`). In another agent's direct call, where `GET " +
+        "/calls/available` says `visits` (else 403 `call.agent_not_here`): it sees and hears only what happens from " +
+        "then on. It may answer `joining`: it joins in a moment.",
       request: { params: CallParams, body: body(CallAgentInvite) },
       responses: { 200: json(CallView), ...errors, ...tooMany },
     }),

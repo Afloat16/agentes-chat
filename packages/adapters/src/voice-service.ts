@@ -14,8 +14,10 @@ export type MeetingPlatform = "meet" | "teams";
  * a guest now (absent: none). `ownAiOrgs`: the workspaces whose agents think on their own AI in calls (absent: none).
  * `agentCallOrgs`: the ones of those whose agents may call a person (absent: none).
  * `guests`: its agents can forget what they heard (`VoiceAgentNow.fresh`), so someone from outside a direct
- * conversation may be brought into its call (absent: no). `rejoins`: with calls off, a call going on still takes people
- * in (absent: no). `outdated`: calls are off only because this server is older than the service takes (absent: no).
+ * conversation may be brought into its call (absent: no). `visits`: an agent that joins with `VoiceAgentJoin.visit`
+ * takes in nothing said before it did, so another agent may come into an agent's direct call (absent: no). `rejoins`:
+ * with calls off, a call going on still takes people in (absent: no). `outdated`: calls are off only because this server
+ * is older than the service takes (absent: no).
  */
 export type VoiceServiceConfig = {
   calls: "off" | "on";
@@ -25,6 +27,7 @@ export type VoiceServiceConfig = {
   ownAiOrgs?: "all" | string[];
   agentCallOrgs?: "all" | string[];
   guests?: boolean;
+  visits?: boolean;
   rejoins?: boolean;
   outdated?: boolean;
 };
@@ -178,6 +181,8 @@ export type VoiceAgentJoin = {
   locale: string;
   /** The call is a meeting with people from outside: it speaks only when called by name, and does nothing they ask. */
   outside?: true;
+  /** It comes into another agent's direct call: it takes in only what begins once it is there. */
+  visit?: true;
 };
 
 /** `joining`: no slot free yet, the agent joins on its own when one frees. `capped`: no voice left this month. */
@@ -524,6 +529,7 @@ export type FakeVoiceService = VoiceService & {
   setAgentAnswer(answer: Partial<Omit<VoiceAgentAnswer, "voiceId">>): void;
   rooms: Set<string>;
   agentsIn: Map<string, Set<string>>;
+  joins: ({ callId: string } & VoiceAgentJoin)[];
   said: {
     callId: string;
     agentId: string;
@@ -674,6 +680,7 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
   const fake: FakeVoiceService = {
     rooms: new Set(),
     agentsIn: new Map(),
+    joins: [],
     said: [],
     quiet: new Set(),
     shared: [],
@@ -732,6 +739,7 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
     async addAgent(_orgId, callId, input) {
       if (!fake.rooms.has(callId)) throw new VoiceServiceError("no such call", 404);
       fake.agentsIn.get(callId)?.add(input.agentId);
+      fake.joins.push({ callId, ...input });
       const voiceId = input.voiceId ?? words.find((w) => !input.takenVoiceIds.includes(w.id))?.id ?? "v1";
       return { ...answer, voiceId };
     },

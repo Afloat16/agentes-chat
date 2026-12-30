@@ -28100,6 +28100,14 @@
       "inTurn": "Ich mache erst noch etwas anderes fertig. Das hier kommt direkt danach.",
       "inChat": "Die Antwort steht im Chat.",
       "askInChat": "Ich habe eine Frage im Chat hinterlassen.",
+      "own": {
+        "question": "{{question}} Du kannst in unserer Unterhaltung antworten.",
+        "approval": "Ich brauche dein OK in unserer Unterhaltung, bevor ich weitermache.",
+        "input": "Ich brauche etwas von dir in unserer Unterhaltung, bevor ich weitermache.",
+        "noAi": "Ich habe gerade keine KI, mit der ich arbeiten kann, deshalb geht das noch nicht. Unsere Unterhaltung zeigt, was fehlt.",
+        "inChat": "Die Antwort steht in unserer Unterhaltung.",
+        "askInChat": "Ich habe eine Frage in unserer Unterhaltung hinterlassen."
+      },
       "wait": {
         "plan": "Mein Abo hat sein Limit erreicht. Ich mache das, sobald es sich zurücksetzt.",
         "planAt": "Mein Abo hat sein Limit erreicht. Ich mache das {{when}}, wenn es sich zurücksetzt.",

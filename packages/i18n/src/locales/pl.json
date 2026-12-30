@@ -29766,6 +29766,14 @@
       "inTurn": "Najpierw kończę coś innego. To zrobię zaraz potem.",
       "inChat": "Odpowiedź jest na czacie.",
       "askInChat": "Na czacie czeka moje pytanie.",
+      "own": {
+        "question": "{{question}} Możesz odpowiedzieć w naszej rozmowie.",
+        "approval": "Potrzebuję twojej zgody w naszej rozmowie, zanim pójdę dalej.",
+        "input": "Potrzebuję czegoś od ciebie w naszej rozmowie, zanim pójdę dalej.",
+        "noAi": "Nie mam teraz AI, z którą mogę pracować, więc jeszcze tego nie zrobię. Nasza rozmowa pokazuje, czego brakuje.",
+        "inChat": "Odpowiedź jest w naszej rozmowie.",
+        "askInChat": "W naszej rozmowie czeka moje pytanie."
+      },
       "wait": {
         "plan": "Mój plan osiągnął limit. Zrobię to, gdy tylko się odnowi.",
         "planAt": "Mój plan osiągnął limit. Odnowienie: {{when}}, wtedy to zrobię.",

@@ -73,7 +73,10 @@ export interface CallParticipant extends CallMediaState {
   controlledBy?: string | null;
   /** Agents only: why its AI can't answer now (null: it can). Absent from an older server. */
   ai?: CallAgentAi | null;
-  /** People only: brought into this direct call without being in its conversation, for everyone in the call to see. */
+  /**
+   * Brought into this direct call without being in its conversation, for everyone in the call to see: a person, or an
+   * agent in another agent's call.
+   */
   guest?: true;
 }
 
@@ -114,6 +117,8 @@ export interface CallsAvailability {
   recording?: boolean;
   /** People from outside a direct conversation may be invited into its call. Absent from an older server: no. */
   guests?: boolean;
+  /** Any agent I may talk to can come into another agent's direct call. Absent from an older server: no. */
+  visits?: boolean;
   /** Agents here speak on their own AI in calls. Absent from an older server: no. */
   ownAi?: boolean;
   /** Agents here may call a person. Absent from an older server: no. */

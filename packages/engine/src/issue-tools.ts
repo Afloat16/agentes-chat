@@ -590,9 +590,14 @@ function whoSees(i: IssueView, nameable: boolean) {
 
 /** The open task with this title that the agent may see and name here, if any. */
 async function openTwin(deps: IssueDeps, ctx: ToolContext, reader: string | null, title: string) {
-  const same = await listIssues(deps.db, reader ? { type: "person", userId: reader } : actorOf(ctx), ctx.orgId, {
-    openTitle: title,
-  });
+  const same = await listIssues(
+    deps.db,
+    reader ? { type: "person", userId: reader, runId: askedByRunOf(ctx) } : actorOf(ctx),
+    ctx.orgId,
+    {
+      openTitle: title,
+    },
+  );
   for (const task of same) if (await nameableIn(deps.db, ctx.channelId, task)) return task;
   return null;
 }
@@ -680,7 +685,7 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
           const reader = await rightHandReader(ctx);
           const { list, total } = await pageOfIssues(
             deps.db,
-            reader ? { type: "person", userId: reader } : actorOf(ctx),
+            reader ? { type: "person", userId: reader, runId: askedByRunOf(ctx) } : actorOf(ctx),
             ctx.orgId,
             {
               q: str(input.query) || undefined,
@@ -914,7 +919,7 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
           if (reader) {
             const seen = await getIssue(
               deps.db,
-              { type: "person", userId: reader },
+              { type: "person", userId: reader, runId: askedByRunOf(ctx) },
               ctx.orgId,
               issueKey(str(input.issue)),
             );
@@ -994,7 +999,12 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
           if (await rightHandAway(ctx)) return ONLY_IN_DM;
           const reader = await rightHandReader(ctx);
           if (reader)
-            await getIssue(deps.db, { type: "person", userId: reader }, ctx.orgId, issueKey(str(input.issue)));
+            await getIssue(
+              deps.db,
+              { type: "person", userId: reader, runId: askedByRunOf(ctx) },
+              ctx.orgId,
+              issueKey(str(input.issue)),
+            );
           const current = await find(deps, ctx, str(input.issue));
           const files = await bringToTask(deps, ctx, current.id, givenFiles(input) ?? []);
           await commentIssue(deps, actorOf(ctx), ctx.orgId, current.id, str(input.text), {

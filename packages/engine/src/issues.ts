@@ -25,6 +25,7 @@ import { getAgent } from "./agents";
 import { audienceError, canTalkTo, speakerFor } from "./audience";
 import { recordAudit } from "./audit";
 import { runAuthorityById, runPerson, UUID } from "./authority";
+import { closedToRun } from "./calls/asked";
 import { requireChannelAccess } from "./channels";
 import { traceHandOff } from "./consultations";
 import { attributeSubject } from "./context/outcomes";
@@ -275,8 +276,11 @@ export type IssuePatch = Partial<{
   criteria: { id?: string; text: string }[];
 }>;
 
-/** Who acts: a person, or an agent during a run (it sees what its channel lets it see). */
-export type IssueActor = { type: "person"; userId: string } | AgentActor;
+/**
+ * Who acts: a person, or an agent during a run (it sees what its channel lets it see). A person's `runId`: the agent's
+ * run that reads for them, which may read less (`closedToRun`).
+ */
+export type IssueActor = { type: "person"; userId: string; runId?: string } | AgentActor;
 /** `runId`: the run acting (links the run to the issue it touches). */
 type AgentActor = { type: "agent"; agentId: string; channelId: string; runId?: string };
 
@@ -538,12 +542,18 @@ async function runReader(db: Database, orgId: string, actor: AgentActor) {
   return creator && (await getMembership(db, creator, orgId)) ? creator : null;
 }
 
-/** By id, an agent working for a person also reaches what that person reaches (ADR 0151). */
+/** By id, an agent working for a person also reaches what that person reaches (ADR 0151), but for `closedToRun`. */
 export async function canSee(db: Database, actor: IssueActor, orgId: string, t: TaskRef) {
-  if (actor.type === "person") return personSees(db, actor.userId, orgId, t);
-  if (await agentReaches(db, actor, orgId, t)) return true;
-  const person = await runReader(db, orgId, actor);
-  return person !== null && personSees(db, person, orgId, t);
+  if (actor.type === "agent" && (await agentReaches(db, actor, orgId, t))) return true;
+  const person = actor.type === "person" ? actor.userId : await runReader(db, orgId, actor);
+  if (person === null || !(await personSees(db, person, orgId, t))) return false;
+  return !t.channelId || !(await closedToRun(db, orgId, actor.runId)).includes(t.channelId);
+}
+
+/** `closedToRun` over a list of `issues` rows; undefined when nothing is closed to the run. */
+async function notClosedSql(db: Database, actor: IssueActor, orgId: string) {
+  const closed = await closedToRun(db, orgId, actor.runId);
+  return closed.length ? or(isNull(issues.channelId), notInArray(issues.channelId, closed)) : undefined;
 }
 
 /**
@@ -571,13 +581,14 @@ async function seenByConversation(db: Database, person: string | null, channelId
 }
 
 /**
- * The tasks an agent may list, as a condition on the `issues` row `alias`: its own reach (`agentReachSql`), or what its
- * run's person sees with everyone in the conversation (`seenByConversationSql`).
+ * The tasks an agent may list, as a condition on `issues`: its own reach (`agentReachSql`), or what its run's person sees
+ * with everyone in the conversation (`seenByConversationSql`), but for `closedToRun`.
  */
-async function agentListsSql(db: Database, actor: AgentActor, orgId: string, alias: string) {
-  const own = agentReachSql(alias, await agentReachOf(db, actor, orgId));
+async function agentListsSql(db: Database, actor: AgentActor, orgId: string) {
+  const own = agentReachSql("issues", await agentReachOf(db, actor, orgId));
   const person = await runReader(db, orgId, actor);
-  return person ? sql`(${own} or ${seenByConversationSql(alias, person, actor.channelId)})` : own;
+  if (!person) return own;
+  return or(own, and(seenByConversationSql("issues", person, actor.channelId), await notClosedSql(db, actor, orgId)));
 }
 
 /**
@@ -1530,8 +1541,8 @@ async function visibleWhere(db: Database, actor: IssueActor, orgId: string, filt
   return and(
     eq(issues.orgId, orgId),
     actor.type === "person"
-      ? taskSeenSql("issues", sql`${actor.userId}::text`)
-      : await agentListsSql(db, actor, orgId, "issues"),
+      ? and(taskSeenSql("issues", sql`${actor.userId}::text`), await notClosedSql(db, actor, orgId))
+      : await agentListsSql(db, actor, orgId),
     filters.everyMember ? taskForEveryoneSql("issues") : undefined,
     filters.status ? eq(issues.status, filters.status) : undefined,
     column

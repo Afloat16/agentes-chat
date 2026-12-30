@@ -570,13 +570,33 @@ describe("call invite", () => {
   ] as const);
 
   test("people of the conversation, and agents, not in the call or ringing, never me", () => {
-    const out = callInvitees({ me: "me", people, agents, members, mayAdd: false, dm: false, guests: false, seats });
+    const out = callInvitees({
+      me: "me",
+      people,
+      agents,
+      members,
+      mayAdd: false,
+      dm: false,
+      guests: false,
+      visits: false,
+      seats,
+    });
     expect(out.people.map((p) => [p.userId, p.joins])).toEqual([["ana", false]]);
     expect(out.agents.map((a) => a.id)).toEqual(["max", "ora"]);
   });
 
   test("whoever may add people sees everyone: who isn't a member joins, who declined is rung again", () => {
-    const out = callInvitees({ me: "me", people, agents, members, mayAdd: true, dm: false, guests: false, seats });
+    const out = callInvitees({
+      me: "me",
+      people,
+      agents,
+      members,
+      mayAdd: true,
+      dm: false,
+      guests: false,
+      visits: false,
+      seats,
+    });
     expect(out.people.map((p) => [p.userId, p.joins])).toEqual([
       ["ana", false],
       ["cy", true],
@@ -585,7 +605,16 @@ describe("call invite", () => {
   });
 
   test("a direct call offers its people, then everyone else as a guest; from an older server, its people alone", () => {
-    const direct = { me: "me", people: [...people].reverse(), agents, members, mayAdd: false, dm: true, seats };
+    const direct = {
+      me: "me",
+      people: [...people].reverse(),
+      agents,
+      members,
+      mayAdd: false,
+      dm: true,
+      visits: true,
+      seats,
+    };
     expect(callInvitees({ ...direct, guests: true }).people.map((p) => [p.userId, p.guest, p.joins])).toEqual([
       ["ana", false, false],
       ["di", true, false],
@@ -598,6 +627,29 @@ describe("call invite", () => {
     expect(callInvitees({ ...direct, dm: false, guests: true }).people.map((p) => p.userId)).toEqual(["ana"]);
   });
 
+  test("another agent comes into an agent's direct call where the server lets it; into two people's, the right hand", () => {
+    const team = [...agents, { id: "lodi", builtin: "right_hand" as const }];
+    const offered = (input: Partial<Parameters<typeof callInvitees>[0]>) =>
+      callInvitees({
+        me: "me",
+        people,
+        agents: team,
+        members,
+        mayAdd: false,
+        dm: true,
+        guests: true,
+        visits: true,
+        seats: new Map(),
+        ...input,
+      }).agents.map((a) => a.id);
+    expect(offered({})).toEqual(["zed", "max", "ora", "lodi"]);
+    expect(offered({ visits: false })).toEqual(["zed", "lodi"]);
+    expect(offered({ members: members.filter((m) => m.type === "person") })).toEqual(["lodi"]);
+    // Not known yet whose conversation it is.
+    expect(offered({ members: null })).toEqual(["lodi"]);
+    expect(offered({ dm: false, visits: false })).toEqual(["zed", "max", "ora", "lodi"]);
+  });
+
   test("who is in the call or on their way comes back as here, with why; I never do", () => {
     const { here } = callInvitees({
       me: "me",
@@ -607,6 +659,7 @@ describe("call invite", () => {
       mayAdd: true,
       dm: false,
       guests: false,
+      visits: false,
       seats: new Map([
         ["u:me", "in"],
         ["u:bo", "calling"],

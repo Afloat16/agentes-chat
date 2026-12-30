@@ -1248,7 +1248,7 @@ test("an agent that may use its browser alone shows it in a call; what's off is 
   const asked = await share.execute({ show: true }, ctx);
   expect(asked.isError).toBe(true);
   expect(asked.content).toContain('permission "browser:use"');
-  expect(await reply()).toContain(CALL_SCREEN_OFF_NOTE.permission.slice(0, 60));
+  expect(await reply()).toContain(CALL_SCREEN_OFF_NOTE.permission("this call's chat"));
   await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "browser:use" }]);
   // Granted: it goes on, with no permission to use the desktop itself.
   expect((await share.execute({ show: true }, ctx)).isError).toBeFalsy();

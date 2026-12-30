@@ -28994,6 +28994,14 @@
       "inTurn": "Prima finisco un'altra cosa. Faccio questo subito dopo.",
       "inChat": "La risposta è nella chat.",
       "askInChat": "Ho lasciato una domanda nella chat.",
+      "own": {
+        "question": "{{question}} Puoi rispondere nella nostra conversazione.",
+        "approval": "Mi serve il tuo OK nella nostra conversazione prima di andare avanti.",
+        "input": "Mi serve qualcosa da te nella nostra conversazione prima di andare avanti.",
+        "noAi": "Al momento non ho un'IA con cui lavorare, quindi non posso ancora farlo. La nostra conversazione mostra cosa manca.",
+        "inChat": "La risposta è nella nostra conversazione.",
+        "askInChat": "Ho lasciato una domanda nella nostra conversazione."
+      },
       "wait": {
         "plan": "Il mio piano ha raggiunto il limite. Lo farò appena si azzera.",
         "planAt": "Il mio piano ha raggiunto il limite. Lo farò {{when}}, quando si azzera.",

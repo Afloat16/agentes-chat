@@ -108,6 +108,7 @@ export interface FakeVoiceCalls {
   recordable?: boolean;
   /** Whether people outside a direct conversation may be invited into its call (a server from before: no). */
   guests?: boolean;
+  visits?: boolean;
   /** Agents here speak on their own AI in calls (its `ownAi`); false unless a test turns it on. */
   ownAi?: boolean;
   /** Agents here may call people (its `agentCalls`); left out, as an older server does, unless a test turns it on. */
@@ -169,6 +170,7 @@ export function createFakeCalls(
       available: calls().available,
       recording: calls().available && calls().recordable !== false,
       ...(calls().guests === undefined ? {} : { guests: calls().guests }),
+      ...(calls().visits && { visits: true }),
       ...(calls().ownAi && { ownAi: true }),
       ...(calls().agentCalls && { agentCalls: true }),
     }),

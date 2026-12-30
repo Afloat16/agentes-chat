@@ -65,6 +65,11 @@ export function useCallsTakeGuests(orgId: string | null | undefined): boolean {
   return useAvailableAnswer(orgId)?.guests === true;
 }
 
+/** Whether any agent may come into another agent's direct call: only the right hand does on a server that can't yet. */
+export function useCallsTakeVisits(orgId: string | null | undefined): boolean {
+  return useAvailableAnswer(orgId)?.visits === true;
+}
+
 /** Whether agents here speak on their own AI in calls: one that has none can't answer there. */
 export function useCallsOnOwnAi(orgId: string | null | undefined): boolean {
   return useAvailableAnswer(orgId)?.ownAi === true;

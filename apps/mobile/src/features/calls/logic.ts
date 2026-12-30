@@ -292,7 +292,7 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
       screen,
       screenAsked: screen && (kind === "person" || p?.screenAsked === true),
       controlledBy: (member?.marks.screen && p?.controlledBy) || null,
-      guest: kind === "person" && p?.guest === true,
+      guest: p?.guest === true,
       office: kind === "agent" ? (p?.office ?? null) : null,
     });
   };
@@ -321,7 +321,8 @@ export type TileAction = "why" | "hand" | "quiet" | "camera" | "screen" | "mute"
  * from speaking (or let speak), its camera off or on for everyone (once it is in), the screen it shows off for everyone,
  * muted for me, its profile and out of the call; a person muted for me, and for owners and admins their microphone off
  * for everyone (while it is on) and out of the call (the phone has no person's profile to open). In a direct call its
- * people take out a guest too, and a guest (`may.guest`: I am one) takes out nobody of theirs.
+ * people take out a guest too, an agent they may not talk to included, and a guest (`may.guest`: I am one) takes out
+ * nobody of theirs.
  */
 export function tileActions(
   tile: Pick<Tile, "kind" | "me" | "muted" | "chip" | "screen" | "guest">,
@@ -336,7 +337,7 @@ export function tileActions(
     ];
     return may.talk
       ? [...why, "quiet", ...shown, "silence", "profile", ...(may.guest ? [] : (["remove"] as const))]
-      : [...why, ...shown, "silence", "profile"];
+      : [...why, ...shown, "silence", "profile", ...(tile.guest && !may.guest ? (["remove"] as const) : [])];
   }
   if (!may.manage) return tile.guest && !may.guest ? ["silence", "remove"] : ["silence"];
   return tile.muted ? ["silence", "remove"] : ["mute", "silence", "remove"];

@@ -28269,6 +28269,14 @@
       "inTurn": "Ik maak eerst iets anders af. Dit doe ik meteen daarna.",
       "inChat": "Het antwoord staat in de chat.",
       "askInChat": "Ik heb een vraag in de chat gezet.",
+      "own": {
+        "question": "{{question}} Je kunt in ons gesprek antwoorden.",
+        "approval": "Ik heb je OK in ons gesprek nodig voordat ik verder ga.",
+        "input": "Ik heb iets van je nodig in ons gesprek voordat ik verder ga.",
+        "noAi": "Ik heb nu geen AI om mee te werken, dus dit kan nog niet. Ons gesprek laat zien wat er ontbreekt.",
+        "inChat": "Het antwoord staat in ons gesprek.",
+        "askInChat": "Ik heb een vraag in ons gesprek gezet."
+      },
       "wait": {
         "plan": "Mijn abonnement heeft de limiet bereikt. Ik doe dit zodra de limiet reset.",
         "planAt": "Mijn abonnement heeft de limiet bereikt. Ik doe dit {{when}}, als de limiet is gereset.",

@@ -239,6 +239,31 @@ export const DmCallBesideChat: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${ADA_
   },
 });
 
+/** Atlas is on its way into my direct call with Ada: its tile says so, and nothing else moves. */
+export const AgentComingIn: StoryObj = screen(`/org/${ORG_ID}/call/dm-${ADA_ID}`, {
+  state: (s) => {
+    moreAgents(s);
+    const dm = seedDm(s, { type: "agent", id: ADA_ID }, { ago: 3, body: "The deploy failed at the migration step." });
+    s.voiceCalls = fakeVoiceCalls({
+      visits: true,
+      live: [
+        {
+          ...call(dm, []),
+          participants: [
+            { kind: "agent", id: ADA_ID, state: "in", voice: "on", joinedAt: at(-3) },
+            { kind: "agent", id: ATLAS_ID, guest: true, state: "joining", voice: "on", joinedAt: null },
+          ],
+        },
+      ],
+    });
+    return s;
+  },
+  play: async () => {
+    await press("Join");
+    await onPage(`[data-call-identity="a:${ATLAS_ID}"]`);
+  },
+});
+
 /** A person's uploaded photo, wider than tall like most: its tile still shows it whole in the middle. */
 const PHOTO = `data:image/svg+xml;base64,${btoa(
   '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#9bb7c9"/><circle cx="200" cy="120" r="56" fill="#e8b58f"/><path d="M96 300c8-70 52-104 104-104s96 34 104 104z" fill="#3d5a73"/></svg>',

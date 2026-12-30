@@ -944,6 +944,25 @@ pressed Leave, or never arrived, makes them forget again. While a guest is there
 chat, title or parked work. What a guest asks runs in their own DM with that agent, by the rules of writing to it there, and so with
 their reach. Work asked before they came answers in the conversation, and the call hears only that it did.
 
+**Another agent in an agent's direct call.** A person may bring any agent they may talk to into their direct call with an
+agent, where the voice service says `visits`; the right hand always. It sees and hears only what happens from the moment it
+joins, and gets nothing of that conversation. That is one fact on its seat (`call_participants.guest`, `visitedPerson`),
+which everything that reads the call for it asks: its context and notes have no chat, title or parked work, and it neither
+decides who answers nor writes the recap. The join says `visit`, and the voice service gives it only what begins once it is
+there. What is asked of it runs in the person's own DM with it, and reads nothing of the call's conversation
+(`visitedBehindRun`), nor does what it asks of others for that, which shares no run with other work (`otherVisit`). That
+goes for what is kept there too (`closedToRun`): its files, its tasks, the code sessions opened from it and their own
+conversations, the routines and reminders that report there, the approvals that wait there, the events held there and the
+work going on in it. A file shared past the conversation or that names the agent, a task or work given to the agent, and
+the file on the call's stage stay open to it.
+
+It comes in from the call's invite list, or asked aloud once the conversation's person said its whole name or handle in the
+call, or a yes and nothing else right after an agent asked about it by that name (`calledIn`). An event held there brings
+none in. Its tile and the sound of someone joining tell that it came, as for a person. Everyone of the conversation may take
+it out at any moment, still on its way too, from its tile's menu or the People list, which stops what it was asked there; it
+comes back once its name is said again or it is picked in the list. In two people's direct call nothing changes: only the
+right hand joins it.
+
 **Pace.** `agents.call_pace` (slower, normal, faster) is how fast an agent speaks, changed by whoever edits it, on its page or
 by asking it. Asked by someone who may not, it holds for that call alone.
 

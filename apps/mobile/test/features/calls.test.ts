@@ -457,6 +457,10 @@ describe("tiles", () => {
     expect(tileActions(guest, may)).toEqual(["silence", "remove"]);
     expect(tileActions(guest, { ...may, guest: true })).toEqual(["silence"]);
     expect(tileActions(agent, { ...may, guest: true })).toEqual(["quiet", "camera", "silence", "profile"]);
+    // An agent that came into it goes out too, whoever may talk to it by now.
+    const visitor = { ...agent, guest: true };
+    expect(tileActions(visitor, { ...may, talk: false })).toEqual(["camera", "silence", "profile", "remove"]);
+    expect(tileActions(visitor, { ...may, talk: false, guest: true })).not.toContain("remove");
   });
 
   test("the stage shows six at most: past it raised hands first, then whoever speaks, the last place a +N", () => {

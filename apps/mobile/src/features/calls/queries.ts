@@ -67,6 +67,9 @@ export const useCallsAvailable = (): boolean => useAvailableAnswer()?.available 
 /** Whether people outside a direct conversation can be invited into its call: false on a server that can't yet. */
 export const useCallsTakeGuests = (): boolean => useAvailableAnswer()?.guests === true;
 
+/** Whether any agent may come into another agent's direct call: only the right hand does on a server that can't yet. */
+export const useCallsTakeVisits = (): boolean => useAvailableAnswer()?.visits === true;
+
 /** Whether agents here speak on their own AI in calls: one that has none can't answer there. */
 export const useCallsOnOwnAi = (): boolean => useAvailableAnswer()?.ownAi === true;
 

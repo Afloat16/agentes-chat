@@ -29637,6 +29637,14 @@ export const ptBR = {
       inTurn: "Estou terminando outra coisa antes. Faço isso logo em seguida.",
       inChat: "A resposta está no chat.",
       askInChat: "Deixei uma pergunta no chat.",
+      own: {
+        question: "{{question}} Você pode responder na nossa conversa.",
+        approval: "Preciso do seu OK na nossa conversa para continuar.",
+        input: "Preciso de algo seu na nossa conversa para continuar.",
+        noAi: "Estou sem uma IA para trabalhar agora, então ainda não consigo fazer isso. A nossa conversa mostra o que falta.",
+        inChat: "A resposta está na nossa conversa.",
+        askInChat: "Deixei uma pergunta na nossa conversa.",
+      },
       wait: {
         plan: "Meu plano chegou ao limite. Faço isso assim que ele renovar.",
         planAt: "Meu plano chegou ao limite. Faço isso {{when}}, quando ele renovar.",

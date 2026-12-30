@@ -28018,6 +28018,14 @@
       "inTurn": "Önce başka bir şeyi bitiriyorum. Bunu hemen ardından yapacağım.",
       "inChat": "Yanıt sohbette.",
       "askInChat": "Sohbete bir soru bıraktım.",
+      "own": {
+        "question": "{{question}} İkimizin konuşmasından yanıtlayabilirsin.",
+        "approval": "Devam etmeden önce ikimizin konuşmasında onayına ihtiyacım var.",
+        "input": "Devam etmeden önce ikimizin konuşmasında senden bir şeye ihtiyacım var.",
+        "noAi": "Şu anda çalışabileceğim bir yapay zekâ yok, bu yüzden bunu henüz yapamıyorum. Eksik olan ikimizin konuşmasında görünüyor.",
+        "inChat": "Yanıt ikimizin konuşmasında.",
+        "askInChat": "İkimizin konuşmasına bir soru bıraktım."
+      },
       "wait": {
         "plan": "Planım sınırına ulaştı. Sıfırlanır sıfırlanmaz bunu yapacağım.",
         "planAt": "Planım sınırına ulaştı. Sıfırlandığında, {{when}}, bunu yapacağım.",

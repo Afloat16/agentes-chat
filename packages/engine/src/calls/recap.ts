@@ -26,6 +26,7 @@ import { MEETING_PLATFORM } from "./meetings";
 import { agentCallMeta, writeAnsweredLine } from "./missed-line";
 import { callRecapOf } from "./recap-text";
 import { recapRecordings } from "./recordings";
+import { visitedPerson } from "./seats";
 import { type CallOwner, type CallRecapCard, type CallRecapItem, UTTERANCE_MARKS, type UtteranceMark } from "./types";
 import { type CannotWrite, type VoiceAiDeps, type WrittenAsk, writeOnOwnAi } from "./voice-ai";
 
@@ -558,7 +559,9 @@ export async function postCallRecap(deps: RecapDeps, callId: string): Promise<st
     throw new BusyJobError("the voice service's switch was never read", UNREAD_LOOK_MS);
   let parts: Record<string, unknown>[] | null = null;
   if (await callsOnOwnAi(deps, call.orgId)) {
-    const agentIds = roster.flatMap((r) => (r.kind === "agent" ? [r.id] : []));
+    const agentIds: string[] = [];
+    // One that came into another agent's direct call would read lines from before it did.
+    for (const r of roster) if (r.kind === "agent" && !(await visitedPerson(db, call.id, r.id))) agentIds.push(r.id);
     parts = await writtenByAgents(deps, call, agentIds, { head, text: said });
     if (!parts) return null;
   } else {

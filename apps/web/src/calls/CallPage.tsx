@@ -115,7 +115,7 @@ function CallPerson({ member, hand = false }: { member: CallMember; hand?: boole
                   </Button>
                 )}
               </CallAiDetails>
-            ) : (
+            ) : member.guest ? null : (
               t("call.page.agent")
             )}
           </span>
