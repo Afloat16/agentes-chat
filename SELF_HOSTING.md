@@ -38,15 +38,17 @@ log then warns of a `Host` that is no address of this server). If the app has th
 answer nothing, except the app's own addresses (`PUBLIC_URL`, `EXTRA_TRUSTED_ORIGINS`). The web server needs
 to forward only:
 
-- GET and HEAD for `/`, `/s/`, `/api/public-drive/`, `/assets/`, `/report` and `/robots.txt`, preserving
-  range requests and the `Accept` and `Sec-Fetch-*` headers, which tell a person's visit from a program's;
+- GET and HEAD for `/`, `/s/`, `/api/public-drive/`, `/api/fonts/`, `/assets/`, `/report` and `/robots.txt`,
+  preserving range requests and the `Accept` and `Sec-Fetch-*` headers, which tell a person's visit from a
+  program's. Without `/api/fonts/`, presentations show in the browser's own fonts;
 - POST for `/report`, with the `Origin` header.
 
 Keep link paths out of proxy logs and caches. The hostname needs no entry in `EXTRA_TRUSTED_ORIGINS`: one
 listed there stays an address of the app. Setting the URL alone does not make a private host reachable.
 Share a test file and open the copied address from a signed-out browser on the recipient's network.
 
-The address answers at most 300 requests a minute from one network, and as many for the pages' own scripts.
+The address answers at most 300 requests a minute from one network, and 3,000 for the pages' own
+scripts and fonts: one visit to a presentation loads some 90 of them.
 
 With `CONTENT_REPORT_EMAIL=abuse@example.com` and email on, every link's page also has **Report**, a short
 form anyone can send. You get one email per report, with the link and the ids of its workspace, its file
