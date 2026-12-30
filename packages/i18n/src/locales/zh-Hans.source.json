@@ -38465,6 +38465,9 @@
   "signIns.recent.desktop": {
     "value": "Desktop app"
   },
+  "signIns.recent.phone": {
+    "value": "Phone app"
+  },
   "signIns.recent.unknown": {
     "value": "Unknown browser"
   },

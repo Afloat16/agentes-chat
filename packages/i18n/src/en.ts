@@ -17419,6 +17419,7 @@ export const en = {
       signOutOthers: "Sign out other devices",
       signedOutOthers: "Your other devices are signed out.",
       desktop: "Desktop app",
+      phone: "Phone app",
       /** A browser that said nothing of itself. */
       unknown: "Unknown browser",
       /** At the end of the row of the device it is read on. */

@@ -13,14 +13,14 @@ export const signInStatus = (t: TFunction, p: SignInMethod) =>
 /** What signed in: a browser that said nothing of itself is an unknown one, whatever its system. */
 const programName = (t: TFunction, s: Pick<RecentSignIn, "client" | "program">): string =>
   s.client === "phone"
-    ? t("notifications.newSignIn.app")
+    ? t("signIns.recent.phone")
     : s.client === "desktop"
       ? t("signIns.recent.desktop")
       : s.program
         ? capitalize(s.program)
         : t("signIns.recent.unknown");
 
-/** What signed in and its system: "Chrome · Windows", "agentes app · iOS", "Desktop app · macOS". */
+/** What signed in and its system: "Chrome · Windows", "Phone app · iOS", "Desktop app · macOS". */
 export const signInProgram = (t: TFunction, s: Pick<RecentSignIn, "client" | "program" | "os">) =>
   [programName(t, s), s.os && osName(t, s.os)].filter(Boolean).join(" · ");
 

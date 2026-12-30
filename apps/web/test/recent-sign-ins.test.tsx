@@ -30,7 +30,7 @@ test("Sua conta › Entradas recentes: with what, how and from where, and the tw
   // Each kind of thing is a cell of its own: no row runs two together.
   expect(rows.map(([program, system, how]) => [program, system, how])).toEqual([
     ["ChromeEste aparelho", "macOS", "Google"],
-    ["app agentes", "iOS", "Por outro aparelho"],
+    ["App de celular", "iOS", "Por outro aparelho"],
     ["App de computador", "macOS", "Por outro aparelho"],
     ["Firefox", "Windows", "Senha"],
   ]);

@@ -11,18 +11,17 @@ import { isTwoStepCode, keyGroups, twoStepDay } from "@agenteschat/client/lib/tw
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Linking, Share, StyleSheet, TextInput, type TextInputProps, View } from "react-native";
+import { Linking, Share, StyleSheet, type TextInputProps, View } from "react-native";
 import { serverUrl } from "@/lib/server";
 import { useOrg } from "@/providers/org";
 import {
   Button,
-  fieldText,
   fonts,
-  GroupedField,
   GroupedFooter,
   GroupedHeader,
   GroupedList,
   GroupedRow,
+  GroupedTextField,
   haptics,
   Text,
   useToast,
@@ -32,7 +31,6 @@ import { openOwnPage } from "../ai/parts";
 import { sendConfirmationLink } from "../onboarding/ConfirmEmail";
 import { Gap, Lead, ResendCode } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
-import { useColors } from "../shared/hooks";
 import { copyText, goBack } from "../shared/parts";
 import { Page } from "./parts";
 
@@ -69,21 +67,19 @@ export function TwoStepPage() {
   );
 }
 
-function CodeField({ label, ...field }: { label: string } & TextInputProps) {
-  const c = useColors();
+/** Its label over it: "Code from the app, or a recovery code" is several lines beside it. */
+function CodeField({ label, ...field }: { label: string } & Omit<TextInputProps, "ref">) {
   return (
-    <GroupedField label={label}>
-      <TextInput
-        autoCapitalize="none"
-        autoCorrect={false}
-        spellCheck={false}
-        returnKeyType="done"
-        autoFocus
-        accessibilityLabel={label}
-        style={[fieldText("callout"), styles.input, { color: c.ink }]}
-        {...field}
-      />
-    </GroupedField>
+    <GroupedTextField
+      label={label}
+      stacked
+      autoCapitalize="none"
+      autoCorrect={false}
+      spellCheck={false}
+      returnKeyType="done"
+      autoFocus
+      {...field}
+    />
   );
 }
 const DIGITS: TextInputProps = {
@@ -437,7 +433,6 @@ function Manage({
 }
 
 const styles = StyleSheet.create({
-  input: { flex: 1, paddingVertical: 12, paddingHorizontal: 0 },
   codes: {
     flexDirection: "row",
     flexWrap: "wrap",

@@ -16939,6 +16939,7 @@ export const ptBR = {
       signOutOthers: "Sair dos outros aparelhos",
       signedOutOthers: "Você saiu dos outros aparelhos.",
       desktop: "App de computador",
+      phone: "App de celular",
       unknown: "Navegador desconhecido",
       here: "Este aparelho",
       way: {
