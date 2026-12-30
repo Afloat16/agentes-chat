@@ -37,7 +37,7 @@ import { quietNoticeSql } from "./notices";
 import { can, getMembership, listMembers } from "./organizations";
 import { chosenAudience, personBehindCall, visibleToField } from "./requester";
 import { isRightHand, rightHandAway, rightHandReader } from "./right-hand";
-import { replyThreadOf } from "./runs";
+import { askedByRunOf, fileActorOf, replyThreadOf } from "./runs";
 import { type Audience, audienceOfConversation } from "./task-access";
 import { ensureTaskConversation } from "./task-conversation";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
@@ -59,11 +59,12 @@ const filesField = (description: string) => ({
 });
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+/** With the run it answers to: what it writes on a task may wake others, within the same bounds. */
 const actorOf = (ctx: ToolContext): IssueActor => ({
   type: "agent",
   agentId: ctx.agentId,
   channelId: ctx.channelId,
-  runId: ctx.runId,
+  runId: askedByRunOf(ctx),
 });
 const failed = (error: unknown): ToolOutput => ({
   content: `Failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -181,7 +182,8 @@ const COMMENTS_CHARS = 16_000;
 async function commentsOf(deps: IssueDeps, ctx: ToolContext, i: IssueView, offset: number) {
   const talk = i.conversation;
   if (!talk?.count || talk.channelId === ctx.channelId) return "";
-  const asked = ctx.runId ? await consultationOrigin(deps.db, ctx.orgId, ctx.runId) : null;
+  const by = askedByRunOf(ctx);
+  const asked = by ? await consultationOrigin(deps.db, ctx.orgId, by) : null;
   for (const channelId of new Set([ctx.channelId, asked?.channelId ?? ctx.channelId]))
     if (!(await nameableIn(deps.db, channelId, i)))
       return `Comments: ${talk.count}, not shown here, since not everyone in this conversation sees this task. Say so if they matter.`;
@@ -441,10 +443,10 @@ async function handTask(deps: IssueDeps, ctx: ToolContext, person: string, i: Is
   const [run] = await deps.db
     .select({ hop: schema.agentRuns.hop })
     .from(schema.agentRuns)
-    .where(eq(schema.agentRuns.id, ctx.runId));
+    .where(eq(schema.agentRuns.id, askedByRunOf(ctx)));
   await askAgentToImplement(deps, person, ctx.orgId, i.id, agent.id, {
     agentId: ctx.agentId,
-    runId: ctx.runId,
+    runId: askedByRunOf(ctx),
     hop: run?.hop ?? 0,
   });
   const conversation = await openTaskConversation(deps.db, { type: "person", userId: person }, ctx.orgId, i.id);
@@ -498,7 +500,7 @@ async function bringFiles(
 ): Promise<Brought> {
   const out: Brought = { brought: [], refused: [] };
   if (ids.length === 0) return out;
-  const actor = { type: "agent" as const, agentId: ctx.agentId, ...at, runId: ctx.runId };
+  const actor = { ...fileActorOf(ctx), ...at };
   const requesterUserId = await personBehindCall(ctx);
   for (const id of ids) {
     try {

@@ -209,6 +209,7 @@ async function stepReadOutside(db: Executor, run: OutsideRun): Promise<boolean> 
 
 /** `readOutsideItself` by the tool context's run id: unlike `runReadOutside`, a person's new message starts clean. */
 export async function runItselfReadOutside(db: Executor, orgId: string, runId: string): Promise<boolean> {
+  if (!runId) return true;
   const run = await outsideRun(db, orgId, runId);
   return run ? readOutsideItself(db, run) : false;
 }
@@ -272,8 +273,12 @@ export async function firingGivenOutside(
   return !last.runId || firingReadOutside(db, firing.orgId, last.runId);
 }
 
-/** `runReadOutside` by the tool context's run id (false when the run is gone). */
+/**
+ * `runReadOutside` by the tool context's run id (false when the run is gone). True for a call with no run, a background
+ * task's: nobody kept what it read.
+ */
 export async function runReadOutsideById(db: Executor, orgId: string, runId: string): Promise<boolean> {
+  if (!runId) return true;
   const run = await outsideRun(db, orgId, runId);
   return run ? runReadOutside(db, run) : false;
 }

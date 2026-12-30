@@ -28,6 +28,7 @@ import { type MailPreviewFile, mailDetail, withoutReplyPrefix } from "../mail/pr
 import { isEmailAddress, oneLine, withoutHalfLink } from "../mail/text";
 import { runReadOutsideById } from "../outside";
 import { workspaceLocale } from "../requester";
+import { holderIdOf } from "../runs";
 import { approvalsLevelOf } from "../tools/run-policy";
 import type { CallCheck, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
@@ -551,7 +552,7 @@ function ownMailTools(o: {
         agentId: ctx.agentId,
         runId: ctx.runId,
         // What it sends too: a model server that names calls by their place gives two emails of a run one id.
-        key: sha256(JSON.stringify([ctx.runId, ctx.toolUseId ?? crypto.randomUUID(), verb, callOf(input)])),
+        key: sha256(JSON.stringify([holderIdOf(ctx), ctx.toolUseId ?? crypto.randomUUID(), verb, callOf(input)])),
         approvalId: ctx.approvalId,
       },
       { ...email, signature: picture },

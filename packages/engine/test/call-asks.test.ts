@@ -20,6 +20,7 @@ import {
   createCallVoiceToolSource,
   createChannel,
   createJobHandlers,
+  createMeetingToolSource,
   createToolGateway,
   desktopStatus,
   desktopTarget,
@@ -61,6 +62,7 @@ import { steerTopic } from "../src/live-steer";
 import { isAgentOnlyNotice } from "../src/notices";
 import { activeRunsIn } from "../src/recovery";
 import { releaseHeldInbox, releaseInbox, waitOnRun } from "../src/run-inbox";
+import { bridgeToolsFor } from "../src/run-tools";
 import { sayNowApplies } from "../src/say-now";
 import { computerAgent, post, scriptedComputerBrain, statusOf } from "./engine-brains-fixtures";
 import { addMember, type Fixture, setup } from "./fixtures";
@@ -1442,6 +1444,77 @@ test("an answer said whole stays out of the call's chat: the call says it, and p
   // The voice service posts one it didn't say as the agent leaves or the call ends: still taken.
   await voiceChat(calls, { callId: call.id, agentId: f.agent.id, text: "The build is green." });
   expect((await chatOf(room.id)).map((m) => m.body)).toContain("The build is green.");
+});
+
+test("a background task gets its agent's tools on a server with calls: no message asked for it", async () => {
+  const [machine] = await f.db
+    .insert(schema.machines)
+    .values({ orgId: f.org.id, name: "Laptop", pairedByUserId: f.owner.id })
+    .returning();
+  if (!machine) throw new Error("no machine");
+  // The workspace's outside meeting goes on meanwhile, in another conversation.
+  const { call } = await callWithAgent("asks-task-meeting");
+  await f.db.insert(schema.callMeetings).values({
+    orgId: f.org.id,
+    callId: call.id,
+    agentId: f.agent.id,
+    byUserId: f.owner.id,
+    platform: "meet",
+    state: "in",
+  });
+  const asked = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "person", userId: f.owner.id },
+    body: "sort the notes",
+  });
+  const [run] = await f.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      threadRootId: asked.id,
+      triggerMessageId: asked.id,
+      trigger: "mention",
+      hop: 1,
+      status: "done",
+    })
+    .returning();
+  const [task] = await f.db
+    .insert(schema.machineTasks)
+    .values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      machineId: machine.id,
+      channelId: f.general.id,
+      runId: run?.id,
+      title: "Sort the notes",
+      executor: "claude",
+      status: "running",
+    })
+    .returning();
+  if (!task) throw new Error("no task");
+  const own: ToolDefinition = {
+    name: "look_up",
+    description: "Look something up.",
+    scope: "",
+    inputSchema: { type: "object", properties: {} },
+    execute: async () => ({ content: "ok" }),
+  };
+  const deps = { ...calls, meetings: {} } as unknown as CallsEngine;
+  const tools = createToolGateway({
+    sources: [
+      { name: "own", tools: async () => [own] },
+      createCallVoiceToolSource(calls),
+      createMeetingToolSource(() => deps),
+    ],
+  });
+  const id = { orgId: f.org.id, agentId: f.agent.id, runId: "", machineId: machine.id, taskId: task.id };
+  const listed = await bridgeToolsFor({ db: f.db, pubsub: f.pubsub, tools }, { ...id, agentTools: true });
+  expect(listed.map((t) => t.name)).toEqual(["look_up"]);
+  await f.db.delete(schema.callMeetings);
+  await endCall(calls, call.id, "empty");
 });
 
 test("an answer that needs a switch turned on goes to the call's chat with its card, however short", async () => {

@@ -1,11 +1,11 @@
 import { domainToUnicode } from "node:url";
 import { and, desc, type Executor, eq, gte, isNull, schema, sql } from "@agenteschat/db";
-import { type ArtifactActor, type ArtifactDeps, sentFileOf } from "./artifacts";
+import { type ArtifactDeps, sentFileOf } from "./artifacts";
 import { recordAudit } from "./audit";
 import { SENT_DOCUMENT_HINT } from "./connectors/native/types";
 import { inAgentOnlyDm } from "./dms";
 import { asksAsPersonSql, cardReplyOf, wordsOf } from "./message-origin";
-import { replyThreadOf } from "./runs";
+import { fileActorOf } from "./runs";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 import { quotedUntrusted } from "./untrusted";
 import { addressKey, httpsAddress, linksIn } from "./upload-address";
@@ -109,14 +109,6 @@ const OR_A_PERSON =
 const OR_THEIR_SETTING =
   "No person writes in this conversation, and an address in a routine's instructions doesn't count as theirs. If no tool of the app does it, say that a person can set this agent to ask before acting (\"Only what is risky\"): then this asks them.";
 
-const reader = (ctx: ToolContext): ArtifactActor => ({
-  type: "agent",
-  agentId: ctx.agentId,
-  channelId: ctx.channelId,
-  threadId: replyThreadOf(ctx),
-  runId: ctx.runId,
-});
-
 /**
  * `send_file_to_url`: a Drive file the run may read (a picture sent in the chat, a file in the Drive) goes to
  * an https upload address from our server, for apps that take files by an address they hand out (signed storage URLs,
@@ -139,7 +131,7 @@ export function createSendFileToolSource(deps: ArtifactDeps & { fetch: typeof fe
       const host = hostOf(str(input.url));
       if (!host) return { ok: false, message: NOT_AN_ADDRESS };
       try {
-        const file = await sentFileOf(deps, reader(ctx), ctx.orgId, str(input.file_id), SEND_FILE_MAX_BYTES);
+        const file = await sentFileOf(deps, fileActorOf(ctx), ctx.orgId, str(input.file_id), SEND_FILE_MAX_BYTES);
         return { ok: true, approvers: null, snapshot: { name: file.name, host, pin: file.pin } };
       } catch (error) {
         return { ok: false, message: `Not sent: ${error instanceof Error ? error.message : String(error)}` };
@@ -193,7 +185,7 @@ export function createSendFileToolSource(deps: ArtifactDeps & { fetch: typeof fe
       try {
         // The version whose name the card showed.
         const { pin } = (input.snapshot ?? {}) as { pin?: string };
-        const sent = await sentFileOf(deps, reader(ctx), ctx.orgId, str(input.file_id), SEND_FILE_MAX_BYTES, pin);
+        const sent = await sentFileOf(deps, fileActorOf(ctx), ctx.orgId, str(input.file_id), SEND_FILE_MAX_BYTES, pin);
         // ponytail: the file is read whole into memory (the guarded fetch takes bytes, not a stream); fine at 100 MB.
         const file = { ...sent, bytes: await sent.read() };
         const post = input.method === "POST";

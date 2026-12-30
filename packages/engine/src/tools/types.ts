@@ -109,9 +109,10 @@ export interface ToolContext {
    * computer brain (Claude Code, Codex) on this machine. `taskId`: a mission
    * task's executor (its tools are the mission's, bound to that task). Tools
    * only for computer brains (`permission_prompt`) look at this. `tokenId`: a run's, checked again as the call goes on
-   * record.
+   * record. `startedByRunId`: only on a background task outside a mission, the run that started it, whose bounds it
+   * keeps; "" when that run is gone. `firstTaskId`: with it, the first of the tasks it resumes, itself when none.
    */
-  bridge?: { machineId: string; taskId?: string; tokenId?: string };
+  bridge?: { machineId: string; taskId?: string; tokenId?: string; startedByRunId?: string; firstTaskId?: string };
   /**
    * The run waits on a card its computer brain's call posted this turn (`BridgeIdentity.askOnly`): a call that needs an
    * approval joins that card, and the notebook, memory and follow-up tools still run (`keepsPlan` in gateway.ts); any

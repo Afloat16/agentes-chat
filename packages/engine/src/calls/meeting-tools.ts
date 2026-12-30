@@ -276,6 +276,7 @@ export function createMeetingToolSource(calls: () => CallsEngine | undefined): T
 
 /** The ask said in a call that a run's work began with, however it got to this one. */
 async function askAtRoot(ctx: ToolContext) {
+  if (!ctx.triggerMessageId) return null;
   const root = await rootMessageId(ctx.db, ctx.orgId, ctx.triggerMessageId);
   if (!root || root === ctx.triggerMessageId) return null;
   const [m] = await ctx.db

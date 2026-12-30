@@ -1,10 +1,10 @@
 import type { MailFile } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
-import { type ArtifactActor, type ArtifactDeps, type SentFile, sentFileOf } from "../artifacts";
+import { type ArtifactDeps, type SentFile, sentFileOf } from "../artifacts";
 import { SENT_DOCUMENT_HINT } from "../connectors/native/types";
 import { stripInvisible } from "../email/inert";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
-import { replyThreadOf } from "../runs";
+import { fileActorOf } from "../runs";
 import type { ToolContext } from "../tools/types";
 import { type MailPreview, type MailPreviewFile, parseMailDetail } from "./preview";
 import { oneLine } from "./text";
@@ -32,15 +32,6 @@ export const fileIdsOf = (input: Record<string, unknown>): string[] => [
       : [],
   ),
 ];
-
-/** The run as the reader and maker of files. */
-export const fileActorOf = (ctx: ToolContext): Extract<ArtifactActor, { type: "agent" }> => ({
-  type: "agent",
-  agentId: ctx.agentId,
-  channelId: ctx.channelId,
-  threadId: replyThreadOf(ctx),
-  runId: ctx.runId,
-});
 
 /** The email on a request's card, the one a person approved this call on; null: a call without one. */
 export async function cardMail({

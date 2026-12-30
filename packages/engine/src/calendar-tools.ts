@@ -16,6 +16,7 @@ import {
 } from "./calendar";
 import { channelNamed } from "./lodi-actions/shared";
 import { rightHandReader } from "./right-hand";
+import { askedByRunOf } from "./runs";
 import { agentSearchChannels } from "./search";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 import { quotedUntrusted, untrustedBlock } from "./untrusted";
@@ -100,8 +101,10 @@ function describeEvent(e: CalendarEventView, details: string, open: boolean) {
 /** Whose calendar a run reads: its reader's own (`rightHandReader`), or what the agent may see where it runs. */
 async function sightOf(ctx: ToolContext) {
   const reader = await rightHandReader(ctx);
-  const person = reader ?? (await runPerson(ctx.db, ctx.orgId, ctx.runId));
-  const channels = reader ? [] : await agentSearchChannels(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId, ctx.runId);
+  const person = reader ?? (await runPerson(ctx.db, ctx.orgId, askedByRunOf(ctx)));
+  const channels = reader
+    ? []
+    : await agentSearchChannels(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId, askedByRunOf(ctx));
   // Nobody is behind the run: of an event no channel here shows, no link, no names and no description.
   const open = (e: CalendarEventView) => person !== null || e.channelId !== null;
   return { reader, person, channels, open };

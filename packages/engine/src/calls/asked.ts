@@ -20,7 +20,8 @@ export async function callAskBehind(
   meta?: Record<string, unknown> | null,
   options: { unheard?: boolean } = {},
 ) {
-  if (meta !== undefined && !callAskOf(meta) && !isReply(meta)) return null;
+  // A background task's own tools come with no message (`triggerMessageId` is empty): nobody asked for it in a call.
+  if (!run.triggerMessageId || (meta !== undefined && !callAskOf(meta) && !isReply(meta))) return null;
   const ask = await caches.callAsks.getOrLoad(`${run.orgId}:${run.triggerMessageId}`, () => follow(db, run));
   if (ask?.agentId !== run.agentId) return null;
   if (ask.later && !options.unheard && !(await callHears(db, ask.callId, run.agentId))) return null;

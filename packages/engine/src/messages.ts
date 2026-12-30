@@ -1133,7 +1133,7 @@ export async function insertMessageWithRuns(
   const id = Bun.randomUUIDv7();
   const userId = input.author.type === "person" ? input.author.userId : null;
   const agentId = input.author.type === "agent" ? input.author.agentId : null;
-  const runId = input.author.type === "agent" ? input.author.runId : null;
+  const runId = (input.author.type === "agent" && input.author.runId) || null;
   const hop = input.author.type === "agent" ? input.author.hop : 0;
   const stretchId =
     (input.author.type === "agent" && input.author.runId === null ? input.author.stretchId : null) ?? null;

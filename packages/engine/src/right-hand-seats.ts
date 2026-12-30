@@ -10,6 +10,7 @@ import { can, getMembership } from "./organizations";
 import { place } from "./places";
 import { personBehindCall } from "./requester";
 import { isRightHand, isRightHandId, RIGHT_HAND, rightHandReader, soleReader } from "./right-hand";
+import { askedByRunOf } from "./runs";
 import { SANDBOX_SCOPE } from "./sandbox-scope";
 import { grantedScopeKeys, grantKey } from "./tools/scopes";
 import type { ToolContext } from "./tools/types";
@@ -400,7 +401,9 @@ async function seatOn(
 }
 
 /** A run of the right hand as its seat is chosen from it. */
-type SeatRun = Pick<ToolContext, "orgId" | "agentId" | "channelId" | "runId" | "triggerMessageId"> & { db: Executor };
+type SeatRun = Pick<ToolContext, "orgId" | "agentId" | "channelId" | "runId" | "bridge" | "triggerMessageId"> & {
+  db: Executor;
+};
 
 /**
  * Whose seat a run of the right hand works in: a person's user id, or `SHARED_SEAT`. The one place it is decided, from
@@ -419,9 +422,10 @@ type SeatRun = Pick<ToolContext, "orgId" | "agentId" | "channelId" | "runId" | "
 export async function runSeat(ctx: SeatRun): Promise<string> {
   // Ids the database would refuse are no run's: nobody is behind them, and a failed read fails the call instead of
   // choosing a seat.
+  const runId = askedByRunOf(ctx);
   const run = {
     ...ctx,
-    runId: UUID.test(ctx.runId ?? "") ? ctx.runId : "",
+    runId: UUID.test(runId) ? runId : "",
     triggerMessageId: UUID.test(ctx.triggerMessageId ?? "") ? ctx.triggerMessageId : "",
   };
   const reader = await soleReader(ctx.db, ctx.channelId, ctx.agentId);
@@ -579,7 +583,8 @@ export const seatState = async (db: Database, run: SeatRunRow): Promise<SeatStat
  */
 export async function screenPersonOf(
   db: Executor,
-  ctx: Pick<ToolContext, "orgId" | "agentId"> & Partial<Pick<ToolContext, "channelId" | "runId" | "triggerMessageId">>,
+  ctx: Pick<ToolContext, "orgId" | "agentId"> &
+    Partial<Pick<ToolContext, "channelId" | "runId" | "bridge" | "triggerMessageId">>,
 ): Promise<string | null | false> {
   if (!(await isRightHandId(db, ctx.orgId, ctx.agentId))) return null;
   if (!ctx.channelId) return false;
@@ -589,15 +594,16 @@ export async function screenPersonOf(
     agentId: ctx.agentId,
     channelId: ctx.channelId,
     runId: ctx.runId ?? "",
+    bridge: ctx.bridge,
     triggerMessageId: ctx.triggerMessageId ?? "",
   });
 }
 
 export type ScopeContext = Pick<ToolContext, "orgId" | "agentId"> &
-  Partial<Pick<ToolContext, "channelId" | "runId" | "triggerMessageId">> & { db: Database };
+  Partial<Pick<ToolContext, "channelId" | "runId" | "bridge" | "triggerMessageId">> & { db: Database };
 
 /** The conversation, run and message behind a tool's call, from which the right hand's seat is chosen (`runSeat`). */
-export type RunRef = Partial<Pick<ToolContext, "channelId" | "runId" | "triggerMessageId">> & {
+export type RunRef = Partial<Pick<ToolContext, "channelId" | "runId" | "bridge" | "triggerMessageId">> & {
   /** This run's `toolMachineId`, shared by the sources of one listing (`ListedFor.computer`). */
   computer?: () => Promise<string | null>;
   /** This run's `runBrowserMachine`, shared the same way (`ListedFor.browserMachine`). */
@@ -624,6 +630,7 @@ export async function toolMachineId(
     agentId: agent.id,
     channelId: run.channelId,
     runId: run.runId ?? "",
+    bridge: run.bridge,
     triggerMessageId: run.triggerMessageId ?? "",
   });
   return (await seatPlaceOf(db, agent.orgId, owner)).machineId;
@@ -684,7 +691,7 @@ export async function machineScope(
  * run works in too, since each seat is another screen and one must never be compared with another's.
  */
 export async function screenKey(
-  ctx: Pick<ToolContext, "db" | "orgId" | "agentId" | "channelId" | "runId" | "triggerMessageId">,
+  ctx: Pick<ToolContext, "db" | "orgId" | "agentId" | "channelId" | "runId" | "bridge" | "triggerMessageId">,
 ) {
   const key = `${ctx.orgId}:${ctx.agentId}`;
   return isRightHand(await getAgentCached(ctx.db, ctx.orgId, ctx.agentId)) ? `${key}:${await runSeat(ctx)}` : key;

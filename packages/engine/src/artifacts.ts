@@ -338,7 +338,15 @@ export interface ArtifactVersionView {
 /** Who acts: a person, or an agent during a run in a channel. */
 export type ArtifactActor =
   | { type: "person"; userId: string }
-  | { type: "agent"; agentId: string; channelId: string; threadId?: string | null; runId?: string | null };
+  | {
+      type: "agent";
+      agentId: string;
+      channelId: string;
+      threadId?: string | null;
+      runId?: string | null;
+      /** A background task's call: `runId` started it, and that run's steps don't say what the task read. */
+      offRun?: true;
+    };
 
 export interface ArtifactDeps {
   db: Database;
@@ -2484,7 +2492,7 @@ async function sharedDriveRefusal(
       ? null
       : "a person changed this file where it is, so only a person can ask to move it";
   }
-  return (await runItselfReadOutside(db, orgId, runId))
+  return actor.offRun || (await runItselfReadOutside(db, orgId, runId))
     ? "this run read content from outside and didn't make this file. It moves when the person asks for it in a new message"
     : null;
 }

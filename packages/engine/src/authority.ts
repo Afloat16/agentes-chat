@@ -118,8 +118,9 @@ export type AnswerOnly = { channelId: string; watch?: true };
  * Why nobody is behind an unattended run: a routine's report woke it (`routine_report`), its chain roots in a
  * routine's background run (`routine`: the end of a task one started), an agent's own work (`agent`), or an
  * integration app's message (`app`, ADR 0251): outside text, like what a routine reads, so it keeps the same bounds.
+ * `unknown`: a call with no run behind it, a background task whose starting run is gone. It only reads (`toolPolicy`).
  */
-export type UnattendedReason = "routine_report" | "routine" | "agent" | "app";
+export type UnattendedReason = "routine_report" | "routine" | "agent" | "app" | "unknown";
 
 /**
  * Where a chain's root message is: its channel, its thread (null when it is top-level) and itself. `viaApp`: an AI app
@@ -766,14 +767,22 @@ export async function authorityOfRun(
   return steeredBy ? steeredAuthority(db, { id, orgId }, steeredBy, null) : authority;
 }
 
-/** Who is behind a run, by its id (the tool context's `runId`); unattended when the run is gone. */
+/**
+ * Who is behind a run, by its id; unattended when the run is gone. With no id nothing says who is: `unknown`, the
+ * narrowest, so a guard that asks with a background task's empty `runId` holds it instead of letting it through.
+ */
 export async function runAuthorityById(db: Executor, orgId: string, runId: string): Promise<RunAuthority> {
+  if (!runId) return { kind: "unattended", personId: null, reason: "unknown" };
   if (!UUID.test(runId)) return { kind: "unattended", personId: null, reason: "agent" };
   const run = await runTrigger(db, orgId, runId);
   return run
     ? authorityOfRun(db, { id: runId, orgId, ...run })
     : { kind: "unattended", personId: null, reason: "agent" };
 }
+
+/** Work whose run can't be found (`runAuthorityById`): not the agent's own, whose accountable person is its owner. */
+export const unknownOrigin = (authority: RunAuthority) =>
+  authority.kind === "unattended" && authority.reason === "unknown";
 
 /**
  * Who answers for a run's requests (approvals, questions, failures): the person behind it, else the

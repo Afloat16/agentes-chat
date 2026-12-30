@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import type { PgDatabase, PgDialect, PgQueryResultHKT, PgSession } from "drizzle-orm/pg-core";
+import { type PgDatabase, type PgDialect, type PgQueryResultHKT, type PgSession, PgUUID } from "drizzle-orm/pg-core";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -11,6 +11,14 @@ import { keepMarkedPlans } from "./plan-once";
 import * as schema from "./schema";
 import { storeAnyText } from "./storable";
 import { tracingLogger, trackTransactions } from "./trace";
+
+/**
+ * An empty id is no id: it reads as NULL, which matches no row and is stored as none, where Postgres refuses `''` as a
+ * uuid. A background task's tools have no run and no message behind them (`ToolContext.runId` is empty). A value
+ * written into a raw `sql` fragment doesn't pass here. The price: `set({ link: "" })` clears a link, and `ne` or
+ * `notInArray` with an empty id returns no rows, where both would fail.
+ */
+PgUUID.prototype.mapToDriverValue = (id: unknown) => (id === "" ? null : id);
 
 /**
  * Driver-agnostic database handle. A Postgres server goes through postgres.js; native mode

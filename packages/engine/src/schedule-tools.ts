@@ -7,7 +7,7 @@ import { agentsByHandle, currentHandles, getAgentCached } from "./agents";
 import { decidesAgentApprovals } from "./approval-rules";
 import { cancelAheadApproval, cancelableAhead } from "./approvals";
 import { canTalkTo, NO_OWNER, OWNER_COLUMNS, speakerFor } from "./audience";
-import { runAuthorityById } from "./authority";
+import { unknownOrigin } from "./authority";
 import { ASK_CHOICES_TOOL, someoneAnswers } from "./blocks";
 import { channelNameIs, typedChannelName } from "./channels";
 import { preparesPost } from "./connectors/presets";
@@ -52,7 +52,7 @@ import {
   updateRoutine,
 } from "./routines";
 import { timezoneName } from "./rrule";
-import { replyThreadOf } from "./runs";
+import { authorityOfCall, replyThreadOf } from "./runs";
 import { describeWhen, parseWhen } from "./schedule";
 import { localDateTimeOf } from "./schedule-reader";
 import { surfaceOn } from "./surfaces/config";
@@ -79,7 +79,7 @@ const failed = (error: unknown): ToolOutput => ({
  * scheduled or changed (a routine's run doesn't even list these tools).
  */
 async function requesterOf(ctx: ToolContext) {
-  const authority = await runAuthorityById(ctx.db, ctx.orgId, ctx.runId);
+  const authority = await authorityOfCall(ctx);
   return authority.kind === "person" ? authority.personId : null;
 }
 
@@ -1066,6 +1066,9 @@ export function createScheduleToolSource(
       async execute(input, ctx) {
         try {
           const person = await requesterOf(ctx);
+          // The agent's own view is for its own work alone.
+          if (!person && unknownOrigin(await authorityOfCall(ctx)))
+            return { content: "Nobody is known to be behind this work, so no routine is shown to it.", isError: true };
           const [handle = ""] = await currentHandles(ctx.db, ctx.orgId, [
             str(input.agent).trim().replace(/^@/, "").toLowerCase(),
           ]);
