@@ -9,6 +9,7 @@ import { assertMigrationsMatch } from "./migration-guard";
 import { openPglite, pgliteFolder } from "./pglite";
 import { keepMarkedPlans } from "./plan-once";
 import * as schema from "./schema";
+import { storeAnyText } from "./storable";
 import { tracingLogger, trackTransactions } from "./trace";
 
 /**
@@ -175,6 +176,7 @@ export function createDatabase(options: DatabaseOptions): DatabaseHandle {
   keepMarkedPlans(client);
   const db = trackTransactions(drizzle(client, { schema, casing: "snake_case", logger: tracingLogger }));
   serializeDates(client);
+  storeAnyText(client.options.serializers);
   return {
     db: db as unknown as Database,
     client,

@@ -7,6 +7,7 @@ import { unaccent } from "@electric-sql/pglite/contrib/unaccent";
 import { NodeFS } from "@electric-sql/pglite/nodefs";
 import { vector } from "@electric-sql/pglite-pgvector";
 import { pgDump } from "@electric-sql/pglite-tools/pg_dump";
+import { storeAnyText } from "./storable";
 
 /**
  * The database built into the server (native mode, ADR 0060 §2): PGlite, Postgres compiled to
@@ -240,6 +241,7 @@ class FolderPGlite extends PGlite {
       extensions: PGLITE_EXTENSIONS,
       startParams: [...DURABLE_START, ...LOG_KEPT],
     });
+    storeAnyText(this.serializers);
     this.waitReady.then(
       () => {
         this.#started = true;

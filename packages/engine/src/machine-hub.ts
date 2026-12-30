@@ -1900,11 +1900,12 @@ export function createMachineHub(deps: MachineHubDeps) {
   async function stored(machineId: string, frame: McpCall, run: () => Promise<McpOutcome>, readThere = false) {
     const out: McpOutcome = await run().catch(bridgeFailed);
     const kept: McpOutcome = out.ok ? { ...out, text: cutText(out.text, MCP_TEXT_CHARS) } : out;
-    const write = async (result: McpOutcome) => {
-      await db.update(machineMcpCalls).set({ result, createdAt: new Date() }).where(callKey(machineId, frame.callId));
+    const store = async () => {
+      await db
+        .update(machineMcpCalls)
+        .set({ result: kept, createdAt: new Date() })
+        .where(callKey(machineId, frame.callId));
     };
-    // Text Postgres refuses (a NUL in a command's output) must not lose the answer to a process that reads it there.
-    const store = () => write(kept).catch(() => write(pgSafeJson(kept)));
     await (readThere ? untilWritten(store) : store()).catch(() => undefined);
     return kept;
   }

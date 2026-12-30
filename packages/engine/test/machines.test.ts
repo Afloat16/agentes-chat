@@ -1816,6 +1816,22 @@ describe("hub", () => {
     await expect(hubB.call(paired.machineId, { op: "list", path: "", depth: 1 })).rejects.toThrow(MachineOfflineError);
   });
 
+  test("another replica gets the output of a command that printed a binary, as this one does", async () => {
+    f = await setup({ machines: true });
+    const hubA = f.machineHub as MachineHub;
+    const hubB = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-b", rpcPollMs: 20 });
+    hubs.push(hubB);
+    const paired = await pair();
+    // Names as `git ls-files -z` lists them, then a character the output's limit cut in half.
+    const stdout = "a.txt\0b.txt\0\ud83d";
+    await fakeRunner(hubA, { exec: () => ({ exitCode: 0, stdout, stderr: "" }) }).hello(paired.token);
+    for (const hub of [hubA, hubB]) {
+      const run = hub.call(paired.machineId, { op: "exec", command: "dump", timeoutSeconds: 5, stream: false });
+      expect(await within(run, 2000)).toBe("resolved");
+      expect((await run).stdout).toBe(stdout);
+    }
+  });
+
   test("another replica gets the answer of a turn that worked for hours", async () => {
     f = await setup({ machines: true });
     const hubA = f.machineHub as MachineHub;
