@@ -4312,6 +4312,7 @@
     "copied": "Adres gekopieerd",
     "settings": "E-mailinstellingen",
     "search": "E-mail zoeken",
+    "refresh": "Vernieuwen",
     "show": "Tonen",
     "folder": {
       "inbox": "Inbox",
@@ -4420,6 +4421,7 @@
       "person": "Iemand hier heeft e-mail van deze afzender naar spam verplaatst, dus {{name}} leest die niet.",
       "show": "Tekst tonen",
       "not": "Geen spam, laat {{name}} het lezen",
+      "notSpam": "Geen spam",
       "textLabel": "Wat er in de e-mail staat",
       "noText": "Er staat geen tekst in.",
       "moved": "Verplaatst naar de inbox, waar {{name}} het kan lezen",

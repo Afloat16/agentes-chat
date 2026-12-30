@@ -3893,6 +3893,127 @@
       }
     },
     /**
+     * A plate only the pointer shows (a ghost button's, a row's) sits evenly in the rounded box around it, `EDGE_MIN`
+     * from each side it is next to. Pulled out until its words meet the padding, a plate stood 4 from the side and 12
+     * from the top. A row's: as far from one side as from the other, and nearer than `EDGE_MIN` only as far from the top
+     * or the foot (a menu's 4 all round). A control's in a corner: as far from the side as from the top or the foot, or
+     * `EDGE_MIN` from the side in the middle of a taller row. Where something hovers, as `ghostedge`.
+     * Not judged: a plate farther than a card's padding from two sides (a dialog's ×, on its title's line), one shown at
+     * rest (it stands on the padding line itself), one part of a control, what a scroller cuts at its fold, a request
+     * card's (`.rq`), whose sides are its own (`--rq-x`), and the ⋯ that ends an `EventPill`, placed by its glyph (`pad`).
+     */
+    plateeven(out) {
+      if (innerWidth < 640) return;
+      const NEAR = 16.5;
+      const OFF = 1.5;
+      const PART = ".ac-input-affix,.ac-searchfield,.ac-seg,.ac-split,.ac-token,.ac-filter,.ac-composer,.rq";
+      // What the box shows: its own ground, or the one a `::before` or `::after` lays under it.
+      const plateOf = (el) => {
+        const s = style(el);
+        const r = el.getBoundingClientRect();
+        const round = (v) => parseFloat(v.borderTopLeftRadius) > 0;
+        if (painted(s.backgroundColor)) return round(s) ? r : null;
+        if (s.position === "static") return null;
+        for (const at of ["::before", "::after"]) {
+          const b = getComputedStyle(el, at);
+          if (b.content === "none" || b.position !== "absolute" || !+b.opacity) continue;
+          if (!painted(b.backgroundColor) || !round(b)) continue;
+          const left = r.left + el.clientLeft + parseFloat(b.left);
+          const top = r.top + el.clientTop + parseFloat(b.top);
+          return { left, top, right: left + parseFloat(b.width), bottom: top + parseFloat(b.height) };
+        }
+        return null;
+      };
+      const gapsIn = (box, a) => {
+        const b = box.getBoundingClientRect();
+        const s = style(box);
+        return {
+          Left: a.left - b.left - parseFloat(s.borderLeftWidth),
+          Right: b.right - parseFloat(s.borderRightWidth) - a.right,
+          Top: a.top - b.top - parseFloat(s.borderTopWidth),
+          Bottom: b.bottom - parseFloat(s.borderBottomWidth) - a.bottom,
+        };
+      };
+      // Flush with the edge (a row as wide as its list) is no gap; past it, the box is not what holds it.
+      const near = (gap) => gap > 1 && gap <= NEAR;
+      const boxOf = (el) => {
+        for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+          if (p.matches(PART)) return null;
+          const s = style(p);
+          if (hasSurface(s))
+            return parseFloat(s.borderTopLeftRadius) > 0 || parseFloat(s.borderTopRightRadius) > 0 ? p : null;
+        }
+        return null;
+      };
+      const folded = (el, box) => {
+        for (let p = el.parentElement; p; p = p === box ? null : p.parentElement)
+          if (/auto|scroll/.test(style(p).overflowY) && p.scrollHeight > p.clientHeight + 1) return true;
+        return false;
+      };
+      const judge = (gaps, box) => {
+        const side = Math.min(gaps.Left, gaps.Right);
+        // An end with square corners is no end: the card goes on in its next row (a list of files, one box each).
+        const ends = ["Top", "Bottom"]
+          .filter((end) => ["Left", "Right"].some((d) => parseFloat(style(box)[`border${end}${d}Radius`]) > 0))
+          .map((end) => gaps[end])
+          .filter(near);
+        const end = Math.min(...ends);
+        if (near(gaps.Left) && near(gaps.Right)) {
+          if (Math.abs(gaps.Left - gaps.Right) > OFF) return "sides";
+          return ends.length && side < EDGE_MIN - 0.5 && Math.abs(end - side) > OFF ? "end" : null;
+        }
+        if (!near(side) || !ends.length || Math.abs(end - side) <= OFF) return null;
+        if (Math.min(end, side) < EDGE_MIN - 0.5) return "corner";
+        return end <= EDGE_MIN + OFF && side > end ? "corner" : null;
+      };
+      const looked = new Set();
+      const picked = [];
+      for (const el of document.querySelectorAll(
+        "button,a,li,label,[role=button],[role=option],[class*='row'],[class*='item']",
+      )) {
+        if (!seen(el) || el.matches("svg *,.ac-eventpill .ac-more")) continue;
+        const box = boxOf(el);
+        if (!box || !seen(box)) continue;
+        // The plate may be a pseudo-element a few pixels past the box: judged again on what it paints.
+        const at = gapsIn(box, el.getBoundingClientRect());
+        if (Math.min(at.Left, at.Right) > NEAR + 8) continue;
+        const key = `${sig(el)} ${sig(box)} ${Object.values(at).map(Math.round)}`;
+        if (looked.has(key)) continue;
+        looked.add(key);
+        if (!plateOf(el)) picked.push([el, box]);
+      }
+      if (!picked.length) return;
+      pointerSheets();
+      // All under the pointer at once: one by one, the page is styled again for each, two thirds of all the rules' time.
+      const classes = new Map();
+      for (const [el] of picked)
+        for (let p = el; p && !classes.has(p); p = p.parentElement) classes.set(p, p.getAttribute("class"));
+      for (const p of classes.keys()) p.classList.add(HOVER);
+      const plates = picked.map(([el, box]) => {
+        const plate = plateOf(el);
+        return plate && gapsIn(box, plate);
+      });
+      for (const [p, cls] of classes) cls === null ? p.removeAttribute("class") : p.setAttribute("class", cls);
+      for (const [i, gaps] of plates.entries()) {
+        if (!gaps) continue;
+        const [el, box] = picked[i];
+        if (folded(el, box)) gaps.Top = gaps.Bottom = Number.POSITIVE_INFINITY;
+        const side = judge(gaps, box);
+        if (side)
+          out.push({
+            rule: "plateeven",
+            node: el,
+            el: sig(el),
+            box: sig(box),
+            side,
+            gaps: Object.values(gaps)
+              .map((v) => Math.round(v * 10) / 10)
+              .join(" "),
+            text: words(el),
+          });
+      }
+    },
+    /**
      * One close: an icon button named Close is the kit's `.ac-close`, and in a dialog's head its × ink ends on the
      * dialog's padding line (the glyph's 5.2 of 20 units of air reach past it). Not the window's own close where the app
      * draws it (`.ac-winbtn`, Windows): it closes the window, drawn as Windows draws its own (ADR 0306). Nor closing a

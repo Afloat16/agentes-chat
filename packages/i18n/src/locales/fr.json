@@ -4464,6 +4464,7 @@
     "copied": "Adresse copiée",
     "settings": "Paramètres de l'e-mail",
     "search": "Rechercher un e-mail",
+    "refresh": "Actualiser",
     "show": "Afficher",
     "folder": {
       "inbox": "Réception",
@@ -4575,6 +4576,7 @@
       "person": "Quelqu'un d'ici a mis les e-mails de cet expéditeur dans le spam, donc {{name}} ne les lit pas.",
       "show": "Afficher le texte",
       "not": "Pas un spam, laisser {{name}} le lire",
+      "notSpam": "Pas un spam",
       "textLabel": "Ce que dit l'e-mail",
       "noText": "Il n'a pas de texte.",
       "moved": "Placé dans la réception, où {{name}} peut le lire",

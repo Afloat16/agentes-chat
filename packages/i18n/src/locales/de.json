@@ -4314,6 +4314,7 @@
     "copied": "Adresse kopiert",
     "settings": "E-Mail-Einstellungen",
     "search": "E-Mails suchen",
+    "refresh": "Aktualisieren",
     "show": "Anzeigen",
     "folder": {
       "inbox": "Posteingang",
@@ -4422,6 +4423,7 @@
       "person": "Jemand hier hat E-Mails dieses Absenders in den Spam verschoben, deshalb liest {{name}} sie nicht.",
       "show": "Text anzeigen",
       "not": "Kein Spam, {{name}} darf sie lesen",
+      "notSpam": "Kein Spam",
       "textLabel": "Was in der E-Mail steht",
       "noText": "Sie enthält keinen Text.",
       "moved": "In den Posteingang verschoben, wo {{name}} sie lesen kann",

@@ -4473,6 +4473,7 @@
     "copied": "Indirizzo copiato",
     "settings": "Impostazioni email",
     "search": "Cerca nelle email",
+    "refresh": "Aggiorna",
     "show": "Mostra",
     "folder": {
       "inbox": "In arrivo",
@@ -4584,6 +4585,7 @@
       "person": "Qualcuno qui ha spostato nello spam le email di questo mittente, quindi {{name}} non le legge.",
       "show": "Mostra testo",
       "not": "Non è spam, lascia che {{name}} la legga",
+      "notSpam": "Non è spam",
       "textLabel": "Cosa dice l'email",
       "noText": "Non ha testo.",
       "moved": "Spostata tra quelle in arrivo, dove {{name}} può leggerla",

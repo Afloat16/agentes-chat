@@ -53,6 +53,10 @@ const heldKey = (reason: string | null) =>
 export const heldLine = (t: TFunction, reason: string | null, agent: string) =>
   t(`agentEmail.spam.${heldKey(reason)}`, agentGrammar(agent));
 
+/** Whether a held email's text can be asked for: a virus's never is, and a server older than that doesn't say. */
+export const hasHeldText = (item: Pick<AgentEmailItem, "reason" | "releasable">): boolean =>
+  item.releasable !== undefined && item.reason !== "virus";
+
 /** The names of the workspace, its people and its agents, each with the addresses it may write from. */
 export type EmailNames = ReadonlyMap<string, ReadonlySet<string>>;
 const nameKey = (name: string) => name.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();

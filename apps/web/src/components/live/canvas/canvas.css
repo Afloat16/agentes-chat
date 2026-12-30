@@ -1254,6 +1254,7 @@ html:not([data-pointer]) .cnv-layer__pick:focus-visible {
 /* The eye shows on the row under the pointer, on a hidden one always, and to the keys. */
 .cnv-layer__eye {
   flex: none;
+  margin-right: calc(-1 * var(--space-1));
   opacity: 0;
 }
 .cnv-layer:hover .cnv-layer__eye,

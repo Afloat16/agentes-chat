@@ -154,11 +154,12 @@
   flex: none;
   padding: 0 var(--dialog-pad) var(--form-gap);
 }
-/* The level: its words and the mark that opens its menu, a small ghost button that reaches out by its padding, so its
+/* The level: its words and the mark that opens its menu, a small ghost button that reaches out by its plate, so its
    chevron ends on the row's edge as a row's chevron does. */
 .conn-level {
   gap: var(--space-1);
-  margin-inline-end: calc(-1 * var(--space-3));
+  margin-inline-end: calc(-1 * var(--ghost-plate));
+  padding-inline: var(--ghost-plate);
   font-weight: 400;
   color: var(--ink2);
 }

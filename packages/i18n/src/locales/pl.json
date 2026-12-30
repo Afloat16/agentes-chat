@@ -4629,6 +4629,7 @@
     "copied": "Skopiowano adres",
     "settings": "Ustawienia e-maila",
     "search": "Szukaj e-maili",
+    "refresh": "Odśwież",
     "show": "Pokaż",
     "folder": {
       "inbox": "Odebrane",
@@ -4743,6 +4744,7 @@
       "person": "Ktoś stąd przeniósł e-maile tego nadawcy do spamu, więc {{name}} ich nie czyta.",
       "show": "Pokaż tekst",
       "not": "To nie spam, {{name}} może przeczytać",
+      "notSpam": "To nie spam",
       "textLabel": "Treść e-maila",
       "noText": "Nie zawiera tekstu.",
       "moved": "Przeniesiono do odebranych, gdzie {{name}} może go przeczytać",

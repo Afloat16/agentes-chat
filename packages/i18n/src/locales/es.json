@@ -4459,6 +4459,7 @@
     "copied": "Dirección copiada",
     "settings": "Configuración del correo",
     "search": "Buscar correos",
+    "refresh": "Actualizar",
     "show": "Mostrar",
     "folder": {
       "inbox": "Recibidos",
@@ -4570,6 +4571,7 @@
       "person": "Alguien de aquí movió a spam los correos de este remitente, así que {{name}} no los lee.",
       "show": "Mostrar texto",
       "not": "No es spam, dejar que {{name}} lo lea",
+      "notSpam": "No es spam",
       "textLabel": "Lo que dice el correo",
       "noText": "No tiene texto.",
       "moved": "Pasó a recibidos, donde {{name}} puede leerlo",

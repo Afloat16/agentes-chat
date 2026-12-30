@@ -241,7 +241,7 @@ html:not([data-pointer]) .members-side__row.profile-trigger:focus-visible {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: calc(env(safe-area-inset-top, 0px) + 14px) 12px 6px 18px;
+  padding: calc(env(safe-area-inset-top, 0px) + var(--space-3)) var(--space-3) var(--space-1h) 18px;
 }
 .members-sheet__line {
   flex: 1 1 0%;

@@ -679,8 +679,8 @@ html:not([data-pointer]) .call-zoom:focus-within > .call-zoom__bar {
   justify-content: space-between;
   gap: var(--space-2);
   margin: var(--space-3) var(--space-4) 0;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
+  padding: var(--action-clear) var(--action-clear) var(--action-clear) var(--space-3);
+  border-radius: calc(var(--control-r-sm) + var(--action-clear));
   background: var(--surface-raised);
   box-shadow: var(--e2);
   /* The faces' rings are cut out of this floating card, not the page under it. */

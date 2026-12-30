@@ -2,7 +2,7 @@
    grips and the way back start on one line. */
 .home-setup__title {
   margin: 0;
-  padding: var(--space-2) var(--space-2) var(--space-1);
+  padding: var(--space-2) var(--space-3) var(--space-1);
   font-size: var(--text-sm);
   font-weight: 600;
   line-height: 20px;
@@ -32,7 +32,8 @@
   gap: var(--space-1);
   box-sizing: border-box;
   min-height: var(--control-h-md);
-  padding-inline-end: var(--space-2);
+  /* The grip's plate as far from the row's side as from its top. */
+  padding-inline: var(--space-1) var(--space-3);
   border-radius: var(--radius-item);
 }
 .home-setup__row:hover {
@@ -74,14 +75,18 @@
   line-height: 16px;
   color: var(--muted);
 }
-/* The way back comes with the first change. Under it, the room its target grows into on touch, so the popover never
-   scrolls by a sliver. */
+/* The way back comes with the first change. */
 .home-setup__foot {
   display: flex;
-  padding-block-end: var(--space-1);
+}
+/* The room its target grows into, so the popover never scrolls by a sliver. */
+@media (pointer: coarse) {
+  .home-setup__foot {
+    padding-block-end: var(--space-1);
+  }
 }
 .home-setup__reset {
-  padding-inline: var(--space-2);
+  padding-inline: var(--space-3);
 }
 @media (prefers-reduced-motion: no-preference) {
   .home-setup__foot {

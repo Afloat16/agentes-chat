@@ -151,9 +151,10 @@ export function useAgentEmailActions(orgId: string, agentId: string) {
       // Held back or gone since it was shown: the conversation says so too.
       onError: (_, { threadId }) => void qc.invalidateQueries({ queryKey: thread(threadId) }),
     }),
-    /** Asked for each time, and kept nowhere: it goes with the screen that shows it. */
+    /** Kept nowhere: it goes with the screen that shows it, which also says that it failed. */
     heldText: useMutation({
       gcTime: 0,
+      meta: { silent: true },
       mutationFn: ({ threadId, itemId }: { threadId: string; itemId: string }) =>
         emailOf(api).heldText(orgId, agentId, threadId, itemId),
     }),

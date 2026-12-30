@@ -464,6 +464,11 @@ html:not([data-pointer]) .ac-rings-inside :is(.ac-btn, .ac-select__trigger):focu
   flex-wrap: wrap;
   row-gap: var(--space-2);
 }
+/* Ghosts alone at a card's foot: their plates stand as far from it as from its side. A plated button there keeps the
+   card's own padding, and the line with it. */
+.ac-card > .ac-acts:last-child:not(:has(> :not(.ac-btn--ghost))) {
+  margin-block-end: calc(var(--action-clear) - var(--card-py));
+}
 .ac-acts > .ac-btn--ghost {
   margin-inline: calc(-1 * var(--ghost-plate));
 }
@@ -4139,11 +4144,12 @@ html:not([data-pointer]) .ac-tab:focus-visible {
   height: 42px;
 }
 /*
- * The close (`CloseButton`): its × spans 9.6 of its icon's 20 units, so in a row of actions it reaches out by the 5.2
+ * The close (`CloseButton`) of a dialog: its × spans 9.6 of its icon's 20 units, so there it reaches out by the 5.2
  * units of air on each side too (`.ac-btn--glyph`): its ink ends on the head's padding line, as far from the edge as
- * the face starts, and stands as far from the title as the head's gap.
+ * the face starts, and stands as far from the title as the head's gap. Not in a card, whose 16 of padding would leave
+ * its plate 3 from the side.
  */
-.ac-close {
+:is(.ac-dialog__close, .ac-details__close) > .ac-close {
   --glyph-air: calc(var(--control-icon-sm) * 5.2 / 20);
 }
 /* A cover over the head (a service's brand art), edge to edge under the dialog's top corners: the close sits on it, on
@@ -4406,7 +4412,7 @@ html:not([data-pointer]) .ac-tab:focus-visible {
   min-height: 0;
   display: grid;
   grid-template-columns: var(--dialog-nav-width) minmax(0, 1fr);
-  column-gap: var(--space-4);
+  column-gap: var(--dialog-pad);
   padding-inline-start: var(--dialog-pad);
 }
 .ac-dialog__nav {
@@ -5026,11 +5032,18 @@ html:not([data-pointer]) .ac-dialog__navitem:focus-visible {
 .ac-list__row:has(> .ac-captail.ac-captop) {
   padding-block: var(--space-3);
 }
-/* A ghost icon that ends a row (its actions' menu): its icon on the row's padding line, as far in as the row's lead,
-   in the row's first-line box (`.ac-captail`) too. */
-.ac-list__row > .ac-btn--ghost.ac-btn--icon:last-child,
-.ac-list__row > .ac-captail:last-child > .ac-btn--ghost.ac-btn--icon:last-child {
-  margin-right: calc(-1 * var(--ghost-plate));
+/* A ghost that ends a row (its actions' menu, a quiet word): what it shows stands on the row's padding line, as far in
+   as the row's lead, and its plate `--action-clear` from the row's end. In the row's first-line box (`.ac-captail`) and
+   in a media row's end too. */
+.ac-list__row > .ac-btn--ghost:last-child,
+.ac-list__row > .ac-captail:last-child > .ac-btn--ghost:last-child,
+.ac-list__row .ac-mediarow__end > .ac-btn--ghost:last-child {
+  margin-inline-end: calc(-1 * var(--ghost-plate));
+}
+.ac-list__row > .ac-btn--ghost:last-child:not(.ac-btn--icon),
+.ac-list__row > .ac-captail:last-child > .ac-btn--ghost:last-child:not(.ac-btn--icon),
+.ac-list__row .ac-mediarow__end > .ac-btn--ghost:last-child:not(.ac-btn--icon) {
+  padding-inline: var(--ghost-plate);
 }
 /* The soft plate, as a message row's hover: the page's color was no change on a list on the page in light, and a
    near-black hole on a list in a dialog in dark (outside the work area `--surface` is the darkest ground). */
@@ -10948,6 +10961,10 @@ html:not([data-pointer]) .ac-composer__send:focus-visible {
   gap: var(--space-1);
   padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2);
 }
+/* A plate that ends a line of it stands as far from the card's side as from its top or its foot. */
+.ac-voice:not(.ac-voice--bubble, .ac-voice--lg) :is(.ac-voice__speed, .ac-voice__more) {
+  margin-inline-end: calc(-1 * var(--space-1));
+}
 .ac-voice__bar {
   display: flex;
   align-items: center;
@@ -11357,8 +11374,8 @@ html:not([data-pointer]) .ac-voice__more:focus-visible {
 .ac-video__open {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
   padding: 0;
   border: 0;
   border-radius: calc(var(--radius-item) - 2px);
@@ -14762,6 +14779,11 @@ html:not([data-pointer]) .ac-filter__option:focus-visible {
   :is(.ac-dialog, .ac-details) :is(.ac-dialog__foot-acts, .ac-discard__acts) {
     flex: 1 1 100%;
   }
+  /* A lone ghost too: its plate from edge to edge of the foot, not past one end of it. */
+  :is(.ac-dialog__foot, .ac-dialog__foot-acts):not(:has(> .ac-btn ~ .ac-btn)) > .ac-btn--ghost:not(.ac-btn--icon) {
+    margin-inline: 0;
+    max-width: none;
+  }
   :is(.ac-dialog, .ac-details)
     :is(.ac-dialog__foot, .ac-dialog__foot-acts, .ac-details__foot, .ac-discard__acts):has(> .ac-btn ~ .ac-btn) {
     flex-direction: column-reverse;
@@ -16202,9 +16224,10 @@ label.ac-setrow__title {
   flex: 1 1 auto;
   max-width: 100%;
 }
-/* An × at the end: its ink ends on the row's edge, as in a row of actions (`.ac-acts`). */
-.ac-setrow__end > .ac-btn--glyph:last-child {
-  margin-inline-end: calc(-1 * (var(--ghost-plate) + var(--glyph-air, 0px)));
+/* An icon button that ends the row (a ⋯, a copy, an ×): its icon where the other rows' switches end, its plate past
+   them. */
+.ac-setrow__end > .ac-btn--ghost.ac-btn--icon:last-child {
+  margin-inline-end: calc(-1 * var(--ghost-plate));
 }
 /* A switch, a chevron or an icon button keeps the row's end under the words too, what stands before it at their start. */
 .ac-setrow__end > :is(.ac-switch, .ac-setrow__chevron, .ac-more, .ac-btn--icon, .ac-btn--glyph) {

@@ -292,7 +292,7 @@ p {
   align-items: center;
   gap: 10px;
   min-height: 44px;
-  padding: var(--action-clear) 10px var(--action-clear) 16px;
+  padding: var(--action-clear) var(--action-clear) var(--action-clear) var(--space-4);
 }
 .outage + .outage {
   border-top: 1px solid var(--line);
@@ -2257,8 +2257,9 @@ html:not([data-pointer]) .artifact-table__sort:focus-visible {
 /* The code card's top line (`.code-card__top`, `.code-card__lang`), the rows' count in the language's place. */
 .table-card__top {
   align-items: center;
-  min-height: 38px;
-  padding: 0 16px;
+  min-height: calc(var(--action-clear) + var(--control-h-sm));
+  padding: var(--action-clear) var(--space-4) 0;
+  box-sizing: border-box;
 }
 .table-card__label {
   min-width: 0;
@@ -2486,8 +2487,9 @@ html:not([data-pointer]) .table-card__more:focus-visible {
    (`.code-card__code`). */
 .code-card__top {
   align-items: center;
-  min-height: 38px;
-  padding: 0 16px;
+  min-height: calc(var(--action-clear) + var(--control-h-sm));
+  padding: var(--action-clear) var(--space-4) 0;
+  box-sizing: border-box;
 }
 .code-card__lang {
   font-size: var(--text-xs);
@@ -2660,10 +2662,9 @@ html:not([data-pointer]) .table-card__more:focus-visible {
 /* The title and its buttons (an `.ac-acts`, the last icon on the card's 16px side) in an `.ac-actline`: buttons that
    don't fit beside the title go under it, from its edge. */
 .chart-card__top {
-  padding: 6px 16px 4px;
+  padding: var(--action-clear) var(--space-4) var(--space-1);
 }
-/* The title's line centred on the 32px buttons beside it ((32 - 20) / 2 down), its capitals still 12px under the
-   card's top; a subtitle goes on under it. */
+/* The title's line centred on the 32px buttons beside it ((32 - 20) / 2 down); a subtitle goes on under it. */
 .chart-card__titles {
   display: flex;
   flex-direction: column;
@@ -4930,7 +4931,7 @@ html:not([data-pointer]) .settings__link:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  padding: 8px 0;
+  padding: var(--row-py) 0;
 }
 .cflow-agent__name {
   flex: 1 1 140px;
@@ -4938,21 +4939,15 @@ html:not([data-pointer]) .settings__link:focus-visible {
   display: flex;
   flex-direction: column;
   font-weight: 600;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 .cflow-agent:has(.ac-switch:disabled) .cflow-agent__name {
   cursor: default;
 }
-/* "Todos os agentes": the main choice, raised over the agents' own rows, which line up with its content. */
-.cflow-agent--all {
-  padding: 10px 14px;
-  border-radius: 16px;
-  background: var(--raised);
-  box-shadow: var(--e1), var(--top);
-}
-.cflow-agent--all + .cflow-agents > :is(.cflow-agent, .cflow-agent-line) {
-  padding-right: 14px;
-  padding-left: 14px;
+/* The choice of all of them is a row like theirs, one line between it and them. */
+.cflow-agent--all + .cflow-agents:not(:empty) {
+  box-shadow: inset 0 1px 0 var(--line);
 }
 /* An agent with its address beside its name, or under it where the rows are narrow. */
 .cflow-agents:has(> .cflow-agent-line) {
@@ -4960,7 +4955,7 @@ html:not([data-pointer]) .settings__link:focus-visible {
 }
 .cflow-agent-line {
   --mediarow-face: 24px;
-  padding-block: var(--space-2);
+  padding-block: var(--row-py);
 }
 .cflow-agent__all-icon {
   flex: none;
@@ -5860,7 +5855,7 @@ html:not([data-pointer]) .msg-reminder--link:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 6px 4px 12px;
+  padding: var(--action-clear) var(--action-clear) var(--action-clear) var(--space-3);
   border-bottom: 1px solid var(--line);
 }
 .live-code__src,
@@ -6545,8 +6540,8 @@ html:not([data-pointer]) .composer-reply__close:focus-visible {
 /* Laid out by .ac-iconline: its icon stays on the first of the lines it may wrap to. */
 .composer-quote {
   gap: var(--icon-gap-sm);
-  /* Its close's × as far from the right edge as the icon from the left. */
-  padding: 4px 8px 4px 10px;
+  /* Its close's plate as far from the end as from the top and the foot, its × about as far as the icon from the start. */
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
   border-radius: var(--radius-item);
   background: var(--tray, var(--sunken));
   font-size: var(--text-sm);
@@ -7730,7 +7725,7 @@ html:not([data-pointer]) .izoom__stage:focus-visible {
   max-width: none;
   transform-origin: 0 0;
 }
-/* The zoom bar: a raised pill over the stage's bottom edge, its own surface and ring so it reads on any picture.
+/* The zoom bar: a raised bar over the stage's bottom edge, its own surface and ring so it reads on any picture.
    Shown on hover, on focus (Tab reaches it while hidden) and while zoomed; always on a screen with no hover. */
 .izoom__bar {
   position: absolute;
@@ -7743,9 +7738,11 @@ html:not([data-pointer]) .izoom__stage:focus-visible {
   display: flex;
   align-items: center;
   gap: 16px;
-  min-height: 40px;
-  padding: 4px 16px;
-  border-radius: var(--radius-full);
+  /* Its last button's plate, which reaches out of its row, `--action-clear` from the bar on every side, the bar's corner
+     the button's plus that room. */
+  min-height: calc(var(--control-h-sm) + 2 * var(--action-clear));
+  padding: var(--action-clear) var(--space-4);
+  border-radius: calc(var(--control-r-sm) + var(--action-clear));
   background: var(--surface-raised);
   box-shadow: var(--e2);
   opacity: 0;
@@ -8048,7 +8045,7 @@ html:not([data-pointer]) .izoom__stage:focus-visible {
   flex: 1;
   min-width: 0;
   margin: 0;
-  padding: 10px 8px 10px 12px;
+  padding: calc((var(--control-h-md) - 18px) / 2) var(--space-2) calc((var(--control-h-md) - 18px) / 2) var(--space-3);
   overflow-x: auto;
   overflow-y: hidden;
   font-size: var(--text-xs);
@@ -8057,7 +8054,7 @@ html:not([data-pointer]) .izoom__stage:focus-visible {
 }
 .machine-command__copy {
   flex: none;
-  margin: 4px 4px 0 0;
+  margin: var(--space-1) var(--space-1) var(--space-1) 0;
 }
 .machine-pair__steps {
   display: flex;
@@ -8453,7 +8450,7 @@ html:not([data-pointer]) .machine-page__agent:focus-visible {
   align-items: center;
   justify-content: flex-end;
   gap: 2px;
-  margin-right: 10px;
+  margin-right: var(--action-clear);
 }
 /* Why "Fazer login" didn't open, under the profile's row, with its one way out; the words wrap, the button follows. */
 .pf-line {
@@ -9934,9 +9931,9 @@ html:not([data-pointer]) .newag__addrow:focus-visible {
 .agp-addacct > .ac-setnote {
   margin-block: 0;
 }
-.agp-addacct > .ac-btn {
-  align-self: flex-start;
-  margin-inline-start: -12px;
+/* The other way in (an `.ac-acts`), last in a card: its plate as far from the foot as from the side. */
+.ac-card > .agp-addacct:last-child > .agp-addacct__other:last-child {
+  margin-block-end: calc(var(--action-clear) - var(--card-py));
 }
 .agp-addacct:focus {
   outline: none;
@@ -11133,7 +11130,7 @@ html:not([data-pointer]) .agp-changes__jump:focus-visible {
 
 /* After my 👎 on an agent's reply: a private "redo or explain?" under it */
 .correction-ask {
-  padding: 10px 12px;
+  padding: var(--space-3);
 }
 .correction-ask__title {
   margin: 0 0 8px;
@@ -11918,8 +11915,9 @@ html:not([data-pointer]) .channel-perms__target:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 44px;
-  padding: 0 8px 0 12px;
+  box-sizing: content-box;
+  min-height: var(--control-h-sm);
+  padding: var(--action-clear) var(--action-clear) var(--action-clear) var(--space-3);
   border-bottom: 1px solid var(--line);
 }
 .channel-perms__key {

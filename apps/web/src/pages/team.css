@@ -97,6 +97,10 @@
 .team-table__menu {
   width: 1%;
 }
+/* Its icon on the row's padding line, its plate past it. */
+.team-table__menu > .ac-btn {
+  margin-inline-end: calc(-1 * var(--ghost-plate));
+}
 /* Picking agents to change them together: a column as wide as its box, 12px from the face, and a picked row
    tinted. */
 .team-table .team-table__pick {

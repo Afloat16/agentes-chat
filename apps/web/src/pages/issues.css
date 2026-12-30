@@ -1918,7 +1918,7 @@ html:not([data-pointer]) .issues-dest:focus-visible {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 36px;
+  min-height: var(--control-h-md);
   padding: 0 4px 0 6px;
   border-radius: var(--radius-md);
 }
