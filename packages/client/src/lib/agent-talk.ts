@@ -1,6 +1,6 @@
 import { HANDLE_END } from "@agenteschat/tokens/handle-end";
 import type { Message } from "../api/types";
-import { type MdRangedBlock, parseMarkdown, plainInline, plainLines } from "./markdown";
+import { INLINE, type MdRangedBlock, parseMarkdown, plainInline, plainLines } from "./markdown";
 
 /**
  * A long message from one agent to another in a conversation, or the report of work another agent handed it (ADR 0034):
@@ -19,8 +19,10 @@ const FOLD_MIN_MORE = 4;
 const LEAD_MAX_CHARS = 360;
 /** One with fewer lines than this goes on into what follows it. */
 const LEAD_LINES = 3;
-/** What a cut never goes through: code, a wiki link, a link, an address. */
-const WHOLE = /(`[^`]+`|\[\[[^[\]\n]+\]\]|!?\[[^[\]]+\]\([^()\s]+\)|https?:\/\/\S+)/;
+/** What the apps read as one inside a line: marked words, code, an address, a link (a picture's "!" with it). */
+const TOKENS = new RegExp(`(?:!(?=\\[))?(?:${INLINE.source})`, "g");
+/** What a cut leaves at its end that says nothing before "…". */
+const CUT_END = /(?<![\s,;:])[\s,;:]+$/;
 
 const OPENING_MENTION = new RegExp(`^\\s*@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})${HANDLE_END}`);
 
@@ -55,35 +57,63 @@ export interface TalkFold {
 const linesOf = (text: string, perLine: number) =>
   text.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(plainInline(line).trim().length / perLine)), 0);
 
-/** Cut at the last word that fits in `max` characters as read, with "…". A mark the cut leaves open is closed. */
+/** Cut at the last word that fits in `max` characters as read, with "…". */
 function cut(text: string, max: number): string {
-  if (plainInline(text).length <= max) return text;
+  const { kept, whole } = startOf(text, max, false);
+  return whole ? text : `${kept.replace(CUT_END, "")}…`;
+}
+
+type Start = { kept: string; whole: boolean };
+
+/** What of `text` fits in `room` characters as read, and whether it is all of it. `read`: words stand before it. */
+function startOf(text: string, room: number, read: boolean): Start {
   let kept = "";
-  let room = max;
-  for (const [i, part] of text.split(WHOLE).entries()) {
-    const size = plainInline(part).length;
-    if (size > room) {
-      const head = Array.from(part).slice(0, room).join("");
-      const at = head.lastIndexOf(" ");
-      if (i % 2 === 0) kept += at > room * 0.6 ? head.slice(0, at) : head;
-      // A link goes whole or not at all, and whole when nothing before it can be read ("- [The report](…)").
-      else if (!/\p{L}/u.test(kept)) kept += part;
-      break;
+  let at = 0;
+  let left = room;
+  for (const token of [...text.matchAll(TOKENS), null]) {
+    const words = text.slice(at, token?.index);
+    const taken = plainInline(words).length;
+    if (taken > left) return { kept: kept + wordsIn(words, left, Boolean(kept)), whole: false };
+    kept += words;
+    left -= taken;
+    if (!token) break;
+    at = token.index + token[0].length;
+    const size = plainInline(token[0]).length;
+    if (size > left) {
+      const start = startOfToken(token, left, read || /\p{L}/u.test(kept));
+      return { kept: kept + start.kept, whole: start.whole && !text.slice(at).trim() };
     }
-    kept += part;
-    room -= size;
+    kept += token[0];
+    left -= size;
   }
-  kept = kept.trimEnd();
-  if (kept === text.trimEnd()) return text;
-  const open = ["**", "~~"].filter((mark) => kept.split(mark).length % 2 === 0);
-  return `${kept}${open.join("")}…`;
+  return { kept, whole: true };
+}
+
+/**
+ * A token, by `INLINE`'s groups: marked words are cut and their mark closed. Code, a link or an address goes whole, or
+ * not at all after other words.
+ */
+function startOfToken([all, , bold, italic, , , , struck]: RegExpExecArray, room: number, read: boolean): Start {
+  const mark = bold || struck ? 2 : italic ? 1 : 0;
+  if (!mark) return read ? { kept: "", whole: false } : { kept: all, whole: true };
+  const { kept, whole } = startOf(all.slice(mark, -mark), room, read);
+  if (whole) return { kept: all, whole };
+  const words = kept.replace(CUT_END, "");
+  return { kept: words && all.slice(0, mark) + words + all.slice(-mark), whole };
+}
+
+/** Whole words, but for a long one with nothing before it (`after`) and for a language that writes no spaces. */
+function wordsIn(text: string, room: number, after: boolean): string {
+  const head = Array.from(text).slice(0, room).join("");
+  const space = head.lastIndexOf(" ");
+  return space > room * 0.6 || (after && space >= 0) ? head.slice(0, space) : head;
 }
 
 /**
  * How a message starts, as written: its first paragraph, and what follows a short one, prose or a list, up to about
  * `LEAD_LINES` lines. "11 of the 12 went out." alone would hide the one that didn't. A heading over them all is left
- * out, and a line that only opens what the fold hides ("What is left:") stays with it. A message that opens with
- * anything else (code, a table): its first line of prose, plain.
+ * out, and one line that only opens what the fold hides ("What is left:") stays with it, unless nothing else would show.
+ * A message that opens with anything else (code, a table): its first line of prose, plain.
  */
 function leadOf(blocks: MdRangedBlock[], source: string, perLine: number): string {
   const written = source.split(/\r\n?|\n/);
@@ -92,23 +122,24 @@ function leadOf(blocks: MdRangedBlock[], source: string, perLine: number): strin
   let left = LEAD_LINES;
   for (const block of blocks.slice(blocks.findIndex((b) => b.type !== "heading"))) {
     if (block.type !== "paragraph" && block.type !== "list") break;
-    if (block.type === "paragraph" && !lead) {
+    if (block.type === "paragraph" && !lead && !opening) {
       lead = cut(block.text.trim(), LEAD_MAX_CHARS);
       left -= linesOf(lead, perLine);
       continue;
     }
     let joint = lead || opening ? "\n\n" : "";
     for (const line of written.slice(...block.range).filter((l) => l.trim())) {
-      if (left < 1) return lead;
+      if (left < 1) return lead || opening;
+      const size = linesOf(line, perLine);
       opening += joint + cut(line, left * perLine);
-      left -= linesOf(line, perLine);
+      left -= size;
       joint = "\n";
-      if (/:[*_]*\s*$/.test(line)) continue;
+      if (size === 1 && /:[*_]*\s*$/.test(line)) continue;
       lead += opening;
       opening = "";
     }
   }
-  return lead || cut(plainLines(source)[0] ?? "", LEAD_MAX_CHARS);
+  return lead || opening || cut(plainLines(source)[0] ?? "", LEAD_MAX_CHARS);
 }
 
 /**

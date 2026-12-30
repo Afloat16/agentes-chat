@@ -81,10 +81,29 @@ describe("foldTalk", () => {
     const long = `**Falta o de junho, que o banco recusou** porque a conta do cliente mudou em maio, e ${"mais ".repeat(80)}`;
     const phone = foldTalk(report(long), TALK_LINE_CHARS.phone)?.lead;
     expect(phone).toBe(
-      "Saíram 11 dos 12.\n\n**Falta o de junho, que o banco recusou** porque a conta do cliente mudou em…",
+      "Saíram 11 dos 12.\n\n**Falta o de junho, que o banco recusou** porque a conta do cliente mudou em maio…",
     );
-    const bold = `**Falta o de junho, que o banco recusou porque a conta do cliente mudou em maio**. ${"mais ".repeat(80)}`;
-    expect(foldTalk(report(bold), TALK_LINE_CHARS.phone)?.lead.endsWith(" mudou em**…")).toBe(true);
+    for (const mark of ["**", "__", "*", "_", "~~"]) {
+      const marked = `${mark}Falta o de junho, que o banco recusou porque a conta do cliente mudou em maio e ninguém viu${mark}.`;
+      const lead = foldTalk(report(marked), TALK_LINE_CHARS.phone)?.lead;
+      expect(lead?.endsWith(` mudou em maio e${mark}…`)).toBe(true);
+    }
+  });
+
+  test("what only opens the rest is hidden with it, but never leaves the fold with nothing or one short line", () => {
+    const rest = Array.from({ length: 14 }, (_, i) => `- Recibo ${i + 1}, enviado`).join("\n");
+    const phone = (start: string) => foldTalk(`${start}\n${rest}`, TALK_LINE_CHARS.phone)?.lead;
+    expect(phone("Saíram 11 dos 12.\nFalta o de junho.\n\n**Os outros:**\n")).toBe(
+      "Saíram 11 dos 12.\nFalta o de junho.",
+    );
+    const item =
+      "- Reli os contratos das três lojas: o que muda em janeiro, o que vence em março e o que já dá para encerrar:";
+    expect(phone(item)).toBe(item);
+    expect(phone("- Um:\n- Dois:\n- Três:")).toBe("- Um:\n- Dois:\n- Três:");
+    const second = "O de junho ficou, porque o banco recusou a conta do cliente. Os outros:";
+    expect(phone(`Saíram 11 dos 12.\n\n${second}\n`)).toBe(`Saíram 11 dos 12.\n\n${second}`);
+    // In the order it was written.
+    expect(phone("- Resumo:\n\nSaíram 11 dos 12.\n")).toBe("- Resumo:\n\nSaíram 11 dos 12.\n\n- Recibo 1, enviado");
   });
 
   test("a cut never goes through a link, and counts the words it shows, not its address", () => {
@@ -100,6 +119,14 @@ describe("foldTalk", () => {
         `Falta o de junho, que o banco recusou, veja [o recibo que voltou e a conta nova dele](${address}) ${more}`,
       ),
     ).toBe("Saíram 11 dos 12.\n\nFalta o de junho, que o banco recusou, veja…");
+    expect(
+      phone(`Falta o de junho, que o banco recusou, veja **[o recibo que voltou e a conta nova dele](${address})**`),
+    ).toBe("Saíram 11 dos 12.\n\nFalta o de junho, que o banco recusou, veja…");
+    // An address with brackets, and asterisks that are code's own.
+    const city = "[o recibo que voltou](https://example.com/Rio_(cidade))";
+    expect(phone(`Falta o de junho, que o banco recusou, veja ${city} ${more}`)).toContain(city);
+    const glob = "Falta junho. Reli `recibos/**/*.pdf` e o banco recusou, porque a conta do cliente mudou em maio.";
+    expect(phone(glob)?.endsWith(" porque a conta do cliente…")).toBe(true);
     // An item that is one long link is shown whole, not as a bullet with nothing after it.
     const item = `- [O recibo de junho, que o banco recusou porque a conta mudou em maio, e a conta nova do cliente](${address})`;
     expect(phone(item)).toBe(`Saíram 11 dos 12.\n\n${item}`);
