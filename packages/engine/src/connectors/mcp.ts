@@ -891,7 +891,7 @@ export function createConnectorToolSource(
     if ((await within(hit ? DOWN_LIST_WAIT_MS : LIST_WAIT_MS)) === undefined) {
       const failed = hit && "failed" in hit ? hit.failed : new Error("the server took too long to list its tools");
       // Kept for `RETRY_MS`: the claims after this one don't wait. The listing goes on, and its result replaces this.
-      if (cache.get(key) === hit) cache.set(key, { at: Date.now(), failed });
+      if (cache.get(key) === hit) keep(connection, key, { at: Date.now(), failed });
       throw failed;
     }
     return listed;
@@ -926,10 +926,17 @@ export function createConnectorToolSource(
     return tools.length > 0 ? { tools, instructions: connection.instructions ?? null } : null;
   }
 
+  /**
+   * One listing kept per connection, the one last asked for: a change's takes the place of the one before it. One that
+   * ends after the connection changed is not kept: no claim reads its key again, so nothing would ever drop it.
+   */
+  const keep = (connection: ConnectorConnection, key: string, found: Held | { at: number; failed: unknown }) => {
+    if (listedHere.get(connection.id) === key) cache.set(key, found);
+  };
+
   function refreshTools(connection: ConnectorConnection, key: string): Promise<ServerListing> {
     let pending = listing.get(key);
     const before = listedHere.get(connection.id);
-    // One listing kept per connection: a change's takes the place of the one before it.
     if (before !== undefined && before !== key) cache.delete(before);
     listedHere.set(connection.id, key);
     if (!pending) {
@@ -938,14 +945,14 @@ export function createConnectorToolSource(
       pending = look(connection, held)
         .then(
           (found) => {
-            cache.set(key, found);
+            keep(connection, key, found);
             return found;
           },
           (failed: unknown) => {
             const at = Date.now();
             // Down past `STALE_MAX_MS`: the failure is what claims read for a minute, never a wait on the server each.
             const kept = held && at - held.seen < STALE_MAX_MS;
-            cache.set(key, kept ? { ...held, at, failing: true } : { at, failed });
+            keep(connection, key, kept ? { ...held, at, failing: true } : { at, failed });
             throw failed;
           },
         )

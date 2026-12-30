@@ -403,6 +403,41 @@ test("the server's word is kept when the connection was saved during the call th
   expect((await b.settled())[0]?.description).toContain("every article");
 });
 
+test("a process holds one list of a connection, however many of its lists were overtaken by a change", async () => {
+  const w = await connected();
+  const a = w.process();
+  await a.settled();
+  const row = eq(schema.connectorConnections.id, w.id);
+  const versions: Date[] = [];
+  for (let i = 0; i < 4; i++) {
+    const at = hold();
+    w.state.holds.list = at;
+    await w.save();
+    const [before] = await f.db.select().from(schema.connectorConnections).where(row);
+    if (before) versions.push(before.updatedAt);
+    const overtaken = a.tools();
+    await at.reached.promise;
+    await w.save();
+    await a.settled();
+    at.released.resolve();
+    expect(await overtaken).toHaveLength(1);
+  }
+  const [last] = await f.db.select().from(schema.connectorConnections).where(row);
+  if (last) versions.push(last.updatedAt);
+  expect(new Set(versions.map(Number)).size).toBe(5);
+  // A version whose list is held is answered without asking the server.
+  let held = 0;
+  for (const updatedAt of versions.reverse()) {
+    await f.db.update(schema.connectorConnections).set({ updatedAt }).where(row);
+    enableCaches(false);
+    enableCaches();
+    const asked = w.state.listings;
+    await a.tools();
+    if (w.state.listings === asked) held++;
+  }
+  expect(held).toBe(1);
+});
+
 test.each([
   ["a restarted process's first list", 0],
   ["a list asked for at an earlier word", 2],
