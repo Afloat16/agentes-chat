@@ -4254,6 +4254,11 @@ html:not([data-pointer]) .sidebar__org-button:focus-visible {
   flex-direction: column;
   gap: var(--space-4);
 }
+.settings__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
 .settings__nav ul {
   list-style: none;
   margin: 0;
@@ -4292,21 +4297,13 @@ html:not([data-pointer]) .sidebar__org-button:focus-visible {
 .settings__link > .ac-icon {
   color: var(--ink-muted);
 }
-/* A personal workspace's Advanced row (ADR 0159) is a button that shows the other sections: a row like its links, none
-   of the browser's button look. */
+/* This {{device}}'s rows and a group's header are buttons, as wide as the links. */
 button.settings__link {
   width: 100%;
-  margin: 0;
-  border: 0;
-  background: none;
-  font-family: inherit;
-  line-height: inherit;
-  text-align: left;
-  cursor: pointer;
 }
 /* Hover is a tint; the current page is a raised key (never the same look), as the agent page's current tab: its edge
    and shadow show it in light too, where a raised face is white on the white page. */
-.settings__link:hover {
+.settings__link:where(:not([aria-disabled="true"])):hover {
   background: color-mix(in srgb, var(--ink) 5%, transparent);
   color: var(--ink);
 }
@@ -4536,6 +4533,10 @@ html:not([data-pointer]) .settings__link:focus-visible {
   }
   .settings__groups::-webkit-scrollbar {
     display: none;
+  }
+  /* An open group's rows go on in its header's line. */
+  .settings__group {
+    flex-direction: row;
   }
   .settings__nav ul {
     flex-direction: row;

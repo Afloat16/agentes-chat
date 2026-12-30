@@ -126,6 +126,8 @@ export const STORAGE_KEYS = {
   callCaptionsHeight: "agentes.call.captionsHeight",
   /** Prefix (`.<user id>.<org id>`): the right column's sections that person folded there (JSON array of ids). */
   sideColumnFolded: "agentes.sideColumn.folded",
+  /** The settings list's parts opened on this device (JSON array of ids, `SettingsGroup`). */
+  settingsOpened: "agentes.settings.opened",
   /** The server release whose notice this browser already showed (`ServerUpdateNotice`). */
   serverUpdateSeen: "agentes.serverUpdate.seen",
   /** Offline-computer notices the person closed (`machineId@offlineSince`), until that computer comes back. */
