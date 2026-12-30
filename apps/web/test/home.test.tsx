@@ -471,6 +471,29 @@ describe("choosing what Início shows (ADR 0135, addendum of 2026-12-30)", () =>
     expect(partSwitch(WAITING)).toBeTruthy();
   });
 
+  test("a panel's ⋯ does the same while the widgets are being organized", async () => {
+    const { api } = busy();
+    const boards = fakeDashboardsOf.get(api) as FakeDashboards;
+    const home = boards.addBoard({ kind: "home" });
+    boards.addWidget(home.id, { agentId: ADA_ID, title: "Vendas hoje", spec: { kind: "kpi", value: 42 } });
+    await openHome(api);
+    const head = within(document.querySelector(".ac-pagehead") as HTMLElement);
+    await act(async () => fireEvent.pointerDown(head.getByRole("button", { name: "Mais opções" }), { button: 0 }));
+    await settle(2);
+    await click(screen().getByRole("menuitem", { name: "Organizar widgets" }));
+    await settle(4);
+
+    // Put away, it leaves the focus on what the header has now, and the widgets go on being organized.
+    await panelPick(WORKING, "Ocultar do Início");
+    expect(shown()).toEqual([WAITING, "Meu Início", DONE, ROUTINES]);
+    expect(document.activeElement).toBe(head.getByRole("button", { name: "Pronto" }));
+
+    // The list opens at once, not when the person ends Organize themselves.
+    await panelPick(WAITING, "Personalizar o Início");
+    expect(partSwitch(WORKING).getAttribute("aria-checked")).toBe("false");
+    expect(screen().queryByRole("button", { name: "Pronto", hidden: true })).toBeNull();
+  });
+
   test("the widgets put away take their own actions off the header; one opened by its address still opens", async () => {
     const { api } = busy();
     const boards = fakeDashboardsOf.get(api) as FakeDashboards;
@@ -510,6 +533,35 @@ describe("choosing what Início shows (ADR 0135, addendum of 2026-12-30)", () =>
     await act(async () => resolve());
     await settle(4);
     expect(shown()).toEqual([WORKING, DONE, ROUTINES]);
+  });
+
+  test("a choice that didn't load says so over another dashboard's widgets, and comes back with a new try", async () => {
+    const { api } = busy();
+    const boards = fakeDashboardsOf.get(api) as FakeDashboards;
+    boards.homeDashboardId = boards.addBoard({ title: "Vendas" }).id;
+    await openHome(api);
+    await panelPick(WAITING, "Ocultar do Início");
+    cleanup();
+    const { home } = api.dashboards;
+    api.dashboards.home = async () => {
+      throw new Error("Offline");
+    };
+    await openHome(api);
+    expect(shown()).toEqual([WAITING, WORKING, DONE, ROUTINES]);
+    const failed = () => screen().queryByText("Não deu para carregar suas escolhas agora.");
+    expect(failed()).toBeTruthy();
+    const { promise, resolve } = Promise.withResolvers<void>();
+    api.dashboards.home = async (orgId) => {
+      await promise;
+      return home(orgId);
+    };
+    await click(screen().getByRole("button", { name: "Tentar de novo" }));
+    // What waits on me stays in sight while it is asked again.
+    expect(shown()).toEqual([WAITING, WORKING, DONE, ROUTINES]);
+    await act(async () => resolve());
+    await settle(4);
+    expect(shown()).toEqual([WORKING, DONE, ROUTINES]);
+    expect(failed()).toBeNull();
   });
 
   test("a refused change goes back to how it was and says so", async () => {

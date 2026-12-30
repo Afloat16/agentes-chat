@@ -497,27 +497,43 @@ describe("My Home (ADR 0135 §9)", () => {
     expect(await save(chosen.map(({ key, position }) => ({ key, position })))).toEqual(chosen);
   });
 
+  /** Home's parts in the usual order, these put away. */
+  const putAway = (homeId: string, ...away: HomeTile["key"][]) =>
+    saveDashboardLayout(deps, f.owner.id, f.org.id, homeId, {
+      widgets: [],
+      tiles: HOME_TILE_KEYS.map((key, position) => ({ key, position, hidden: away.includes(key) })),
+    });
+  const hidden = async () =>
+    (await getOrCreateHome(deps, f.owner.id, f.org.id)).tiles.flatMap((tile) => (tile.hidden ? [tile.key] : []));
+
   test("a widget put on Home brings the widgets back for who had put them away", async () => {
     const home = await getOrCreateHome(deps, f.owner.id, f.org.id);
-    const away = () =>
-      saveDashboardLayout(deps, f.owner.id, f.org.id, home.id, {
-        widgets: [],
-        tiles: HOME_TILE_KEYS.map((key, position) => ({ key, position, hidden: key === "widgets" || key === "done" })),
-      });
-    const hidden = async () =>
-      (await getOrCreateHome(deps, f.owner.id, f.org.id)).tiles.flatMap((tile) => (tile.hidden ? [tile.key] : []));
-    await away();
+    await putAway(home.id, "widgets", "done");
     expect(await hidden()).toEqual(["widgets", "done"]);
     const input = { prompt: "Sales today", format: "kpi", agentId: f.agent.id, schedule: "manual" } as const;
     await createWidget(deps, f.owner.id, f.org.id, home.id, input);
     expect(await hidden()).toEqual(["done"]);
 
-    await away();
+    await putAway(home.id, "widgets", "done");
     const sales = await board(f.owner.id);
     const w = await widgetRow(sales.id);
     expect(await hidden()).toEqual(["widgets", "done"]);
     await updateWidget(deps, f.owner.id, f.org.id, w.id, { dashboardId: home.id });
     expect(await hidden()).toEqual(["done"]);
+  });
+
+  test("what its person puts away while a widget moves to Home stays put away", async () => {
+    const home = await getOrCreateHome(deps, f.owner.id, f.org.id);
+    const sales = await board(f.owner.id);
+    // Their save comes at one moment of the move after another, from its first read to past its last write.
+    for (let turns = 0; turns < 700; turns += 50) {
+      await putAway(home.id, "widgets");
+      const { id } = await widgetRow(sales.id);
+      const move = updateWidget(deps, f.owner.id, f.org.id, id, { dashboardId: home.id });
+      for (let i = 0; i < turns; i++) await Promise.resolve();
+      await Promise.all([move, putAway(home.id, "widgets", "done")]);
+      expect(await hidden()).toContain("done");
+    }
   });
 });
 

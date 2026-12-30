@@ -456,7 +456,8 @@ them, who works now, the widgets, what got done since their last visit and the r
 `packages/client/src/lib/home.ts`, `HOME_TILE_KEYS` in the engine). Nothing folds.
 
 - "Customize", in Home's header, lists them, each with its switch and the grip that moves it (dragged, or by its keys),
-  and the page beside it changes as they choose. A part's own ⋯ puts it away too, with Undo, and opens that list.
+  and the page beside it changes as they choose. A part's own ⋯ puts it away too, with Undo, and opens that list, also
+  while the widgets are being organized: the list ends Organize, whose moves are kept as they are made.
 - A part shows only with something in it. One that is on with nothing in it says so in the list. "Waiting on you" and
   "Working now" show while empty too, in one line: that nothing waits is an answer.
 - Panels stand two to a row, as tall as what they hold or as the one beside them. One that would stand alone takes the
@@ -467,6 +468,8 @@ them, who works now, the widgets, what got done since their last visit and the r
 migration: a row from before names two tiles and no `widgets`, and reads as nothing chosen. The usual order is kept as
 nothing chosen as well (an empty list), so whoever never chose, or went back to it, follows what Home brings next, and a
 part added later shows after the one that usually comes before it. What each browser had folded isn't carried over.
+While the choice can't be read, Home shows the usual parts and says so, with a way to try again: a page kept empty until
+it comes would hide what waits on them.
 
 **The widgets are one part**, whichever board Home shows (§18), and a board's grid (§23) holds widgets alone, on Home as
 on its own page. What it costs: a panel goes above or below the widgets, no longer beside one in their grid as a fixed

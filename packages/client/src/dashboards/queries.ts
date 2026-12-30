@@ -282,6 +282,8 @@ export function useHomeBoard(orgId: string, enabled = true) {
   const chosenId = list.data?.homeDashboardId ?? null;
   const chosen = useDashboard(orgId, enabled ? chosenId : null);
   const own = useHomeDashboard(orgId, enabled);
+  // It failed since the page opened: a new try starts pending as the first did, and takes back nothing the page shows.
+  const ownFailed = !own.data && own.isFetchedAfterMount;
   return {
     list: list.data,
     chosenId,
@@ -290,7 +292,9 @@ export function useHomeBoard(orgId: string, enabled = true) {
     chosen: chosenId ? (chosen.data ?? null) : null,
     own: own.data ?? null,
     /** My own home board hasn't come, so what I show on Início isn't known yet (`useHomeParts`). */
-    ownPending: own.isPending,
+    ownPending: own.isPending && !ownFailed,
+    /** It failed while a chosen board shows, whose own `error` says nothing of it. */
+    ownFailed: ownFailed && chosenId ? { retrying: own.isFetching } : null,
     board: !list.data ? null : chosenId ? (chosen.data ?? null) : (own.data ?? null),
     error: (!list.data && list.error) || (chosenId ? !chosen.data && chosen.error : !own.data && own.error),
     loading: list.isPending || (chosenId ? chosen.isPending : own.isPending),

@@ -127,7 +127,7 @@ export function HomePage() {
 
   // What the page shows, in its person's order: kept on their own home board, whichever dashboard's widgets it shows.
   const widgets = useHomeWidgets(org.id);
-  const { own, ownPending } = widgets.home;
+  const { own, ownPending, ownFailed } = widgets.home;
   const { parts, save } = useHomeParts(org.id, own);
   const latest = useRef(parts);
   latest.current = parts;
@@ -149,7 +149,8 @@ export function HomePage() {
   const wide = wideParts(layout);
   const slide = useSlide(layout.map((key) => (wide.has(key) ? `${key} wide` : key)).join());
 
-  const setupButton = useRef<HTMLButtonElement>(null);
+  /** The header's Customize, or "Done" in its place while the widgets are being organized. */
+  const headButton = useRef<HTMLButtonElement>(null);
   const [settingUp, setSettingUp] = useState(false);
   const mayChange = !!own?.canEdit && !org.deletion;
   const change = (next: HomePlace[]) =>
@@ -157,14 +158,18 @@ export function HomePage() {
   const hide = (key: HomePart) => {
     change(withPartShown(parts, key, false));
     // Its ⋯ went with it: the focus goes to where it can be brought back.
-    setupButton.current?.focus({ preventScroll: true });
+    headButton.current?.focus({ preventScroll: true });
     toast.show(t("home.customize.hidden", { name: names[key] }), "info", {
       label: t("channelCategories.undo"),
       run: () => change(withPartShown(latest.current, key, true)),
     });
   };
   const customize = () => {
-    scrollerOf(setupButton.current)?.scrollTo({ top: 0, behavior: scrollMotion() });
+    // The focus goes up first: given back to the panel's ⋯, it would hold the page where it is.
+    headButton.current?.focus({ preventScroll: true });
+    scrollerOf(headButton.current)?.scrollTo({ top: 0, behavior: scrollMotion() });
+    // Organizing hides the button the list opens from, and each of its moves is kept already.
+    widgets.setArranging(false);
     setSettingUp(true);
   };
 
@@ -318,10 +323,10 @@ export function HomePage() {
           )
         }
         actions={
-          <HomeWidgetsActions orgId={org.id} widgets={widgets} shown={showsPart(parts, "widgets")}>
+          <HomeWidgetsActions orgId={org.id} widgets={widgets} shown={showsPart(parts, "widgets")} doneRef={headButton}>
             {mayChange && (
               <HomeSetup
-                button={setupButton}
+                button={headButton}
                 open={settingUp}
                 onOpenChange={setSettingUp}
                 parts={parts}
@@ -337,6 +342,14 @@ export function HomePage() {
       {/* Being deleted, the workspace takes no message: the line on top says why. */}
       {canAsk && <AskAgent agents={askable} />}
 
+      {ownFailed && (
+        // Another dashboard's widgets show, so their place doesn't say it: these are the usual parts, not their choice.
+        <ErrorState
+          message={t("noticePrefs.loadFailed")}
+          onRetry={() => void widgets.home.refetch()}
+          retrying={ownFailed.retrying}
+        />
+      )}
       {ownPending ? (
         // Which parts they keep isn't known yet: nothing they put away shows for a moment.
         <LoadingCards count={2} />

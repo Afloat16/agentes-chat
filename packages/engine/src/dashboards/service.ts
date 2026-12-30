@@ -1,4 +1,17 @@
-import { and, type Database, desc, type Executor, eq, inArray, isNull, lt, ne, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  type Database,
+  desc,
+  type Executor,
+  eq,
+  inArray,
+  isNull,
+  lt,
+  ne,
+  schema,
+  sql,
+  type Transaction,
+} from "@agenteschat/db";
 import { sameLook, validateWidgetLook, type WidgetLook, widgetLookOf } from "@agenteschat/ui/widgets/look";
 import {
   clipText,
@@ -312,15 +325,19 @@ function tilesToStore(sent: readonly HomeTile[], stored: readonly HomeTile[]): H
 
 /**
  * A widget came to a board. On a person's Home the widgets show again if they had put them away: what was just put
- * there would be nowhere to be seen.
+ * there would be nowhere to be seen. In a transaction: it holds the board between its read and its write.
  */
-async function tookWidget(db: Executor, boardId: string, at: Date): Promise<void> {
-  // Read now, not with the board: they may have arranged their Home since, and that choice stays.
-  const [board] = await db.select({ tiles: dashboards.homeTiles }).from(dashboards).where(eq(dashboards.id, boardId));
+async function tookWidget(tx: Transaction, boardId: string, at: Date): Promise<void> {
+  // Read now, not with the board: they may have arranged their Home since, or be doing it, and that choice stays.
+  const [board] = await tx
+    .select({ tiles: dashboards.homeTiles })
+    .from(dashboards)
+    .where(eq(dashboards.id, boardId))
+    .for("update");
   const tiles = tilesOf(board?.tiles);
   const away = tiles.find((t) => t.key === "widgets" && t.hidden);
   const shown = away && tilesToStore([...tiles.filter((t) => t !== away), { ...away, hidden: false }], tiles);
-  await db
+  await tx
     .update(dashboards)
     .set({ ...(shown && { homeTiles: shown }), updatedAt: at })
     .where(eq(dashboards.id, boardId));
@@ -1450,7 +1467,7 @@ export async function updateWidget(
   const status = row.status as WidgetStatus;
   if (target) {
     await deps.db.update(dashboards).set({ updatedAt: at }).where(eq(dashboards.id, board.id));
-    await tookWidget(deps.db, target.id, at);
+    await deps.db.transaction((tx) => tookWidget(tx, target.id, at));
     await publishWidgetChanged(deps.pubsub, board, { id: row.id, status: "removed" });
     await publishDashboardChanged(deps.pubsub, board);
     await publishWidgetChanged(deps.pubsub, target, { id: row.id, status });

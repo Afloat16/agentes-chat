@@ -1,6 +1,6 @@
 import type { ApiClient, HomeTile, RecentPlace, WorkingRun } from "@agenteschat/client";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { type FakeState, fakeDashboardsOf } from "../../test/fake-api";
 import { notification } from "../../test/fakes/notifications";
 import { ADA_ID, ATLAS_ID, ENG_ID, GENERAL_ID, NOW, ORG_ID, screen, storyI18n } from "../app";
@@ -198,6 +198,28 @@ export const PanelMenu: StoryObj = screen(home, {
   },
 });
 
+/** The list opened from the last panel's ⋯, at the foot of the page, while the widgets were being organized. */
+export const CustomizeFromTheFoot: StoryObj = screen(home, {
+  state: busy,
+  prepare: working(),
+  play: async (context) => {
+    const { t } = storyI18n(context);
+    const customize = t("home.customize.title");
+    const head = await onPage(".ac-pagehead");
+    await userEvent.click(await within(head).findByRole("button", { name: "More options" }, { timeout: 5000 }));
+    await press(t("home.customize.organize"), "menuitem");
+    const panel = await onPage(".home-panel[data-part='done']");
+    panel.scrollIntoView({ block: "end" });
+    await userEvent.click(
+      await within(panel).findByRole("button", { name: new RegExp(`^${t("widgets.menu.label")}`) }, { timeout: 5000 }),
+    );
+    await press(customize, "menuitem");
+    // The page goes back up to the button the list hangs from.
+    await waitFor(() => expect(head.getBoundingClientRect().top).toBeGreaterThanOrEqual(0), { timeout: 5000 });
+    await dialogOpen(customize);
+  },
+});
+
 /** What waits on me and who works couldn't be read: each panel says so, with its own way to try again. */
 export const PanelsFailed: StoryObj = screen(home, {
   prepare(api) {
@@ -215,6 +237,20 @@ function following(api: ApiClient) {
   const fake = fakeDashboardsOf.get(api);
   if (fake) fake.defaultDashboardId = "team";
 }
+
+/** My own choice of parts couldn't be read, over another dashboard's widgets: the usual parts, and a way to try again. */
+export const ChoiceFailed: StoryObj = screen(home, {
+  state: busy,
+  prepare(api) {
+    following(api);
+    api.dashboards = {
+      ...api.dashboards,
+      home: async () => {
+        throw new Error("Offline");
+      },
+    };
+  },
+});
 
 async function openPicker() {
   const page = within(document.body);

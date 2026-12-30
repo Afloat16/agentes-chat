@@ -24,8 +24,10 @@
 }
 @media (max-width: 760px) {
   .home-board-picker {
-    /* Most of the row's spare room: a dashboard's name needs it, "+ Widget" doesn't. */
+    /* Most of the row's spare room: a dashboard's name needs it, "+ Widget" doesn't. A name shorter than its share
+       would count for less than it takes, and the ⋯ would go to a row of its own. */
     flex: 3 1 6em;
+    min-width: 6em;
     max-width: 100%;
   }
 }

@@ -2,7 +2,7 @@ import { frozenBoard, homeDashboardPicker, useHomeBoard, useSetHomeDashboard } f
 import { errorText } from "@agenteschat/client/lib/errors";
 import { MenuItem, MoreMenu, Select } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDefaultDashboardAction } from "@/components/dashboards/DefaultDashboard";
 import { NewWidgetDialog } from "@/components/dashboards/NewWidgetDialog";
@@ -56,11 +56,14 @@ export function HomeWidgetsActions({
   orgId,
   widgets,
   shown,
+  doneRef,
   children,
 }: {
   orgId: string;
   widgets: HomeWidgetsState;
   shown: boolean;
+  /** On the button that ends Organize, which stands where `children` do. */
+  doneRef?: Ref<HTMLButtonElement>;
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -100,6 +103,7 @@ export function HomeWidgetsActions({
         <BoardActions
           arranging={arranging}
           onDone={() => widgets.setArranging(false)}
+          doneRef={doneRef}
           onAdd={() => widgets.setAddingTo(chosenId)}
         />
       )}
