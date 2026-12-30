@@ -3209,6 +3209,7 @@
     "handled_other": "{{names}} yanıtladı",
     "passed_one": "Kimse yanıtlamadı",
     "passed_other": "Kimse yanıtlamadı",
+    "untaken": "Hiçbir ajan bu isteği üstlenmedi",
     "failed_one": "{{names}} yanıtlayamadı",
     "failed_other": "{{names}} yanıtlayamadı",
     "asking_one": "{{names}} bir yanıt bekliyor",

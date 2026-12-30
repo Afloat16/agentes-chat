@@ -338,7 +338,9 @@ function ShownReceipt({
               : (noAi?.text ?? "")
             : status.kind === "platform_cap"
               ? t("receipts.platformCap")
-              : t(`receipts.${status.kind}`, { count: status.agents.length, names: names(status.agents) });
+              : status.kind === "passed" && status.request
+                ? t("receipts.untaken")
+                : t(`receipts.${status.kind}`, { count: status.agents.length, names: names(status.agents) });
   const label = [
     view.picking && t("receipts.picking"),
     view.seen.length > 0 && t("receipts.seenBy", { names: names(view.seen) }),

@@ -3213,6 +3213,7 @@
     "handled_other": "{{names}} haben geantwortet",
     "passed_one": "Niemand hat geantwortet",
     "passed_other": "Niemand hat geantwortet",
+    "untaken": "Kein Agent hat diese Anfrage übernommen",
     "failed_one": "{{names}} konnte nicht antworten",
     "failed_other": "{{names}} konnten nicht antworten",
     "asking_one": "{{names}} wartet auf eine Antwort",

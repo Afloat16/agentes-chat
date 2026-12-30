@@ -3086,6 +3086,7 @@
     "waiting_other": "{{names}}が承認待ち",
     "handled_other": "{{names}}が回答しました",
     "passed_other": "誰も回答しませんでした",
+    "untaken": "この依頼を引き受けたエージェントはいません",
     "failed_other": "{{names}}は回答できませんでした",
     "asking_other": "{{names}}は回答を待っています",
     "outage_other": "{{names}}: AIが応答していません · 自動で再試行します",

@@ -464,6 +464,7 @@ import {
   isSentinelOnly,
   PASS_TOOL,
   pauseLead,
+  ROUTE_AGAIN_JOB,
   repliesAfterTrigger,
   replyPolicyFor,
   routedAsFollowUp,
@@ -5695,6 +5696,14 @@ async function executeRunInner(
     await publishChannelEvent(deps.pubsub, event("done"));
     await finished("done", undefined, undefined, undefined, silent || undefined);
     await redispatchPending("done");
+    if (silent && how !== "deleted" && run.trigger === "router" && triggerMessage?.authorType === "person")
+      await enqueue(db, {
+        orgId: run.orgId,
+        kind: ROUTE_AGAIN_JOB,
+        payload: { messageId: run.triggerMessageId },
+        // One per run: with several picked, the last to pass finds the others done.
+        dedupeKey: `${ROUTE_AGAIN_JOB}:${run.id}`,
+      });
     return true;
   };
 

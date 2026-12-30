@@ -3688,6 +3688,8 @@ export const en = {
     /** Every agent it was for ended without answering. */
     passed_one: "No one replied",
     passed_other: "No one replied",
+    /** The same for a message that asks for something: beside it, "Mention an agent". */
+    untaken: "No agent took this request",
     failed_one: "{{names}} couldn't answer",
     failed_other: "{{names}} couldn't answer",
     asking_one: "{{names}} is waiting for an answer",

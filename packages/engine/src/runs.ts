@@ -18,6 +18,7 @@ import { PROVIDERS, type ProviderCause, ProviderError, providerCause } from "@ag
 import { wakeLineOfRun } from "./approval-order";
 import { contextFull, emptyAnswer, modelStopped } from "./brains/failure-causes";
 import { BRAIN_NAMES, type ComputerBrainKind, planName, SYSTEM_REFUSED } from "./brains/types";
+import { cliWorkSql } from "./cli-work";
 import { kickSignInLine } from "./computer-queue";
 import { UNREADABLE_KEY } from "./errors";
 import { cutText, pgSafeJson } from "./format";
@@ -564,6 +565,15 @@ export const workStep = (lookedCounts: boolean) =>
         inArray(agentRunSteps.kind, ["message", "approval"]),
         and(eq(agentRunSteps.kind, "tool_call"), sql`not ${LOOKED_ONLY}`),
       );
+
+/**
+ * For a select over `agent_runs`: it did more than look, so what it read may be done or under way (a write, a follow-up,
+ * work handed to another agent) though it said nothing. Its own notes, passing and news to an agent (`heads_up`) start
+ * nothing.
+ */
+export const actedSql = sql<boolean>`exists (select 1 from ${agentRunSteps} where ${agentRunSteps.runId} = agent_runs.id
+  and ((${workStep(false)} and not coalesce(${agentRunSteps.data}->>'name' in ('pass', 'notebook_write')
+    or ${agentRunSteps.data}->'input'->>'heads_up' = 'true', false)) or ${cliWorkSql("agent_run_steps")}))`;
 
 /** The step a failed run keeps once another run went on from it: the task manager stops listing it. */
 export const wentOnSql = (runId: SQL) =>

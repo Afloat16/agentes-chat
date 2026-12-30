@@ -7880,6 +7880,9 @@
       "other": "No one replied"
     }
   },
+  "receipts.untaken": {
+    "value": "No agent took this request"
+  },
   "receipts.failed": {
     "value": {
       "one": "{{names}} couldn't answer",

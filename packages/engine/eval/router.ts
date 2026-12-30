@@ -56,6 +56,8 @@ export interface RouterCase {
   thread?: boolean;
   /** What Ana writes, with no agent @mentioned ("@walter" mentions Walter). */
   message: string;
+  /** The agents that read it first and passed, each with its reason ("" for none): this is the second reading. */
+  passed?: { from: string; text: string }[];
   /** Exactly these answer ([]: nobody). */
   answers: string[];
 }
@@ -159,6 +161,56 @@ export const ROUTER_CASES: RouterCase[] = [
     ],
     pause: 200,
     message: "pessoal, vou almoçar e volto às 14h",
+    answers: [],
+  },
+  // The agent picked first read it and passed, with its own reason.
+  {
+    id: "pt-passed-names-whose-job",
+    lang: "pt",
+    kind: "anyone",
+    message: "marca uma conversa de meia hora com a contadora na quinta de manhã",
+    passed: [{ from: "@atlas", text: "Quem cuida da agenda é o Theo." }],
+    answers: ["theo"],
+  },
+  {
+    id: "en-passed-names-whose-job",
+    lang: "en",
+    kind: "anyone",
+    message: "can someone get the login page fix ready today?",
+    passed: [{ from: "@atlas", text: "That is a code fix: one for Ada." }],
+    answers: ["ada"],
+  },
+  {
+    id: "pt-passed-no-reason",
+    lang: "pt",
+    kind: "anyone",
+    message: "alguém responde o email da transportadora dizendo que aceitamos o prazo?",
+    passed: [{ from: "@ada", text: "" }],
+    answers: ["theo"],
+  },
+  {
+    id: "pt-passed-news",
+    lang: "pt",
+    kind: "default",
+    message: "A sala do segundo andar passa a ser da equipe de vendas na segunda-feira.",
+    passed: [{ from: "@atlas", text: "Sobre salas do escritório, nada para fazer." }],
+    answers: [],
+  },
+  {
+    id: "pt-passed-people-talking",
+    lang: "pt",
+    kind: "person",
+    before: [{ from: "Walter", text: "acho que levo os dois monitores pro escritório novo" }],
+    message: "leva só um, o outro fica pra sala de reunião",
+    passed: [{ from: "@theo", text: "A Ana está respondendo ao Walter, não é comigo." }],
+    answers: [],
+  },
+  {
+    id: "en-passed-not-possible",
+    lang: "en",
+    kind: "default",
+    message: "the coffee machine on the second floor is broken again",
+    passed: [{ from: "@theo", text: "A remark about the office, nothing any of us can do." }],
     answers: [],
   },
   // People pick up their own talk after a pause, with an agent's work in the lines before it.
@@ -782,9 +834,24 @@ export async function routerEval() {
       threadId: c.thread ? posted[0] : null,
       replyTo: c.replyTo === undefined ? null : posted[c.replyTo],
     });
+    const passed = c.passed?.map((p) => ({
+      agentId: ids.get(p.from.slice(1)) as string,
+      handle: p.from.slice(1),
+      reason: p.text,
+    }));
+    if (passed)
+      await f.db.insert(schema.routingDecisions).values({
+        orgId: f.org.id,
+        channelId: channel.id,
+        messageId: message.id,
+        strategy: "jev",
+        candidates: [],
+        selectedAgentIds: passed.map((p) => p.agentId),
+      });
     const routed = await routeMessage(
       { db: f.db, strategy, policy: { ...DEFAULT_ROUTER_POLICY, maxHops: 3 } },
       { orgId: f.org.id, messageId: message.id },
+      passed ? { passed } : {},
     );
     const [decision] = await f.db
       .select()

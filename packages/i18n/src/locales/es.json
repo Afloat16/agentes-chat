@@ -3333,6 +3333,7 @@
     "passed_one": "Nadie respondió",
     "passed_many": "Nadie respondió",
     "passed_other": "Nadie respondió",
+    "untaken": "Ningún agente se hizo cargo de esta petición",
     "failed_one": "{{names}} no pudo responder",
     "failed_many": "{{names}} no pudieron responder",
     "failed_other": "{{names}} no pudieron responder",

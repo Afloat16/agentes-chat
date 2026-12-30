@@ -3338,6 +3338,7 @@
     "passed_one": "Personne n'a répondu",
     "passed_many": "Personne n'a répondu",
     "passed_other": "Personne n'a répondu",
+    "untaken": "Aucun agent n'a pris cette demande en charge",
     "failed_one": "{{names}} n'a pas pu répondre",
     "failed_many": "{{names}} n'ont pas pu répondre",
     "failed_other": "{{names}} n'ont pas pu répondre",

@@ -3086,6 +3086,7 @@
     "waiting_other": "{{names}}이(가) 승인을 기다리고 있어요",
     "handled_other": "{{names}}이(가) 답했어요",
     "passed_other": "아무도 답하지 않았어요",
+    "untaken": "이 요청을 맡은 에이전트가 없습니다",
     "failed_other": "{{names}}이(가) 답하지 못했어요",
     "asking_other": "{{names}}이(가) 답변을 기다리고 있어요",
     "outage_other": "{{names}}: AI가 응답하지 않아요 · 자동으로 다시 시도해요",

@@ -1154,6 +1154,7 @@ export const KEPT_JOB_KINDS = [
 export const UNREPEATABLE_JOB_KINDS = [
   "agent_run.execute",
   "message.posted",
+  "message.route_again",
   "notifications.message",
   "search.index",
   "threads.assess",

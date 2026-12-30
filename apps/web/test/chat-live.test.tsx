@@ -832,6 +832,16 @@ describe("receipts: an agent the router picked that passed", () => {
     expect(pop.textContent).not.toContain("Respondeu");
     expect(pop.querySelector(".who-by")?.textContent).toBe("Ninguém respondeu·Mencionar um agente");
     expect(within(pop).getByRole("button", { name: "Mencionar um agente" })).toBeTruthy();
+    // The router read it again: it does ask for something, and nobody else fits.
+    await push(socket, {
+      type: "message.routed",
+      messageId: root?.id,
+      seenBy: [],
+      pickedBy: [],
+      strategy: "router",
+      request: true,
+    });
+    expect(pop.querySelector(".who-by")?.textContent).toBe("Nenhum agente assumiu este pedido·Mencionar um agente");
   });
 
   test("a run that only reacted reads 'Reagiu', not 'Respondeu'", async () => {

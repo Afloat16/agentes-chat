@@ -5,6 +5,7 @@ import {
   asksAddressee,
   EARLIER,
   GO_AHEAD,
+  PASSED,
   ROUTER_MESSAGE_CHARS,
   RouterChainEnd,
   RouterSkip,
@@ -109,6 +110,9 @@ export function createJevRouterStrategy(options: {
           text: cutText(input.message.body, ROUTER_MESSAGE_CHARS),
         },
         agent_just_talking: input.continuityHandle ? `@${input.continuityHandle}` : null,
+        ...(input.passed
+          ? { agents_that_passed: input.passed.map((p) => ({ agent: `@${p.handle}`, why: p.reason || null })) }
+          : {}),
         alone_with: input.aloneWith ? `@${input.aloneWith}` : null,
         agents_in_channel: input.candidates.map((c) => ({
           handle: `@${c.handle}`,
@@ -119,14 +123,15 @@ export function createJevRouterStrategy(options: {
         })),
       };
       // Only in the questions of which agent: whether it needs one at all is the message's own.
-      const which = input.earlier ? `${whoFor()} \`earlier_messages\` ${EARLIER}` : whoFor();
+      const passed = input.passed ? ` \`agents_that_passed\` ${PASSED}` : "";
+      const which = `${whoFor()}${input.earlier ? ` \`earlier_messages\` ${EARLIER}` : ""}${passed}`;
       const asksNothing = input.earlier
         ? " An ok, a greeting to nobody and news that asks for nothing get no agent."
         : "";
       const questions: Record<string, unknown> = {
         needs_agent: {
           type: "noul",
-          instructions: `Should any AI agent reply to \`latest_message\`? ${whoFor()} ${input.personal ? PERSONAL_CHAT : TEAM_CHAT}: an agent should reply only when the message speaks to an agent (by @, by name or by its role), asks the agents or anyone something an agent can help with ("does anyone know…", "alguém sabe…"), speaks to the agents as a group, or continues a conversation with an agent. Also yes when the person insists or complains that nobody answered ("alô???", "ninguém vai responder?", a greeting again after nobody answered the first): they want an agent's reply. ${GO_AHEAD} Otherwise, when unsure, no.`,
+          instructions: `Should any AI agent reply to \`latest_message\`? ${whoFor()} ${input.personal ? PERSONAL_CHAT : TEAM_CHAT}: an agent should reply only when the message speaks to an agent (by @, by name or by its role), asks the agents or anyone something an agent can help with ("does anyone know…", "alguém sabe…"), speaks to the agents as a group, or continues a conversation with an agent. Also yes when the person insists or complains that nobody answered ("alô???", "ninguém vai responder?", a greeting again after nobody answered the first): they want an agent's reply. ${GO_AHEAD}${passed} Otherwise, when unsure, no.`,
           criteria: {
             true: "The message is for an agent or needs an agent's answer, or the person insists that nobody answered.",
             false: `People talking to each other, or unclear; no agent should interrupt.${asksNothing}`,

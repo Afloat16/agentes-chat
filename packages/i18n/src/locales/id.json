@@ -3086,6 +3086,7 @@
     "waiting_other": "{{names}} menunggu persetujuan",
     "handled_other": "{{names}} sudah menjawab",
     "passed_other": "Tidak ada yang menjawab",
+    "untaken": "Tidak ada agen yang mengambil permintaan ini",
     "failed_other": "{{names}} tidak bisa menjawab",
     "asking_other": "{{names}} menunggu jawaban",
     "outage_other": "{{names}}: AI tidak menjawab · mencoba lagi sendiri",

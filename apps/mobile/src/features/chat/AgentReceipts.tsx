@@ -598,7 +598,7 @@ function ReceiptsSheet({
       {nobody ? (
         <Note icon="checks">
           {view.status?.kind === "passed"
-            ? t("receipts.passed", { count: rows.length })
+            ? t(view.status.request ? "receipts.untaken" : "receipts.passed", { count: rows.length })
             : t(mentionNeeded ? "receipts.mentionNeeded" : "receipts.nobody")}
         </Note>
       ) : null}

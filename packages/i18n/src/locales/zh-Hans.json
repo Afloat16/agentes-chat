@@ -3089,6 +3089,7 @@
     "waiting_other": "{{names}} 正在等待审批",
     "handled_other": "{{names}} 已回答",
     "passed_other": "没有人回答",
+    "untaken": "没有智能体接手这个请求",
     "failed_other": "{{names}} 无法回答",
     "asking_other": "{{names}} 正在等待回答",
     "outage_other": "{{names}}：AI 没有响应 · 会自动重试",

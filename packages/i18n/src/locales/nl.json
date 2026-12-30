@@ -3213,6 +3213,7 @@
     "handled_other": "{{names}} hebben geantwoord",
     "passed_one": "Niemand heeft geantwoord",
     "passed_other": "Niemand heeft geantwoord",
+    "untaken": "Geen agent heeft dit verzoek opgepakt",
     "failed_one": "{{names}} kon niet antwoorden",
     "failed_other": "{{names}} konden niet antwoorden",
     "asking_one": "{{names}} wacht op een antwoord",

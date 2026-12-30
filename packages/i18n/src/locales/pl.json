@@ -3464,6 +3464,7 @@
     "passed_few": "Nikt nie odpowiedział",
     "passed_many": "Nikt nie odpowiedział",
     "passed_other": "Nikt nie odpowiedział",
+    "untaken": "Żaden agent nie podjął się tej prośby",
     "failed_one": "{{names}}: nie udało się odpowiedzieć",
     "failed_few": "{{names}}: nie udało się odpowiedzieć",
     "failed_many": "{{names}}: nie udało się odpowiedzieć",
