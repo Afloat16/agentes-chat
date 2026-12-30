@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { type AgentMailFile, signaturePictureName, writtenUrls } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, isNotNull, schema } from "@agenteschat/db";
+import { serverText } from "@agenteschat/i18n";
+import type { AppLocale } from "@agenteschat/i18n/locale";
 import { currentOrgLogo } from "../avatars";
 import { inertText, plainLines } from "../email/inert";
 import { NotFoundError, ValidationError } from "../errors";
@@ -106,9 +108,13 @@ export interface Signer {
   look: unknown;
   /** The workspace's, "#rrggbb"; null: the default. */
   accent: string | null;
+  /** The language of the line that says it is an AI (`workspaceLocale`). */
+  locale: AppLocale;
 }
 
-export const aiLine = (workspace: string) => `AI agent at ${oneLine(workspace)}`;
+/** The line that says an AI wrote it, and for whom, which nobody changes. */
+export const aiLine = ({ workspace, locale }: Pick<Signer, "workspace" | "locale">) =>
+  serverText(locale, "agentEmail.signature.ai", { workspace: oneLine(workspace) });
 
 const gone = (error: unknown) => {
   if (error instanceof NotFoundError) return null;
@@ -147,7 +153,7 @@ async function drawn(
 /** A signature as it leaves under an agent's first email of a conversation, its picture still to be kept. */
 export async function shownSignature(db: Database, signer: Signer, signature: AgentSignature) {
   const picture = await drawn(db, signer, signature);
-  const ai = aiLine(signer.workspace);
+  const ai = aiLine(signer);
   return {
     picture,
     lines: ownLines(signature),

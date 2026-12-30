@@ -1377,6 +1377,7 @@
       "access": {
         "keep": "Pertahankan siapa yang bisa memakai tiap agen",
         "onlyYou": "Hanya kamu",
+        "wider": "Centang agen itu, dan orang-orang tersebut juga menerima isi filenya.",
         "everyone": "Semua orang di sini",
         "people_other": "Kamu dan {{count}} orang",
         "notHere": "Belum ada di sini: {{names}}",
@@ -4316,6 +4317,7 @@
       "done": "Selesai"
     },
     "signature": {
+      "ai": "Agen AI di {{workspace}}",
       "title": "Tanda tangan",
       "of": "Tanda tangan {{name}}",
       "everyones": "Tanda tangan semua agen",
@@ -17111,7 +17113,8 @@
       "noneAdAccounts": "Tidak ada akun iklan yang dibagikan. Untuk menambahkan, hubungkan ulang dan pilih di halaman Meta.",
       "nonePages": "Tidak ada Halaman yang dibagikan. Untuk menambahkan, hubungkan ulang dan pilih di situs Meta.",
       "failed": "Meta tidak mengirim daftar ini.",
-      "saved": "Agen sekarang memakai {{what}}."
+      "saved": "Agen sekarang memakai {{what}}.",
+      "readOnly": "Hanya yang mengelola aplikasi yang mengubah ini."
     },
     "adjust": "Sesuaikan",
     "opening": "Membuka halaman {{name}}…",

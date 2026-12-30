@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import type { ConnectionResource, ConnectionResourceKind, ConnectionResources } from "../api/types";
-import { joinNames } from "./format";
+import { joinNames, joinSentences } from "./format";
 
 /**
  * Which ad accounts and Pages a Meta Ads connection's agents use (ADR 0170): the same rules on the web and the phone.
@@ -40,6 +40,14 @@ export function resourcesText(t: TFunction, data: ConnectionResources | undefine
 /** Under a name: its id as Meta shows it, and the business an ad account is of. */
 export const resourceLine = (t: TFunction, r: ConnectionResource) =>
   r.owner ? `${r.id} · ${t("connectorUse.resources.business", { name: r.owner })}` : r.id;
+
+/** Over the lists: what the checks do, and why they don't move for who can't change them. Empty: nothing to say. */
+export const resourcesLead = (t: TFunction, data: ConnectionResources, editable: boolean) =>
+  joinSentences(
+    t,
+    RESOURCE_KINDS.some((kind) => data[kind].items?.length !== 0) && t("connectorUse.resources.help"),
+    !editable && t("connectorUse.resources.readOnly"),
+  );
 
 /** Past this many rows the list gets a search, as "Pick agents" does. */
 const SEARCH_FROM = 7;

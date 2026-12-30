@@ -1482,6 +1482,7 @@
       "access": {
         "keep": "Mantener quién podía usar cada agente",
         "onlyYou": "Solo tú",
+        "wider": "Marca el agente y esas personas también reciben lo que trae el archivo.",
         "everyone": "Todos aquí",
         "people_one": "Tú y {{count}} persona",
         "people_other": "Tú y {{count}} personas",
@@ -4637,6 +4638,7 @@
       "done": "Listo"
     },
     "signature": {
+      "ai": "Agente de IA de {{workspace}}",
       "title": "Firma",
       "of": "Firma de {{name}}",
       "everyones": "Firma de todos los agentes",
@@ -18268,7 +18270,8 @@
       "noneAdAccounts": "No se compartió ninguna cuenta publicitaria. Para añadir una, vuelve a conectar y elígela en la página de Meta.",
       "nonePages": "No se compartió ninguna página. Para añadir una, vuelve a conectar y elígela en la web de Meta.",
       "failed": "Meta no envió esta lista.",
-      "saved": "Ahora los agentes usan {{what}}."
+      "saved": "Ahora los agentes usan {{what}}.",
+      "readOnly": "Solo quien administra las aplicaciones cambia esto."
     },
     "adjust": "Ajustar",
     "opening": "Abriendo la página de {{name}}…",

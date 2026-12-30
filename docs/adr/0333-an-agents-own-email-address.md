@@ -258,11 +258,12 @@ address is on for every agent.
     From the conversation, "Ask about this" starts the person's own run in their conversation with the agent, which a
     plan that answers only them serves. It names the address and the date, by which the agent finds the email, and its
     answer asks as any of a run that read a stranger's words.
-29. **Every email says in words that an AI wrote it, and for whom**: its last line is `AI agent at <workspace>`, added by
-    the server whatever the agent or a person wrote, and the sender's name says it too. Whoever deals with an AI has to
-    be told so, and on whose behalf it acts, at the first contact at the latest: article 50 of the EU AI Act, whose
-    guidelines name an agent's email and take a picture or an icon only as a complement to words. A picture can be
-    blocked, and a screen reader has no words in it. So nobody can take that line out or reword it.
+29. **Every email says in words that an AI wrote it, and for whom**: its last line is `AI agent at <workspace>`, in the
+    workspace's language (its first owner's), added by the server whatever the agent or a person wrote, and the sender's
+    name says it too, in English. Whoever deals with an AI has to be told so, and on whose behalf it acts, at the first
+    contact at the latest: article 50 of the EU AI Act, whose guidelines name an agent's email and take a picture or an
+    icon only as a complement to words. A picture can be blocked, and a screen reader has no words in it. So nobody can
+    take that line out or reword it.
 30. **An agent signs with a picture, once a conversation.** `AGENT_MAIL_SIGNATURE_ORGS` says for which workspaces. By
     default the server draws the agent on a sky of its own color, with its name, the workspace's and its logo, which
     whoever gets the email then sees too. A person may pick another ground or a photo, a picture of theirs, or words

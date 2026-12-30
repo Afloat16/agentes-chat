@@ -257,7 +257,7 @@ describe("routes", () => {
     expect((await as(settings)).body.signature).toEqual({ own: null, used: made, locked: false });
     expect((await as("/email")).body.signature).toEqual({ default: made, own: true });
     const data = expect.stringMatching(/^data:image\/png;base64,/);
-    const shown = { picture: data, lines: [], ai: "AI agent at Acme" };
+    const shown = { picture: data, lines: [], ai: "Agente de IA da Acme" };
     const one = `/agents/${agentId}/email/signature`;
     expect((await as(`${one}/preview`, { json: { signature: made } })).body).toEqual(shown);
     expect((await as("/email/signature/preview", { json: { signature: made, agentId } })).body).toEqual(shown);

@@ -3479,6 +3479,9 @@
   "onboarding.import.access.onlyYou": {
     "value": "Only you"
   },
+  "onboarding.import.access.wider": {
+    "value": "Check the agent and those people get what the file brings too."
+  },
   "onboarding.import.access.everyone": {
     "value": "Everyone here"
   },
@@ -10942,6 +10945,9 @@
   },
   "agentEmail.dialog.done": {
     "value": "Done"
+  },
+  "agentEmail.signature.ai": {
+    "value": "AI agent at {{workspace}}"
   },
   "agentEmail.signature.title": {
     "value": "Signature"
@@ -43240,6 +43246,9 @@
   },
   "connectorUse.resources.saved": {
     "value": "Agents now use {{what}}."
+  },
+  "connectorUse.resources.readOnly": {
+    "value": "Only whoever manages apps changes it."
   },
   "connectorUse.adjust": {
     "value": "Adjust"

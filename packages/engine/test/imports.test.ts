@@ -858,6 +858,26 @@ describe("who could use an agent there", () => {
     }
   });
 
+  test("an agent that is another person's alone now names nobody to who brought it", async () => {
+    f = await setup();
+    const maker = await createRole(f.db, f.owner.id, f.org.id, { name: "Maker", permissions: ["create_agents"] });
+    const [ana, bia] = [await addPerson(f.db, f.org.id, "member"), await addPerson(f.db, f.org.id, "member")];
+    await f.db.insert(schema.organizationMemberRoles).values({ orgId: f.org.id, userId: ana.id, roleId: maker.id });
+    const id = (await run({ bundle: saying("private") }, ana.id)).items[0]?.targetId ?? "";
+    const b = saying("private");
+    const again = { ...b, agents: b.agents.map((a) => ({ ...a, instructions: "New words." })) };
+    const next = async () => (await run({ bundle: again, dryRun: true }, ana.id)).items[0];
+    const set = (values: Partial<typeof schema.agents.$inferInsert>) =>
+      f.db.update(schema.agents).set(values).where(eq(schema.agents.id, id));
+    await set({ ownerUserId: bia.id });
+    const now = await next();
+    expect(now).toMatchObject({ action: "update", wider: true });
+    expect(now?.access).toBeUndefined();
+    // Whoever may open its page reads who it answers.
+    await set({ editorUserIds: [ana.id] });
+    expect((await next())?.access).toEqual({ mode: "people", people: [bia.name], missing: [] });
+  });
+
   test("a note that is another agent's now goes to that one, and the first keeps what it knew", async () => {
     f = await setup();
     const file = (agent: string, content: string) => ({

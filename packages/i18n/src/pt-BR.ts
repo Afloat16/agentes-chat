@@ -1509,6 +1509,7 @@ export const ptBR = {
       access: {
         keep: "Manter quem podia usar cada agente",
         onlyYou: "Só você",
+        wider: "Marque o agente e essa gente recebe também o que o arquivo traz.",
         everyone: "Todos daqui",
         people_one: "Você e {{count}} pessoa",
         people_other: "Você e {{count}} pessoas",
@@ -4900,6 +4901,7 @@ export const ptBR = {
       done: "Pronto",
     },
     signature: {
+      ai: "Agente de IA da {{workspace}}",
       title: "Assinatura",
       of: "Assinatura de {{name}}",
       everyones: "Assinatura de todos os agentes",
@@ -18605,6 +18607,7 @@ export const ptBR = {
       nonePages: "Nenhuma Página foi compartilhada. Para adicionar, reconecte e escolha na página da Meta.",
       failed: "A Meta não enviou esta lista.",
       saved: "Agora os agentes usam {{what}}.",
+      readOnly: "Só quem gerencia os aplicativos muda isto.",
     },
     adjust: "Ajustar",
     opening: "Abrindo a página do {{name}}…",

@@ -1135,7 +1135,7 @@ on where it can't, which may take hours to see a new record. Each domain is adde
 it, or after 30 days without its DNS records, so its emails count for that team like all the others. A domain whose email already goes somewhere else is refused:
 a name under it, such as `agents.example.com`, works.
 
-An agent's emails end with its name and `AI agent at <workspace>`. List a workspace in `AGENT_MAIL_SIGNATURE_ORGS` (ids, or
+An agent's emails end with its name and `AI agent at <workspace>`, in the workspace's language. List a workspace in `AGENT_MAIL_SIGNATURE_ORGS` (ids, or
 `*` for every one) and the first email of each conversation also carries a picture the server draws of the agent, with
 its name and the workspace's. People can pick its background, or have the agent sign with a picture or a text of their
 own. Jev checks what they write or upload before it is saved: without a Jev key the workspace's small model reads the

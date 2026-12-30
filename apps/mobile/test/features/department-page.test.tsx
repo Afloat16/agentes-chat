@@ -68,7 +68,7 @@ test("a department's monthly budget is set, changed and taken off where it is pr
   expect(pressable("Save")).toBeNull();
   await type("Monthly budget of Sales", "150");
   await press("Save");
-  expect(controls()).toContain("Monthly budget, 0% of the budget, $150");
+  expect(controls()).toContain("Monthly budget, $0 of $150 · $150 left");
   await press(/^Monthly budget, /);
   await type("Monthly budget of Sales", "");
   await press("Save");

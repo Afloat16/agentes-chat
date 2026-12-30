@@ -13,6 +13,7 @@ import {
   resourcesCount,
   resourcesFound,
   resourcesHidden,
+  resourcesLead,
   resourcesSearched,
   resourcesText,
 } from "@agenteschat/client/lib/connection-resources";
@@ -36,7 +37,16 @@ export function ResourcesChoice({ item }: { item: ConnectedItem }) {
  * dialog, which connecting opens by itself. Everything starts checked, and each check is saved at once, with Undo.
  * Who can't change the connection reads the checks.
  */
-export function ResourcesPage({ item, editable }: { item: ConnectedItem; editable: boolean }) {
+export function ResourcesPage({
+  item,
+  editable,
+  onReconnect,
+}: {
+  item: ConnectedItem;
+  editable: boolean;
+  /** Signs in to Meta again, where what is shared is picked. */
+  onReconnect?: () => void;
+}) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const toast = useToast();
@@ -70,7 +80,8 @@ export function ResourcesPage({ item, editable }: { item: ConnectedItem; editabl
     );
   };
   const q = query.trim();
-  const shared = RESOURCE_KINDS.some((kind) => data[kind].items?.length !== 0);
+  const lead = resourcesLead(t, data, editable);
+  const empty = RESOURCE_KINDS.findLast((kind) => data[kind].items?.length === 0);
   return (
     <DialogSearchList
       search={resourcesSearched(data)}
@@ -82,7 +93,7 @@ export function ResourcesPage({ item, editable }: { item: ConnectedItem; editabl
       isEmpty={q !== "" && RESOURCE_KINDS.every((kind) => resourcesFound(data[kind], q).length === 0)}
       emptyText={t("common.noMatch", { q })}
     >
-      {shared && !q && <p className="conn-res__note small muted">{t("connectorUse.resources.help")}</p>}
+      {lead && !q && <p className="conn-res__note small muted">{lead}</p>}
       {RESOURCE_KINDS.map((kind) => (
         <ResourceGroup
           key={kind}
@@ -93,6 +104,7 @@ export function ResourcesPage({ item, editable }: { item: ConnectedItem; editabl
           busy={save.isPending}
           onCheck={(ids, on) => check(kind, ids, on)}
           onRetry={() => void resources.refetch()}
+          onReconnect={kind === empty ? onReconnect : undefined}
         />
       ))}
     </DialogSearchList>
@@ -108,6 +120,7 @@ function ResourceGroup({
   busy,
   onCheck,
   onRetry,
+  onReconnect,
 }: {
   kind: ConnectionResourceKind;
   data: ConnectionResources;
@@ -116,6 +129,7 @@ function ResourceGroup({
   busy: boolean;
   onCheck: (ids: string[], on: boolean) => void;
   onRetry: () => void;
+  onReconnect?: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
   const [every, setEvery] = useState(false);
@@ -132,9 +146,16 @@ function ResourceGroup({
       {!list.items ? (
         <ErrorState message={t("connectorUse.resources.failed")} onRetry={onRetry} />
       ) : list.items.length === 0 ? (
-        <p className="conn-res__note small muted">
-          {t(kind === "pages" ? "connectorUse.resources.nonePages" : "connectorUse.resources.noneAdAccounts")}
-        </p>
+        <div className="conn-res__note ac-actline">
+          <span className="small muted">
+            {t(kind === "pages" ? "connectorUse.resources.nonePages" : "connectorUse.resources.noneAdAccounts")}
+          </span>
+          {onReconnect && (
+            <Button size="sm" onClick={onReconnect}>
+              {t("connectors.detail.reconnect")}
+            </Button>
+          )}
+        </div>
       ) : null}
       {editable && shown.length > 1 && (
         <label htmlFor={`res-${kind}-all`} className={editable ? "scope-row" : "scope-row scope-row--fixed"}>

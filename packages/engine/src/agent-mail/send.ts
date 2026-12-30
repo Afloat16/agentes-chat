@@ -31,7 +31,7 @@ import {
   tellOfPause,
   unansweredJob,
 } from "./limits";
-import { type AgentMailPicture, aiLine, emailHtml, pictureFile } from "./signature";
+import { type AgentMailPicture, aiLine, emailHtml, pictureFile, type Signer } from "./signature";
 
 const { agentMailItems, agentMailThreads, agentRunSteps, agents, approvals } = schema;
 
@@ -91,12 +91,16 @@ export const everyone = (mail: Pick<OwnEmail, "to" | "cc" | "bcc">) =>
 
 /**
  * `text` as a person sees it (`plainLines`), ending with who wrote it, once: the server's own words, whatever the agent
- * wrote there. `own`: the lines of its signature that a person wrote.
+ * wrote there, in English too. `own`: the lines of its signature that a person wrote.
  */
-export function signed(text: string, agent: string, workspace: string, own: string[] = []): string {
-  const signature = [oneLine(agent), ...own, aiLine(workspace)];
+export function signed(
+  text: string,
+  { agent, ...at }: Pick<Signer, "agent" | "workspace" | "locale">,
+  own: string[] = [],
+): string {
+  const signature = [oneLine(agent), ...own, aiLine(at)];
   const lines = plainLines(text).split("\n");
-  const drop = new Set([...signature, "", "--"].map((l) => l.toLowerCase()));
+  const drop = new Set([...signature, aiLine({ ...at, locale: "en" }), "", "--"].map((l) => l.toLowerCase()));
   while (lines.length > 0 && drop.has((lines.at(-1) ?? "").trim().toLowerCase())) lines.pop();
   return [...lines, "", ...signature].join("\n").trimStart();
 }

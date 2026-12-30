@@ -1430,6 +1430,7 @@
       "access": {
         "keep": "Beibehalten, wer jeden Agenten nutzen konnte",
         "onlyYou": "Nur du",
+        "wider": "Markiere den Agenten, dann bekommen auch diese Personen, was die Datei mitbringt.",
         "everyone": "Alle hier",
         "people_one": "Du und {{count}} Person",
         "people_other": "Du und {{count}} Personen",
@@ -4488,6 +4489,7 @@
       "done": "Fertig"
     },
     "signature": {
+      "ai": "KI-Agent bei {{workspace}}",
       "title": "Signatur",
       "of": "Signatur von {{name}}",
       "everyones": "Signatur aller Agenten",
@@ -17730,7 +17732,8 @@
       "noneAdAccounts": "Es wurde kein Werbekonto geteilt. Um eins hinzuzufügen, verbinde erneut und wähle es auf der Seite von Meta aus.",
       "nonePages": "Es wurde keine Seite geteilt. Um eine hinzuzufügen, verbinde erneut und wähle sie bei Meta aus.",
       "failed": "Meta hat diese Liste nicht gesendet.",
-      "saved": "Agenten nutzen jetzt {{what}}."
+      "saved": "Agenten nutzen jetzt {{what}}.",
+      "readOnly": "Nur wer die Apps verwaltet, ändert das."
     },
     "adjust": "Anpassen",
     "opening": "Seite von {{name}} wird geöffnet…",

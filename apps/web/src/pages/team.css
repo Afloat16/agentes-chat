@@ -762,8 +762,12 @@
   margin: 0;
   align-items: start;
 }
-.team-sector-card__rows dt {
+.team-sector-card__rows dt,
+/* With no field beside it, a line of words on its name's line. */
+.team-sector-card__budget--read {
   padding-top: 3px;
+}
+.team-sector-card__rows dt {
   color: var(--muted);
 }
 .team-sector-card__rows dd {
@@ -784,6 +788,21 @@
 }
 .team-sector-card__amount {
   width: 112px;
+}
+.team-sector-card__meter {
+  flex: 1 0 100%;
+}
+.team-sector-card__meter[data-level="almost"] {
+  --meter-fill: var(--warn);
+}
+.team-sector-card__meter[data-level="over"] {
+  --meter-fill: var(--danger);
+}
+.team-sector-card__spent[data-level="almost"] {
+  color: var(--warn);
+}
+.team-sector-card__spent[data-level="over"] {
+  color: var(--danger);
 }
 .team-gap {
   color: var(--muted);

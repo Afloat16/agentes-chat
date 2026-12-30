@@ -338,7 +338,11 @@ export function ConnectorDialog({
               </DialogBody>
             }
           >
-            <ResourcesPage item={item} editable={acts.change} />
+            <ResourcesPage
+              item={item}
+              editable={acts.change}
+              onReconnect={mayReconnect ? () => onReconnect(item) : undefined}
+            />
           </Suspense>
           {/* Connecting's last step ends here; opened from its row, the way back is the header's. */}
           {startPage === "resources" && (

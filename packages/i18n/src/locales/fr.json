@@ -1482,6 +1482,7 @@
       "access": {
         "keep": "Garder qui pouvait utiliser chaque agent",
         "onlyYou": "Toi uniquement",
+        "wider": "Cochez l'agent et ces personnes reçoivent aussi ce que le fichier apporte.",
         "everyone": "Tout le monde ici",
         "people_one": "Toi et {{count}} personne",
         "people_other": "Toi et {{count}} personnes",
@@ -4642,6 +4643,7 @@
       "done": "Terminé"
     },
     "signature": {
+      "ai": "Agent IA chez {{workspace}}",
       "title": "Signature",
       "of": "Signature de {{name}}",
       "everyones": "Signature de tous les agents",
@@ -18342,7 +18344,8 @@
       "noneAdAccounts": "Aucun compte publicitaire n'a été partagé. Pour en ajouter un, reconnectez et choisissez-le sur la page de Meta.",
       "nonePages": "Aucune Page n'a été partagée. Pour en ajouter une, reconnectez et choisissez-la sur le site de Meta.",
       "failed": "Meta n'a pas envoyé cette liste.",
-      "saved": "Les agents utilisent maintenant {{what}}."
+      "saved": "Les agents utilisent maintenant {{what}}.",
+      "readOnly": "Seules les personnes qui gèrent les applications changent ce choix."
     },
     "adjust": "Ajuster",
     "opening": "Ouverture de la page de {{name}}…",

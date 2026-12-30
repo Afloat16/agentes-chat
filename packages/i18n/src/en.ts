@@ -1574,6 +1574,8 @@ export const en = {
         keep: "Keep who could use each agent",
         /** On a line of its own under an agent's role, after an icon for it. */
         onlyYou: "Only you",
+        /** After `why.wider_here`, on an agent the person may still check: what checking it does. */
+        wider: "Check the agent and those people get what the file brings too.",
         /** Same place: the whole workspace. */
         everyone: "Everyone here",
         /** Same place: {{count}} is the other people. */
@@ -5236,9 +5238,11 @@ export const en = {
     },
     /**
      * What stands under an agent's emails: a picture the server draws of the agent with its name, a picture of the
-     * person's own, or words alone. "AI agent at Acme" is under all three, always in English, and nobody changes it.
+     * person's own, or words alone. `ai` is under all three, and nobody changes it.
      */
     signature: {
+      /** The last line of an agent's every email, in its workspace's language: by law it says an AI wrote it, and for whom. */
+      ai: "AI agent at {{workspace}}",
       title: "Signature",
       of: "{{name}}'s signature",
       /** The same for all of the workspace's agents at once. */
@@ -19115,6 +19119,8 @@ export const en = {
       failed: "Meta didn't send this list.",
       /** `what`: "1 of 3 Pages". */
       saved: "Agents now use {{what}}.",
+      /** After `help`, to who may only read the checks. */
+      readOnly: "Only whoever manages apps changes it.",
     },
     adjust: "Adjust",
     opening: "Opening {{name}}'s page…",

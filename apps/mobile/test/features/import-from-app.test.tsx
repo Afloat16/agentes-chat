@@ -151,7 +151,8 @@ test("who could use each agent is kept unless turned off, and stays as it was on
 });
 
 test("an agent more people use here than the file says starts unticked and says why; ticking it tells the server", async () => {
-  const WHY = "The file leaves out people who use them now.";
+  const LEFT_OUT = "The file leaves out people who use them now.";
+  const WHY = `${LEFT_OUT} Check the agent and those people get what the file brings too.`;
   // The workspace's own right hand is `lodi`: only our own export brings it.
   const agents = [
     { key: "lodi", builtin: "right_hand", name: "Lodi", access: "private" },
@@ -255,7 +256,7 @@ test("an agent more people use here than the file says starts unticked and says 
   // Opened to more people since the preview: who stayed out and why, with no promise that another import brings them.
   await press(/^Import/);
   expect(words()).toContain("6 of 8 arrived");
-  expect(words()).toContain(`Lodi and 1 more · ${WHY}`);
+  expect(words()).toContain(`Lodi and 1 more · ${LEFT_OUT}`);
   expect(words()).not.toContain("Importing again");
 });
 

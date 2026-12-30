@@ -108,6 +108,18 @@ const refusal = (promise: Promise<unknown>) =>
   );
 
 describe("the email that leaves", () => {
+  test("the line that says an AI wrote it is in the workspace's language, once, whichever the agent wrote", async () => {
+    await world();
+    await w.f.db.update(schema.users).set({ locale: "de" }).where(eq(schema.users.id, w.f.owner.id));
+    await saves(text(null));
+    for (const written of ["AI agent at Acme", "KI-Agent bei Acme"]) {
+      const { sent } = await answers(`Guten Tag.\n\nDev\n${written}`);
+      expect(sent?.text).toBe("Guten Tag.\n\nDev\nKI-Agent bei Acme");
+    }
+    const at = { orgId: w.f.org.id, agentId: w.f.agent.id, everyone: false };
+    expect((await previewSignature(w.f.db, w.f.owner.id, at, MADE)).ai).toBe("KI-Agent bei Acme");
+  });
+
   test("the first of a conversation carries the picture, and the next one the words alone", async () => {
     await world();
     const first = await answers("We open at nine.");

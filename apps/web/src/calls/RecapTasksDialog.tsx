@@ -14,6 +14,7 @@ import {
   stepSent,
   stepsAnswered,
 } from "@agenteschat/client/lib/recap-tasks";
+import { splitAtNames } from "@agenteschat/client/lib/text";
 import {
   Button,
   Checkbox,
@@ -29,6 +30,7 @@ import {
 } from "@agenteschat/ui";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ActorWho } from "@/components/AgentAvatar";
 import { useActors } from "@/components/actors";
 import { useOrg } from "@/components/org-context";
 import { PickRow } from "@/components/PickRow";
@@ -37,6 +39,9 @@ import { useTextLimit } from "@/hooks/useTextLimit";
 import { useToast } from "@/lib/toast";
 import { AssigneesField } from "@/pages/IssueAssignees";
 import { AgentStartsNote, DueDate, useStartPickedAgent } from "@/pages/NewTaskParts";
+
+/** A field's name for screen readers, where the line over it says it. */
+const hidden = (name: string) => <span className="ac-visually-hidden">{name}</span>;
 
 const without = <T,>(all: Record<string, T>, ids: ReadonlySet<string>) =>
   Object.fromEntries(Object.entries(all).filter(([id]) => !ids.has(id)));
@@ -207,7 +212,7 @@ export function RecapTasksDialog({
     const readOnly = step.taskNumber !== null;
     return (
       <div className="pick-row__form ac-form">
-        <Field label={t("issues.form.title")}>
+        <Field label={single === null ? hidden(t("issues.form.title")) : t("issues.form.title")}>
           <Textarea
             autoGrow
             autoFocus
@@ -245,7 +250,19 @@ export function RecapTasksDialog({
     if (step.taskNumber !== null)
       return <span role="alert">{t("callRecap.takenOne", { number: step.taskNumber })}</span>;
     // Open, its fields say it.
-    return !editing.has(step.id) && stepLine(t, i18n.language, draftOf(step), dir.authorName);
+    if (editing.has(step.id)) return null;
+    const draft = draftOf(step);
+    const who = draft.assignees.map((actor) => ({ actor, name: dir.authorName(actor) }));
+    const line = stepLine(t, i18n.language, draft, dir.authorName);
+    if (!line) return null;
+    // Whoever it names, with their face.
+    return splitAtNames(
+      line,
+      who.map((w) => w.name),
+    ).map((part) => {
+      const named = typeof part === "number" && who[part];
+      return named ? <ActorWho key={`${named.actor.type}:${named.actor.id}`} {...named} /> : part;
+    });
   };
   const [only] = steps;
 
@@ -293,12 +310,12 @@ export function RecapTasksDialog({
                 {steps.map((step) => {
                   const isEditing = editing.has(step.id);
                   const words = proposed(step).title;
-                  // Over its open fields, the step's own words: the title being written is in the first one.
                   const title = isEditing ? words : draftOf(step).title.trim() || words;
                   return (
                     <PickRow
                       key={step.id}
-                      title={title}
+                      // Open, its first field holds the title: its line names that field instead of saying it twice.
+                      title={isEditing ? t("issues.form.title") : title}
                       label={title}
                       line={lineOf(step)}
                       error={reasons[step.id] ?? (isEditing || !picks.has(step.id) ? undefined : tooLong(step))}

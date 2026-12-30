@@ -1430,6 +1430,7 @@
       "access": {
         "keep": "Behouden wie elke agent kon gebruiken",
         "onlyYou": "Alleen jij",
+        "wider": "Vink de agent aan en die mensen krijgen ook wat het bestand meebrengt.",
         "everyone": "Iedereen hier",
         "people_one": "Jij en {{count}} persoon",
         "people_other": "Jij en {{count}} personen",
@@ -4486,6 +4487,7 @@
       "done": "Klaar"
     },
     "signature": {
+      "ai": "AI-agent bij {{workspace}}",
       "title": "Handtekening",
       "of": "Handtekening van {{name}}",
       "everyones": "Handtekening van alle agents",
@@ -17792,7 +17794,8 @@
       "noneAdAccounts": "Er is geen advertentieaccount gedeeld. Koppel opnieuw en kies er een op de site van Meta om het toe te voegen.",
       "nonePages": "Er is geen pagina gedeeld. Koppel opnieuw en kies er een op de site van Meta om die toe te voegen.",
       "failed": "Meta heeft deze lijst niet gestuurd.",
-      "saved": "Agents gebruiken nu {{what}}."
+      "saved": "Agents gebruiken nu {{what}}.",
+      "readOnly": "Alleen wie de apps beheert, verandert dit."
     },
     "adjust": "Aanpassen",
     "opening": "Pagina van {{name}} wordt geopend…",

@@ -14,7 +14,7 @@ import type {
 import { IMPORT_APP_CLIENTS } from "../app-clients";
 import { forbiddenText } from "../errors";
 import { formatBytes } from "../files";
-import { joinNames, namesText } from "../format";
+import { joinNames, joinSentences, namesText } from "../format";
 import { hiddenRepoOf, hiddenRepoText } from "../skills";
 import { type ComputerCard, computerChat } from "./computer";
 import {
@@ -86,14 +86,19 @@ export function saysAccess(bundle: MigrationBundle, items: readonly ImportItemRe
 /**
  * Who will be able to use an agent the plan makes, or uses one it updates now: its audience (the icon's), few words,
  * and behind them (`more`) the people by name and who of the list isn't here. `keep`: the person keeps who could use
- * each new agent there; else each is only theirs. `why`: the reason a row starts unticked (`comesByDefault`).
+ * each new agent there; else each is only theirs. `text` empty: the person may not know. `why`: the reason a row starts
+ * unticked (`comesByDefault`), and what ticking it does.
  */
 export function accessWords(
   t: TFunction,
   item: ImportItemResult,
   keep: boolean,
 ): { mode: AudienceMode; text: string; more: string[]; why?: string } | null {
-  if (!choosable(item) || !item.access) return null;
+  if (!choosable(item)) return null;
+  const why =
+    item.wider && joinSentences(t, t("onboarding.import.why.wider_here"), t("onboarding.import.access.wider"));
+  // Whoever may not open the agent's page isn't told who uses them.
+  if (!item.access) return why ? { mode: "people", text: "", more: [], why } : null;
   if (item.action === "create" && !keep)
     return { mode: "owner", text: t("onboarding.import.access.onlyYou"), more: [] };
   const { mode, people, missing } = item.access;
@@ -109,7 +114,7 @@ export function accessWords(
       ...(people.length > 0 ? [namesText(t, people, ACCESS_NAMES)] : []),
       ...(missing.length > 0 ? [notHereText(t, missing, ACCESS_NAMES)] : []),
     ],
-    ...(item.wider ? { why: t("onboarding.import.why.wider_here") } : {}),
+    ...(why ? { why } : {}),
   };
 }
 

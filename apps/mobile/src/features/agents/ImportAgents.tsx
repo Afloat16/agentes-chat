@@ -639,15 +639,15 @@ export function ImportPreview({ imp, orgId }: { imp: AgentImport; orgId: string 
               // Why it starts unticked is never cut.
               {...(who?.why ? { subLines: 0 } : {})}
               {...(note ? { belowText: note } : {})}
-              {...(who || a.department
+              {...(who?.text || a.department
                 ? {
                     leadingSaid: [
-                      ...(who ? [`${t("audience.section")}: ${[who.text, ...who.more].join(". ")}`] : []),
+                      ...(who?.text ? [`${t("audience.section")}: ${[who.text, ...who.more].join(". ")}`] : []),
                       ...(a.department ? [`${t("agentGroups.group")}: ${a.department}`] : []),
                     ].join(", "),
                     below: (
                       <View style={[styles.facts, note ? styles.noted : null]}>
-                        {who ? <WhoUses who={who} /> : null}
+                        {who?.text ? <WhoUses who={who} /> : null}
                         {a.department ? <GoesTo name={a.department} group={group} /> : null}
                       </View>
                     ),

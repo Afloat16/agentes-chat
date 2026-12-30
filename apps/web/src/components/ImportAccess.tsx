@@ -43,7 +43,7 @@ export function WhoUses({ who }: { who: Who | null }) {
     );
   return (
     <>
-      {line}
+      {who.text && line}
       {who.why && <span className="imp-row__note">{who.why}</span>}
     </>
   );

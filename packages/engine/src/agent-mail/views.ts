@@ -26,6 +26,7 @@ import { escapeLike } from "../notifications";
 import { micros, olderThan, UuidCursor } from "../operator-paging";
 import { agentEmailSuffix, type Membership, newAgentsDomain, requirePermission } from "../organizations";
 import { enqueue, enqueueBatch } from "../outbox";
+import { workspaceLocale } from "../requester";
 import { standingRefusal } from "../standing";
 import {
   type AgentAddress,
@@ -860,7 +861,12 @@ export async function previewSignature(
   if (!agent || (membership && !listsAgentTo(agent, actorId, membership))) throw new NotFoundError("Agent not found");
   const signature = cleanSignature(chosen);
   await requirePictureOf(orgId, signature);
-  const signer = { ...(await signingFor(db, orgId)), agent: agent.name, look: agent.appearance };
+  const signer = {
+    ...(await signingFor(db, orgId)),
+    agent: agent.name,
+    look: agent.appearance,
+    locale: await workspaceLocale(db, orgId),
+  };
   const { picture, ...said } = await shownSignature(db, signer, signature);
   const address = picture && `data:${picture.contentType};base64,${Buffer.from(picture.bytes).toString("base64")}`;
   return { ...said, picture: address };

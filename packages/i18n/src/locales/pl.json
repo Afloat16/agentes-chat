@@ -1536,6 +1536,7 @@
       "access": {
         "keep": "Zachowaj, kto mógł używać każdego agenta",
         "onlyYou": "Tylko ty",
+        "wider": "Zaznacz agenta, a te osoby też dostaną to, co jest w pliku.",
         "everyone": "Wszyscy tutaj",
         "people_one": "Ty i {{count}} osoba",
         "people_few": "Ty i {{count}} osoby",
@@ -4811,6 +4812,7 @@
       "done": "Gotowe"
     },
     "signature": {
+      "ai": "Agent AI w {{workspace}}",
       "title": "Podpis",
       "of": "Podpis agenta {{name}}",
       "everyones": "Podpis wszystkich agentów",
@@ -18992,7 +18994,8 @@
       "noneAdAccounts": "Nie udostępniono żadnego konta reklamowego. Aby je dodać, połącz ponownie i wybierz je na stronie Meta.",
       "nonePages": "Nie udostępniono żadnej strony. Aby ją dodać, połącz ponownie i wybierz ją w oknie Meta.",
       "failed": "Meta nie przysłała tej listy.",
-      "saved": "Agenci używają teraz: {{what}}."
+      "saved": "Agenci używają teraz: {{what}}.",
+      "readOnly": "Zmienia to tylko osoba, która zarządza aplikacjami."
     },
     "adjust": "Dostosuj",
     "opening": "Otwieranie strony {{name}}…",

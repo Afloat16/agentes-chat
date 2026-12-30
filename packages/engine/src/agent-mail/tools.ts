@@ -27,6 +27,7 @@ import { mailedLinks } from "../mail/mailed-links";
 import { type MailPreviewFile, mailDetail, withoutReplyPrefix } from "../mail/preview";
 import { isEmailAddress, oneLine, withoutHalfLink } from "../mail/text";
 import { runReadOutsideById } from "../outside";
+import { workspaceLocale } from "../requester";
 import { approvalsLevelOf } from "../tools/run-policy";
 import type { CallCheck, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
@@ -198,7 +199,7 @@ export function createAgentMailToolSource({
       return ownMailTools({
         reader: { ctx, authority, outsideItem },
         address: own.address,
-        signer: { ...own, orgId: ctx.orgId },
+        signer: { ...own, orgId: ctx.orgId, locale: await workspaceLocale(ctx.db, ctx.orgId) },
         signature: signaturesOn(ctx.orgId) ? signatureSettings(own.address.signature, own.everyone).used : null,
         artifacts,
         pubsub,
@@ -392,8 +393,7 @@ function ownMailTools(o: {
    */
   const toAttach = (input: Record<string, unknown>, ctx: ToolContext, taken = 0) =>
     files ? filesToAttach(files, ctx, input, AGENT_MAIL_FILES_MAX_BYTES - taken, stranger) : [];
-  const words = (input: Record<string, unknown>) =>
-    signed(str(input.body), signer.agent, signer.workspace, ownLines(signature));
+  const words = (input: Record<string, unknown>) => signed(str(input.body), signer, ownLines(signature));
 
   /** `ctx`: the call's own, whose card says word for word what leaves, whatever the names and the settings are by now. */
   const plan = async (

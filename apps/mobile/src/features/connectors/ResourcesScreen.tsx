@@ -13,6 +13,7 @@ import {
   resourcesCount,
   resourcesFound,
   resourcesHidden,
+  resourcesLead,
   resourcesSearched,
   resourcesText,
 } from "@agenteschat/client/lib/connection-resources";
@@ -37,7 +38,8 @@ import { LoadFailed, NoMatch } from "../shared/FirstUse";
 import { useErrorToast, useMeId, useOrgId } from "../shared/hooks";
 import { goBack } from "../shared/parts";
 import { useConnectionItem } from "./Access";
-import { openResources } from "./connect";
+import { openResources, useConnectNow } from "./connect";
+import { accountActions } from "./logic";
 
 /** Its row on the connection's screen: the choice in words. */
 export function ResourcesRow({ item }: { item: ConnectedItem }) {
@@ -63,6 +65,7 @@ export function ResourcesScreen({ connectionId, fresh = false }: { connectionId:
   const { org } = useOrg();
   const me = useMeId() ?? "";
   const { item, loading, failed, retry, error } = useConnectionItem(connectionId);
+  const connect = useConnectNow();
   const editable = connectionActs(item ?? {}, me, can(org, "manage_connectors")).change;
   return (
     <SettingsPage
@@ -73,7 +76,13 @@ export function ResourcesScreen({ connectionId, fresh = false }: { connectionId:
         : {})}
     >
       {item ? (
-        <Resources connectionId={connectionId} editable={editable} />
+        <Resources
+          connectionId={connectionId}
+          editable={editable}
+          {...(editable && accountActions(item).includes("reconnect")
+            ? { onReconnect: () => void connect.run({ def: item.def, item, mode: "reconnect" }) }
+            : {})}
+        />
       ) : loading ? (
         <Bones />
       ) : failed ? (
@@ -96,7 +105,16 @@ const Bones = () => (
   </>
 );
 
-function Resources({ connectionId, editable }: { connectionId: string; editable: boolean }) {
+function Resources({
+  connectionId,
+  editable,
+  onReconnect,
+}: {
+  connectionId: string;
+  editable: boolean;
+  /** Signs in to Meta again, where what is shared is picked. */
+  onReconnect?: () => void;
+}) {
   const { t } = useTranslation();
   const orgId = useOrgId();
   const toast = useToast();
@@ -132,7 +150,8 @@ function Resources({ connectionId, editable }: { connectionId: string; editable:
     );
   };
   const q = query.trim();
-  const shared = RESOURCE_KINDS.some((kind) => data[kind].items?.length !== 0);
+  const lead = resourcesLead(t, data, editable);
+  const empty = RESOURCE_KINDS.findLast((kind) => data[kind].items?.length === 0);
   return (
     <>
       {resourcesSearched(data) ? (
@@ -147,7 +166,7 @@ function Resources({ connectionId, editable }: { connectionId: string; editable:
           />
         </View>
       ) : null}
-      {shared && !q ? <GroupedFooter>{t("connectorUse.resources.help")}</GroupedFooter> : null}
+      {lead && !q ? <GroupedFooter>{lead}</GroupedFooter> : null}
       {RESOURCE_KINDS.map((kind) => (
         <ResourceGroup
           key={kind}
@@ -158,6 +177,7 @@ function Resources({ connectionId, editable }: { connectionId: string; editable:
           busy={save.isPending}
           onCheck={(ids, on) => check(kind, ids, on)}
           onRetry={() => void resources.refetch()}
+          {...(kind === empty && onReconnect ? { onReconnect } : {})}
         />
       ))}
       {q && RESOURCE_KINDS.every((kind) => resourcesFound(data[kind], q).length === 0) ? (
@@ -176,6 +196,7 @@ function ResourceGroup({
   busy,
   onCheck,
   onRetry,
+  onReconnect,
 }: {
   kind: ConnectionResourceKind;
   data: ConnectionResources;
@@ -184,6 +205,7 @@ function ResourceGroup({
   busy: boolean;
   onCheck: (ids: string[], on: boolean) => void;
   onRetry: () => void;
+  onReconnect?: () => void;
 }) {
   const { t } = useTranslation();
   const reveal = useRevealCount();
@@ -192,7 +214,8 @@ function ResourceGroup({
   const shown = resourcesFound(list, query);
   if (query && shown.length === 0) return null;
   const hidden = query || every ? 0 : resourcesHidden(shown.length);
-  const allOn = shown.every((r) => resourceOn(list, r.id));
+  const on = shown.filter((r) => resourceOn(list, r.id)).length;
+  const allOn = on === shown.length;
   const off = !editable || busy;
   return (
     <>
@@ -205,15 +228,24 @@ function ResourceGroup({
           <GroupedRow label={t("common.retry")} icon="replay" onPress={onRetry} />
         </GroupedList>
       ) : list.items.length === 0 ? (
-        <GroupedFooter>
-          {t(kind === "pages" ? "connectorUse.resources.nonePages" : "connectorUse.resources.noneAdAccounts")}
-        </GroupedFooter>
+        <>
+          <GroupedFooter>
+            {t(kind === "pages" ? "connectorUse.resources.nonePages" : "connectorUse.resources.noneAdAccounts")}
+          </GroupedFooter>
+          {onReconnect ? (
+            <View style={styles.act}>
+              <GroupedList>
+                <GroupedRow label={t("connectors.detail.reconnect")} icon="replay" onPress={onReconnect} />
+              </GroupedList>
+            </View>
+          ) : null}
+        </>
       ) : (
         <GroupedList>
           {editable && shown.length > 1 ? (
             <GroupedRow
               label={t("connectorUse.resources.all")}
-              checked={allOn}
+              checked={allOn || (on > 0 && "mixed")}
               many
               disabled={off}
               onPress={() =>
@@ -251,4 +283,6 @@ function ResourceGroup({
 
 const styles = StyleSheet.create({
   search: { paddingTop: 12, paddingBottom: 12 },
+  // Under the words that send there.
+  act: { marginTop: 12 },
 });

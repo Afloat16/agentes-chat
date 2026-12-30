@@ -8,11 +8,14 @@ import { createAgent, freeHandle, HANDLE_PATTERN, updateAgent } from "./agents";
 import { type AgentAppearance, setAgentAppearance, validateAppearance } from "./appearance";
 import { ARTIFACT_LIMITS, type ArtifactDeps, createFileArtifact } from "./artifacts";
 import {
+  ACCESS_COLUMNS,
+  type AgentAccessFields,
   AUDIENCE_PEOPLE_MAX,
   type AudienceFields,
   type AudienceInput,
   type AudienceMode,
   canTalkTo,
+  hidesAgentPage,
   managesAgent,
   REACH_COLUMNS,
 } from "./audience";
@@ -24,7 +27,7 @@ import { nextCronTime, zonedParts } from "./cron";
 import { sha256 } from "./crypto";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { cutText, handleLetters } from "./format";
-import { can, MEMBER_ROLE_IDS, requirePermission } from "./organizations";
+import { can, MEMBER_ROLE_IDS, type Membership, requirePermission } from "./organizations";
 import type { RoutineHookConfig } from "./routine-hooks";
 import { createRoutine, type RoutineDeps, type RoutineTriggerInput, routineTimezone, updateRoutine } from "./routines";
 import { localDate, nextOccurrence, normalizeRule, type ScheduleRule } from "./rrule";
@@ -259,8 +262,8 @@ interface Made {
   live: boolean;
   /** Agents: the handle it got. */
   handle?: string;
-  /** Agents: who can use it now. */
-  reach?: AudienceFields;
+  /** Agents: who can use it now, and edit it. */
+  reach?: AgentAccessFields;
 }
 
 /** A member, with their roles: whom a bundle's `access` may name, and who may use an agent. */
@@ -284,12 +287,14 @@ export interface ImportState {
   /** Channel names (archived ones and DMs too) → id; `open`: a live public channel agents can join. */
   channels: Map<string, { id: string; open: boolean }>;
   /** This workspace's right hand (ADR 0137), where a bundle's right hand lands. */
-  rightHand: { id: string; reach: AudienceFields } | null;
+  rightHand: { id: string; reach: AgentAccessFields } | null;
   now: Date;
   /** The names of the workspace's departments. */
   departments: string[];
   people: Person[];
   importerId: string;
+  /** The importer's: an agent whose page it hides says nobody who uses it. */
+  membership?: Pick<Membership, "permissions" | "roleIds">;
   /** The importer manages agents: only then do a bundle's `never` (no approvals) and its departments land. */
   manageAgents?: boolean;
 }
@@ -459,7 +464,7 @@ function triggerProblem(trigger: BundleTrigger, now: Date): ImportSkipReason | n
  * (`trimmed`). A new agent goes to the department of the bundle's name, whatever
  * its case; two of that name here can't be told apart, or no room for one more
  * department: it goes to none. With `keepAccess` it says who will use it.
- * An update says who uses the agent here now, and is `wider` when the bundle
+ * An update says who uses the agent here now, unless the importer may not open its page, and is `wider` when the bundle
  * leaves one of them out: planned so, and skipped with its routines and notes
  * when applied without the person's word (`acceptWider`). An agent with nothing
  * new but those, and the workspace's right hand, are an update only then.
@@ -581,11 +586,14 @@ export function planImport(input: ImportInput, state: ImportState): { items: Pla
     const wider = !!reach && leavesOut(access, reach, state) && (!same || bringsMore(a.key));
     if (same && !wider) return { hash, step: { action: "unchanged" as const, targetId } };
     const users = reach && reach.audienceMode !== "everyone" ? usersOf(reach, state) : [];
-    const here: ImportAccess | undefined = reach && {
-      mode: reach.audienceMode === "everyone" ? "everyone" : users.length > 0 ? "people" : "owner",
-      people: users.map((p) => p.name),
-      missing: [],
-    };
+    const here: ImportAccess | undefined =
+      reach && !hidesAgentPage(reach, state.importerId, state.membership ?? null)
+        ? {
+            mode: reach.audienceMode === "everyone" ? "everyone" : users.length > 0 ? "people" : "owner",
+            people: users.map((p) => p.name),
+            missing: [],
+          }
+        : undefined;
     return { hash, step: { action: "update" as const, targetId }, here, wider: wider || undefined, same };
   };
   const steps = new Map<string, ReturnType<typeof stepOf>>();
@@ -842,7 +850,7 @@ export async function loadImportState(
         previousHandles: agents.previousHandles,
         archivedAt: agents.archivedAt,
         builtin: agents.builtin,
-        ...REACH_COLUMNS,
+        ...ACCESS_COLUMNS,
       })
       .from(agents)
       .where(eq(agents.orgId, orgId)),
@@ -973,7 +981,7 @@ export async function applyImport(
   const membership = await requirePermission(db, actorId, orgId, "create_agents");
   const manageAgents = can(membership, "manage_agents");
   const { source } = input.bundle;
-  const state = { ...(await loadImportState(db, actorId, orgId, source)), manageAgents };
+  const state = { ...(await loadImportState(db, actorId, orgId, source)), manageAgents, membership };
   const plan = planImport(input, state);
   if (input.dryRun) return { items: plan.items.map(publicItem) };
   const writes = plan.items.filter((i) => i.action === "create" || i.action === "update").length;

@@ -1377,6 +1377,7 @@
       "access": {
         "keep": "保留每个智能体原来的可用人员",
         "onlyYou": "仅你自己",
+        "wider": "勾选该智能体后，这些人也会收到文件带来的内容。",
         "everyone": "这里的所有人",
         "people_other": "你和另外 {{count}} 人",
         "notHere": "还不在这里：{{names}}",
@@ -4301,6 +4302,7 @@
       "done": "完成"
     },
     "signature": {
+      "ai": "{{workspace}} 的 AI 智能体",
       "title": "签名",
       "of": "{{name}} 的签名",
       "everyones": "所有智能体的签名",
@@ -17123,7 +17125,8 @@
       "noneAdAccounts": "没有共享广告账户。如需添加，请重新连接并在 Meta 页面上选择。",
       "nonePages": "没有共享公共主页。如需添加，请重新连接并在 Meta 页面上选择。",
       "failed": "Meta 没有返回此列表。",
-      "saved": "智能体现在使用 {{what}}。"
+      "saved": "智能体现在使用 {{what}}。",
+      "readOnly": "只有管理应用的人可以更改。"
     },
     "adjust": "调整",
     "opening": "正在打开{{name}}的页面…",

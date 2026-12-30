@@ -223,7 +223,10 @@ describe("who will be able to use each agent", () => {
     const wider = { ...update, wider: true as const };
     expect(accessWords(t, update, false)).toMatchObject({ mode: "people", text: "people [1]" });
     expect(accessWords(t, update, false)).not.toHaveProperty("why");
-    expect(accessWords(t, wider, true)?.why).toBe("wider_here");
+    expect(accessWords(t, wider, true)?.why).toMatch(/wider_here.*wider/);
+    // Who may not know who uses the agent still hears why it isn't ticked.
+    expect(accessWords(t, { ...wider, access: undefined }, true)).toMatchObject({ text: "", more: [] });
+    expect(accessWords(t, { ...update, access: undefined }, true)).toBeNull();
     expect([update, wider, { ...wider, action: "skip" as const }].map(comesByDefault)).toEqual([true, false, false]);
     // Its box brings the ones that come by themselves, and leaves out every one, ticked by hand or not.
     expect([kindIds([wider], true), kindIds([wider], false)]).toEqual([[], ["agent:a"]]);

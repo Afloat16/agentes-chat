@@ -312,7 +312,7 @@ export const ImportWiderHere: StoryObj = settingsScreen(settings("import"), {
     const sheet = within(await dialogOpen());
     await expect(await sheet.findByRole("checkbox", { name: "Bring Remy" })).not.toBeChecked();
     await expect(sheet.getByRole("checkbox", { name: "Bring Otis" })).toBeChecked();
-    await expect(sheet.getByText("The file leaves out people who use them now.")).toBeVisible();
+    await expect(sheet.getByText(/^The file leaves out people who use them now\. Check the agent/)).toBeVisible();
   },
 });
 

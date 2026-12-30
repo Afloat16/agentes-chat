@@ -85,6 +85,7 @@ export {
   type GroupedRowProps,
   GroupedTextField,
   ROW_ICON,
+  SMALL_TEXT,
   UnderGroup,
   useRowSides,
   useUnderGroup,

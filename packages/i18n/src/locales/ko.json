@@ -1377,6 +1377,7 @@
       "access": {
         "keep": "각 에이전트를 쓸 수 있던 사람 유지",
         "onlyYou": "나만",
+        "wider": "에이전트를 선택하면 그 사람들도 파일에 담긴 내용을 받아요.",
         "everyone": "여기 있는 모두",
         "people_other": "나 외 {{count}}명",
         "notHere": "아직 여기에 없음: {{names}}",
@@ -4298,6 +4299,7 @@
       "done": "완료"
     },
     "signature": {
+      "ai": "{{workspace}}의 AI 에이전트",
       "title": "서명",
       "of": "{{name}}의 서명",
       "everyones": "모든 에이전트의 서명",
@@ -17051,7 +17053,8 @@
       "noneAdAccounts": "공유된 광고 계정이 없습니다. 추가하려면 다시 연결하고 Meta 화면에서 선택하세요.",
       "nonePages": "공유된 페이지가 없습니다. 추가하려면 다시 연결하고 Meta 화면에서 선택하세요.",
       "failed": "Meta가 이 목록을 보내지 않았습니다.",
-      "saved": "이제 에이전트가 사용하는 항목: {{what}}"
+      "saved": "이제 에이전트가 사용하는 항목: {{what}}",
+      "readOnly": "앱을 관리하는 사람만 바꿀 수 있어요."
     },
     "adjust": "조정",
     "opening": "{{name}} 페이지를 여는 중…",

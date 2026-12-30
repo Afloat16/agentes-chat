@@ -96,6 +96,8 @@ describe("which ad accounts and Pages a Meta Ads connection's agents use", () =>
     expect(group("Contas de anúncio").getByText("1 de 1 conta de anúncio")).toBeTruthy();
     expect(checks("Contas de anúncio")).toEqual(["true"]);
     expect(dialog().textContent).toContain("Nenhuma Página foi compartilhada");
+    expect(group("Páginas").getByRole("button", { name: "Reconectar" })).toBeTruthy();
+    expect(group("Contas de anúncio").queryByRole("button")).toBeNull();
     await click(group("Contas de anúncio").getByRole("checkbox", { name: /^Acme Coffee/ }));
     expect(checks("Contas de anúncio")).toEqual(["false"]);
     expect(saved()).toEqual([{ adAccounts: [] }]);
@@ -141,6 +143,7 @@ describe("which ad accounts and Pages a Meta Ads connection's agents use", () =>
     const all = within(dialog()).getAllByRole("checkbox");
     expect(all).toHaveLength(5);
     expect(all.every((x) => (x as HTMLButtonElement).disabled)).toBe(true);
+    expect(dialog().textContent).toContain("Só quem gerencia os aplicativos muda isto.");
   });
 
   test("200 ad accounts: the first ones, with the Pages in sight, and a search by name, id or business for the rest", async () => {

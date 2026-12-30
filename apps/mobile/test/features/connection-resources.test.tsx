@@ -59,6 +59,9 @@ describe("which ad accounts and Pages a Meta Ads connection's agents use, on the
     expect(words()).toContain("Business: Harbor Books Inc");
     await press("Harbor Books Kids");
     expect(words()).toContain("2 of 3 Pages");
+    // Every ad account, their "Select all" too, then the Pages', whose one says that only some are on.
+    expect(checked()).toEqual([true, true, true, false, true, true, false]);
+    expect(document.querySelector('[aria-checked="mixed"]')?.textContent).toContain("Select all");
     expect(words()).toContain("Agents now use 2 of 3 Pages.");
     await press("Undo");
     expect(words()).toContain("3 of 3 Pages");
@@ -78,11 +81,13 @@ describe("which ad accounts and Pages a Meta Ads connection's agents use, on the
     expect(checked()).toEqual([true]);
     expect(words()).toContain("1 of 1 ad account");
     expect(words()).toContain("No Page was shared");
+    expect(controls()).toContain("Reconnect");
     await open(sharedByMeta(null, twoClients().pages.items));
     expect(words()).toContain("Meta didn't send this list.");
     expect(controls()).toContain("Try again");
     const state = await open(twoClients(), true);
     expect(controls().filter((name) => /^(Acme|Harbor)/.test(name) && !name.endsWith("(off)"))).toEqual([]);
+    expect(words()).toContain("Only whoever manages apps changes it.");
     expect(saved(state)).toEqual([]);
   });
 

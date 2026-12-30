@@ -1430,6 +1430,7 @@
       "access": {
         "keep": "Her ajanı kimlerin kullanabildiğini koru",
         "onlyYou": "Yalnızca sen",
+        "wider": "Ajanı işaretlersen bu kişiler de dosyanın getirdiklerini alır.",
         "everyone": "Buradaki herkes",
         "people_one": "Sen ve {{count}} kişi",
         "people_other": "Sen ve {{count}} kişi",
@@ -4464,6 +4465,7 @@
       "done": "Bitti"
     },
     "signature": {
+      "ai": "{{workspace}} yapay zeka ajanı",
       "title": "İmza",
       "of": "{{name}} imzası",
       "everyones": "Tüm ajanların imzası",
@@ -17655,7 +17657,8 @@
       "noneAdAccounts": "Paylaşılan reklam hesabı yok. Eklemek için yeniden bağla ve Meta'nın ekranında seç.",
       "nonePages": "Paylaşılan Sayfa yok. Eklemek için yeniden bağla ve Meta'nın ekranında seç.",
       "failed": "Meta bu listeyi göndermedi.",
-      "saved": "Ajanlar artık şunları kullanıyor: {{what}}."
+      "saved": "Ajanlar artık şunları kullanıyor: {{what}}.",
+      "readOnly": "Bunu yalnızca uygulamaları yöneten kişi değiştirir."
     },
     "adjust": "Ayarla",
     "opening": "{{name}} sayfası açılıyor…",

@@ -12,7 +12,7 @@ import { useEffect } from "react";
 import { act } from "../../../../packages/ui/node_modules/@testing-library/react";
 import { fakeVoiceCalls } from "../../../web/test/fakes/calls";
 import { live, message, openChat, pass } from "../chat";
-import { chatList } from "../native";
+import { chatList, styleOf } from "../native";
 import {
   ADA_ID,
   ATLAS_ID,
@@ -27,6 +27,7 @@ import {
   pressable,
   seedState,
   settle,
+  toPress,
   type,
   until,
   words,
@@ -156,6 +157,8 @@ test("nothing is ticked or made at first; only the steps ticked are sent, as the
   });
   await press("Create tasks");
   expect(pressable("Create tasks")).toBeNull();
+  // Its title alone: centred, as a short row, not laid out as one with something under it.
+  expect(styleOf(toPress("Step 1")).alignItems).toBe("center");
   await press("Step 1");
   // Writing in a step ticks it.
   await press("Edit Step 3");
@@ -169,7 +172,8 @@ test("nothing is ticked or made at first; only the steps ticked are sent, as the
   await press(/^Due, /);
   await press("Tomorrow");
   await press("Done");
-  expect(words()).toMatch(/Book the big room.*João · Due tomorrow · Ada starts/);
+  expect(words()).toMatch(/Book the big room.*João · Due tomorrow · .*Ada starts/);
+  expect(styleOf(toPress(/^Book the big room/)).alignItems).toBe("flex-start");
   expect(sent(state)).toEqual([]);
   await press("Create 2 tasks");
   const [first] = sent(state);
