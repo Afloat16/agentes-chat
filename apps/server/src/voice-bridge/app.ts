@@ -106,8 +106,10 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       await applyVoiceEvents(calls, events.filter((e) => !e.type.startsWith("seat")) as VoiceEvent[]);
       // After what was said: a meeting's end closes its call, which its last words come before.
       for (const event of events) {
-        if (event.type === "seat") await applySeatEvent(calls, event);
-        else if (event.type === "seat_people") {
+        if (event.type === "seat") {
+          await applySeatEvent(calls, event);
+          if (event.stats) log?.info("meeting guest", { ...event.stats, callId: event.callId });
+        } else if (event.type === "seat_people") {
           // Counts alone, never who: they say whether people there can prove who they are, and what it costs them.
           const seen = await seatPeople(calls, event);
           if (seen) log?.info("meeting proof", seen);

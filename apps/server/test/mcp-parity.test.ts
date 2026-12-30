@@ -806,6 +806,7 @@ const APP_ONLY: Record<string, string> = {
   "PUT /meetings/:meetingId/file": AT_THE_DEVICE,
   "POST /meeting-invites/:inviteId": AT_THE_DEVICE,
   "POST /calls/:callId/recap/tasks": GAP_STEP,
+  "PUT /calls/:callId/recap/tasks": GAP_STEP,
   "PUT /calls/:callId/agent-call": GAP_STEP,
   "PUT /first-delivery": GAP_STEP,
   "POST /plugins/:pluginId/restart": GAP_STEP,

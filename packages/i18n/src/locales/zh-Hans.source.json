@@ -45284,6 +45284,9 @@
   "errors.call.personMayNot": {
     "value": "{{name}} can't join calls in this workspace."
   },
+  "errors.call.taskPeople": {
+    "value": "This conversation has too many people to give its task to someone outside it."
+  },
   "errors.call.guestInvite": {
     "value": "Only people in the direct conversation can bring others or change its agents."
   },
@@ -45409,6 +45412,9 @@
   },
   "errors.said.gone": {
     "value": "This isn't here anymore. Go back and try again."
+  },
+  "errors.said.oldServer": {
+    "value": "This needs a newer version of agentes.chat than the one here. Try again after it's updated."
   },
   "errors.said.alreadyDone": {
     "value": "This was already answered or finished. Open it again to see how it stands."
@@ -68487,10 +68493,37 @@
     "value": "Summary"
   },
   "callRecap.makeTasks": {
-    "value": "Make tasks"
+    "value": "Create tasks"
   },
-  "callRecap.tasksMade": {
-    "value": "Tasks made"
+  "callRecap.makeMore": {
+    "value": "Create more tasks"
+  },
+  "callRecap.createCount": {
+    "value": {
+      "one": "Create {{count}} task",
+      "other": "Create {{count}} tasks"
+    }
+  },
+  "callRecap.takenOne": {
+    "value": "Task #{{number}} was already created."
+  },
+  "callRecap.taken": {
+    "value": {
+      "one": "{{count}} task was already created.",
+      "other": "{{count}} tasks were already created."
+    }
+  },
+  "callRecap.beingMade": {
+    "value": "This task is already being created."
+  },
+  "callRecap.tookOn": {
+    "value": "Took it on in the meeting: {{name}}"
+  },
+  "callRecap.notMade": {
+    "value": {
+      "one": "{{count}} task wasn't created.",
+      "other": "{{count}} tasks weren't created."
+    }
   },
   "callRecap.open": {
     "value": "Open the recap"

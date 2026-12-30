@@ -50,7 +50,6 @@ import {
   CallPace,
   CallPersonInvite,
   CallPresence,
-  CallRecapCard,
   CallRecording,
   CallRecordingStart,
   CallStart,
@@ -58,6 +57,7 @@ import {
   CallsRinging,
   CallTranscript,
   CallView,
+  RecapTasksMade,
   VoiceWord,
 } from "./call-schemas";
 import {
@@ -74,6 +74,7 @@ import {
   requireSession,
   security,
 } from "./context";
+import { Assignees, DueDate, ProjectId } from "./issues";
 
 const tags = ["Calls"];
 const ChannelParams = OrgParams.extend({ channelId: z.uuid() });
@@ -83,6 +84,27 @@ const CallAgentParams = CallParams.extend({ agentId: z.uuid() });
 const CallPersonParams = CallParams.extend({ userId: z.string().regex(/^[A-Za-z0-9_-]{1,62}$/) });
 const RecordingParams = CallParams.extend({ recordingId: z.uuid() });
 const VoiceParams = OrgParams.extend({ voiceId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) });
+const RecapTasks = z
+  .object({
+    items: z
+      .array(
+        z.object({
+          id: z.string().max(64),
+          title: z.string().min(1).max(300).optional(),
+          description: z.string().max(50_000).optional(),
+          assignees: Assignees.optional(),
+          dueDate: DueDate.optional(),
+          projectId: ProjectId.optional(),
+        }),
+      )
+      .min(1)
+      .max(40)
+      .openapi({
+        description:
+          "The steps to make tasks of, by the id of their action item; a field left out is as the card has it.",
+      }),
+  })
+  .openapi("RecapTasks");
 
 const STARTS = { limit: 30, windowMs: 60_000 };
 const ACTIVITY = { limit: 4, windowMs: 60_000 };
@@ -627,22 +649,45 @@ export function callRoutes(deps: AppDeps) {
     },
   );
 
+  const recapDeps = { db: deps.db, pubsub: deps.adapters.pubsub, log: deps.log };
+
   app.openapi(
     createRoute({
       method: "post",
       path: "/organizations/{orgId}/calls/{callId}/recap/tasks",
       tags,
       security,
-      summary: "Make a task of each action item on the call's recap (once)",
-      description: "A second press, from any device, gets the card the first one made.",
+      summary: "Make a task of every action item without one on the call's recap",
       request: { params: CallParams },
-      responses: { 200: json(CallRecapCard), ...errors, ...tooMany },
+      responses: { 200: json(RecapTasksMade), ...errors, ...tooMany },
     }),
     async (c) => {
       const { orgId, callId } = c.req.valid("param");
       const user = c.get("user");
       if (!(await allowed("tasks", user.id, ACTIONS))) return slow(c);
-      return c.json(await makeRecapTasks({ db: deps.db, pubsub: deps.adapters.pubsub }, user.id, orgId, callId), 200);
+      return c.json(await makeRecapTasks(recapDeps, user.id, orgId, callId), 200);
+    },
+  );
+
+  // A method of its own: a server from before the choice reads no body on the POST, and would make every one.
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/organizations/{orgId}/calls/{callId}/recap/tasks",
+      tags,
+      security,
+      summary: "Make tasks of the action items sent, of the ones on the call's recap",
+      description:
+        "Answers the card with `made` and `failed` (by code). A step another press made or is making is in neither. " +
+        "Someone assigned who can't read the conversation makes that task one for its people and them, or fails where they are too many.",
+      request: { params: CallParams, body: body(RecapTasks) },
+      responses: { 200: json(RecapTasksMade), ...errors, ...tooMany },
+    }),
+    async (c) => {
+      const { orgId, callId } = c.req.valid("param");
+      const user = c.get("user");
+      if (!(await allowed("tasks", user.id, ACTIONS))) return slow(c);
+      return c.json(await makeRecapTasks(recapDeps, user.id, orgId, callId, c.req.valid("json").items), 200);
     },
   );
 

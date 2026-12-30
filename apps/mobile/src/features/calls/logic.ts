@@ -1,11 +1,12 @@
 import type { CallAgentAi } from "@agenteschat/client";
 import { callAiFor, callAiShort, callAiSilent } from "@agenteschat/client/lib/call-ai";
-import { isHandMark, recapAiOf, sameSpeaker } from "@agenteschat/client/lib/call-card";
+import { recapAiOf } from "@agenteschat/client/lib/call-card";
 import { parseFaceEvent } from "@agenteschat/client/lib/call-faces";
 import { capTiles, raisedHands } from "@agenteschat/client/lib/call-grid";
 import { agentKeepsCallAwake } from "@agenteschat/client/lib/call-idle";
 import { activityOf, type CallMarks, isAtWork, marksOf, NO_MARKS } from "@agenteschat/client/lib/call-room";
 import { type CallSeatState, type CallSeats, callSeats, seatedIn } from "@agenteschat/client/lib/call-seat";
+import { isHandMark, sameSpeaker } from "@agenteschat/client/lib/call-transcript";
 import { workAuraColors } from "@agenteschat/ui/agent/aura";
 import { type AgentColorName, gradientOf } from "@agenteschat/ui/agent/engine";
 import { isCameraReaction } from "@agenteschat/ui/camera/catalog";

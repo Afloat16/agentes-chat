@@ -698,8 +698,24 @@ by agents through `read_call_transcript`, both with the reader's access to the c
 with 40 words or more, the `call.recap` job (quick lane, once per call) sums it up on an agent's own AI, or on the
 workspace's summary model where the switch leaves it out, and the right hand posts one card in the conversation
 (`meta.callRecap`: action items with owners first, then decisions and the call's parts). Each names the time of the line it comes from, as the transcript shows it: the server
-turns it into that line's start for the parts, and drops an item or decision whose time is no line's. Something said and taken back, or said as a joke, is neither. "Make tasks" makes one task per item in that conversation, its owner assigned,
-decided once across devices. No audio is recorded.
+turns it into that line's start for the parts, and drops an item or decision whose time is no line's. Something said and taken back, or said as a joke, is neither. "Create tasks" asks which items first, with what each will hold, and (`PUT /calls/{id}/recap/tasks`) makes a task of each item
+sent (`items`, each with what the person changed) in that conversation. It is a method of its own because a server from
+before the choice would read no list on the `POST`, which makes a task of every item without one, as installed apps ask. Each item is
+claimed on its own under the message's lock and its task's source names it (`itemId`), so two people never make one
+twice, what is left out can be made later, and a press that stopped halfway is taken over after a minute: one slower than that
+then makes no task (the claim is read again, under the same lock, in the transaction that stores it) and changes nothing on
+the card; a task it had made already is linked, never said to be made by the second. The card is
+`tasks_made` once every item has its task; a deleted task gives its item back. Someone assigned who can't read the
+conversation makes that task one for its people of that moment and them (a task belongs to a conversation or to a list of
+people, so who joins later sees the other tasks and not this one), or is refused where those are more than a list holds
+(200, `call.task_people`); a refusal comes back in `failed`. An item of an outside
+meeting whose taker nothing proves to be a member has no `owner`, only the name the meeting showed (`ownerName`), which
+an app may propose a member by and a person confirms; with nobody proposed, the task's description says it. No audio is recorded.
+
+An agent that reads the conversation reads the card too (`recapText`, `recap-text.ts`): `read_conversation`, `expand`
+and the connected apps' `read_conversation` print it in place of the message's words, search finds it by its words, and
+a run's history has one line that says what it is and how to open it. `read_call_transcript` takes the call's id or that
+message's, names every line and gives a long call in parts (`from_minute`).
 
 **The bridge.** The service reaches back through `/api/voice/v1` on the operator API's listener, behind
 `VOICE_BRIDGE_TOKEN`; no other token opens it and it opens nothing else. Every route is bounded, and its OpenAPI
@@ -871,7 +887,13 @@ Lodi answers 409 `meeting.off` and no tool is listed. Whoever sends it needs the
   right hand's is the one of the place it works in for who asked. The page is no person's view: it closes the moment
   anyone takes that control, from a call too.
 - **What is said there** stays in the transcript under the name of its tile (`call_utterances.speaker_name`), a member's
-  under their own name here, and the recap names who else was there and is marked as outside content. An agent working
+  under their own name here, and the recap names who else was there and is marked as outside content: whatever an agent
+  reads of the recap or the transcript comes framed as outsiders' words, and its run counts as one that read them. Its
+  title is that of the event or invitation that sent Lodi from its sender's own chat, on the card alone, else the
+  platform's name, which the message's own words always have. It lasted from when Lodi was let in to when the page showed
+  nobody any more (`people.emptyAt`), or to the last words. `outsiders[].userId` is a member whose picture the card may
+  show by that name (Google said so, which `member` marks, or they are the one member with it): for the eyes alone, never a right. With its end
+  the guest may send numbers and short codes on how it went (`stats`): one log line, kept nowhere. An agent working
   for someone who asked there reads that call's transcript (`read_call_transcript`), whichever conversation the work is
   in.
 - **Limits.** One Lodi a meeting, across workspaces (the voice service compares the link's `key`), three meetings at once

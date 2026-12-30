@@ -114,6 +114,7 @@ export * from "./calls/meetings";
 export * from "./calls/now";
 export { tellPace } from "./calls/pace";
 export * from "./calls/recap";
+export { callRecapOf, recapText } from "./calls/recap-text";
 export * from "./calls/recordings";
 export { JOIN_GRACE_MS, REJOIN_GRACE_MS } from "./calls/seats";
 export * from "./calls/tools";

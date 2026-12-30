@@ -999,8 +999,11 @@ test("the transcript and the recap name who spoke, and people from outside own n
     ["agent", "Lodi"],
     ["person", "Bia Souza"],
   ]);
-  expect(card.outsiders).toEqual([{ name: "Rui Dias" }]);
+  // Google knew Ana, who said nothing: her own picture is there, and she has no part in what was said.
+  expect(card.outsiders).toEqual([{ name: "Ana Prado", userId: f.owner.id, member: true }, { name: "Rui Dias" }]);
   expect(card.actionItems.map((i) => i.owner)).toEqual([null, { kind: "person", id: bia.id }]);
+  // Who said they would is on the card by the name the meeting showed, for a person to say who that is.
+  expect(card.actionItems.map((i) => i.ownerName)).toEqual(["Rui Dias", undefined]);
   expect(asked).toContain("g0 Someone in the meeting: Someone should also book");
   expect(asked).toContain("masculine");
 });

@@ -33,6 +33,7 @@ import { type BlockSpecReader, blockStateNotes } from "./block-state";
 import { isSandboxedBrain } from "./brains/types";
 import { draftLine, pagesLine, teamLine } from "./browser/page-ref";
 import { caches } from "./cache";
+import { recapNote } from "./calls/recap-text";
 import { summarizeScopes } from "./capabilities";
 import { peopleAllIn } from "./channels";
 import { cliStepOf, cliWorkLine, cliWorkSql } from "./cli-work";
@@ -4041,6 +4042,7 @@ export function toTurns(
       own ? "" : hiddenKeyNote(m.meta),
       own ? "" : outsideContextNote(m.meta, oldIds.has(m.id) ? { cutFor: m.id } : {}),
       own ? "" : forwardedNote(m, oldIds.has(m.id) ? { cutFor: m.id } : {}),
+      recapNote(m),
     ]
       .filter(Boolean)
       .join("\n");

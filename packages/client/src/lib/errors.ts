@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { ApiError, NetworkError } from "../api/http";
+import { ApiError, NetworkError, noRoute } from "../api/http";
 import type { AuthConfig, OrgStanding } from "../api/types";
 import { widgetWaitOf, widgetWaitText } from "../dashboards/lib";
 import { refusalText } from "./audience";
@@ -76,6 +76,7 @@ const KNOWN = {
   "call.person_not_member": "errors.call.personNotMember",
   "call.person_self": "errors.call.personSelf",
   "call.person_may_not": "errors.call.personMayNot",
+  "call.task_people": "errors.call.taskPeople",
   "call.guest_invite": "errors.call.guestInvite",
   "call.not_found": "errors.said.gone",
   "call.voice_not_found": "errors.said.gone",
@@ -492,6 +493,8 @@ const KNOWN = {
   "org.resetting": "resetOrg.resetting",
   "account.not_restorable": "errors.account.notRestorable",
   "issue.assignee_outside": "errors.issue.assigneeOutside",
+  "issue.person_unknown": "errors.said.personUnknown",
+  "issue.agent_unknown": "errors.vault.agentsInvalid",
   "issue_column.stage_full": "errors.issue.stageFull",
   "issue_project.name_taken": "errors.issue.projectNameTaken",
   "issue_project.archived": "errors.issue.projectArchived",
@@ -1415,6 +1418,7 @@ const noAnswerText = (t: TFunction) => t(deviceOffline() ? "common.offline" : "c
 function untranslatedText(t: TFunction, error: ApiError): string {
   const told = error.status < 500 || (error.code.startsWith("machine.") && error.code !== "machine.internal");
   if (!told || !error.message) return t("common.ourSide");
+  if (noRoute(error)) return t("errors.said.oldServer");
   if (isGone(error)) return t("errors.said.gone");
   if (readsEnglish(t)) return error.message;
   // An agent's card (`cardRefusal`): the person filled nothing in there.

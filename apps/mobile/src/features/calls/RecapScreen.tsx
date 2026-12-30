@@ -1,10 +1,10 @@
+import { recapStateOf } from "@agenteschat/client/lib/call-card";
 import {
-  recapStateOf,
   transcriptCsv,
   transcriptFileName,
   transcriptShown,
   transcriptText,
-} from "@agenteschat/client/lib/call-card";
+} from "@agenteschat/client/lib/call-transcript";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Share, StyleSheet, View } from "react-native";

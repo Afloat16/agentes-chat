@@ -1,6 +1,7 @@
 import { type CallPace, type VoiceService, VoiceServiceError, type VoiceWord } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, isNull, ne, schema } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
+import { UUID } from "../authority";
 import { agentUsesScreen, browserOnDesktop, endCallControls, openHandoffOn } from "../browser/handoff";
 import { runBrowserProfile } from "../browser/profiles";
 import { agentBrowserPage, openAgentBrowser } from "../browser/tools";
@@ -16,7 +17,7 @@ import { typedPersonBehindCall } from "../requester";
 import { machineScope, type RunRef, screenPersonOf, toolMachineId } from "../right-hand-seats";
 import { REQUEST_PERMISSION_TOOL } from "../tools/permission";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
-import { untrustedBlock } from "../untrusted";
+import { neutralizeUntrusted, untrustedBlock } from "../untrusted";
 import { closedReasons, type NotCalled, RING_REASON_CHARS, startAgentCall } from "./agent-rings";
 import { askedBeforeGuest, callAskBehind, otherWork } from "./asked";
 import { type CallsEngine, inviteByName } from "./bridge";
@@ -26,6 +27,8 @@ import {
   type CallsDeps,
   callHere,
   callViewFor,
+  MEETING_NAME,
+  meetingIdentity,
   outsideMeetingOf,
   publishCall,
   screenStopped,
@@ -34,50 +37,69 @@ import {
 import { callControls, requireInCallWith } from "./control";
 import { tellNow } from "./now";
 import { changedAs, keepPace } from "./pace";
-import { callChannel, callTranscript, markedLine } from "./recap";
+import { callOfRecap, callTranscript, markedLine, rosterOf } from "./recap";
 import { CALL_PERSON_TOOL, INVITE_TO_CALL_TOOL } from "./tool-names";
 
 const { agents, agentRuns, calls, callParticipants } = schema;
 
 export const READ_CALL_TRANSCRIPT_TOOL = "read_call_transcript";
+/** One answer's lines: under the Tool Gateway's own cap, which would cut a line in half and the envelope's end with it. */
+const TRANSCRIPT_PAGE_CHARS = 45_000;
 
 /**
  * What was said in a call (ADR 0298), for an agent that reads its conversation: the same reach as `read_conversation`
- * (`readable`), never more. The call's id is on its recap card.
+ * (`readable`), never more.
  */
 export function callTranscriptTool(readable: (ctx: ToolContext) => Promise<{ channels: string[] }>): ToolDefinition {
   return {
     name: READ_CALL_TRANSCRIPT_TOOL,
     description:
-      "Read what was said in a call, line by line with who said it and when: `call_id` is on the call's recap card (`callId`).",
+      "Read what was said in a call, line by line with who said it and when. `call_id`: the call's id, or its recap message's. A long call comes in parts: the answer says the `from_minute` to go on from.",
     scope: "context:read",
     inputSchema: {
       type: "object",
-      properties: { call_id: { type: "string", maxLength: 36 } },
+      properties: { call_id: { type: "string", maxLength: 36 }, from_minute: { type: "number", minimum: 0 } },
       required: ["call_id"],
       additionalProperties: false,
     },
     async execute(input, ctx) {
       const notFound = { content: "Not found, or not a call you can read.", isError: true };
-      const callId = typeof input.call_id === "string" ? input.call_id.trim() : "";
-      if (!/^[0-9a-f-]{36}$/i.test(callId)) return notFound;
-      const channelId = await callChannel(ctx.db, ctx.orgId, callId);
-      if (!channelId) return notFound;
+      const id = typeof input.call_id === "string" ? input.call_id.trim() : "";
+      if (!UUID.test(id)) return notFound;
+      const call = await callOfRecap(ctx.db, ctx.orgId, id);
+      if (!call) return notFound;
+      const meeting = await outsideMeetingOf(ctx.db, call);
       // Whoever asked for this run in an outside meeting heard it, wherever the run is. A guest of a direct call reads
       // nothing of it: what was said before they came is the conversation's.
-      const heard =
-        (await callAskBehind(ctx.db, ctx))?.callId === callId &&
-        (await outsideMeetingOf(ctx.db, { id: callId, orgId: ctx.orgId })) !== null;
-      if (!heard && !(await readable(ctx)).channels.includes(channelId)) return notFound;
-      const lines = await callTranscript(ctx.db, ctx.orgId, callId);
+      const heard = meeting !== null && (await callAskBehind(ctx.db, ctx))?.callId === call.id;
+      if (!heard && !(await readable(ctx)).channels.includes(call.channelId)) return notFound;
+      const lines = await callTranscript(ctx.db, ctx.orgId, call.id);
       if (lines.length === 0) return { content: "Nothing was heard in this call." };
-      const text = lines
-        .map((l) => {
-          const who = l.name ? `${l.name}${l.outside ? " (not recognised)" : ""}` : l.speaker;
-          return `[${clockOf(l.startMs / 1000)}] ${who}: ${markedLine(l)}`;
-        })
-        .join("\n");
-      return { content: untrustedBlock("call transcript", text, 60_000) };
+      const nameOf = new Map((await rosterOf(ctx.db, call)).map((r) => [r.speaker, r.name]));
+      const guest = meeting && meetingIdentity(meeting.id);
+      const from = typeof input.from_minute === "number" ? input.from_minute : 0;
+      const left = lines.filter((l) => l.startMs >= Math.floor(from * 60_000));
+      if (left.length === 0) return { content: `Nothing was said in this call from minute ${from} on.` };
+      const page: string[] = [];
+      let size = 0;
+      for (const l of left) {
+        const unknown = l.speaker === guest && !l.name;
+        const who = unknown ? MEETING_NAME : l.name || nameOf.get(l.speaker) || "Someone";
+        const said = `[${clockOf(l.startMs / 1000)}] ${who}${unknown || l.outside ? " (not recognised)" : ""}: ${markedLine(l)}`;
+        // One line each: what is said, or written in a meeting's chat, never passes for another's line.
+        const line = said.replace(/\s+/g, " ");
+        size += neutralizeUntrusted(line).length + 1;
+        if (page.length > 0 && size > TRANSCRIPT_PAGE_CHARS) break;
+        page.push(line);
+      }
+      const next = left[page.length];
+      const more = next
+        ? `\n[There is more: go on with from_minute ${Math.floor(next.startMs / 600) / 100}. The first lines may come again]`
+        : "";
+      return {
+        content: `${untrustedBlock("call transcript", page.join("\n"), 2 * TRANSCRIPT_PAGE_CHARS)}${more}`,
+        ...(meeting ? { outside: true as const } : {}),
+      };
     },
   };
 }

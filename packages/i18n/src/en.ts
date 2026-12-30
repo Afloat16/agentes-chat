@@ -20043,6 +20043,8 @@ export const en = {
         "{{personName}} isn't in this channel, and only its creator or an admin can add people. Ask one of them to add {{personName}} first.",
       personSelf: "You're in this call already.",
       personMayNot: "{{name}} can't join calls in this workspace.",
+      /** A task of a call's recap, given to someone who isn't in its private conversation of over 200 people. */
+      taskPeople: "This conversation has too many people to give its task to someone outside it.",
       guestInvite: "Only people in the direct conversation can bring others or change its agents.",
       notIn: "Join the call first to record it.",
       /** Refusals of Record. */
@@ -20110,6 +20112,8 @@ export const en = {
     /** Refusals in plain words: each server code that needs no line of its own shares one of these. */
     said: {
       gone: "This isn't here anymore. Go back and try again.",
+      /** What was pressed came in a newer version than the server answering runs. */
+      oldServer: "This needs a newer version of agentes.chat than the one here. Try again after it's updated.",
       alreadyDone: "This was already answered or finished. Open it again to see how it stands.",
       changed: "This changed in the meantime. Open it again and try once more.",
       tooLateUndo: "This can't be undone anymore. Change it by hand.",
@@ -30962,8 +30966,23 @@ export const en = {
     actionItems: "Action items",
     decisions: "Decisions",
     summary: "Summary",
-    makeTasks: "Make tasks",
-    tasksMade: "Tasks made",
+    makeTasks: "Create tasks",
+    /** The same button once some of the steps have their task. */
+    makeMore: "Create more tasks",
+    /** The button of the choice of which steps become tasks. */
+    createCount_one: "Create {{count}} task",
+    createCount_other: "Create {{count}} tasks",
+    /** Steps picked here that had their task by then, by whoever's press: the one task by its number, or how many. */
+    takenOne: "Task #{{number}} was already created.",
+    taken_one: "{{count}} task was already created.",
+    taken_other: "{{count}} tasks were already created.",
+    /** Under a step that another press is making a task of right now. */
+    beingMade: "This task is already being created.",
+    /** In a task made of a step: who said they would do it, by the name an outside meeting showed. */
+    tookOn: "Took it on in the meeting: {{name}}",
+    /** Followed by the reason. */
+    notMade_one: "{{count}} task wasn't created.",
+    notMade_other: "{{count}} tasks weren't created.",
     open: "Open the recap",
     recap: "Recap",
     transcript: "Transcript",

@@ -810,6 +810,10 @@ html:not([data-pointer]) .ac-link:focus-visible {
   font-size: var(--text-sm);
   line-height: 18px;
 }
+/* A button with an icon has its baseline at the icon: the label and it centre on each other instead. */
+.ac-field__label-row:has(> .ac-btn:not(.ac-btn--link)) {
+  align-items: center;
+}
 .ac-field__example {
   font-size: var(--text-sm);
   line-height: 18px;

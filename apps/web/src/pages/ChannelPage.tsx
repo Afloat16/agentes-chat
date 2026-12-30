@@ -453,7 +453,6 @@ import {
 } from "@/components/ChatNotices";
 import { ChatWallpaper } from "@/components/ChatWallpaper";
 import { QueueWaitTurns, useAgentsMachineId } from "@/components/ComputerQueue";
-import { ConsultationDialog } from "@/components/ConsultationDialog";
 import {
   ConsultAnswerLine,
   type ConsultGroups,
@@ -658,6 +657,9 @@ import { ThreadPage } from "./ThreadPage";
 
 /** A live file beside the conversation: its editors come when one first opens (or in the background before). */
 const FilePanel = lazyDialog(() => import("@/components/live/FilePanel").then((m) => m.FilePanel));
+const ConsultationDialog = lazyDialog(() =>
+  import("@/components/ConsultationDialog").then((m) => m.ConsultationDialog),
+);
 const ReportDialog = lazyDialog(() => import("@/components/moderation/ReportDialog").then((m) => m.ReportDialog));
 const MessageHistoryDialog = lazyDialog(() =>
   import("@/chat/MessageHistoryDialog").then((m) => m.MessageHistoryDialog),
@@ -4656,39 +4658,41 @@ function ChannelView({
               {consultId && (
                 /* Rows from more than the two people of a DM: they keep their names there too. */
                 <MessageLookContext.Provider value={namedLook}>
-                  <ConsultationDialog
-                    key={consultId}
-                    channelId={channel.id}
-                    // The same header from a DM and from a thread of it.
-                    channelName={
-                      chrome?.composerTarget || (thread?.channelKind ?? "channel") !== "channel" ? null : channel.name
-                    }
-                    consultationId={consultId}
-                    dmAgentId={chrome?.dmAgentId}
-                    group={consult?.group}
-                    onClose={() => setConsult(null)}
-                    // The composer takes the focus once the dialog is gone: its trap would hold it while open.
-                    onTalk={(handle) => {
-                      setConsult(null);
-                      actions.insertMention(handle);
-                      requestAnimationFrame(() => actions.focusComposer());
-                    }}
-                    onAnswer={() => {
-                      setConsult(null);
-                      requestAnimationFrame(() => actions.focusComposer());
-                    }}
-                    renderMessage={(m, grouped) => (
-                      <ErrorBoundary resetKey={m} fallback={unshownLine}>
-                        <TimelineMessage
-                          message={m}
-                          grouped={grouped}
-                          entering={false}
-                          modelLabels={NO_LABELS}
-                          readOnly
-                        />
-                      </ErrorBoundary>
-                    )}
-                  />
+                  <Suspense fallback={null}>
+                    <ConsultationDialog
+                      key={consultId}
+                      channelId={channel.id}
+                      // The same header from a DM and from a thread of it.
+                      channelName={
+                        chrome?.composerTarget || (thread?.channelKind ?? "channel") !== "channel" ? null : channel.name
+                      }
+                      consultationId={consultId}
+                      dmAgentId={chrome?.dmAgentId}
+                      group={consult?.group}
+                      onClose={() => setConsult(null)}
+                      // The composer takes the focus once the dialog is gone: its trap would hold it while open.
+                      onTalk={(handle) => {
+                        setConsult(null);
+                        actions.insertMention(handle);
+                        requestAnimationFrame(() => actions.focusComposer());
+                      }}
+                      onAnswer={() => {
+                        setConsult(null);
+                        requestAnimationFrame(() => actions.focusComposer());
+                      }}
+                      renderMessage={(m, grouped) => (
+                        <ErrorBoundary resetKey={m} fallback={unshownLine}>
+                          <TimelineMessage
+                            message={m}
+                            grouped={grouped}
+                            entering={false}
+                            modelLabels={NO_LABELS}
+                            readOnly
+                          />
+                        </ErrorBoundary>
+                      )}
+                    />
+                  </Suspense>
                 </MessageLookContext.Provider>
               )}
               {!chrome && !profile && membersColumn.sheet && (

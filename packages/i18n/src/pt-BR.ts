@@ -19492,6 +19492,7 @@ export const ptBR = {
         "{{personName}} não está neste canal, e só quem o criou ou um admin pode adicionar pessoas. Peça para um deles adicionar {{personName}} antes.",
       personSelf: "Você já está nesta chamada.",
       personMayNot: "{{name}} não pode entrar em chamadas neste espaço.",
+      taskPeople: "Esta conversa tem gente demais para dar a tarefa dela a alguém de fora.",
       guestInvite: "Só quem está na conversa direta pode chamar outras pessoas ou mudar os agentes.",
       notIn: "Entre na chamada antes para gravá-la.",
       recording: {
@@ -19543,6 +19544,8 @@ export const ptBR = {
     /** Refusals in plain words: each server code that needs no line of its own shares one of these. */
     said: {
       gone: "Isso não está mais aqui. Volte e tente de novo.",
+      oldServer:
+        "Isso precisa de uma versão do agentes.chat mais nova que a daqui. Tente de novo depois da atualização.",
       alreadyDone: "Isso já foi respondido ou encerrado. Abra de novo para ver como ficou.",
       changed: "Isso mudou nesse meio-tempo. Abra de novo e tente outra vez.",
       tooLateUndo: "Não dá mais para desfazer. Mude à mão.",
@@ -29749,7 +29752,16 @@ export const ptBR = {
     decisions: "Decisões",
     summary: "Resumo",
     makeTasks: "Criar tarefas",
-    tasksMade: "Tarefas criadas",
+    makeMore: "Criar mais tarefas",
+    createCount_one: "Criar {{count}} tarefa",
+    createCount_other: "Criar {{count}} tarefas",
+    takenOne: "A tarefa #{{number}} já tinha sido criada.",
+    taken_one: "{{count}} tarefa já tinha sido criada.",
+    taken_other: "{{count}} tarefas já tinham sido criadas.",
+    beingMade: "Esta tarefa já está sendo criada.",
+    tookOn: "Ficou com isso na reunião: {{name}}",
+    notMade_one: "{{count}} tarefa não foi criada.",
+    notMade_other: "{{count}} tarefas não foram criadas.",
     open: "Abrir o resumo",
     recap: "Resumo",
     transcript: "Transcrição",
