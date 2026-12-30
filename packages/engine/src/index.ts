@@ -121,6 +121,7 @@ export * from "./calls/tools";
 export * from "./calls/types";
 export * from "./calls/view-files";
 export * from "./calls/voice-ai";
+export { callOfRun } from "./calls/waiting";
 export * from "./calls/waits";
 export * from "./calls/who";
 export * from "./cancel";

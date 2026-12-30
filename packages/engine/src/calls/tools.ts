@@ -1,17 +1,23 @@
 import { type CallPace, type VoiceService, VoiceServiceError, type VoiceWord } from "@agenteschat/adapters";
-import { and, type Database, type Executor, eq, isNull, ne, schema } from "@agenteschat/db";
+import { and, type Database, desc, type Executor, eq, isNotNull, isNull, ne, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
+import { audienceSql } from "../audience";
 import { UUID } from "../authority";
 import { agentUsesScreen, browserOnDesktop, endCallControls, openHandoffOn } from "../browser/handoff";
 import { runBrowserProfile } from "../browser/profiles";
 import { agentBrowserPage, openAgentBrowser } from "../browser/tools";
 import { caches } from "../cache";
 import { dmsSpent, oneMember } from "../chat-tools";
+import { threadIsConfidential } from "../confidential";
+import { headsUpSql } from "../consultations";
+import { getChannelCached } from "../context";
+import { isAgentOnlyDm } from "../dms";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { clockOf } from "../format";
 import { callWhenBack, type MachineCaller } from "../machine-hub";
 import { getMachine } from "../machines";
 import { setNoticePref } from "../notice-prefs";
+import { runReadOutsideById } from "../outside";
 import { place } from "../places";
 import { typedPersonBehindCall } from "../requester";
 import { machineScope, type RunRef, screenPersonOf, toolMachineId } from "../right-hand-seats";
@@ -38,9 +44,11 @@ import { callControls, requireInCallWith } from "./control";
 import { tellNow } from "./now";
 import { changedAs, keepPace } from "./pace";
 import { callOfRecap, callTranscript, markedLine, rosterOf } from "./recap";
+import { guestHere, JOIN_GRACE_MS, present } from "./seats";
 import { CALL_PERSON_TOOL, INVITE_TO_CALL_TOOL } from "./tool-names";
+import { askedCallOf, callOfRun, liveCallOf } from "./waiting";
 
-const { agents, agentRuns, calls, callParticipants } = schema;
+const { agentConsultations, agents, agentRuns, calls, callParticipants } = schema;
 
 export const READ_CALL_TRANSCRIPT_TOOL = "read_call_transcript";
 /** One answer's lines: under the Tool Gateway's own cap, which would cut a line in half and the envelope's end with it. */
@@ -109,44 +117,6 @@ export function callTranscriptTool(readable: (ctx: ToolContext) => Promise<{ cha
  * while it answers, then the tile goes back to its face by itself.
  */
 export const SCREEN_KEPT_MS = 60_000;
-
-/** The live call a run works for (`callAskBehind`), the agent still in it, or null. */
-export const callOfRun = async (db: Executor, run: Parameters<typeof askedCallOf>[1]) =>
-  (await askedCallOf(db, run))?.id ?? null;
-
-async function askedCallOf(db: Executor, run: { orgId: string; agentId: string; triggerMessageId: string }) {
-  const ask = await callAskBehind(db, run);
-  return ask && liveCallOf(db, run.orgId, run.agentId, { id: ask.callId });
-}
-
-/** The live call (by id, in a conversation, or any) the agent is in now. */
-async function liveCallOf(
-  db: Executor,
-  orgId: string,
-  agentId: string,
-  where?: { id: string } | { channelId: string },
-) {
-  const [live] = await db
-    .select({ id: calls.id, channelId: calls.channelId, screenBy: callParticipants.screenBy })
-    .from(calls)
-    .innerJoin(
-      callParticipants,
-      and(
-        eq(callParticipants.callId, calls.id),
-        eq(callParticipants.agentId, agentId),
-        eq(callParticipants.state, "in"),
-      ),
-    )
-    .where(
-      and(
-        eq(calls.orgId, orgId),
-        where && ("id" in where ? eq(calls.id, where.id) : eq(calls.channelId, where.channelId)),
-        eq(calls.state, "live"),
-      ),
-    )
-    .limit(1);
-  return live ?? null;
-}
 
 /** The call a run may act in: its conversation's, or the one its work was asked in (a guest's, in their own conversation). */
 const callAt = async (ctx: ToolContext) =>
@@ -375,7 +345,7 @@ export async function callScreenIdle(
   shownRuns.delete(input.runId);
   const live = await liveCallOf(deps.db, input.orgId, input.agentId, { id: input.callId });
   if (live?.screenBy !== "work" || (await callControls(deps.db, live.id)).has(input.agentId)) return;
-  if (await otherWork(deps.db, input, true)) return;
+  if (await otherWork(deps.db, input, { any: true })) return;
   await deps.voice.shareAgent(input.orgId, input.callId, input.agentId, false);
   await setScreenBy(deps.db, input.callId, input.agentId, null);
 }

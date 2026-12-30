@@ -24,7 +24,7 @@ import { UNDO_WINDOW_MS } from "./agent-actions";
 import { type MailMessage, mailNote, mailOf, mailPlace, mailText, OPEN_TO_ALL } from "./agent-mail/prompt";
 import { ownAddress } from "./agent-mail/self";
 import { agentStyleLine, isAgentStyle } from "./agent-style";
-import type { Agent } from "./agents";
+import { type Agent, getAgentCached } from "./agents";
 import { readerOf, readerOfMessage } from "./agents-dm-reads";
 import type { AiStatusDeps } from "./ai-status";
 import { findsAgent, NO_PERSON, speakerFor, viaAgent } from "./audience";
@@ -34,6 +34,7 @@ import { isSandboxedBrain } from "./brains/types";
 import { draftLine, pagesLine, teamLine } from "./browser/page-ref";
 import { caches } from "./cache";
 import { recapNote } from "./calls/recap-text";
+import { askingCallOf, unsayable } from "./calls/waiting";
 import { summarizeScopes } from "./capabilities";
 import { peopleAllIn } from "./channels";
 import { cliStepOf, cliWorkLine, cliWorkSql } from "./cli-work";
@@ -1780,6 +1781,7 @@ export async function buildRunContext(
   const ownChat = talksWith ? await outsideChatLine(db, run.orgId, talksWith).catch(() => "") : "";
   // `ask_user` reaches them only where its card goes (`consultedFor`): none when this agent answers agents only for them.
   const asksBehind = !!behind && !!(await consultationOrigin(db, run.orgId, run.id));
+  const liveCall = agentsDm ? await liveCallLine(db, run) : null;
   // Work handed over in the agents' DM (`handOverWork`): its report is posted home, where the person reads it.
   const reportsHome = Boolean(behindName && run.workId);
   const workElsewhere = collapseRepeats(
@@ -2076,6 +2078,7 @@ export async function buildRunContext(
           ? [
               "# Where you are",
               `A private conversation between agents: ${memberList}. Another agent asked you something (\`ask_agent\`) or handed you work or news (\`tell_agent\`) ${behindName ? `for ${behindName}` : "on its own, for no person"}. ${reportsHome ? `This is now background work for ${behindName}: your last message is your report, posted as-is as your own message where ${behindName} asked. Write it to ${behindName}, in their language, never as a note to that agent, so put everything in it and never a line about posting. No person reads the rest of this conversation.` : `Your last message is your answer: it goes back up to that agent, which relays it to ${behindName ?? "the people"}, so put everything in it and never a line about posting (that you couldn't post, or asking that agent to post it). No person reads this conversation.`} Don't also answer where ${behindName ?? "they"} asked, and never ask another agent to pass something on to a person.${asksBehind ? ` When ${behindName} should hear something from you directly, \`send_dm\` reaches them, even unasked.` : ""} You see only the exchanges here made for ${behindName ?? "no person"}.`,
+              ...(liveCall ? [liveCall] : []),
               "- A question: answer it directly and completely with your own knowledge and tools, as one agent briefing another (facts, values, steps; no greetings).",
               "- Work: do all of it now with your tools and check that it worked, then answer with what came of it: what you did, where it is, what is left and why.",
               "- A part only another agent can do: hand it on yourself (tell_agent) and end your turn saying what you handed on. What comes of it goes back with your answer. News for an agent outside this request goes with `heads_up: true`: it starts no work, and your answer neither waits for it nor carries a reply. Don't answer a heads-up with another note: it needs no reply.",
@@ -2771,6 +2774,21 @@ async function saidThere(
       const line = `- ${ago(m.createdAt, now.getTime())}, ${who}: ${text.length > 400 ? `${cutText(text, 400)}…` : text}`;
       return { line, agentRunId: m.agentRunId, meta: m.meta };
     });
+}
+
+/** What a run reads while a person waits in a live call for its answer to another agent (`askingCallOf`); else null. */
+async function liveCallLine(db: Database, run: AgentRun) {
+  const call = await askingCallOf(db, run);
+  if (!call) return null;
+  const [person, asker, unsaid] = await Promise.all([
+    userNameOf(db, call.personId),
+    getAgentCached(db, run.orgId, call.speakerId),
+    unsayable(db, run, call),
+  ]);
+  const first = unsaid
+    ? ""
+    : ` \`say_now\` is spoken in the call at once, to everyone there: call it once, alone, right after your first look and before any long reading, with what you know for certain by then about what they asked, in their language. A figure only when you counted it for exactly their question; a list's length or another day's number is not their answer, so then say what you are going through and how much there is ("I'm going through 30 orders now"). Never a guess, and never how long it will take.`;
+  return `${person ?? "A person"} is in a live voice call with ${asker?.name ?? "that agent"} right now, waiting for this answer in silence.${first} Finish, and end with the exact answer in one or two sentences that can be said aloud.`;
 }
 
 /** A person's name, or null. */

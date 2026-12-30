@@ -446,6 +446,30 @@ run still speaks in the call while the agent is in it (`callAskBehind` follows t
 conversation), and in an outside meeting only for the member who asked it there. An answer
 already kept out of the chat for the call is posted when the call ends first.
 
+What such a run says before the reply ends no work: while anything the person asked for is out with a colleague
+(`outInCall`: any of the agent's runs for that person in the call, never a heads-up nor work that reports to the people
+itself, `handOverWork`), `say` carries `more`, the line is
+spoken and the work goes on, its step "Waiting for another agent's answer". The run the reply wakes (an answer, a
+failure or an expiry) ends it; a reply that wakes nobody ends it with no words. That run is always one of the call's own:
+what a live call asked never joins a run on a typed message (`startOrJoinRun`), whose answer goes to the chat alone. The
+two then go on side by side: a correction said aloud doesn't reach the typed one, and both may use the agent's browser.
+"Stop" stops the colleagues too, those of runs that already ended included, and drops their answers not read yet. A
+voice service that doesn't know `more` ends the work at that line.
+
+**The colleague asked** has a person waiting on it, one hop from the call (`askingCallOf`): a question (`ask_agent`)
+starts its run at once, and the run goes first in its computer's line, as a person's. It is told so. Work handed with
+`tell_agent` counts too, though it may wait its turn to start, unless it reports to the people itself. While the
+call waits, such a run doesn't move to the background by itself (`workEligible`): it could say no line from there.
+
+**One line before the answer.** Any run a live call waits on (`waitingCallOf`: work asked there, or asked of a colleague
+for it) may say one, once: `say_now`, which there posts nothing and is spoken at once with `more` (`call.line`), so the
+answer keeps all its words. The agent's own goes where its answer would: not on work asked before a guest came, and in an
+outside meeting only while who asked is there. A colleague's is said by the agent that asked, after the colleague's name.
+Nobody checks that one, so it is refused, when taken and again as it is said (`unsayable`), when someone in the call
+isn't of those that colleague talks to, with a guest there, in an outside meeting, and once it read something outside.
+What a computer brain reads outside by itself counts from the moment its call begins (a step with `readOutside`), not
+from the end of its turn. In a confidential thread neither is said.
+
 **The call's chat, for the voice.** The service gets the last messages as it brings an agent in (`recentChat`). What is
 written after that rides, with who wrote it and when, in the notes the server adds to each spoken answer: at most 10
 messages of 500 characters, one query per answer and none per line heard. They start a minute before the agent joined,

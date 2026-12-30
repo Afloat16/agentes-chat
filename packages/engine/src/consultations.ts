@@ -49,6 +49,8 @@ import { BRAIN_PLAN_NAMES, isComputerBrain } from "./brains/types";
 import { type BrakeOutcome, brakeWakes, callableAgents, endsAsking, LATER_JOB, notCallableText } from "./brakes";
 import { sharedRequest } from "./browser/device-parts";
 import { PERSONAL_BROWSER } from "./browser/types";
+import { callAskBehind, otherWork } from "./calls/asked";
+import { callOfRun } from "./calls/waiting";
 import { canceledBy, stopRun } from "./cancel";
 import { isConfidential, isConfidentialRun, threadIsConfidential } from "./confidential";
 import { getChannelCached } from "./context";
@@ -349,6 +351,8 @@ export function createAskAgentToolSource(
       const consultationId = Bun.randomUUIDv7();
       const relays = await runReadOutsideById(db, ctx.orgId, ctx.runId);
       const forUserId = (await runAuthorityById(db, ctx.orgId, ctx.runId)).personId;
+      // People in a live call wait on the answer: it never waits its turn behind the colleague's own line.
+      const park = (await callOfRun(db, ctx)) ? {} : { park: 1 };
       const created = await db.transaction(async (tx) => {
         const channel = await openAgentDm(tx, ctx.orgId, ctx.agentId, target.id);
         const message = await insertMessage(tx, {
@@ -360,7 +364,7 @@ export function createAskAgentToolSource(
         });
         // A run of the consulted agent still active in this DM for the same person reads the question at
         // its next step: the consultation waits on that run then. Another person's run never takes it.
-        const started = await startOrJoinRun(tx, message, target.id, "dm", { park: 1 });
+        const started = await startOrJoinRun(tx, message, target.id, "dm", park);
         const targetRunId = started ? ("created" in started ? started.created.id : started.joined) : null;
         const [row] = await tx
           .insert(agentConsultations)
@@ -1203,10 +1207,63 @@ export async function sentOpen(db: Executor, run: Pick<AgentRun, "id" | "orgId">
 }
 
 /**
+ * What the agent's work asked out loud in a call has out with other agents, whichever of its runs asked: each asking
+ * run, with whom it works for there.
+ */
+export async function outInCall(db: Executor, at: { orgId: string; agentId: string; callId: string }) {
+  const askers = await db
+    .selectDistinct({
+      id: agentRuns.id,
+      orgId: agentRuns.orgId,
+      agentId: agentRuns.agentId,
+      triggerMessageId: agentRuns.triggerMessageId,
+    })
+    .from(agentConsultations)
+    .innerJoin(agentRuns, eq(agentRuns.id, agentConsultations.askerRunId))
+    .where(
+      and(
+        eq(agentConsultations.orgId, at.orgId),
+        eq(agentConsultations.askerAgentId, at.agentId),
+        eq(agentConsultations.status, "open"),
+        sql`not ${headsUpSql(sql`${agentConsultations}`)}`,
+        sql`not ${reportsItselfSql}`,
+      ),
+    );
+  const out: { run: (typeof askers)[number]; personId: string | null }[] = [];
+  for (const run of askers) {
+    const ask = await callAskBehind(db, run, undefined, { unheard: true });
+    if (ask?.callId === at.callId) out.push({ run, personId: ask.personId });
+  }
+  return out;
+}
+
+/**
+ * What came back to an ended run woke nobody. A call that was told its work goes on (`sayRunAnswer`) hears that it is
+ * over, unless more of it is out or at work.
+ */
+async function endCallWork(db: Database, asker: AgentRun) {
+  const ask = await callAskBehind(db, asker);
+  if (!ask) return;
+  const at = { orgId: asker.orgId, agentId: asker.agentId, callId: ask.callId };
+  if ((await outInCall(db, at)).some((o) => o.personId === ask.personId)) return;
+  if (await otherWork(db, { ...at, runId: asker.id }, { personId: ask.personId })) return;
+  // Loaded here: the call engine stops runs, and what they asked, through this module.
+  await (await import("./calls/bridge")).spokenRunEnded(db, asker, "canceled");
+}
+
+/**
+ * For a select over `agent_consultations`: work handed on that reports to the people itself (`handOverWork`), so nothing
+ * of it comes back to the agent that handed it. Never a question: one whose run moved to the background has a work too,
+ * and its answer still goes to the agent that asked.
+ */
+export const reportsItselfSql = sql<boolean>`(${agentConsultations.kind} = 'note' and exists (select 1 from ${agentWorks}
+  where ${agentWorks.consultationId} = ${agentConsultations.id}))`;
+
+/**
  * For a select over `agent_consultations` (`row` names it): a heads-up (`tell_agent` with `heads_up`), which the
  * sender's answer neither waits for nor carries.
  */
-const headsUpSql = (row: SQL) => sql<boolean>`exists (select 1 from ${messages} hm
+export const headsUpSql = (row: SQL) => sql<boolean>`exists (select 1 from ${messages} hm
   where hm.org_id = ${row}.org_id and hm.id = ${row}.message_id and hm.meta -> 'agentNote' ->> 'headsUp' = 'true')`;
 
 /** Whether a run (one in an agents' DM) still owes an answer to a question or a note. */
@@ -1227,8 +1284,10 @@ export async function answersOpen(db: Executor, run: Pick<AgentRun, "id" | "orgI
 
 /**
  * Whether the run answers another agent's question (`ask_agent`): its answer is all that goes out, through the agent
- * that asked, so it gets no tool that posts on its own (`post_message`, `say_now`). A handed task (`tell_agent`) keeps
- * them: posting can be the work. Such a run is always in the two agents' DM, so no other run reads the table.
+ * that asked, so it gets no tool that posts on its own (`post_message`, `say_now`). In place of the last it gets one
+ * that posts nothing, while a person waits for the answer in a live call: a line said there by the agent that asked
+ * (`waitingCallOf`). A handed task (`tell_agent`) keeps them: posting can be the work. Such a run is always in the two
+ * agents' DM, so no other run reads the table.
  */
 export async function answersQuestion(ctx: Pick<ToolContext, "orgId" | "channelId" | "runId"> & { db: Executor }) {
   const channel = await getChannelCached(ctx.db as Database, ctx.orgId, ctx.channelId);
@@ -1438,6 +1497,7 @@ async function closeConsultation(
     });
     await publishDelivery(deps.pubsub, delivered).catch(() => {});
   }
+  if ((options.told || woke === false) && isTerminal(asker.status)) await endCallWork(deps.db, asker).catch(() => {});
   // Work handed off that wakes nobody now: the agent that handed it isn't writing, and its line says who is still
   // at work on that turn's other parts, if anyone (ADR 0095).
   const stillOut = woke === false ? await openNoteOf(deps.db, closed) : null;

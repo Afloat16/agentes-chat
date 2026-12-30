@@ -179,7 +179,7 @@ import { type CallsEngine, callAnswer, relayRoomEvents, spokenRunEnded } from ".
 import { callsOnOwnAi } from "./calls/calls";
 import { callPauseChanged } from "./calls/now";
 import { CALL_PERSON_TOOL } from "./calls/tool-names";
-import { callOfRun } from "./calls/tools";
+import { askingCallOf, callOfRun } from "./calls/waiting";
 import { callWorkWaits } from "./calls/waits";
 import {
   cancelTurnThere,
@@ -450,7 +450,7 @@ import { insertReplyWithOffers, releaseOffers } from "./offer-cards";
 import { openRequestNudge, openRequestsOf, WITHDRAW_REQUEST_TOOL } from "./open-requests";
 import { forgetRunReads, holdsRunReads } from "./outbound";
 import { enqueue, jobsOfRun, PermanentJobError, runJobAtWork } from "./outbox";
-import { type OutsideMemo, personWords, runReadOutside } from "./outside";
+import { harnessReadsOutside, type OutsideMemo, personWords, runReadOutside } from "./outside";
 import { askedFromOutside, readThreadOf } from "./outsider";
 import { assertPersonUnderLimit } from "./person-usage";
 import { placesNote } from "./places";
@@ -5492,6 +5492,8 @@ async function executeRunInner(
   let personWaiting = false;
   /** Work asked for in a live call the agent is still in (`callOfRun`), looked at before each computer turn. */
   let inCall = false;
+  /** Another agent asked it something a live call waits on (`askingCallOf`): people wait on it, as on that agent. */
+  let callWaits = false;
   /** The plan said "limit" during the current computer turn (`onLimit`): a turn that went on anyway proves no room. */
   let turnLimited = false;
   /** A turn of this claim went through: the agent's runs parked on another sign-in's limit were woken once. */
@@ -6367,7 +6369,7 @@ async function executeRunInner(
     const stillBusy = busy && t.roomWaitSince !== undefined;
     if (busy) {
       t.roomWaitSince ??= Date.now();
-      if (inCall || (!run.background && run.hop <= 1 && viaRoutine === null && !run.workId)) {
+      if (inCall || callWaits || (!run.background && run.hop <= 1 && viaRoutine === null && !run.workId)) {
         t.roomPeople = true;
         // Only the head asks again, and a person's slot can leave too little for the right hand's first ask: behind
         // people's turns it would wait for each, though its floor is the lowest and they can't pass it.
@@ -7740,6 +7742,7 @@ async function executeRunInner(
        */
       let admitted: { machineId: string; fromLine: boolean } | null = null;
       inCall = roomMachine !== null && callAsk !== null && (await callOfRun(db, run)) !== null;
+      callWaits = roomMachine !== null && (await askingCallOf(db, run)) !== null;
       if (roomMachine && computerTurns === 0 && !taking) {
         // A computer in standby wakes while the run lines up (ADR 0161).
         void deps.machines?.wake?.(roomMachine, "run").catch(() => {});
@@ -7753,6 +7756,7 @@ async function executeRunInner(
         }
         personWaiting =
           inCall ||
+          callWaits ||
           (!run.workId && (Boolean(transcript.roomPeople) || (!run.background && run.hop <= 1 && viaRoutine === null)));
         // A routine's run: a person scheduled it.
         transcript.roomAsked ??=
@@ -7963,8 +7967,14 @@ async function executeRunInner(
        * A call of its own (not ours through the bridge, which says its step as it starts) is the step line now: as it
        * starts, else once it ended. In a code session its end is said too, with what it came to (ADR 0215).
        */
+      let readOutsideTold = false;
       const ownStep = (call: OwnCall, ended = false) => {
         if (run.background || turnTools.some((t) => t.name === call.name)) return;
+        // Known before the turn ends: a line it says meanwhile (`say_now`) may carry what it read there.
+        if (!readOutsideTold && harnessReadsOutside(callLine(call.name, call.input))) {
+          readOutsideTold = true;
+          later(() => addRunStep(db, run, "context", { readOutside: true }));
+        }
         // The pages it opens itself are sites people see it look at, as `web_fetch`'s are.
         const look = ownLook(call, ended);
         if (look) {

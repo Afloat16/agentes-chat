@@ -11,7 +11,7 @@ import { WEB_FETCH_TOOL, WEB_SEARCH_TOOL } from "../web-tools";
 import { askedBeforeGuest, callAskBehind } from "./asked";
 import { outsideMeetingOf } from "./calls";
 import { guestHere } from "./seats";
-import { callOfRun } from "./tools";
+import { callOfRun } from "./waiting";
 
 const { agentQuestions, agentRuns, approvals, browserHandoffs, users } = schema;
 
