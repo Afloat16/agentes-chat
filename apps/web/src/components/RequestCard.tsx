@@ -1042,14 +1042,14 @@ export function RequestOpen({
 export function RequestNote({
   title,
   lead,
-  label = title,
+  label = typeof title === "string" ? title : undefined,
   hint,
   actions,
   children,
   details,
 }: {
-  /** In the app's words. */
-  title?: string;
+  /** In the app's words; with faces in them, `label` says it in plain ones. */
+  title?: ReactNode;
   /** The agent's own words at a message's size (an offer's why): what a card with no title leads with. */
   lead?: string;
   /** The group's accessible name: its title by default. */
@@ -1070,7 +1070,7 @@ export function RequestNote({
         <p className="rq__title">
           <span className="ac-hintline">
             <b>{title}</b>
-            {hint && <InfoHint name={t("common.about", { label: title })}>{hint}</InfoHint>}
+            {hint && <InfoHint name={t("common.about", { label: label ?? "" })}>{hint}</InfoHint>}
           </span>
         </p>
       )}

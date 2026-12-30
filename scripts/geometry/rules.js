@@ -192,13 +192,19 @@
     return { left: Math.min(...rects.map((r) => r.left)), right: Math.max(...rects.map((r) => r.right)) };
   };
 
-  /** A text node in `box` laid out on more than one line. */
+  /** Words in `box` laid out on more than one line: a text node's, or a sentence's that breaks beside a name in it. */
   const wraps = (box) => {
     const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       if (!n.textContent.trim()) continue;
       const tops = new Set([...textRange(n).getClientRects()].map((r) => Math.round(r.top)));
       if (tops.size > 1) return true;
+      const sentence = n.parentElement;
+      if (sentence.childElementCount === 0 || /flex|grid/.test(style(sentence).display)) continue;
+      const pieces = [];
+      const inside = document.createTreeWalker(sentence, NodeFilter.SHOW_TEXT);
+      for (let p = inside.nextNode(); p; p = inside.nextNode()) if (p.textContent.trim()) pieces.push(...textRects(p));
+      if (lineCount(pieces) > 1) return true;
     }
     return false;
   };

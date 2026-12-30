@@ -174,7 +174,8 @@ describe("a card the right hand looked at", () => {
     state.messages.push(proposal({ ...passed, forUserId: me }));
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
     await settle(6);
-    expect(screen().getByText("Lodi passou para você: Já existe a Ada.")).toBeTruthy();
+    expect(document.querySelector(".rq__delegate")?.textContent).toBe("Lodi passou para você: Já existe a Ada.");
+    expect(document.querySelector(".rq__delegate .ac-who > .ac-avatar--agent + b")?.textContent).toBe("Lodi");
     cleanup();
 
     const other = seedState();

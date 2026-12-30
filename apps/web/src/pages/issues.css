@@ -1565,7 +1565,7 @@ html:not([data-pointer]) .issues-dest:focus-visible {
   display: flex;
   flex-direction: column;
 }
-.issue-work__text b {
+.issue-work__text > b {
   font-size: var(--text-sm);
   font-weight: 600;
 }

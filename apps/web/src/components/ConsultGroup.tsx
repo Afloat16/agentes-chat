@@ -35,7 +35,7 @@ import { createContext, useContext, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentTalkLine } from "@/chat/AgentTalkLine";
 import { MessageBody } from "@/chat/MessageBody";
-import { withAgentFace } from "@/components/AgentAvatar";
+import { withAgentFace, withAgentFaces } from "@/components/AgentAvatar";
 import { useChannelActions } from "@/components/channel-actions";
 import { useNow } from "@/components/missions/MissionBits";
 import { useOrg } from "@/components/org-context";
@@ -302,14 +302,22 @@ function ConsultInPlace({
           mentionTone={dir.mentionTone}
         />
       </div>
-      <small>{t("chat.consultation.answerOf", { name: to.name, context: to.context })}</small>
+      <small>
+        {withAgentFace(
+          t("chat.consultation.answerOf", { name: to.name, context: to.context }),
+          to.name,
+          c.consultedAgentId,
+        )}
+      </small>
       {state === "answered" && c.answer ? (
         <div className="ac-consult__text">
           <MessageBody body={c.answer ?? ""} resolveMention={dir.mentionName} mentionTone={dir.mentionTone} />
         </div>
       ) : (
         <p className="ac-consult__text ac-consult__text--q">
-          {consultLineLabel(t, state, c, to)}
+          {withAgentFaces(consultLineLabel(t, state, c, to), [
+            { name: to.name, agentId: c.consultedAgentId, working: state === "working" },
+          ])}
           {reason && (
             <>
               <br />

@@ -180,11 +180,21 @@ export function around(text: string, part: string): [before: string, after: stri
 }
 
 const WORD_CHAR = /[\p{L}\p{N}]/u;
-/** Where `word` first stands as a whole word in `text` ("Max" in "Max está", not in "Maximizando"), or -1. */
+/** Han, hiragana, katakana and Hangul, as ranges: the phone's engine may not know `\p{Script=Han}`. */
+const UNSPACED = [/[\u3400-\u9fff\uf900-\ufaff]/, /[\u3040-\u309f]/, /[\u30a0-\u30ff]/, /[\uac00-\ud7af]/];
+const HANGUL = 3;
+const unspaced = (char: string) => UNSPACED.findIndex((script) => script.test(char));
+/** Two letters side by side in one word. Japanese and Korean write a name against the next words, in another script. */
+const oneWord = (a = "", b = "") => WORD_CHAR.test(a) && WORD_CHAR.test(b) && unspaced(a) === unspaced(b);
+/**
+ * Where `word` first stands as a whole word in `text` ("Max" in "Max está", not in "Maximizando"), or -1. A Korean
+ * particle right after a Korean name isn't part of it.
+ */
 export function wordIndex(text: string, word: string): number {
   if (!word) return -1;
   for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
-    if (!WORD_CHAR.test(text[at - 1] ?? "") && !WORD_CHAR.test(text[at + word.length] ?? "")) return at;
+    const next = text[at + word.length];
+    if (!oneWord(text[at - 1], word[0]) && (!oneWord(word.at(-1), next) || unspaced(next ?? "") === HANGUL)) return at;
   }
   return -1;
 }

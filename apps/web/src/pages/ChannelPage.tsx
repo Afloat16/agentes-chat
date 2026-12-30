@@ -410,7 +410,7 @@ import { dividerIsFar, earlierKey, firstNewKey, landedKey, pillParts, unseenOf }
 import { ActionCard } from "@/components/ActionCard";
 import { AskAdminButton } from "@/components/AdminAsk";
 import { AgentActionReceipts } from "@/components/AgentActions";
-import { ActorAvatar, AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
+import { ActorAvatar, AgentAvatar, AgentWho, PersonAvatar } from "@/components/AgentAvatar";
 import { AgentPanel } from "@/components/AgentPanel";
 import { ApprovalAsk, ApprovalGroupAsk } from "@/components/ApprovalAsk";
 import { AgentPanelContext, AgentPanelShownContext, useOpenAgentPanel } from "@/components/agent-panel-context";
@@ -5758,7 +5758,7 @@ function ActivityBar({
   const ask = asks[0];
   const askName = ask ? (dir.anyAgent(ask.agentId)?.name ?? t("channel.unknownAgent")) : "";
   if (member && !ask && waiting.length) return <WaitingLine items={waiting} onSee={onSeeWaiting} />;
-  // People typing or recording: their words and marks, no faces (the agents' working row is the agents' own).
+  // People typing or recording, apart from the agents' working row, which is the agents' own.
   const typing = !ask && people.length > 0;
   // Nobody at work and nothing waiting on the reader: the soonest return rests in the same box (ADR 0037 addendum).
   const rest = !ask && !typing && entries.length === 0 && returns.length > 0;
@@ -5865,8 +5865,8 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
   const codeOpen = Boolean(code) && codeOpenFor === solo?.runId;
   if (entries.length === 0) return null;
   // The face's column holds whoever does the work, in its aura while it works: the agent at work, or the one a
-  // question or hand-off went to (its own wait holds it still). The line names both and never repeats a face: the
-  // others in its group are the others at it.
+  // question or hand-off went to (its own wait holds it still). The line gives each of two
+  // names its own face, and the others in the group are the others at it.
   const worker = consult ? { id: consult.to, name: consult.toName } : lead;
   const atWork = consult ? !consult.yours && !consult.wait : Boolean(lead);
   const faces = barFaces(entries).filter((e) => e !== lead);
@@ -6416,7 +6416,8 @@ const MessageLine = memo(function MessageLine({
           label={t("profile.of", { name })}
           className="profile-trigger--name ac-msg__name"
         >
-          {name}
+          {/* A conversation whose rows have no faces: whoever else writes in it has theirs before their name. */}
+          {helpingLook && m.author.type === "agent" ? <AgentWho agentId={m.author.id} name={name} /> : name}
         </ProfileTrigger>
         {/* The author's written status: its emoji, its words on hover (ADR 0084). */}
         {m.author.type === "person" && <AuthorStatus userId={m.author.id} />}
@@ -6436,7 +6437,9 @@ const MessageLine = memo(function MessageLine({
         {routine && (
           <RoutineVia routine={routine} report={report} open={reportOpen} onToggle={() => setReportOpen((o) => !o)} />
         )}
-        {asker && <AskedByTag person={asker} agent={name} mine={askerId === me.user.id} />}
+        {asker && askerId && (
+          <AskedByTag person={asker} personId={askerId} agent={name} mine={askerId === me.user.id} />
+        )}
         {talker && (
           <span
             className="msg-reminder msg-talker"

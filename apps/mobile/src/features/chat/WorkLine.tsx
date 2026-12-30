@@ -43,14 +43,14 @@ import { CARD_PAD, CHAT_CARD_EDGES, SCREEN_X, SPACE, TOUCH } from "@/ui/rhythm";
 import { drawnAt } from "@/ui/text-scale";
 import { chatHref, routineHref } from "../links/logic";
 import { askToStopRun } from "../routines/hooks";
-import { AgentFace } from "../shared/Face";
+import { AgentFace, withAgentFaces } from "../shared/Face";
 import { useColors, useNow, useOrgId } from "../shared/hooks";
 import { ownsIn } from "../shared/owner";
 import { tapHaptic, useLatest, useSurface } from "../shared/parts";
 import { AgentTalkCard } from "./AgentTalkCard";
 import { openConsultLine } from "./ConsultGroup";
 import { CHAT_TEXT_MAX_SCALE, chatQuietOf, chatTitleOf, workBubbleText, workCardTop } from "./logic";
-import { RowPartContext, useCardTop, useIsPage, useMessageCardFrame, useRowLook } from "./look";
+import { RowPartContext, useCardTop, useChipLine, useIsPage, useMessageCardFrame, useRowLook } from "./look";
 import { useRowDirectory, useRowMeId } from "./row-data";
 
 /** The conversation's list scrolls to one of its messages (false: it doesn't show it). */
@@ -662,6 +662,8 @@ function HandedWork({ work, finished, style }: { work: WorkView; finished: boole
   const { t, i18n } = useTranslation();
   const dir = useRowDirectory();
   const surface = useSurface();
+  const titleLine = useChipLine("cardTitle");
+  const metaLine = useChipLine("footnote");
   if (work.status === "done") {
     if (!finished) return null;
     const name = dir.anyAgent(work.agentId)?.name ?? t("channel.unknownAgent");
@@ -669,9 +671,17 @@ function HandedWork({ work, finished, style }: { work: WorkView; finished: boole
     const when = relativeTime(t, i18n.language, work.finishedAt ?? work.startedAt);
     return (
       <View style={[style, styles.done, surface]}>
-        <Text variant="cardTitle">{t("issues.work.finishedTitle", { name })}</Text>
+        <Text variant="cardTitle">
+          {withAgentFaces(t("issues.work.finishedTitle", { name }), [{ name, agentId: work.agentId }], titleLine)}
+        </Text>
         <Text variant="footnote" tone="muted">
-          {by ? t("issues.work.finishedMeta", { when, name: by }) : when}
+          {by
+            ? withAgentFaces(
+                t("issues.work.finishedMeta", { when, name: by }),
+                [{ name: by, agentId: work.handedBy?.agentId }],
+                metaLine,
+              )
+            : when}
         </Text>
         {work.result ? (
           <Text variant="small" tone="ink2">

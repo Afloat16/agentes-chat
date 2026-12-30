@@ -2771,19 +2771,22 @@ html:not([data-pointer]) .ac-msg__time--details:focus-visible {
 .ac-eventpill--waiting .ac-eventpill__text {
   color: var(--ink);
 }
-/* Let a request wrap beside a single action, whether it's a button or a text link, while 22 characters of it fit there.
-   If the action needs its own line, keep it at the trailing edge. Never wider than its words: a short one would ask for
-   more than the pill is, and push its action down alone. */
-.ac-msg[data-look="bubbles"] .ac-eventpill--waiting:has(.ac-eventpill__actions > :only-child) .ac-eventpill__main {
-  flex: 1 1 22ch;
+/* In a tab, let a line wrap beside a single action, whether it's a button or a text link, while 30 characters of it fit
+   there (22 of a request's). If the action needs its own line, keep it at the trailing edge. Never wider than its words:
+   a short one would ask for more than the pill is, and push its action down alone. */
+.ac-msg[data-look="bubbles"] .ac-eventpill:has(.ac-eventpill__actions > :only-child) .ac-eventpill__main {
+  flex: 1 1 30ch;
   min-width: 0;
   max-width: max-content;
 }
+.ac-msg[data-look="bubbles"] .ac-eventpill--waiting:has(.ac-eventpill__actions > :only-child) .ac-eventpill__main {
+  flex-basis: 22ch;
+}
 /* "anywhere" would count a word cut at any letter as fitting. */
-.ac-msg[data-look="bubbles"] .ac-eventpill--waiting:has(.ac-eventpill__actions > :only-child) .ac-eventpill__text {
+.ac-msg[data-look="bubbles"] .ac-eventpill:has(.ac-eventpill__actions > :only-child) .ac-eventpill__text {
   overflow-wrap: break-word;
 }
-.ac-msg[data-look="bubbles"] .ac-eventpill--waiting .ac-eventpill__actions:has(> :only-child) {
+.ac-msg[data-look="bubbles"] .ac-eventpill .ac-eventpill__actions:has(> :only-child) {
   flex-grow: 0;
   margin-inline-start: auto;
 }

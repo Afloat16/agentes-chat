@@ -278,6 +278,7 @@ describe("the agents' receipt line under a person's message", () => {
     expect(by({ step: "rule", rule: "only_agent" })).toEqual({
       rule: "only_agent",
       text: "Only Ada answers here without a mention",
+      agentId: "ada",
     });
     expect(by({ step: "rule", rule: "reply" }, [])).toBeNull();
     // Alone with the team: the reason says nothing new to the person, so no line (the decision stays stored).

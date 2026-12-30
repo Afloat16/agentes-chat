@@ -34,7 +34,7 @@ test("where no agent answers me, my last message says whom they answer and asks 
     ORG_ID,
     { messageId: "m-mine", agentId: expect.any(String) },
   ]);
-  expect(words()).toContain("Asked João.");
+  expect(words()).toMatch(/Asked .*João\./);
   expect(pressable("Ask João")).toBeNull();
 });
 

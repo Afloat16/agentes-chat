@@ -29,7 +29,7 @@ import { Button, Composer, Icon, PageHeader, Select } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
+import { ActorAvatar, AgentAvatar, withAgentFace } from "@/components/AgentAvatar";
 import { useActors } from "@/components/actors";
 import { useFirstRun } from "@/components/FirstRun";
 import { ErrorState, LoadingList } from "@/components/Loading";
@@ -616,7 +616,10 @@ function WorkRow({ w, dir, now }: { w: WorkItem; dir: Dir; now: number }) {
   const agent = dir.agentById.get(w.agentId);
   const shown = useAgentPresence(w.agentId);
   const forName = w.forAgentId ? dir.anyAgent(w.forAgentId)?.name : undefined;
-  const helping = forName ? t("chat.consultPanel.helping", agentGrammar(forName)) : null;
+  const helping =
+    forName && w.forAgentId
+      ? withAgentFace(t("chat.consultPanel.helping", agentGrammar(forName)), forName, w.forAgentId)
+      : null;
   const line = agentLine(t, shown?.line ?? null, i18n.language);
   const name = agent?.name ?? t("channel.unknownAgent");
   const where =
