@@ -6732,7 +6732,17 @@
     "calm": {
       "title": "Vous êtes à jour"
     },
-    "firstRun": "Premiers pas · {{done}} sur {{total}}"
+    "firstRun": "Premiers pas · {{done}} sur {{total}}",
+    "customize": {
+      "open": "Personnaliser",
+      "title": "Personnaliser l'accueil",
+      "show": "Afficher sur l'accueil",
+      "widgets": "Widgets",
+      "later": "Apparaît dès qu'il y a quelque chose",
+      "hide": "Masquer de l'accueil",
+      "hidden": "« {{name}} » n'est plus sur l'accueil",
+      "organize": "Organiser les widgets"
+    }
   },
   "notifications": {
     "title": "Boîte de réception",
@@ -25761,7 +25771,6 @@
       "size": "Taille",
       "remove": "Retirer",
       "drag": "Faites glisser pour déplacer",
-      "fixed": "Fixe",
       "role": "widget déplaçable",
       "help": "Espace ou Entrée prend la carte, les flèches la déplacent, Espace ou Entrée la dépose et Échap annule. Les flèches seules la déplacent d'une place.",
       "picked": "Vous avez pris « {{title}} ». Les flèches le déplacent, Espace le dépose, Échap annule.",

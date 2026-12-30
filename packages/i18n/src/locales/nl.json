@@ -6534,7 +6534,17 @@
     "calm": {
       "title": "Je bent helemaal bij"
     },
-    "firstRun": "Eerste stappen · {{done}} van {{total}}"
+    "firstRun": "Eerste stappen · {{done}} van {{total}}",
+    "customize": {
+      "open": "Aanpassen",
+      "title": "Start aanpassen",
+      "show": "Tonen op Start",
+      "widgets": "Widgets",
+      "later": "Verschijnt zodra er iets is",
+      "hide": "Verbergen op Start",
+      "hidden": "“{{name}}” staat niet meer op Start",
+      "organize": "Widgets ordenen"
+    }
   },
   "notifications": {
     "title": "Postvak IN",
@@ -25085,7 +25095,6 @@
       "size": "Grootte",
       "remove": "Verwijderen",
       "drag": "Sleep om te verplaatsen",
-      "fixed": "Vast",
       "role": "verplaatsbare widget",
       "help": "Spatie of Enter pakt de kaart op, de pijltjes verplaatsen hem, Spatie of Enter zet hem neer en Esc annuleert. Alleen de pijltjes verplaatsen hem één plek.",
       "picked": "Je hebt “{{title}}” opgepakt. De pijltjes verplaatsen hem, Spatie zet hem neer, Esc annuleert.",

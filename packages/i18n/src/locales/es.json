@@ -6726,7 +6726,17 @@
     "calm": {
       "title": "Todo al día"
     },
-    "firstRun": "Primeros pasos · {{done}} de {{total}}"
+    "firstRun": "Primeros pasos · {{done}} de {{total}}",
+    "customize": {
+      "open": "Personalizar",
+      "title": "Personalizar Inicio",
+      "show": "Mostrar en Inicio",
+      "widgets": "Widgets",
+      "later": "Aparece cuando hay algo",
+      "hide": "Ocultar de Inicio",
+      "hidden": "“{{name}}” ya no está en Inicio",
+      "organize": "Organizar widgets"
+    }
   },
   "notifications": {
     "title": "Bandeja de entrada",
@@ -25613,7 +25623,6 @@
       "size": "Tamaño",
       "remove": "Quitar",
       "drag": "Arrastra para mover",
-      "fixed": "Fijo",
       "role": "widget movible",
       "help": "Espacio o Enter toma la tarjeta, las flechas la mueven, Espacio o Enter la suelta y Esc cancela. Solo con las flechas, se mueve un lugar.",
       "picked": "Tomaste “{{title}}”. Las flechas lo mueven, Espacio lo suelta, Esc cancela.",

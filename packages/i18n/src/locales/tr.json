@@ -6507,7 +6507,17 @@
     "calm": {
       "title": "Her şey yolunda"
     },
-    "firstRun": "İlk adımlar · {{total}} adımdan {{done}}"
+    "firstRun": "İlk adımlar · {{total}} adımdan {{done}}",
+    "customize": {
+      "open": "Özelleştir",
+      "title": "Ana sayfayı özelleştir",
+      "show": "Ana sayfada göster",
+      "widgets": "Widget'lar",
+      "later": "Bir şey olduğunda görünür",
+      "hide": "Ana sayfada gizle",
+      "hidden": "“{{name}}” artık ana sayfada değil",
+      "organize": "Widget'ları düzenle"
+    }
   },
   "notifications": {
     "title": "Gelen kutusu",
@@ -24828,7 +24838,6 @@
       "size": "Boyut",
       "remove": "Kaldır",
       "drag": "Taşımak için sürükleyin",
-      "fixed": "Sabit",
       "role": "taşınabilir widget",
       "help": "Boşluk veya Enter kartı alır, ok tuşları taşır, Boşluk veya Enter bırakır ve Esc iptal eder. Yalnızca ok tuşları onu bir sıra taşır.",
       "picked": "“{{title}}” widget'ını aldınız. Ok tuşları taşır, Boşluk bırakır, Esc iptal eder.",

@@ -7525,6 +7525,23 @@ export const en = {
     calm: { title: "All caught up" },
     /** One line back to the right hand's first-run checklist while a row is left (ADR 0155 §6). */
     firstRun: "First steps · {{done}} of {{total}}",
+    /** What Home shows and in what order, each person's own (ADR 0135, addendum of 2026-12-30). */
+    customize: {
+      /** The button in Home's header. */
+      open: "Customize",
+      title: "Customize Home",
+      /** Over the list of Home's parts, each with its switch. */
+      show: "Show on Home",
+      /** The person's widgets, as that list calls them. */
+      widgets: "Widgets",
+      /** Under a part that is on, with nothing in it now. */
+      later: "Shows up when there's something",
+      /** In a part's own menu, and the toast after it (with Undo). {{name}}: the part's title. */
+      hide: "Hide from Home",
+      hidden: "“{{name}}” is hidden from Home",
+      /** In Home's own menu: moves and resizes its widgets. */
+      organize: "Organize widgets",
+    },
   },
   notifications: {
     title: "Inbox",
@@ -27307,7 +27324,6 @@ export const en = {
       size: "Size",
       remove: "Remove",
       drag: "Drag to move",
-      fixed: "Fixed",
       role: "movable widget",
       help: "Space or Enter picks the card up, the arrows move it, Space or Enter drops it and Esc cancels. The arrows alone move it one place.",
       picked: "You picked up “{{title}}”. The arrows move it, Space drops it, Esc cancels.",

@@ -16010,6 +16010,30 @@
   "home.firstRun": {
     "value": "First steps · {{done}} of {{total}}"
   },
+  "home.customize.open": {
+    "value": "Customize"
+  },
+  "home.customize.title": {
+    "value": "Customize Home"
+  },
+  "home.customize.show": {
+    "value": "Show on Home"
+  },
+  "home.customize.widgets": {
+    "value": "Widgets"
+  },
+  "home.customize.later": {
+    "value": "Shows up when there's something"
+  },
+  "home.customize.hide": {
+    "value": "Hide from Home"
+  },
+  "home.customize.hidden": {
+    "value": "“{{name}}” is hidden from Home"
+  },
+  "home.customize.organize": {
+    "value": "Organize widgets"
+  },
   "notifications.title": {
     "value": "Inbox"
   },
@@ -60457,9 +60481,6 @@
   },
   "widgets.organize.drag": {
     "value": "Drag to move"
-  },
-  "widgets.organize.fixed": {
-    "value": "Fixed"
   },
   "widgets.organize.role": {
     "value": "movable widget"

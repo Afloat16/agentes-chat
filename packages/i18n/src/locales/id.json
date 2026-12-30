@@ -6305,7 +6305,17 @@
     "calm": {
       "title": "Semua beres"
     },
-    "firstRun": "Langkah pertama · {{done}} dari {{total}}"
+    "firstRun": "Langkah pertama · {{done}} dari {{total}}",
+    "customize": {
+      "open": "Sesuaikan",
+      "title": "Sesuaikan Beranda",
+      "show": "Tampilkan di Beranda",
+      "widgets": "Widget",
+      "later": "Muncul saat ada isinya",
+      "hide": "Sembunyikan dari Beranda",
+      "hidden": "“{{name}}” sudah tidak ada di Beranda",
+      "organize": "Atur widget"
+    }
   },
   "notifications": {
     "title": "Kotak masuk",
@@ -24210,7 +24220,6 @@
       "size": "Ukuran",
       "remove": "Hapus",
       "drag": "Seret untuk memindahkan",
-      "fixed": "Tetap",
       "role": "widget yang bisa dipindah",
       "help": "Spasi atau Enter mengambil kartu, tombol panah memindahkannya, Spasi atau Enter menjatuhkannya, dan Esc membatalkan. Tombol panah saja memindahkannya satu tempat.",
       "picked": "Kamu mengambil “{{title}}”. Tombol panah memindahkannya, Spasi menjatuhkannya, Esc membatalkan.",

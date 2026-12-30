@@ -6284,7 +6284,17 @@
     "calm": {
       "title": "모두 확인했어요"
     },
-    "firstRun": "첫 단계 · {{total}}개 중 {{done}}개"
+    "firstRun": "첫 단계 · {{total}}개 중 {{done}}개",
+    "customize": {
+      "open": "맞춤 설정",
+      "title": "홈 맞춤 설정",
+      "show": "홈에 표시",
+      "widgets": "위젯",
+      "later": "내용이 있을 때 표시돼요",
+      "hide": "홈에서 숨기기",
+      "hidden": "“{{name}}”을(를) 홈에서 숨겼어요",
+      "organize": "위젯 정리"
+    }
   },
   "notifications": {
     "title": "받은편지함",
@@ -24102,7 +24112,6 @@
       "size": "크기",
       "remove": "제거",
       "drag": "끌어서 이동",
-      "fixed": "고정됨",
       "role": "옮길 수 있는 위젯",
       "help": "스페이스나 Enter로 카드를 집고, 화살표로 옮기고, 스페이스나 Enter로 놓고, Esc로 취소해요. 화살표만 누르면 한 칸씩 옮겨져요.",
       "picked": "“{{title}}”을(를) 집었어요. 화살표로 옮기고, 스페이스로 놓고, Esc로 취소해요.",

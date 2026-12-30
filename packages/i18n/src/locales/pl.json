@@ -6977,7 +6977,17 @@
     "calm": {
       "title": "Wszystko na bieżąco"
     },
-    "firstRun": "Pierwsze kroki · {{done}} z {{total}}"
+    "firstRun": "Pierwsze kroki · {{done}} z {{total}}",
+    "customize": {
+      "open": "Dostosuj",
+      "title": "Dostosuj Start",
+      "show": "Pokaż na Starcie",
+      "widgets": "Widżety",
+      "later": "Pojawi się, gdy coś się tu znajdzie",
+      "hide": "Ukryj na Starcie",
+      "hidden": "Ukryto „{{name}}” na Starcie",
+      "organize": "Uporządkuj widżety"
+    }
   },
   "notifications": {
     "title": "Skrzynka odbiorcza",
@@ -26499,7 +26509,6 @@
       "size": "Rozmiar",
       "remove": "Usuń",
       "drag": "Przeciągnij, aby przenieść",
-      "fixed": "Stały",
       "role": "przesuwalny widżet",
       "help": "Spacja lub Enter podnosi kartę, strzałki ją przesuwają, Spacja lub Enter ją upuszcza, a Esc anuluje. Same strzałki przesuwają ją o jedno miejsce.",
       "picked": "Podnosisz „{{title}}”. Strzałki przesuwają, Spacja upuszcza, Esc anuluje.",

@@ -6536,7 +6536,17 @@
     "calm": {
       "title": "Alles erledigt"
     },
-    "firstRun": "Erste Schritte · {{done}} von {{total}}"
+    "firstRun": "Erste Schritte · {{done}} von {{total}}",
+    "customize": {
+      "open": "Anpassen",
+      "title": "Start anpassen",
+      "show": "Auf Start anzeigen",
+      "widgets": "Widgets",
+      "later": "Erscheint, sobald es etwas gibt",
+      "hide": "Auf Start ausblenden",
+      "hidden": "„{{name}}“ ist nicht mehr auf Start",
+      "organize": "Widgets anordnen"
+    }
   },
   "notifications": {
     "title": "Posteingang",
@@ -24908,7 +24918,6 @@
       "size": "Größe",
       "remove": "Entfernen",
       "drag": "Zum Verschieben ziehen",
-      "fixed": "Fest",
       "role": "verschiebbares Widget",
       "help": "Leertaste oder Enter nimmt die Karte auf, die Pfeiltasten verschieben sie, Leertaste oder Enter legt sie ab und Esc bricht ab. Die Pfeiltasten allein verschieben sie um einen Platz.",
       "picked": "Du hast „{{title}}“ aufgenommen. Die Pfeiltasten verschieben es, Leertaste legt es ab, Esc bricht ab.",

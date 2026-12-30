@@ -343,6 +343,7 @@ export {
   useDeleteDashboard,
   useHomeBoard,
   useHomeDashboard,
+  useHomeParts,
   usePinnableBlocks,
   usePinWidget,
   usePressWidget,

@@ -372,7 +372,7 @@ export const keys = {
   dashboards: (orgId: string) => ["org", orgId, "dashboards"] as const,
   dashboardList: (orgId: string) => ["org", orgId, "dashboards", "list"] as const,
   dashboard: (orgId: string, dashboardId: string) => ["org", orgId, "dashboards", "one", dashboardId] as const,
-  /** My home board ("My Home", the Home mural). */
+  /** My home board ("My Home"): the widgets of Home and what else shows there. */
   dashboardHome: (orgId: string) => ["org", orgId, "dashboards", "home"] as const,
   widget: (orgId: string, widgetId: string) => ["org", orgId, "dashboards", "widget", widgetId] as const,
   widgetSuggestions: (orgId: string, agentId: string) => ["org", orgId, "dashboards", "suggestions", agentId] as const,

@@ -6287,7 +6287,17 @@
     "calm": {
       "title": "全部处理完了"
     },
-    "firstRun": "入门步骤 · {{done}}/{{total}}"
+    "firstRun": "入门步骤 · {{done}}/{{total}}",
+    "customize": {
+      "open": "自定义",
+      "title": "自定义首页",
+      "show": "在首页显示",
+      "widgets": "小组件",
+      "later": "有内容时显示",
+      "hide": "在首页隐藏",
+      "hidden": "已在首页隐藏“{{name}}”",
+      "organize": "整理小组件"
+    }
   },
   "notifications": {
     "title": "收件箱",
@@ -24291,7 +24301,6 @@
       "size": "大小",
       "remove": "移除",
       "drag": "拖动以移动",
-      "fixed": "固定",
       "role": "可移动的小组件",
       "help": "按空格或 Enter 拿起卡片，用方向键移动，再按空格或 Enter 放下，按 Esc 取消。只按方向键会一次移动一格。",
       "picked": "你拿起了“{{title}}”。方向键移动，空格放下，Esc 取消。",
