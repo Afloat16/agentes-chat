@@ -1017,6 +1017,8 @@ describe("the working line while the row shows the questions", () => {
     await settle(2);
     expect(row()).toBeNull();
     expect(bar()).toBe("Ada está perguntando para Atlas…");
+    // Only the first face opens the line: the last name's keeps its room from the word before it.
+    expect([...typingBar().querySelectorAll(".ac-who")].map((w) => w.hasAttribute("data-lead"))).toEqual([true, false]);
   });
 
   test("the reply that asked is farther up: the line still says it (the only sign at the bottom)", async () => {

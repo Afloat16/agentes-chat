@@ -6364,10 +6364,6 @@ html:not([data-pointer]) .ac-color__hue:focus-visible {
 .ac-typing__last {
   color: var(--ink-muted);
 }
-/* First in its own box, never in the line: its face keeps the room a face has after a word. */
-.ac-turn__in:has(> b) .ac-who > .ac-avatar {
-  margin-inline-start: 0.2em;
-}
 .ac-turn__out {
   display: none;
 }
