@@ -22146,14 +22146,14 @@
       "doing": "{{name}} {{doing}}",
       "yourApproval": "{{name}} onayınızı bekliyor",
       "yourAnswer": "{{name}} yanıtınızı bekliyor",
-      "helping": "{{to}}, {{from}} ajanına yardım ediyor",
+      "helping": "{{to}}, {{from}} isteğiyle çalışıyor",
       "done": "{{to}} bitirdi. {{from}} yazıyor",
       "notDone": "{{to}} bitiremedi. {{from}} yazıyor",
       "handedOff": "{{to}}, {{from}} ajanının devrettiği iş üzerinde çalışıyor"
     },
     "consultLine": {
       "answering": "{{name}} ajanına yanıt veriyor",
-      "helping": "{{name}} ajanına yardım ediyor",
+      "helping": "{{name}} isteğiyle çalışıyor",
       "yourApproval": "Onayınızı bekliyor",
       "yourAnswer": "Yanıtınızı bekliyor",
       "waitingApproval": "Bir onay bekliyor",
@@ -22273,7 +22273,6 @@
       "talk": "{{name}} ile konuş",
       "missing": "Bu konuşma artık burada değil.",
       "missingWhy": "Silindi ya da istendiği yeri artık göremiyorsun.",
-      "helping": "{{name}} ajanına yardım ediyor",
       "asked": "{{name}} isteğiyle",
       "see": "Konuşmayı gör",
       "whole": "Konuşmanın tamamını gör",
@@ -22703,6 +22702,8 @@
     "sayHiPerson": "{{name}} kişisine merhaba deyin",
     "sayHiChannel": "#{{channel}} kanalında merhaba deyin",
     "sayHiText": "Bir ajandan @ ile bahsedin, sohbete katılsın.",
+    "noAgentChannel": "#{{channel}} kanalında henüz ajan yok",
+    "noAgentText": "Burada yanıt almak için bir ajan ekleyin.",
     "readOnlyEmpty": "Mesajlar burada görünür",
     "suggestions": "Başlamak için öneriler",
     "suggest": {

@@ -21473,14 +21473,14 @@
       "doing": "{{name}} {{doing}}",
       "yourApproval": "{{name}}があなたの承認を待っています",
       "yourAnswer": "{{name}}があなたの回答を待っています",
-      "helping": "{{to}}が{{from}}を手伝っています",
+      "helping": "{{to}}が{{from}}の依頼で作業中",
       "done": "{{to}}が完了しました。{{from}}が書いています",
       "notDone": "{{to}}は完了できませんでした。{{from}}が書いています",
       "handedOff": "{{to}}は{{from}}から任された作業をしています"
     },
     "consultLine": {
       "answering": "{{name}}に回答中",
-      "helping": "{{name}}を手伝っています",
+      "helping": "{{name}}の依頼で作業中",
       "yourApproval": "あなたの承認を待っています",
       "yourAnswer": "あなたの回答を待っています",
       "waitingApproval": "承認を待っています",
@@ -21600,7 +21600,6 @@
       "talk": "{{name}}と話す",
       "missing": "この会話はもうありません。",
       "missingWhy": "削除されたか、依頼された場所を見られなくなりました。",
-      "helping": "{{name}}を手伝っています",
       "asked": "{{name}}の依頼",
       "see": "会話を見る",
       "whole": "会話全体を見る",
@@ -22024,6 +22023,8 @@
     "sayHiPerson": "{{name}}にあいさつしましょう",
     "sayHiChannel": "#{{channel}}であいさつしましょう",
     "sayHiText": "@でエージェントをメンションすると、会話に参加します。",
+    "noAgentChannel": "#{{channel}}にはまだエージェントがいません",
+    "noAgentText": "エージェントを追加すると、ここで返事がもらえます。",
     "readOnlyEmpty": "メッセージはここに表示されます",
     "suggestions": "始めるためのヒント",
     "suggest": {

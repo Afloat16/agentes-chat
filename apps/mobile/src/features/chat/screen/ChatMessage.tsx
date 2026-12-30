@@ -194,6 +194,7 @@ export const ChatMessage = memo(function ChatMessage({
         linedTasks={item.linedTasks}
         onCard={item.onCard}
         wordless={item.wordless}
+        named={item.named}
         meId={meId}
         thread={thread}
         replying={replying}

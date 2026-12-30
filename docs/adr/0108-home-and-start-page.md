@@ -64,3 +64,11 @@ purpose, often by the very place it named.
 ## Addendum (2026-12-24): a mention doesn't wait on anyone
 
 "Esperando você" counted unread mentions on Início and not in the inbox's filter of the same name, so one said 5 and the other nobody. A mention is news: work goes on without its reader. Início now counts and lists only what is stopped until the person acts (requests, questions, missions, a widget to resolve), and "Ver tudo" opens the inbox on that filter. Mentions stay in the inbox, its count and the conversations.
+
+## Addendum (2026-12-30): an empty channel with no agent says so
+
+A new workspace's #general can have no agent. Its empty state still said "Say hi in #general" and to call an agent with
+@: whoever wrote there got no answer, since the right hand answers in a channel only when it is named (ADR 0137). With no
+agent in the channel, the empty state offers "Add an agent" (who may add one) and "Talk to" the right hand. Its title
+says that no agent is there yet when the person is alone in it, and stays "Say hi" when others are there to answer. The
+same on the phone (`NoAgentHere`). Channels with an agent are unchanged.

@@ -6309,7 +6309,7 @@ export const en = {
   },
   /**
    * An agent's work in a list's line and on its profile card (ADR 0084 addendum of 2026-11-13), lowercase: where it
-   * works or what it waits on. Its other words are `chat.consultPanel.helping` and `chat.consultPair.*`.
+   * works or what it waits on. Its other words are `chat.consultPanel.asked` and `chat.consultPair.*`.
    */
   agentWork: {
     working: "working",
@@ -24133,8 +24133,8 @@ export const en = {
       doing: "{{name}} {{doing}}",
       yourApproval: "{{name}} is waiting for your approval",
       yourAnswer: "{{name}} is waiting for your answer",
-      /** Work handed off, at work: the agent it went to and whoever handed it, as the reply that comes after says it. */
-      helping: "{{to}} helping {{from}}",
+      /** Work handed off, at work: the agent it went to and whoever handed it. */
+      helping: "{{to}} is working, asked by {{from}}",
       /** The work handed off came back: whoever handed it writes now. */
       done: "{{to}} is done. {{from}} is writing",
       notDone: "{{to}} didn't finish. {{from}} is writing",
@@ -24149,7 +24149,7 @@ export const en = {
       /** The agent asked answers whoever asked. */
       answering: "Answering {{name}}",
       /** The agent handed work is on it, for whoever handed it. */
-      helping: "Helping {{name}}",
+      helping: "Working, asked by {{name}}",
       /** It waits on the person reading: the step turns amber. */
       yourApproval: "Waiting for your approval",
       yourAnswer: "Waiting for your answer",
@@ -24320,9 +24320,7 @@ export const en = {
       missing: "This conversation is no longer here.",
       /** Under it: why (the server answers the same for both, so neither is told apart). */
       missingWhy: "It was deleted, or you no longer see where it was asked.",
-      /** On a card the consulted agent posted where the person asked. */
-      helping: "helping {{name}}",
-      /** Beside the consulted agent's name, on what it posts where the person asked: who asked it. */
+      /** Beside the consulted agent's name, on what it posts where the person asked, and after it in lists: who asked it. */
       asked: "asked by {{name}}",
       see: "See conversation",
       /** Over one exchange: everything the two agents said to each other from this conversation. */
@@ -24800,6 +24798,9 @@ export const en = {
     sayHiPerson: "Say hi to {{name}}",
     sayHiChannel: "Say hi in #{{channel}}",
     sayHiText: "Mention an agent with @ and they join in.",
+    /** An empty channel with no agent in it: its title when I am alone there, and the line over "Add an agent". */
+    noAgentChannel: "No agent in #{{channel}} yet",
+    noAgentText: "Add an agent to get answers here.",
     readOnlyEmpty: "Messages show up here",
     suggestions: "Suggestions to start",
     suggest: {

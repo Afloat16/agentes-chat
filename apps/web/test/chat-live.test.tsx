@@ -6,7 +6,17 @@ setupDom();
 import { ApiError } from "@agenteschat/client";
 import { SEND_SERVER_TRIES } from "@agenteschat/client/lib/errors";
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
-import { ADA_ID, ATLAS_ID, comfortable, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
+import {
+  ADA_ID,
+  ATLAS_ID,
+  comfortable,
+  createFakeApi,
+  ENG_ID,
+  GENERAL_ID,
+  ORG_ID,
+  seedState,
+  withRightHand,
+} from "./fake-api";
 import { renderApp, saidIn, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -1096,7 +1106,12 @@ describe("regression: the router picks nobody (production #general, 'oi' after '
 
 describe("empty conversations", () => {
   test("a channel: its greeting, its line and the suggestions; a DM with a person: the greeting alone", async () => {
-    await open(seedState(), `c/${GENERAL_ID}`);
+    const state = seedState();
+    state.channelMembers[GENERAL_ID] = [
+      { type: "person", id: "u-walter" },
+      { type: "agent", id: ADA_ID },
+    ];
+    await open(state, `c/${GENERAL_ID}`);
     await settle(4);
     const channel = document.querySelector(".ac-empty") as HTMLElement;
     expect(channel.querySelector(".ac-empty__title")?.textContent).toBe("Diga oi em #general");
@@ -1109,6 +1124,31 @@ describe("empty conversations", () => {
     const dm = document.querySelector(".ac-empty") as HTMLElement;
     expect(dm.querySelector(".ac-empty__title")?.textContent).toBe("Diga oi para João");
     expect(dm.querySelector(".ac-empty__text")).toBeNull();
+  });
+
+  test("a channel with no agent: it says so, with an agent to add and the right hand to talk to", async () => {
+    const empty = () => document.querySelector(".ac-empty") as HTMLElement;
+    const state = withRightHand(seedState());
+    state.channelMembers[GENERAL_ID] = [{ type: "person", id: "u-walter" }];
+    await open(state, `c/${GENERAL_ID}`);
+    await settle(4);
+    expect(empty().querySelector(".ac-empty__title")?.textContent).toBe("Ainda não há agente em #general");
+    expect(empty().querySelector(".ac-empty__text")?.textContent).toBe("Adicione um agente para ter respostas aqui.");
+    expect(within(empty()).getByRole("button", { name: "Conversar com Lodi" })).toBeTruthy();
+    await act(async () => fireEvent.click(within(empty()).getByRole("button", { name: "Adicionar agente" })));
+    await settle(2);
+    expect(screen().getByRole("dialog").textContent).toContain("Ada");
+    cleanup();
+    // Someone else is there to say hi back.
+    const team = withRightHand(seedState());
+    team.channelMembers[GENERAL_ID] = [
+      { type: "person", id: "u-walter" },
+      { type: "person", id: "u-joao" },
+    ];
+    await open(team, `c/${GENERAL_ID}`);
+    await settle(4);
+    expect(empty().querySelector(".ac-empty__title")?.textContent).toBe("Diga oi em #general");
+    expect(empty().querySelector(".ac-empty__text")?.textContent).toBe("Adicione um agente para ter respostas aqui.");
   });
 
   test("a channel's suggestions go to the first agent with a handle someone chose, by name; with none, to the first agent", async () => {

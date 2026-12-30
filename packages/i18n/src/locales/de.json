@@ -22226,14 +22226,14 @@
       "doing": "{{name}} {{doing}}",
       "yourApproval": "{{name}} wartet auf deine Freigabe",
       "yourAnswer": "{{name}} wartet auf deine Antwort",
-      "helping": "{{to}} hilft {{from}}",
+      "helping": "{{to}} arbeitet auf Wunsch von {{from}}",
       "done": "{{to}} ist fertig. {{from}} schreibt",
       "notDone": "{{to}} ist nicht fertig geworden. {{from}} schreibt",
       "handedOff": "{{to}} arbeitet an dem, was {{from}} übergeben hat"
     },
     "consultLine": {
       "answering": "Antwortet {{name}}",
-      "helping": "Hilft {{name}}",
+      "helping": "Arbeitet auf Wunsch von {{name}}",
       "yourApproval": "Wartet auf deine Freigabe",
       "yourAnswer": "Wartet auf deine Antwort",
       "waitingApproval": "Wartet auf eine Freigabe",
@@ -22353,7 +22353,6 @@
       "talk": "Mit {{name}} sprechen",
       "missing": "Diese Unterhaltung ist nicht mehr da.",
       "missingWhy": "Sie wurde gelöscht, oder du siehst nicht mehr, wo sie angefragt wurde.",
-      "helping": "hilft {{name}}",
       "asked": "auf Wunsch von {{name}}",
       "see": "Unterhaltung ansehen",
       "whole": "Ganze Unterhaltung ansehen",
@@ -22783,6 +22782,8 @@
     "sayHiPerson": "Sag {{name}} Hallo",
     "sayHiChannel": "Sag Hallo in #{{channel}}",
     "sayHiText": "Erwähne einen Agenten mit @, und er steigt ein.",
+    "noAgentChannel": "Noch kein Agent in #{{channel}}",
+    "noAgentText": "Füge einen Agenten hinzu, um hier Antworten zu bekommen.",
     "readOnlyEmpty": "Nachrichten erscheinen hier",
     "suggestions": "Vorschläge für den Start",
     "suggest": {

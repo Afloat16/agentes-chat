@@ -22840,14 +22840,14 @@
       "doing": "{{name}} {{doing}}",
       "yourApproval": "{{name}} espera tu aprobación",
       "yourAnswer": "{{name}} espera tu respuesta",
-      "helping": "{{to}} ayudando a {{from}}",
+      "helping": "{{to}} trabaja a pedido de {{from}}",
       "done": "{{to}} terminó. {{from}} está escribiendo",
       "notDone": "{{to}} no terminó. {{from}} está escribiendo",
       "handedOff": "{{to}} trabaja en lo que {{from}} le pasó"
     },
     "consultLine": {
       "answering": "Respondiendo a {{name}}",
-      "helping": "Ayudando a {{name}}",
+      "helping": "Trabajando a pedido de {{name}}",
       "yourApproval": "Espera tu aprobación",
       "yourAnswer": "Espera tu respuesta",
       "waitingApproval": "Espera una aprobación",
@@ -22967,7 +22967,6 @@
       "talk": "Hablar con {{name}}",
       "missing": "Esta conversación ya no está aquí.",
       "missingWhy": "Se eliminó, o ya no ves dónde se pidió.",
-      "helping": "ayudando a {{name}}",
       "asked": "a pedido de {{name}}",
       "see": "Ver conversación",
       "whole": "Ver la conversación completa",
@@ -23403,6 +23402,8 @@
     "sayHiPerson": "Saluda a {{name}}",
     "sayHiChannel": "Saluda en #{{channel}}",
     "sayHiText": "Menciona a un agente con @ y se suma a la conversación.",
+    "noAgentChannel": "Todavía no hay agentes en #{{channel}}",
+    "noAgentText": "Agrega un agente para tener respuestas aquí.",
     "readOnlyEmpty": "Los mensajes aparecen aquí",
     "suggestions": "Sugerencias para empezar",
     "suggest": {

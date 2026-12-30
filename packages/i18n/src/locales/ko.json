@@ -21465,14 +21465,14 @@
       "doing": "{{name}} {{doing}}",
       "yourApproval": "{{name}}이(가) 내 승인을 기다려요",
       "yourAnswer": "{{name}}이(가) 내 답변을 기다려요",
-      "helping": "{{to}}이(가) {{from}} 돕는 중",
+      "helping": "{{to}} 작업 중, {{from}} 요청",
       "done": "{{to}}이(가) 끝냈어요. {{from}}이(가) 작성 중",
       "notDone": "{{to}}이(가) 끝내지 못했어요. {{from}}이(가) 작성 중",
       "handedOff": "{{to}}이(가) {{from}}이(가) 넘긴 일을 하는 중"
     },
     "consultLine": {
       "answering": "{{name}}에게 답하는 중",
-      "helping": "{{name}} 돕는 중",
+      "helping": "작업 중, {{name}} 요청",
       "yourApproval": "내 승인을 기다려요",
       "yourAnswer": "내 답을 기다려요",
       "waitingApproval": "승인을 기다려요",
@@ -21592,7 +21592,6 @@
       "talk": "{{name}}과(와) 대화",
       "missing": "이 대화는 더 이상 여기에 없어요.",
       "missingWhy": "삭제되었거나, 요청된 곳을 더 이상 볼 수 없어요.",
-      "helping": "{{name}} 돕는 중",
       "asked": "{{name}} 요청",
       "see": "대화 보기",
       "whole": "전체 대화 보기",
@@ -22016,6 +22015,8 @@
     "sayHiPerson": "{{name}}님에게 인사하기",
     "sayHiChannel": "#{{channel}}에서 인사하기",
     "sayHiText": "@로 에이전트를 멘션하면 대화에 참여해요.",
+    "noAgentChannel": "#{{channel}}에 아직 에이전트가 없어요",
+    "noAgentText": "에이전트를 추가하면 여기서 답변을 받을 수 있어요.",
     "readOnlyEmpty": "메시지가 여기에 나타나요",
     "suggestions": "시작하기 좋은 질문",
     "suggest": {

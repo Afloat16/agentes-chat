@@ -5917,7 +5917,7 @@ export const ptBR = {
   },
   /**
    * An agent's work in a list's line and on its profile card (ADR 0084 addendum of 2026-11-13), lowercase: where it
-   * works or what it waits on. Its other words are `chat.consultPanel.helping` and `chat.consultPair.*`.
+   * works or what it waits on. Its other words are `chat.consultPanel.asked` and `chat.consultPair.*`.
    */
   agentWork: {
     working: "trabalhando",
@@ -23281,9 +23281,9 @@ export const ptBR = {
       doing: "{{name}} {{doing}}",
       yourApproval: "{{name}} espera sua aprovação",
       yourAnswer: "{{name}} espera sua resposta",
-      /** Work handed off, at work: the agent it went to and whoever handed it, as the reply that comes after says it. */
-      helping: "{{to}} ajudando o {{from}}",
-      helping_female: "{{to}} ajudando a {{from}}",
+      /** Work handed off, at work: the agent it went to and whoever handed it. */
+      helping: "{{to}} trabalha a pedido do {{from}}",
+      helping_female: "{{to}} trabalha a pedido da {{from}}",
       /** The work handed off came back: whoever handed it writes now. */
       done: "{{to}} terminou. {{from}} está escrevendo",
       notDone: "{{to}} não terminou. {{from}} está escrevendo",
@@ -23300,8 +23300,8 @@ export const ptBR = {
       answering: "Respondendo ao {{name}}",
       answering_female: "Respondendo à {{name}}",
       /** The agent handed work is on it, for whoever handed it. */
-      helping: "Ajudando o {{name}}",
-      helping_female: "Ajudando a {{name}}",
+      helping: "Trabalhando a pedido do {{name}}",
+      helping_female: "Trabalhando a pedido da {{name}}",
       /** It waits on the person reading: the step turns amber. */
       yourApproval: "Espera sua aprovação",
       yourAnswer: "Espera sua resposta",
@@ -23488,9 +23488,7 @@ export const ptBR = {
       missing: "Essa conversa não está mais aqui.",
       /** Under it: why (the server answers the same for both, so neither is told apart). */
       missingWhy: "Foi apagada, ou você não vê mais onde ela foi pedida.",
-      /** On a card the consulted agent posted where the person asked. */
-      helping: "ajudando o {{name}}",
-      helping_female: "ajudando a {{name}}",
+      /** Beside the consulted agent's name, on what it posts where the person asked, and after it in lists: who asked it. */
       asked: "a pedido do {{name}}",
       asked_female: "a pedido da {{name}}",
       see: "Ver conversa",
@@ -23958,6 +23956,9 @@ export const ptBR = {
     sayHiPerson: "Diga oi para {{name}}",
     sayHiChannel: "Diga oi em #{{channel}}",
     sayHiText: "Mencione um agente com @ e ele entra na conversa.",
+    /** An empty channel with no agent in it: its title when I am alone there, and the line over "Add an agent". */
+    noAgentChannel: "Ainda não há agente em #{{channel}}",
+    noAgentText: "Adicione um agente para ter respostas aqui.",
     readOnlyEmpty: "As mensagens aparecem aqui",
     suggestions: "Sugestões para começar",
     suggest: {

@@ -1092,7 +1092,8 @@ export function consultationResult(
  * meanwhile), with its question, since it may have asked other things since. A note's says what came of the work
  * (`refs.kind` `note`); `wake`: the notice of a report that wakes the agent (`reportHandOffs`); `home`: every result
  * of that report was already posted to the people by the colleague that did it, and the agent wakes only to go on
- * (`refs.home`); `pending`: the colleagues of that turn still waiting on a person or their computer when it wakes.
+ * (`refs.home`); `results`: every result that report brought back, by id (`handedBackTo`); `pending`: the colleagues
+ * of that turn still waiting on a person or their computer when it wakes.
  */
 export function consultationNotice(
   c: Pick<
@@ -1100,7 +1101,14 @@ export function consultationNotice(
     "id" | "kind" | "status" | "answer" | "question" | "askerRunId" | "askerAgentId" | "targetAgentId"
   >,
   handle: string,
-  options: { wake?: boolean; home?: boolean; pending?: string; hidden?: boolean; readOutside?: boolean } = {},
+  options: {
+    wake?: boolean;
+    home?: boolean;
+    results?: string[];
+    pending?: string;
+    hidden?: boolean;
+    readOutside?: boolean;
+  } = {},
 ): Notice {
   const quoted = `"${c.question.slice(0, 300)}${c.question.length > 300 ? "…" : ""}"`;
   const note = c.kind === "note";
@@ -1136,6 +1144,7 @@ export function consultationNotice(
       ...(note ? { kind: "note" } : {}),
       ...(options.wake ? { wake: "1" } : {}),
       ...(options.wake && options.home ? { home: "1" } : {}),
+      ...(options.wake && options.results ? { results: options.results.join(",") } : {}),
       ...(options.pending ? { pending: options.pending } : {}),
     },
   };
@@ -1997,6 +2006,7 @@ export async function reportHandOffs(deps: Deps, asker: AgentRun) {
       const notice = consultationNotice(row, handle, {
         wake,
         home: allHome,
+        results: claimed.map((c) => c.id),
         hidden: await keptFromPeople(tx, row),
         ...(wake && pending ? { pending } : {}),
         readOutside: await answerReadOutside(tx, row),
@@ -2068,14 +2078,15 @@ export async function handOffFiles(db: Executor, asker: AgentRun, since: Date): 
 /**
  * What the results this run read brought back: the files (`handOffFiles`), and the consultations whose cards its reply
  * takes (`answers`, `heldKey`). They are on the notice that started it and on those it took while at work (`read`),
- * wherever they were addressed: a result joins whichever turn of its agent is open there.
+ * wherever they were addressed: a result joins whichever turn of its agent is open there. `toTell`: the results it was
+ * woken to tell the people (`wake` without `home`), every one its waking notice stands for (`results`).
  */
 export async function handedBackTo(
   db: Executor,
   orgId: string,
   trigger: Pick<Message, "meta"> | null | undefined,
   read: string[],
-): Promise<{ files: ArtifactLink[]; answers: string[] }> {
+): Promise<{ files: ArtifactLink[]; answers: string[]; toTell: string[] }> {
   const taken = read.length
     ? await db
         .select({ meta: messages.meta })
@@ -2086,11 +2097,15 @@ export async function handedBackTo(
     : [];
   const metas = [trigger?.meta, ...taken.map((m) => m.meta)];
   const all = metas.flatMap((meta) => (Array.isArray(meta?.handOffFiles) ? (meta.handOffFiles as ArtifactLink[]) : []));
-  const answers = metas.flatMap((meta) => {
+  const back = metas.flatMap((meta) => {
     const notice = meta?.notice as Notice | undefined;
-    return (notice?.kind === "consult_reply" && notice.refs?.consultationId) || [];
+    return notice?.kind === "consult_reply" && notice.refs ? [notice.refs] : [];
   });
-  return { files: all.filter((f, i) => all.findIndex((o) => o.id === f.id) === i), answers };
+  return {
+    files: all.filter((f, i) => all.findIndex((o) => o.id === f.id) === i),
+    answers: back.flatMap((refs) => refs.consultationId || []),
+    toTell: back.flatMap((refs) => (refs.wake && !refs.home && refs.results?.split(",")) || []),
+  };
 }
 
 /**
@@ -2577,7 +2592,7 @@ export interface RunConsultation {
   runId: string;
   agentId: string;
   consultedAgentId: string;
-  /** The consulted agent's run: its cards where the person asked say whom it helps ("ajudando o Theo"). */
+  /** The consulted agent's run: its cards where the person asked say whom it helps ("a pedido do Theo"). */
   consultedRunId: string | null;
   status: "open" | "answered" | "expired" | "failed";
   /** Open and the consulted agent's run is held: on a person, on its computer, or on agents it handed part to. */

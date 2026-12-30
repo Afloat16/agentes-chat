@@ -29,7 +29,13 @@ import { can } from "@agenteschat/client/lib/permissions";
 import { type RoutineRunRef, routineRunLine } from "@agenteschat/client/lib/routine-run-line";
 import { isRunAtWork } from "@agenteschat/client/lib/routine-view";
 import { routineTitle } from "@agenteschat/client/lib/routines";
-import { plainWords, talkCardFailedFoot, talkCardWorkFoot, talkStateOfWork } from "@agenteschat/client/lib/talk-line";
+import {
+  plainWords,
+  talkCardFailedFoot,
+  talkCardWorkFoot,
+  talkStateOfWork,
+  talkWorkWorking,
+} from "@agenteschat/client/lib/talk-line";
 import { workNow } from "@agenteschat/client/lib/work";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
@@ -573,7 +579,7 @@ export function HandedWorkLines({
         key={w.id}
         askers={[w.handedBy?.agentId ?? askerId]}
         asked={[w.agentId]}
-        working={state?.tone === "working" && w.status === "live" && w.state === "working" ? [w.agentId] : []}
+        working={talkWorkWorking(w, state)}
         question={plainWords(w.title) || null}
         foot={talkCardWorkFoot(t, state)}
         onOpen={talk ? () => openConsultLine(talk, message.channelId, group) : undefined}

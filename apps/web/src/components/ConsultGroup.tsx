@@ -27,7 +27,7 @@ import {
 import { consultationsOf, withoutRelayLine } from "@agenteschat/client/lib/consultations";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { linedTasksOf } from "@agenteschat/client/lib/issues";
-import { talkStateOfPair } from "@agenteschat/client/lib/talk-line";
+import { talkCardWorking, talkStateOfPair } from "@agenteschat/client/lib/talk-line";
 import { Icon, useMorph } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
@@ -254,6 +254,7 @@ function PairRow({ askerId, askers, items, handed = false, messageId }: PairRowP
       askers={askers ?? [askerId]}
       asked={pair.faces.map((f) => f.agentId)}
       state={handed && live ? null : talkStateOfPair(pair)}
+      working={handed ? [] : talkCardWorking(shown, pair)}
       onOpen={onOpen}
       pressed={items.some((c) => c.id === openId)}
       expanded={seeCard || openConsultation ? undefined : open}
@@ -336,9 +337,9 @@ function ConsultInPlace({
 }
 
 /**
- * An answer to a question asked in a reply farther up (`consultNoticeFolds`), or a consulted agent's words posted
- * here that no message of its asker quotes (`relayedAnswers`): the same pair row where they arrived, opening the two
- * agents' conversation. Their words stay there, not here.
+ * An answer to a question asked in a reply farther up (`consultNoticeFolds`), or a consulted agent's folded words
+ * posted here (`relayedAnswers`): the same pair row where they arrived, opening the two agents' conversation. Their
+ * words stay there, not here.
  */
 export function ConsultAnswerLine({ message, consultation: c }: { message: Message; consultation: RunConsultation }) {
   return <ConsultPairRow askerId={c.agentId} items={[c]} messageId={message.id} />;

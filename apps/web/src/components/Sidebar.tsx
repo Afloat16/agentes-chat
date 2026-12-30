@@ -2174,7 +2174,7 @@ function AgentRow({
   // Its role (the agent's fixed label), or whose it is when it doesn't answer me (`agentListTag`); "IA" with none.
   const role = agentListTag(t, a, { person: (id) => dir.memberById.get(id)?.name, role: dir.roleName });
   const tag = role || t("sidebarDms.agentTag");
-  // What it does, whole ("Working · helping Ada · #sales · 22 min"): the line under the name
+  // What it does, whole ("Working · asked by Ada · #sales · 22 min"): the line under the name
   // says the status alone, shorter when short of room.
   const place = work?.forAgentId && work.channelId ? (work.channelName ?? channelName(work.channelId)) : undefined;
   const doingTitle = doing
@@ -2186,7 +2186,7 @@ function AgentRow({
       ? noInternetTip(t, noInternet)
       : null;
   const list = listStyleOf(org.chatPrefs);
-  const lastLine = useLastLine(dm?.lastMessage);
+  const lastLine = useLastLine(dm?.lastMessage, dm?.with.id);
   // Its tip says one line the row doesn't show: its name, its role and the detailed list's line are on it (said whole
   // in the tip when cut, `data-tip-whole`), its presence on its face's badge. The compact list and the rail show no
   // line: there its status (what it does, why it is out, what it waits for); the detailed one, while its line is its
@@ -2331,7 +2331,7 @@ function RightHandRow({
   const shown = useAgentPresence(a.id);
   const label = t("rightHand.label");
   const list = listStyleOf(org.chatPrefs);
-  const lastLine = useLastLine(last);
+  const lastLine = useLastLine(last, a.id);
   const count = useFaceCount(unread);
   const word = shown ? agentFaceWord(t, shown.presence) : undefined;
   const inCall = useInCallLine("agent", a.id);
@@ -2471,20 +2471,28 @@ function InviteRow({ email }: { email: string }) {
 }
 
 /** Convidar pessoas, Novo agente: a row like the people's, an empty face with a plus where a face would be. */
-/** A DM's last message as the detailed list says it: when, its words, and "You:" before mine. */
-function useLastLine(last: DirectMessage["lastMessage"] | undefined) {
+/**
+ * A DM's last message as the detailed list says it: when, its words, "You:" before mine, and in an agent's DM
+ * (`agentId`) the name of the colleague that wrote it.
+ */
+function useLastLine(last: DirectMessage["lastMessage"] | undefined, agentId?: string) {
   const { t, i18n } = useTranslation();
-  const { me } = useOrg();
+  const { org, me } = useOrg();
+  const dir = useDirectory(org.id);
   if (!last) return null;
+  const colleague =
+    agentId && last.authorType === "agent" && last.authorId && last.authorId !== agentId
+      ? (dir.agentById.get(last.authorId)?.name ?? null)
+      : null;
   const mine = last.mine ?? (last.authorType === "person" && last.authorId === me.user.id);
   return {
     time: listTime(t, i18n.language, last.createdAt),
     text: previewBody(t, last.body, last.meta ?? null, last.mediaKind, last.threadId),
-    lead: mine ? upperFirst(t("common.you"), i18n.language) : null,
+    lead: mine ? upperFirst(t("common.you"), i18n.language) : colleague,
   };
 }
 
-/** The last message under a name ("You: …" when it is mine). */
+/** The last message under a name ("You: …" when it is mine, "Atlas: …" a colleague's). */
 const lastLineOf = (last: ReturnType<typeof useLastLine>) =>
   last && (
     <span className="sidebar__preview" data-tip-whole="">

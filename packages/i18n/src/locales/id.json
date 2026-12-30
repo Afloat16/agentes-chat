@@ -21527,14 +21527,14 @@
       "doing": "{{name}} {{doing}}",
       "yourApproval": "{{name}} menunggu persetujuanmu",
       "yourAnswer": "{{name}} menunggu jawabanmu",
-      "helping": "{{to}} membantu {{from}}",
+      "helping": "{{to}} bekerja, diminta oleh {{from}}",
       "done": "{{to}} sudah selesai. {{from}} sedang menulis",
       "notDone": "{{to}} tidak selesai. {{from}} sedang menulis",
       "handedOff": "{{to}} mengerjakan yang diserahkan {{from}}"
     },
     "consultLine": {
       "answering": "Menjawab {{name}}",
-      "helping": "Membantu {{name}}",
+      "helping": "Bekerja, diminta oleh {{name}}",
       "yourApproval": "Menunggu persetujuanmu",
       "yourAnswer": "Menunggu jawabanmu",
       "waitingApproval": "Menunggu persetujuan",
@@ -21654,7 +21654,6 @@
       "talk": "Bicara dengan {{name}}",
       "missing": "Percakapan ini sudah tidak ada di sini.",
       "missingWhy": "Percakapan ini dihapus, atau kamu tidak bisa lagi melihat tempat percakapan ini diminta.",
-      "helping": "membantu {{name}}",
       "asked": "diminta oleh {{name}}",
       "see": "Lihat percakapan",
       "whole": "Lihat seluruh percakapan",
@@ -22078,6 +22077,8 @@
     "sayHiPerson": "Sapa {{name}}",
     "sayHiChannel": "Sapa di #{{channel}}",
     "sayHiText": "Sebut agen dengan @ dan ia ikut bergabung.",
+    "noAgentChannel": "Belum ada agen di #{{channel}}",
+    "noAgentText": "Tambahkan agen untuk mendapat jawaban di sini.",
     "readOnlyEmpty": "Pesan muncul di sini",
     "suggestions": "Saran untuk memulai",
     "suggest": {

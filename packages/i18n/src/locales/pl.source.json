@@ -54177,7 +54177,7 @@
     "value": "{{name}} is waiting for your answer"
   },
   "chat.consult.helping": {
-    "value": "{{to}} helping {{from}}"
+    "value": "{{to}} is working, asked by {{from}}"
   },
   "chat.consult.done": {
     "value": "{{to}} is done. {{from}} is writing"
@@ -54192,7 +54192,7 @@
     "value": "Answering {{name}}"
   },
   "chat.consultLine.helping": {
-    "value": "Helping {{name}}"
+    "value": "Working, asked by {{name}}"
   },
   "chat.consultLine.yourApproval": {
     "value": "Waiting for your approval"
@@ -54502,9 +54502,6 @@
   },
   "chat.consultPanel.missingWhy": {
     "value": "It was deleted, or you no longer see where it was asked."
-  },
-  "chat.consultPanel.helping": {
-    "value": "helping {{name}}"
   },
   "chat.consultPanel.asked": {
     "value": "asked by {{name}}"
@@ -55699,6 +55696,12 @@
   },
   "chat.sayHiText": {
     "value": "Mention an agent with @ and they join in."
+  },
+  "chat.noAgentChannel": {
+    "value": "No agent in #{{channel}} yet"
+  },
+  "chat.noAgentText": {
+    "value": "Add an agent to get answers here."
   },
   "chat.readOnlyEmpty": {
     "value": "Messages show up here"

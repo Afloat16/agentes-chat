@@ -629,9 +629,9 @@ function MissionRow({ m, dir }: { m: Mission; dir: Dir }) {
 }
 
 /**
- * An agent at work, its face in its aura (as in the sidebar): whom it helps (work another agent handed it, listed where
- * it was handed off), else its line (ADR 0084), else what it is on, where and since when. It opens the conversation, at
- * the reply that handed it off.
+ * An agent at work, its face in its aura (as in the sidebar): who asked for its work (another agent handed it, listed
+ * where it was handed off), else its line (ADR 0084), else what it is on, where and since when. It opens the
+ * conversation, at the reply that handed it off.
  */
 function WorkRow({ w, dir, now }: { w: WorkItem; dir: Dir; now: number }) {
   const { t, i18n } = useTranslation();
@@ -641,7 +641,7 @@ function WorkRow({ w, dir, now }: { w: WorkItem; dir: Dir; now: number }) {
   const forName = w.forAgentId ? dir.anyAgent(w.forAgentId)?.name : undefined;
   const helping =
     forName && w.forAgentId
-      ? withAgentFace(t("chat.consultPanel.helping", agentGrammar(forName)), forName, w.forAgentId)
+      ? withAgentFace(t("chat.consultPanel.asked", agentGrammar(forName)), forName, w.forAgentId)
       : null;
   const line = agentLine(t, shown?.line ?? null, i18n.language);
   const name = agent?.name ?? t("channel.unknownAgent");

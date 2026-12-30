@@ -1959,8 +1959,11 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
   });
   /** A DM as the list has it: its last message and unread count. */
   const dmRow = (d: FakeState["dms"][number]) => {
+    // Agents' talk is never its last line (`isAgentsTalk` in the engine).
+    const talk = (m: Message) =>
+      m.meta?.toAgent != null || (m.meta?.notice as { kind?: string } | undefined)?.kind === "consult_reply";
     const last = state.messages
-      .filter((m) => m.channelId === d.channelId && !m.threadId)
+      .filter((m) => m.channelId === d.channelId && !m.threadId && !talk(m))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
     return {
       ...d,
@@ -1970,6 +1973,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
             body: last.body,
             createdAt: last.createdAt,
             authorType: last.author.type,
+            authorId: last.author.id,
             mine: last.author.type === "person" && last.author.id === state.me?.user.id,
           }
         : null,
