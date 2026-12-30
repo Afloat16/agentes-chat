@@ -18541,6 +18541,8 @@
     "upload": "Datei hochladen",
     "uploading": "„{{name}}“ wird hochgeladen…",
     "uploaded": "„{{name}}“ ist im Drive.",
+    "uploadedMany_one": "{{count}} Datei ist im Drive.",
+    "uploadedMany_other": "{{count}} Dateien sind im Drive.",
     "uploadVersion": "Neue Version hochladen",
     "uploadingVersion": "Wird hochgeladen…",
     "tooLarge": "„{{name}}“ ist größer als {{max}}, das Limit pro Datei.",

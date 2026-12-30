@@ -17844,6 +17844,7 @@
     "upload": "파일 업로드",
     "uploading": "“{{name}}” 업로드 중…",
     "uploaded": "“{{name}}”이(가) Drive에 있어요.",
+    "uploadedMany_other": "파일 {{count}}개가 Drive에 있어요.",
     "uploadVersion": "새 버전 업로드",
     "uploadingVersion": "업로드 중…",
     "tooLarge": "“{{name}}”이(가) 파일당 한도인 {{max}}를 넘어요.",

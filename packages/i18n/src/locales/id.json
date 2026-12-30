@@ -17904,6 +17904,7 @@
     "upload": "Unggah file",
     "uploading": "Mengunggah “{{name}}”…",
     "uploaded": "“{{name}}” sudah ada di Drive.",
+    "uploadedMany_other": "{{count}} file ada di Drive.",
     "uploadVersion": "Unggah versi baru",
     "uploadingVersion": "Mengunggah…",
     "tooLarge": "“{{name}}” melebihi {{max}}, batas per file.",

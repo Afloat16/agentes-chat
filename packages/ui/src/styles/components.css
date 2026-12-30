@@ -1926,7 +1926,7 @@ html:not([data-pointer]) .ac-msg--grouped:focus-within .ac-msg__gutter--aside > 
 .ac-msg.ac-msg
   .ac-msg__body
   > :is(.ac-msg__text, .ac-msg-media)
-  ~ :is(.rq, .rq-open, .mi-card, .iw-card, .brw-ac, .work-slot) {
+  ~ :is(.rq, .rq-open, .mi-card, .iw-card, .brw-ac, .brw-spot, .work-slot) {
   margin-top: var(--msg-card-gap);
 }
 /* The name stays on its words, and a line's caption on its bubble, past the work that says itself on the name's line
@@ -19020,6 +19020,10 @@ html:not([data-pointer]) .ac-voice-conn__place:focus-visible {
   display: flex;
   /* A modal dialog turns the pointer off for the page under it: never for the window's buttons. */
   pointer-events: auto;
+}
+/* A page in full screen has the screen to itself, as an element of it does. */
+:fullscreen .ac-winbtns {
+  display: none;
 }
 .ac-winbtn {
   display: grid;

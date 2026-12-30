@@ -18466,6 +18466,8 @@
     "upload": "Dosya yükle",
     "uploading": "“{{name}}” yükleniyor…",
     "uploaded": "“{{name}}” Drive'da.",
+    "uploadedMany_one": "{{count}} dosya Drive'da.",
+    "uploadedMany_other": "{{count}} dosya Drive'da.",
     "uploadVersion": "Yeni sürüm yükle",
     "uploadingVersion": "Yükleniyor…",
     "tooLarge": "“{{name}}”, dosya başına sınır olan {{max}} değerini aşıyor.",

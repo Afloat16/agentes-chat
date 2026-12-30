@@ -19381,6 +19381,8 @@ export const ptBR = {
     upload: "Enviar arquivo",
     uploading: "Enviando “{{name}}”…",
     uploaded: "“{{name}}” está no Drive.",
+    uploadedMany_one: "{{count}} arquivo está no Drive.",
+    uploadedMany_other: "{{count}} arquivos estão no Drive.",
     uploadVersion: "Enviar nova versão",
     uploadingVersion: "Enviando…",
     tooLarge: "“{{name}}” passa de {{max}}, o limite por arquivo.",

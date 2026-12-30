@@ -116,7 +116,7 @@
      strip reads as part of the dimmed page around the drawer. */
   .shell .sidebar {
     position: fixed;
-    top: calc(env(safe-area-inset-top, 0px) + 8px);
+    top: calc(env(safe-area-inset-top, 0px) + var(--window-top) + 8px);
     bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
     left: calc(env(safe-area-inset-left, 0px) + 8px);
     z-index: var(--z-scrim);

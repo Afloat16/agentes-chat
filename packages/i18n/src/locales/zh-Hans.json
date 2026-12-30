@@ -17916,6 +17916,7 @@
     "upload": "上传文件",
     "uploading": "正在上传“{{name}}”…",
     "uploaded": "“{{name}}”已在 Drive 中。",
+    "uploadedMany_other": "{{count}} 个文件已在 Drive 中。",
     "uploadVersion": "上传新版本",
     "uploadingVersion": "正在上传…",
     "tooLarge": "“{{name}}”超过 {{max}}，这是单个文件的上限。",

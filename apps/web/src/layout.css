@@ -165,7 +165,7 @@ p {
 .window-focus[data-on] {
   position: fixed;
   inset: 0;
-  z-index: var(--z-docked);
+  z-index: var(--z-dialog);
   display: flex;
   flex-direction: column;
   padding: calc(var(--page-top) + var(--window-top)) var(--page-x) var(--page-x);
@@ -203,6 +203,7 @@ p {
    its surface and its edge, so no line runs between the sidebar and the conversation. A card's shape (`.ac-card`: the
    section's radius, the bottom-left corner cut) and a hairline round it in both themes; light adds a soft lift. */
 .shell__pages {
+  position: relative;
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
@@ -636,6 +637,7 @@ p {
         .brw-log,
         .brw-mf__hist ol,
         .code-card__preview,
+        .drive-uploads__list,
         .ib-list,
         .ib-read,
         .md__table,
@@ -695,6 +697,7 @@ p {
         .brw-log,
         .brw-mf__hist ol,
         .code-card__preview,
+        .drive-uploads__list,
         .ib-list,
         .ib-read,
         .md__table,
@@ -5559,13 +5562,12 @@ html:not([data-pointer]) .tr-subj__h:focus-visible {
 /*
  * Route changes and data landing after a skeleton show the page at once, with no fade: a fade on every navigation
  * reads as the app being slow. No View Transitions either: the browser freezes the whole page while the next one renders.
- * The page stays the containing block and stacking context its old entrance (a filled transform animation) made it,
- * which overlays and bars inside pages were laid out against.
+ * A page holds what is `absolute` in it, never what is `fixed`: a list placed at the cursor, a card in the window's
+ * corner and a cover over the window are measured from the window. So no `contain`, `transform`, `filter` or
+ * `will-change` of one on a page.
  */
-@media (prefers-reduced-motion: no-preference) {
-  .shell__main:not(.thread-panel__chat, [data-continues]) {
-    contain: layout;
-  }
+.shell__main:not(.thread-panel__chat, [data-continues]) {
+  position: relative;
 }
 /* "Carregando mensagens anteriores…": floats over the top, takes no space (no jump). */
 .channel__older {
@@ -14121,6 +14123,25 @@ html:not([data-pointer]) .store-back:focus-visible {
   box-shadow: var(--e2);
   font-size: var(--text-sm);
   color: var(--ink);
+}
+/* A narrow window has no free middle in its header, and what a page starts with is its way back: the pill has a strip
+   of its own over the app, and everything starts under it, as under the desktop app's title bar, which has the room at
+   every width. */
+@media (max-width: 760px) {
+  html:not([data-desktop]) {
+    --window-top: var(--reconnect-room, 0px);
+  }
+  html:not([data-desktop]) .shell {
+    padding-top: var(--window-top);
+  }
+  html:not([data-desktop]) .reconnect-pill {
+    top: calc(env(safe-area-inset-top, 0px) + var(--space-2));
+  }
+}
+@media (max-width: 760px) and (prefers-reduced-motion: no-preference) {
+  html:not([data-desktop]) .shell {
+    transition: padding-top var(--dur-panel) var(--out);
+  }
 }
 .reconnect-pill__text {
   display: flex;

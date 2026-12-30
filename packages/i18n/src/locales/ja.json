@@ -17850,6 +17850,7 @@
     "upload": "ファイルをアップロード",
     "uploading": "「{{name}}」をアップロード中…",
     "uploaded": "「{{name}}」をDriveに追加しました。",
+    "uploadedMany_other": "{{count}}件のファイルをDriveに追加しました。",
     "uploadVersion": "新しいバージョンをアップロード",
     "uploadingVersion": "アップロード中…",
     "tooLarge": "「{{name}}」は1ファイルあたりの上限{{max}}を超えています。",

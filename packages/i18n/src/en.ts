@@ -19940,6 +19940,8 @@ export const en = {
     upload: "Upload file",
     uploading: "Uploading “{{name}}”…",
     uploaded: "“{{name}}” is in the Drive.",
+    uploadedMany_one: "{{count}} file is in the Drive.",
+    uploadedMany_other: "{{count}} files are in the Drive.",
     uploadVersion: "Upload new version",
     uploadingVersion: "Uploading…",
     tooLarge: "“{{name}}” is over {{max}}, the limit per file.",

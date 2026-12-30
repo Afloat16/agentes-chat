@@ -1,7 +1,7 @@
 /* The overlay and its soft edge follow MorphRoom's height. Only the notice itself takes pointer events. */
 .ni-wrap {
   --ni-width: 480px;
-  --ni-top: var(--ni-head, max(var(--window-top), env(safe-area-inset-top, 0px)));
+  --ni-top: var(--ni-head, calc(var(--window-top) + env(safe-area-inset-top, 0px)));
   --ni-wing: clamp(0px, (100vw - var(--ni-width)) / 2, 192px);
   --ni-tail: calc(var(--space-8) * 2);
   position: fixed;

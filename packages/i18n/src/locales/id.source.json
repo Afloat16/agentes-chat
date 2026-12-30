@@ -45074,6 +45074,12 @@
   "files.uploaded": {
     "value": "“{{name}}” is in the Drive."
   },
+  "files.uploadedMany": {
+    "value": {
+      "one": "{{count}} file is in the Drive.",
+      "other": "{{count}} files are in the Drive."
+    }
+  },
   "files.uploadVersion": {
     "value": "Upload new version"
   },

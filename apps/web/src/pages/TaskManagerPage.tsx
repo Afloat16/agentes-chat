@@ -638,8 +638,7 @@ export function TaskManagerPage({
           </section>
         )}
 
-        {/* Hung from the shell, like a thread's panel beside its channel: inside the page it would scroll away with the
-          list (the page is a containing block, layout.css `.shell__main`). */}
+        {/* Hung from the shell, like a thread's panel beside its channel: over the page and never part of its scroll. */}
         {panel &&
           createPortal(
             <TaskPanel

@@ -462,8 +462,13 @@ html:not([data-pointer]) .brw-key:focus-visible {
   overflow: hidden;
   animation: brw-grow-in 0.24s var(--out);
 }
+/* The place a card keeps while it fills the window (`WindowFocus`): its room is on it, not on the card. */
+.window-focus__spot.brw-spot {
+  display: block;
+}
 /* Its own room outside a message: in one, the conversation's rhythm sets it (`.ac-msg .ac-msg__body > *`). */
-:where(:not(.ac-msg__body)) > .brw-ac {
+:where(:not(.ac-msg__body, .window-focus)) > .brw-ac,
+:where(:not(.ac-msg__body)) > .brw-spot {
   margin-top: 6px;
 }
 .brw-ac__hint {
@@ -1466,7 +1471,6 @@ html:not([data-pointer]) .brw-trail__ext:focus-visible {
 .brw-ac.is-full {
   position: fixed;
   inset: var(--window-top) 0 0;
-  z-index: var(--z-dialog);
   display: flex;
   flex-direction: column;
   max-width: none;

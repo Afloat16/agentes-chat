@@ -5,6 +5,13 @@
 .call-page {
   container: call-page / inline-size;
 }
+/* Full screen (the document's): over the app, under whatever opens over the call. */
+.shell__main.call-page.is-full {
+  position: fixed;
+  inset: var(--window-top) 0 0;
+  z-index: var(--z-docked);
+  background: var(--pane);
+}
 
 /* The # and the name, the # on the capitals of the name's first line, as the conversation's header has them. */
 .call-page__title {

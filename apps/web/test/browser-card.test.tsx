@@ -359,6 +359,47 @@ describe("a help request opens the agent's browser in its card", () => {
 const FRAME_DATA = btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 3, 32, 5, 0, 3, 0, 0, 0));
 
 describe("the card in the message", () => {
+  test("for who can't open the computer the card itself fills the window: over the conversation, the same page and control", async () => {
+    const { state, handoff } = seedRequest();
+    const api = createFakeApi(state);
+    const fake = fakeBrowserOf.get(api);
+    fake?.handoffs.set(handoff.id, handoff);
+    fake?.forbidden.add(ADA_ID);
+    const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    r.container.id = "root";
+    await settle(6);
+    const socket = r.sockets.last();
+    await act(async () => socket.open());
+    await act(async () => fireEvent.click(within(waitingRequest()).getByRole("button", { name: "Abrir aqui" })));
+    await settle(4);
+    await act(async () =>
+      socket.push({
+        type: "browser.frame",
+        agentId: ADA_ID,
+        seq: 1,
+        data: FRAME_DATA,
+        metadata: { deviceWidth: 1280, deviceHeight: 800 },
+      }),
+    );
+    const card = document.querySelector(".brw-ac") as HTMLElement;
+    const page = card.querySelector(".brw-ac__page img");
+    const message = card.closest(".ac-msg");
+    expect(message).not.toBeNull();
+    await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Tela cheia" })));
+    await settle(4);
+    expect(card.classList.contains("is-full")).toBe(true);
+    expect(r.container.contains(card)).toBe(false);
+    expect(r.container.inert).toBe(true);
+    expect(card.querySelector(".brw-ac__page img")).toBe(page);
+    await act(async () => fireEvent.keyDown(document.body, { key: "Escape" }));
+    await settle(4);
+    expect(card.classList.contains("is-full")).toBe(false);
+    expect(card.closest(".ac-msg")).toBe(message);
+    expect(card.querySelector(".brw-ac__page img")).toBe(page);
+    expect(card.classList.contains("is-control")).toBe(true);
+    expect(r.container.inert).toBe(false);
+  });
+
   test("always open, its page in a frame of the agent's color: full screen grows into the computer and back, in control too", async () => {
     const { state, handoff } = seedRequest();
     const api = createFakeApi(state);
