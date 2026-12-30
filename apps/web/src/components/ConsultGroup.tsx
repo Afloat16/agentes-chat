@@ -348,6 +348,7 @@ export function ConsultAnswerLine({ message, consultation: c }: { message: Messa
 /**
  * Beside the consulted agent's name on what it posted here (its approval, question, secret request or file): who asked
  * it, and "Ver conversa" opening the two agents' conversation over the channel ("a pedido do Theo  Ver conversa").
+ * The sentence is one piece of the row, whose gap would part a name from the particle right on it (Japanese, Korean).
  */
 export function ConsultHelpingTag({ consultation: c }: { consultation: RunConsultation }) {
   const { t } = useTranslation();
