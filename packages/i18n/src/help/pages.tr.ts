@@ -1178,7 +1178,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
             list: [
               "**Dışarıdan gelen sorular**: ajan basit bir soruyu kendi başına yanıtlar. Yanıt çalışma alanının içinden bir bilgi kullanıyorsa önce bir kişi e-postanın tamamını okur ve e-posta ancak onun onayıyla gönderilir. Bu, **Hiç sorma** seviyesindeki bir ajan için de geçerlidir. **Her zaman sor** seviyesinde her e-posta onay bekler.",
               "**Özel bir ajan** dışarıdaki kişilere yalnızca kendi başlattığı konuşmalarda yanıt verir. Diğer e-postalar **E-posta** bölümünde yanıtsız bekler. Ajan adına karar veren kişinin gelen kutusundaki bir satır bunu belirtir ama telefonuna bildirim gitmez.",
-              "**Kapatmak**: o sayfadaki **E-posta ayarları** ya da birkaç ajan için birden **Ayarlar\u00a0›\u00a0Ajanların e-postası**. Yazan kişiye haber verilmez ve kapalıyken gelenler saklanmaz. E-postaları okumayı sürdürmek istiyor ama ajanın dışarıdakileri yanıtlamasını istemiyorsanız e-postayı açık bırakın ve **Kimler yazabilir** ayarını değiştirin.",
+              "**Kapatmak**: o sayfadaki **E-posta ayarları** ya da birkaç ajan için birden **Ayarlar\u00a0›\u00a0Ajanların e-postası**. Kapalıyken gönderilen e-postalar reddedilir ve yazan kişiye, e-postasının teslim edilmediğini kendi e-posta hizmeti bildirir. E-postaları okumayı sürdürmek istiyor ama ajanın dışarıdakileri yanıtlamasını istemiyorsanız e-postayı açık bırakın ve **Kimler yazabilir** ayarını değiştirin.",
               "**Adres aynı kalır**, ajanın ya da çalışma alanının adı değişse de. Ajanlar yalnızca kendi alan adınızı kullanırsanız yeni adres alır (**Ayarlar\u00a0›\u00a0Ajanların e-postası**, yöneticiler için). Eski adresler de e-posta almaya devam eder.",
             ],
           },

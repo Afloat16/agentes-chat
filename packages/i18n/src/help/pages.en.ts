@@ -1168,7 +1168,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
             list: [
               "**Questions from outside**: the agent answers a simple one on their own. When an answer uses something from inside the workspace, a person reads the whole email first, and it leaves only with that person's approval. That holds for an agent set to **Never ask** too. With **Always ask**, every email waits for approval.",
               "**A private agent** answers people outside only in conversations the agent started. Other email waits unanswered under **Email**, and a line in the inbox of whoever decides for the agent says so, with no alert on their phone.",
-              "**Turning it off**: **Email settings** on that page, or **Settings\u00a0›\u00a0Agents' email** for several agents at once. Whoever writes isn't told, and what arrives while it's off isn't kept. To go on reading it without the agent answering people outside, leave the email on and change **Who can write to the agent**.",
+              "**Turning it off**: **Email settings** on that page, or **Settings\u00a0›\u00a0Agents' email** for several agents at once. Email sent while it's off is refused, and whoever wrote is told by their own email service that it wasn't delivered. To go on reading it without the agent answering people outside, leave the email on and change **Who can write to the agent**.",
               "**The address stays the same** when the agent or the workspace gets a new name. Only your own domain gives the agents new addresses (**Settings\u00a0›\u00a0Agents' email**, for admins), and the old ones go on receiving.",
             ],
           },
