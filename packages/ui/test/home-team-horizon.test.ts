@@ -25,6 +25,8 @@ const SIZES = [
   [720, 340],
 ] as const;
 const LIGHTS: HorizonLight[] = ["dawn", "day", "dusk", "night"];
+/** A sleeping agent's closed eyes end here, in cells from the top of its head. */
+const CLOSED = 10;
 
 const team = (count: number, hat = 0, from = 0) =>
   Array.from({ length: count }, (_, i) => ({ id: `${from + i}`, hat }));
@@ -74,6 +76,31 @@ test("whoever works has their eyes in sight, three of them on the smallest widge
     expect([name, seen.length]).toEqual([name, awake.length]);
     if (awake.length > 1) expect([name, awake.length >= 3]).toEqual([name, true]);
   }
+});
+
+test("whoever rests has their closed eyes in sight when nobody is at work", () => {
+  for (const { sky, height, name } of skies("night", [0], [0])) {
+    const seen = sky.faces.filter((f) => f.asleep && f.y + (CLOSED * sky.side) / FACE <= height);
+    expect([name, seen.length]).toEqual([name, sky.faces.length]);
+  }
+});
+
+test("no cloud and no star is behind the words, nor a star behind somebody, whom a clear Home Screen sees through", () => {
+  const wrong: string[] = [];
+  for (const light of LIGHTS)
+    for (const { sky, hat, said, name } of skies(light, [3], [8])) {
+      const hats = (hat * sky.side) / FACE;
+      for (const [i, color] of sky.cells.entries()) {
+        // What shines is white, as no sky is.
+        if (color !== 0xffffffff) continue;
+        const x = (i % sky.cols) * sky.cell;
+        const y = Math.floor(i / sky.cols) * sky.cell;
+        if (x >= MARGIN && x < said.right && y >= MARGIN && y < said.bottom) wrong.push(`${name}: behind the words`);
+        if (light !== "day" && sky.faces.some((f) => x >= f.x && x < f.x + sky.side && y >= f.y - hats))
+          wrong.push(`${name}: behind somebody`);
+      }
+    }
+  expect([...new Set(wrong)]).toEqual([]);
 });
 
 test("the words can be read in every light", () => {

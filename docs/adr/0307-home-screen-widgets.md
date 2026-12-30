@@ -98,7 +98,7 @@ most. It shows their agents instead.
 - **The picture is the app's icon, with their own agents.** Under the sky of the hour there, whoever works or waits on
   the person looks over the widget's lower edge, and the others rest low at the sides, so their team is there when all
   is quiet too. Nothing moves: a Home Screen is looked at all day. Only agents they can talk to are drawn, and one that
-  asked them something.
+  asked them something or works for them through another agent.
 - **A picture travels once.** It is sent as one pixel for each drawn pixel, for the phone to enlarge, and named by what
   is in it. The phone says which ones it has, and those are left out.
 - **By day it comes by night as well, for an iPhone** (`night=1`). A clear or tinted Home Screen puts its glass in the
