@@ -34,6 +34,7 @@ import {
   useTasksUnread,
   useUnreadThreads,
 } from "@agenteschat/client";
+import { CLOUD_AFFILIATES_URL, showsCloudAffiliates } from "@agenteschat/client/lib/about";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { WORK_TICK_MS, workForConversation, workLine } from "@agenteschat/client/lib/agent-work";
 import {
@@ -2637,7 +2638,8 @@ function AccountMenu({ personal = false, rail = false }: { personal?: boolean; r
   const who = [me.user.name, line?.text ?? lineWord].filter(Boolean).join(" · ");
 
   const { signOut } = useSignOut();
-  const referrals = useAuthConfig().data?.referralsUrl;
+  const server = useAuthConfig().data;
+  const referrals = server?.referralsUrl;
   const openReferrals = useOpenReferrals();
   const serverHere = useLocalServerHere();
   const openSettings = (section?: SettingsSection) =>
@@ -2763,6 +2765,16 @@ function AccountMenu({ personal = false, rail = false }: { personal?: boolean; r
         )}
         {referrals && (
           <MenuItem icon="coin" disabled={openReferrals.isPending} onSelect={() => openReferrals.mutate()}>
+            {t("referrals.open")}
+          </MenuItem>
+        )}
+        {showsCloudAffiliates(server, org) && (
+          <MenuItem
+            icon="coin"
+            hint={<Icon name="external" size={14} inline />}
+            // No referrer: the Cloud never learns this server's address.
+            onSelect={() => window.open(CLOUD_AFFILIATES_URL, "_blank", "noopener,noreferrer")}
+          >
             {t("referrals.open")}
           </MenuItem>
         )}
