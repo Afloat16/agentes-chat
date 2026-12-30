@@ -514,6 +514,12 @@ export interface NotificationLatest {
   suggestions?: string[];
   /** `agent_question`: the message its run posted just before asking, as written (markdown, ≤ 1,500 chars). */
   context?: string;
+  /**
+   * `agent_question` asked for an email (ADR 0333), which `text` leads with in one line: the question alone and what its
+   * card's meta says of the email (`postPauseCards`), for the open item to show as the card does. `emailLine`: only of
+   * a card from before the parts.
+   */
+  email?: { question: string; emailLine?: string; emailFrom?: string; emailSubject?: string; why?: string };
   expiresAt?: string;
   round?: number;
   rounds?: number;

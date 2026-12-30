@@ -6968,13 +6968,7 @@ const MessageLine = memo(function MessageLine({
               ) : (
                 usageWait && !usageWait.canceled && !usageWait.ended && <UsageWaitCancel message={m} wait={usageWait} />
               )}
-              {question && (
-                <QuestionCard
-                  question={question}
-                  asker={helping ? name : undefined}
-                  why={typeof meta.why === "string" ? meta.why : undefined}
-                />
-              )}
+              {question && <QuestionCard question={question} asker={helping ? name : undefined} meta={meta} />}
               {secretRequest &&
                 (secretRequest.items ? (
                   <SecretItemsCard request={secretRequest} runId={m.agentRunId} />

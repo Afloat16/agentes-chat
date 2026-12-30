@@ -3,7 +3,7 @@ import { appLocale } from "@agenteschat/i18n/locale";
 import type { PlanModel } from "@agenteschat/providers/plans";
 import { HANDLE_END } from "@agenteschat/tokens/handle-end";
 import { answersAppOf, waitsOnPerson } from "./app-answers";
-import { approvalCardThreads, approvalOriginOf, notifiedIds } from "./approvals";
+import { approvalCardThreads, approvalOriginOf, askedByMail, notifiedIds } from "./approvals";
 import { agentManagerIds, agentOwnerIds, OWNER_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
 import { accountablePerson, runAuthorityById } from "./authority";
@@ -13,11 +13,12 @@ import { readableChannelIds, readsOrMayJoin } from "./channels";
 import { codeSessionOfChannel } from "./code-sessions";
 import { confidentialThreadSql, isConfidential } from "./confidential";
 import { followThread, threadFollowChoices } from "./follows";
-import { cutMarked } from "./format";
+import { cutMarked, cutTextEnd } from "./format";
 import { wordsStamp } from "./forwarded";
 import { type Assignee, assigneesOfIssue } from "./issue-assignees";
 import { fileOfConversation } from "./live/conversation";
 import { type TaskEnd, taskEndLine } from "./machine-task-text";
+import { senderParts } from "./mail/text";
 import { isMediaAfterReply } from "./media";
 import { inMillisecondOf } from "./message-place";
 import { type PreviewMeta, previewMediaKind, previewMeta, readableBody } from "./message-preview";
@@ -35,6 +36,7 @@ import {
   requoteNotifications,
   resolveNotifications,
   retargetNotifications,
+  SNIPPET_LENGTH,
   threadLabel,
   unaskedGroup,
 } from "./notifications";
@@ -44,6 +46,7 @@ import { routinePlanWaitGroup } from "./routine-plan-waits";
 import { replyThreadOf } from "./runs";
 import { secretLabelOf } from "./secrets";
 import { adminChannelSql, fileConversationReaderSql, taskReaderSql, taskReadersAmong } from "./task-access";
+import { isOwnMail } from "./tools/run-policy";
 
 /**
  * Where notifications come from: each flow calls one of these after
@@ -650,7 +653,7 @@ export async function notifyQuestion(deps: NotificationDeps, q: QuestionRow) {
     .select({
       kind: channels.kind,
       name: channels.name,
-      email: sql<string | null>`(select ${messages.meta}->>'emailLine' from ${messages}
+      card: sql<Record<string, string | undefined> | null>`(select ${messages.meta} from ${messages}
         where ${messages.orgId} = ${q.orgId}::uuid and ${messages.id} = ${q.messageId}::uuid)`,
     })
     .from(channels)
@@ -658,8 +661,19 @@ export async function notifyQuestion(deps: NotificationDeps, q: QuestionRow) {
   // Asked in a confidential thread (ADR 0190): what the agent typed stays on its card there.
   const sealed = await sealedPlace(deps, q.orgId, q.threadId ?? q.messageId, q.runId);
   // Asked for an email: whose it is comes first, wherever the question is read or answered from.
-  const text = channel?.email ? `${cutMarked(channel.email, EMAIL_LINE_LENGTH)} ${q.text}` : q.text;
-  const latest = sealed ? { text: "" } : { text: notificationSnippet(text), suggestions: q.choices ?? undefined };
+  const { emailLine, emailFrom, emailSubject, why } = channel?.card ?? {};
+  const lead = emailLead(emailLine, emailFrom);
+  const email = emailLine
+    ? {
+        question: q.text,
+        ...(emailFrom ? { emailFrom, emailSubject } : { emailLine }),
+        // Without the line its card's opens with, and cut: past `MAX_NOTIFY_BYTES` no open inbox hears of the question.
+        why: cutMarked((why ?? "").replace(emailLine, "").trim(), EMAIL_WHY_LENGTH) || undefined,
+      }
+    : undefined;
+  const latest = sealed
+    ? { text: "" }
+    : { text: afterLead(lead, q.text, SNIPPET_LENGTH), suggestions: q.choices ?? undefined, email };
   const context = sealed ? "" : await questionContext(deps, q);
   // The message before it only for who reads its channel: an owner it falls back to may not.
   const readers = new Set<string>();
@@ -691,6 +705,42 @@ export async function notifyQuestion(deps: NotificationDeps, q: QuestionRow) {
 
 /** How much of the line about the email behind a question goes before it: a push shows 180 characters of both. */
 const EMAIL_LINE_LENGTH = 90;
+
+const QUOTED = /"(?:[^"\\]|\\.)*"/.source;
+/** A request's reason after the line on whose email it is for (`emailOnCard`). */
+const FOR_EMAIL = new RegExp(`^(${QUOTED}(?:: ${QUOTED})?)\\n\\n([^]*)$`);
+
+/** What the quote a text opens with holds; "" when it isn't one of ours (an agent's own reason may open with any). */
+function firstQuoted(text: string): string {
+  try {
+    return String(JSON.parse(new RegExp(`^${QUOTED}`).exec(text)?.[0] ?? '""'));
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * The line on whose email it is as a notification opens with it. Whoever wrote picked their name: one that would push
+ * the address out of it leaves it instead. An address too long for it keeps its end, which says whose it is.
+ */
+function emailLead(line = "", from = firstQuoted(line)): string {
+  if (JSON.stringify(from).length <= EMAIL_LINE_LENGTH) return cutMarked(line, EMAIL_LINE_LENGTH);
+  const address = `<${senderParts(from).address}>`;
+  return address.length > EMAIL_LINE_LENGTH ? `…${cutTextEnd(address, EMAIL_LINE_LENGTH - 1)}` : address;
+}
+
+/** `text` cleaned of its Markdown behind the lead, which is not: an address has to come out as it is. */
+const afterLead = (lead: string, text: string, max: number) =>
+  lead ? `${lead} ${notificationSnippet(text, max - lead.length - 1)}`.trimEnd() : notificationSnippet(text, max);
+
+/** Why an approval is asked for, for its notification. */
+function reasonSnippet(why: string, max: number): string {
+  const [, line, reason = ""] = FOR_EMAIL.exec(why) ?? [];
+  return line && firstQuoted(line) ? afterLead(emailLead(line), reason, max) : notificationSnippet(why, max);
+}
+
+/** How much of the agent's reason an email's question carries to the inbox. Its card has it whole. */
+const EMAIL_WHY_LENGTH = 500;
 
 /** How much of the message before a question its inbox entry carries, line breaks kept. */
 const QUESTION_CONTEXT_LENGTH = 1500;
@@ -863,8 +913,11 @@ export async function notifyApproval(deps: NotificationDeps, approval: ApprovalR
 
 /** `sealed`: asked in a confidential thread (ADR 0190), so neither its title nor its why leaves its card. */
 const approvalLatest = (approval: ApprovalRow, sealed: boolean) => ({
-  title: sealed ? "" : notificationSnippet(approval.title, 200),
-  text: sealed ? "" : notificationSnippet(approval.why, 200),
+  // An email's names whom it goes to, whose address has to come out as it is.
+  title: sealed
+    ? ""
+    : (isOwnMail({ ...approval, name: approval.tool }) ? cutMarked : notificationSnippet)(approval.title, 200),
+  text: sealed ? "" : (askedByMail(approval) ? reasonSnippet : notificationSnippet)(approval.why, 200),
   origin: approvalOriginOf(approval.origin) ?? undefined,
   expiresAt: approval.expiresAt.toISOString(),
 });

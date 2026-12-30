@@ -113,6 +113,19 @@ const Notification = z
       context: z.string().optional().openapi({
         description: "`agent_question`: the message its run posted just before asking (markdown), what it refers to.",
       }),
+      email: z
+        .object({
+          question: z.string(),
+          emailLine: z.string().optional(),
+          emailFrom: z.string().optional(),
+          emailSubject: z.string().optional(),
+          why: z.string().optional(),
+        })
+        .optional()
+        .openapi({
+          description:
+            "`agent_question` asked for an email, which `text` leads with in one line: the question alone, who wrote the email, its subject and the agent's reason.",
+        }),
       expiresAt: z.string().optional(),
       round: z.number().int().optional(),
       rounds: z.number().int().optional(),
