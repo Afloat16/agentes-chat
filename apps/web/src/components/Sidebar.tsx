@@ -351,11 +351,14 @@ export const Sidebar = memo(function Sidebar() {
   const calendarActive = viewingRoutines && !listed.includes("routines");
   const countOf = (id: SidebarItem) =>
     id === "waiting" && waitingOnMe > 0 ? (
-      <CountBadge aria-label={t("notifications.summaryWaiting", { count: waitingOnMe })}>
+      <CountBadge className="sidebar__waiting" aria-label={t("notifications.summaryWaiting", { count: waitingOnMe })}>
         {badgeCount(waitingOnMe)}
       </CountBadge>
     ) : id === "threads" && threadsWaiting > 0 ? (
-      <CountBadge aria-label={t("notifications.summaryWaiting", { count: threadsWaiting })}>
+      <CountBadge
+        className="sidebar__waiting"
+        aria-label={t("notifications.summaryWaiting", { count: threadsWaiting })}
+      >
         {badgeCount(threadsWaiting)}
       </CountBadge>
     ) : id === "issues" && taskMentions > 0 ? (

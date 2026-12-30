@@ -122,7 +122,7 @@ html:not([data-pointer]) .ac-rings-inside :is(.ac-btn, .ac-select__trigger):focu
 }
 :root,
 [data-theme] {
-  --scroll-thumb-rest: color-mix(in srgb, var(--ink) 18%, transparent);
+  --scroll-thumb-rest: color-mix(in srgb, var(--ink) calc(18% + var(--tint-lift)), transparent);
   --scroll-thumb-hover: color-mix(in srgb, var(--ink) 36%, transparent);
 }
 /* A scroller that fades its content at an end with a mask adds this layer to it: the fade then spares the strip our
@@ -848,7 +848,7 @@ html:not([data-pointer]) .ac-link:focus-visible {
 [data-theme] {
   --field-bg: var(--raised);
   --field-bg-hover: var(--raised-2);
-  --field-line-hover: rgba(255, 255, 255, 0.16);
+  --field-line-hover: rgba(255, 255, 255, 0.18);
   --field-top: inset 0 1px 0 var(--field-highlight);
   --field-relief: var(--field-top), 0 1px 2px var(--field-shade);
   --field-inset:
@@ -858,7 +858,7 @@ html:not([data-pointer]) .ac-link:focus-visible {
   --option-row-hover: var(--field-line-hover);
   /* A drop shadow over the dark theme's keyboard ring would dim its lower edge. */
   --field-focus-lift: var(--field-top);
-  --field-ring: 0 0 0 3px color-mix(in srgb, var(--ink) 10%, transparent);
+  --field-ring: 0 0 0 3px color-mix(in srgb, var(--ink) calc(10% + var(--tint-lift)), transparent);
   --field-ring-danger: 0 0 0 4px color-mix(in srgb, var(--danger) 28%, transparent);
 }
 /* Light: fields are white with a hairline; gray stays for tracks and chosen states. */
@@ -4630,7 +4630,7 @@ html:not([data-pointer]) .ac-dialog__navitem:focus-visible {
   height: 8px;
   border-radius: var(--radius-full);
   /* A tint of ink, not a surface: the track shows on raised and on sunken cards alike. */
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  background: color-mix(in srgb, var(--ink) calc(10% + var(--tint-lift)), transparent);
   overflow: hidden;
 }
 /* A bar in colours of its own (`fill`): its deep tone on the light theme, its light one on the dark. */
@@ -6901,8 +6901,8 @@ html:not([data-pointer]) .ac-switch:not([data-state="checked"]):focus-visible {
 }
 /* Resolved again on the skeleton itself, so inside a card or dialog (the elevation context) it is a step above it. */
 [data-theme="dark"] {
-  --skeleton: color-mix(in srgb, var(--ink) 14%, transparent);
-  --skeleton-shine: color-mix(in srgb, var(--ink) 6%, transparent);
+  --skeleton: color-mix(in srgb, var(--ink) calc(14% + var(--tint-lift)), transparent);
+  --skeleton-shine: color-mix(in srgb, var(--ink) calc(6% + var(--tint-lift)), transparent);
 }
 .ac-skeleton {
   display: block;
@@ -7565,9 +7565,9 @@ html:not([data-pointer]) .ac-switch:not([data-state="checked"]):focus-visible {
      darker than a row's hover or chosen plate it sits on, so it never melts into it. */
   --chip-fill: color-mix(in srgb, var(--ink) 6%, transparent);
   --agent-eye: #ffffff;
-  --person-a: #e9e9e5;
-  --person-b: #d9d9d4;
-  --person-ink: #2a2a28;
+  --person-a: #e8e8ec;
+  --person-b: #d8d8de;
+  --person-ink: #26262b;
   /*
    * Button faces: one color each, a few percent lighter at the top, and nothing outside the button (no shadow, no
    * ring, no edge lines). b1 is the ink, b2 a gray plate, danger a plate of its color. Hovered, a face takes one step
@@ -7613,25 +7613,25 @@ html:not([data-pointer]) .ac-switch:not([data-state="checked"]):focus-visible {
   --card-shadow-hover: 0 0 0 1px rgba(23, 23, 22, 0.18);
   --card-key-bottom: var(--surface-raised);
   --card-key: none;
-  --card-well: #f6f6f3;
+  --card-well: #f5f5f7;
   --card-well-shadow: inset 0 1px 2px rgba(23, 23, 22, 0.07), inset 0 0 0 1px rgba(23, 23, 22, 0.05), 0 1px 0 #ffffff;
   /* A well in a message (code, a table's band): a tint over the row, so the row's hover plate darkens it too. */
   --msg-well: var(--plate-soft);
 }
 [data-theme="dark"] {
-  --chip-fill: color-mix(in srgb, var(--ink) 10%, transparent);
+  --chip-fill: color-mix(in srgb, var(--ink) 11.5%, transparent);
   /* A small neutral fill that isn't a chip (a count, a token, an icon's tile, a track, a pill in the composer) is the
      sunken tone, and light leaves it so (`var(--tray, var(--sunken))`). Dark's sunken is darker than its page, where
      such a fill reads as a hole: there it is the chip's tint. */
   --tray: var(--chip-fill);
   /* A hover over a tray takes one more step of ink: the surface's own hover plate is darker than the tray here. */
-  --tray-hover: color-mix(in srgb, var(--ink) 19%, transparent);
+  --tray-hover: color-mix(in srgb, var(--ink) 21.5%, transparent);
   /* A box of words left on the sunken tone (a note, a banner, a quote) keeps its shape here by a hairline, as a notice
      does; light's needs none (`box-shadow: var(--sunken-edge, none)`). */
   --sunken-edge: inset 0 0 0 1px var(--line);
-  --person-a: #3a3a37;
-  --person-b: #2a2a28;
-  --person-ink: #efefec;
+  --person-a: #3a3a3e;
+  --person-b: #2a2a2d;
+  --person-ink: #f1f1f3;
   /* Light from the top here too: the bone b1 darkens toward its foot, the plates lighten toward their top. */
   --b1-ground: color-mix(in srgb, var(--ink) 90%, var(--bg));
   --b2-ground: color-mix(in srgb, var(--ink) 7.5%, var(--raised));
@@ -7665,7 +7665,7 @@ html:not([data-pointer]) .ac-switch:not([data-state="checked"]):focus-visible {
   --card-shadow-hover: 0 0 0 1px var(--line2);
   --card-key-bottom: var(--surface-raised);
   --card-key: none;
-  --card-well: #121211;
+  --card-well: #0d0d0f;
   /* Its rim is the hairline: the dark press alone leaves a well's edge a shade off the card. */
   --card-well-shadow:
     inset 0 1px 3px rgba(0, 0, 0, 0.6), inset 0 0 0 1px var(--line), 0 1px 0 rgba(255, 255, 255, 0.05);
@@ -8008,7 +8008,7 @@ html:not([data-pointer]) .ac-btn--primary:focus-visible {
   box-shadow: var(--well-lift, none);
 }
 .ac-btn--well:active:not(:disabled) {
-  background: color-mix(in srgb, var(--ink) 10%, var(--sunken));
+  background: color-mix(in srgb, var(--ink) calc(10% + var(--tint-lift)), var(--sunken));
 }
 /*
  * Muted words with no plate (`variant="quiet"`): ink on hover, as tall as a capsule of 30. Leading a row, the words
@@ -8368,7 +8368,7 @@ html:not([data-pointer]) .ac-seg__item:focus-visible {
  * on its top edge: a shadow alone doesn't show on near-black.
  */
 [data-theme="dark"] .ac-seg {
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  background: color-mix(in srgb, var(--ink) calc(8% + var(--tint-lift)), transparent);
 }
 [data-theme="dark"] .ac-seg__pill {
   background: color-mix(in srgb, var(--ink) 20%, var(--raised));
@@ -9214,7 +9214,7 @@ html:not([data-pointer]) .ac-msg:focus-within .ac-msg__actions,
   --own-cut: 5px;
 }
 [data-theme="dark"] {
-  --own-bubble: color-mix(in srgb, var(--ink) 11%, var(--bg));
+  --own-bubble: color-mix(in srgb, var(--ink) calc(11% + var(--tint-lift)), var(--bg));
 }
 .ac-msg--own {
   justify-content: flex-end;
@@ -10427,7 +10427,8 @@ html:not([data-pointer]) .ac-react:focus-visible {
 
 /* The composer's crisp hairline and short shadow (with the focus the line darkens and the card doesn't balloon), on the
    root: what floats over it with its look takes them too (a conversation's request dock). Dark: its shadow doesn't read
-   on the near-black page, so it keeps a field's edge. */
+   on the near-black page, so its edge is a step past a field's, and a field's strong one when the person asks for more
+   contrast. */
 :root {
   --composer-edge: rgba(23, 23, 22, 0.1);
   --composer-edge-focus: rgba(23, 23, 22, 0.17);
@@ -10436,11 +10437,17 @@ html:not([data-pointer]) .ac-react:focus-visible {
   --composer-shadow-focus: 0 1px 2px rgba(23, 23, 22, 0.06), 0 16px 40px -18px rgba(23, 23, 22, 0.26);
 }
 [data-theme="dark"] {
-  --composer-edge: var(--field-line);
-  --composer-edge-focus: var(--field-line-hover);
+  --composer-edge: rgba(255, 255, 255, 0.12);
+  --composer-edge-focus: rgba(255, 255, 255, 0.22);
   --composer-top: var(--field-top);
   --composer-shadow: 0 1px 2px var(--field-shade), 0 12px 32px -16px rgba(0, 0, 0, 0.7);
   --composer-shadow-focus: 0 1px 2px rgba(0, 0, 0, 0.45), 0 16px 40px -18px rgba(0, 0, 0, 0.85);
+}
+@media (prefers-contrast: more) {
+  [data-theme="dark"] {
+    --composer-edge: var(--field-line);
+    --composer-edge-focus: var(--field-line-hover);
+  }
 }
 /* Composer: the floating card at the center of the app, a capsule on one line. Its buttons are circles (36, glyphs 18)
    with a soft face of their own, so each reads as a button at rest; send is the one in the ink. The card's corner is a
@@ -10460,8 +10467,8 @@ html:not([data-pointer]) .ac-react:focus-visible {
   /* The buttons' face, and send: a key in the ink with something to send, a quiet circle without. */
   --composer-face: rgba(23, 23, 22, 0.05);
   --composer-face-hover: rgba(23, 23, 22, 0.09);
-  --composer-key: linear-gradient(180deg, #2c2c29 0%, #1a1a18 100%);
-  --composer-key-ink: #fbfbfa;
+  --composer-key: linear-gradient(180deg, #2b2b2f 0%, #161619 100%);
+  --composer-key-ink: #ffffff;
   --composer-key-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 1px 2px rgba(0, 0, 0, 0.18), 0 3px 8px -3px rgba(0, 0, 0, 0.25);
   --composer-rest: rgba(23, 23, 22, 0.06);
@@ -10482,13 +10489,13 @@ html:not([data-pointer]) .ac-react:focus-visible {
 }
 /* The capsule has the same rim as a field and casts its own longer shadow over the conversation. */
 [data-theme="dark"] .ac-composer {
-  --composer-face: rgba(255, 255, 255, 0.07);
-  --composer-face-hover: rgba(255, 255, 255, 0.12);
-  --composer-key: linear-gradient(180deg, #fbfbf9 0%, #e4e4e0 100%);
-  --composer-key-ink: #151514;
+  --composer-face: rgba(255, 255, 255, 0.08);
+  --composer-face-hover: rgba(255, 255, 255, 0.14);
+  --composer-key: linear-gradient(180deg, #ffffff 0%, #e6e6e9 100%);
+  --composer-key-ink: #0b0b0c;
   --composer-key-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 1px 2px rgba(0, 0, 0, 0.45);
-  --composer-rest: rgba(255, 255, 255, 0.07);
-  --composer-rest-ink: rgba(255, 255, 255, 0.34);
+  --composer-rest: rgba(255, 255, 255, 0.08);
+  --composer-rest-ink: rgba(255, 255, 255, 0.4);
 }
 .ac-composer:focus-within {
   box-shadow:
@@ -18536,7 +18543,7 @@ html:not([data-pointer]) .ac-call-tile__pick:focus-visible {
   color: var(--ink-muted);
 }
 .ac-call-tile[data-foot="under"] button.ac-call-tile__chip[data-notice]:is(:hover, [data-state="open"]) {
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  background: color-mix(in srgb, var(--ink) calc(8% + var(--tint-lift)), transparent);
 }
 .ac-call-tile[data-foot="under"] :is(.ac-call-tile__muted, .ac-call-tile__weak) {
   color: var(--danger);
@@ -18660,7 +18667,7 @@ html:not([data-pointer]) .ac-call-tile__pick:focus-visible {
   height: var(--space-1);
   border-radius: var(--radius-full);
   overflow: hidden;
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  background: color-mix(in srgb, var(--ink) calc(10% + var(--tint-lift)), transparent);
 }
 .ac-voice-level__fill {
   display: block;

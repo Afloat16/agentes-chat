@@ -2683,6 +2683,11 @@ export const en = {
     themeSystem: "System",
     themeLight: "Light",
     themeDark: "Dark",
+    /** Settings › Appearance, under the theme: how dark the dark theme's pages are, from the lightest to black. */
+    darkTone: "Dark theme color",
+    darkToneGraphite: "Graphite",
+    darkToneDarkGraphite: "Dark graphite",
+    darkToneBlack: "Black",
     language: "Language",
     languageAuto: "Automatic ({{language}})",
     sounds: "Sounds",

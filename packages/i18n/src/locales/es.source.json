@@ -5876,6 +5876,18 @@
   "shell.themeDark": {
     "value": "Dark"
   },
+  "shell.darkTone": {
+    "value": "Dark theme color"
+  },
+  "shell.darkToneGraphite": {
+    "value": "Graphite"
+  },
+  "shell.darkToneDarkGraphite": {
+    "value": "Dark graphite"
+  },
+  "shell.darkToneBlack": {
+    "value": "Black"
+  },
   "shell.language": {
     "value": "Language"
   },

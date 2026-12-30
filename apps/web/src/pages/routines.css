@@ -246,7 +246,7 @@
   height: 4px;
   margin-top: 6px;
   border-radius: 2px;
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  background: color-mix(in srgb, var(--ink) calc(8% + var(--tint-lift)), transparent);
 }
 .routine-details__usage-pause {
   display: flex;

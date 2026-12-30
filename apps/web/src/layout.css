@@ -1704,7 +1704,8 @@ html:not([data-pointer]) .member-row--add:focus-visible {
 }
 
 /* Unread: a bold label and the row's number. Red only for what calls on me (a mention of me in a channel, a DM's
-   unread), Discord's red pill; a channel's other unread messages in a neutral one. */
+   unread), Discord's red pill; a channel's other unread messages, and what waits in the inbox and in Threads, in the
+   ink's own. */
 .sidebar__item[data-unread="true"] .sidebar__item-label {
   font-weight: 600;
 }
@@ -1731,9 +1732,10 @@ html:not([data-pointer]) .member-row--add:focus-visible {
   font-weight: 700;
   font-variant-numeric: normal;
 }
-.sidebar__unread--quiet {
-  background: color-mix(in srgb, var(--ink) 14%, transparent);
-  color: var(--ink);
+.sidebar__unread--quiet,
+.sidebar__waiting {
+  background: var(--ink);
+  color: var(--side);
 }
 
 /* ── Artifacts: chat card, viewer, Drive ─────────────────────────────────── */
@@ -4304,7 +4306,7 @@ button.settings__link {
 /* Hover is a tint; the current page is a raised key (never the same look), as the agent page's current tab: its edge
    and shadow show it in light too, where a raised face is white on the white page. */
 .settings__link:where(:not([aria-disabled="true"])):hover {
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  background: color-mix(in srgb, var(--ink) calc(5% + var(--tint-lift)), transparent);
   color: var(--ink);
 }
 .settings__link[aria-current="page"] {
@@ -5725,7 +5727,7 @@ html:not([data-pointer]) .tr-subj__h:focus-visible {
   position: relative;
 }
 .sidebar__item[data-kind="channel"] .sidebar__item-label {
-  color: var(--faint);
+  color: var(--muted);
   font-weight: 500;
 }
 .sidebar__item[data-kind="channel"] > .sidebar__channel-icon {
@@ -11350,7 +11352,7 @@ button.agp-roletag {
   cursor: pointer;
 }
 button.agp-roletag:hover {
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  background: color-mix(in srgb, var(--ink) calc(10% + var(--tint-lift)), transparent);
 }
 html:not([data-pointer]) button.agp-roletag:focus-visible {
   outline: none;
@@ -11879,7 +11881,7 @@ html:not([data-pointer]) .sidebar__section-toggle:focus-visible {
   cursor: pointer;
 }
 .channel-perms__target:hover {
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  background: color-mix(in srgb, var(--ink) calc(5% + var(--tint-lift)), transparent);
   color: var(--ink);
 }
 .channel-perms__target[aria-current="true"] {

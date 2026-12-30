@@ -825,7 +825,7 @@ html:not([data-pointer]) .rq__more:focus-visible {
   transition: background-color 0.12s;
 }
 .rq__choice:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ink) 6%, var(--sunken));
+  background: color-mix(in srgb, var(--ink) calc(6% + var(--tint-lift)), var(--sunken));
 }
 .rq__choice:disabled {
   cursor: default;
@@ -857,7 +857,7 @@ html:not([data-pointer]) .rq__choice:focus-visible {
   transition: background-color 0.12s;
 }
 .rq__choice-linked:has(> .rq__choice:enabled):hover {
-  background: color-mix(in srgb, var(--ink) 6%, var(--sunken));
+  background: color-mix(in srgb, var(--ink) calc(6% + var(--tint-lift)), var(--sunken));
 }
 .rq__choice-linked > .rq__choice,
 .rq__choice-linked > .rq__choice:hover:not(:disabled) {

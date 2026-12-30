@@ -20,6 +20,7 @@
   {"screen":"appearance","path":["settings.section.appearance"],"page":"appearance","hint":"settings.sectionText.appearance"},
   {"screen":"appearance","path":["settings.section.appearance"],"page":"appearance","card":"settings.account.device"},
   {"screen":"appearance","path":["settings.section.appearance"],"page":"appearance","card":"settings.account.device","title":"shell.theme","choices":["shell.themeSystem","shell.themeLight","shell.themeDark"]},
+  {"screen":"appearance","path":["settings.section.appearance"],"page":"appearance","card":"settings.account.device","title":"shell.darkTone","choices":["shell.darkToneGraphite","shell.darkToneDarkGraphite","shell.darkToneBlack"]},
   {"screen":"appearance","path":["settings.section.appearance"],"page":"appearance","card":"settings.account.device","title":"appIcon.title"},
   {"screen":"appearance","path":["settings.section.appearance"],"page":"appearance","card":"settings.account.device","title":"contextMenu.look","choices":["contextMenu.lookOurs","contextMenu.lookSystem"]},
   {"screen":"appearance","path":["settings.section.appearance"],"page":"appearance","card":"appIcon.title"},
