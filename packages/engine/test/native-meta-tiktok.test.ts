@@ -528,6 +528,20 @@ test("Meta Ads narrowed to some ad accounts and Pages: every tool refuses the re
       // JSON as a JSON string, and after a character nobody sees.
       { ...ad, creative: { page_id: "55", object_story_spec: JSON.stringify(JSON.stringify({ page_id: "66" })) } },
       { ...ad, creative: { page_id: "55", object_story_spec: `\u0000${JSON.stringify({ page_id: "66" })}` } },
+      // An object where an id goes is no id, and what it holds is still read.
+      { ...ad, creative: { page_id: "55", creative_id: { id: "7" } } },
+      { ...ad, creative: { page_id: "55", id: { id: "7" } } },
+      { ...ad, creative: { page_id: "55", object_story_id: { id: "66_1" } } },
+      { ...ad, creative: { page_id: "55", place_page_set_id: { id: "661" } } },
+      { ...ad, creative: { page_id: "55", instagram_permalink_url: { url: "https://example.com" } } },
+      { ...ad, creative: { page_id: "55", video_id: { page_id: "66" } } },
+      // A greeting that names a Page that is off, or may name one in what isn't JSON.
+      ...[
+        JSON.stringify({ page_id: "66" }),
+        JSON.stringify([{ page_id: "66" }]),
+        '[Acme] {"page_id":"66"}',
+        `\u0000${JSON.stringify({ page_id: "66" })}`,
+      ].map((page_welcome_message) => ({ ...ad, creative: { page_id: "55", page_welcome_message } })),
     ],
     update: [
       { id: "20", fields: { name: "B" } },
@@ -569,6 +583,22 @@ test("Meta Ads narrowed to some ad accounts and Pages: every tool refuses the re
     object_story_spec: '{"page_id":"55","video_data":{"video_id":"123456789012345678"}}',
   });
 
+  // A greeting is words too, whatever they start with, by itself or inside its JSON.
+  const inside = (content: string) =>
+    JSON.stringify({
+      message: { autofill_message: { content }, ice_breakers: [{ title: "Hours?", response: content }] },
+    });
+  for (const page_welcome_message of [
+    "[Acme] Hi {{user_first_name}}!",
+    '"Beans" are back',
+    inside("[Acme] Hi!"),
+    inside('"Beans", please'),
+  ]) {
+    const creative = { object_story_spec: { page_id: "55", link_data: { page_welcome_message } } };
+    expect((await run("create_ad", { ...ad, creative })).content).toContain("Created the ad");
+    expect(sent()).toEqual(creative);
+  }
+
   // Only ad accounts narrowed: a saved creative of the other one is still refused, wherever it is named.
   await choose({ pages: null });
   const posts = () => v.calls.filter((c) => c.key.startsWith("POST")).length;
@@ -580,6 +610,8 @@ test("Meta Ads narrowed to some ad accounts and Pages: every tool refuses the re
     ["update", { id: "10", fields: { creative: "18" } }],
   ] as const)
     expect((await run(verb, input)).content).toContain("act_2 is turned off");
+  for (const creative of [{ creative_id: { id: "18" } }, { id: { id: "18" } }, { video_id: { creative_id: "18" } }])
+    expect(await run("create_ad", { ...ad, creative })).toMatchObject({ data: { code: "connector.refused" } });
   expect(posts()).toBe(asked);
   expect((await run("create_ad", { ...ad, creative_id: "7" })).content).toContain("Created the ad");
   // A placeholder Meta fills in is no broken JSON, a label's id no saved creative's, and text stays text.

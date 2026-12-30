@@ -180,8 +180,14 @@ const NAMES_ELSEWHERE = /^((source_)?(instagram|ig|threads)_.*(id|url)|place_pag
 /** Where it names a saved creative; with no key, the whole creative is its id. An `id` deeper in is a label's, say. */
 const NAMES_CREATIVE = /^((creative[_.])?id)?$/;
 
-/** An ad's own words, which may start as JSON does ("[New] …"). */
-const WORDS = /^(message|title|body|name|text|caption|(link_)?description)$/;
+/** An ad's own words, which may start as JSON does ("[New] …"); `content` and `response` are a greeting's. */
+const WORDS = /^(message|title|body|name|text|caption|content|response|(link_)?description)$/;
+/**
+ * A greeting is words or a JSON object sent as text. One that isn't JSON goes as given only while it holds no object
+ * (a placeholder's two braces are none): without one it names no Page.
+ */
+const GREETING = "page_welcome_message";
+const HOLDS_OBJECT = /(?<!\{)\{(?!\{)/;
 
 /**
  * Text that may be JSON, however Meta takes it: also as a JSON string, or after characters nobody sees. No JSON starts
@@ -202,7 +208,7 @@ function unwrapped(text: string, key: string): unknown {
   try {
     inner = JSON.parse(text, keepId);
   } catch {
-    if (WORDS.test(key)) return text;
+    if (WORDS.test(key) || (key === GREETING && !HOLDS_OBJECT.test(text))) return text;
     throw new NativeError("connector.refused", `Nothing was done: ${key || "the creative"} isn't valid JSON.`);
   }
   return typeof inner === "string" ? unwrapped(inner, key) : inner;
@@ -225,7 +231,7 @@ function plain(value: unknown, key = ""): unknown {
 
 /**
  * Every value a creative holds with its key, however deep; an `id` comes with what it is of ("adlabels.id"). An object
- * in a Page's place stays one value, no Page's id.
+ * is also a value of its own key: in an id's place it is no id, and is refused as one.
  */
 function leaves(value: unknown, key = ""): [key: string, value: string][] {
   if (typeof value === "string") {
@@ -233,8 +239,10 @@ function leaves(value: unknown, key = ""): [key: string, value: string][] {
     return typeof inner === "string" ? [[key, inner]] : leaves(inner, key);
   }
   if (Array.isArray(value)) return value.flatMap((v) => leaves(v, key));
-  if (value && typeof value === "object" && !NAMES_PAGE.test(key))
-    return Object.entries(value).flatMap(([k, v]) => leaves(v, k === "id" && key ? `${key}.id` : k));
+  if (value && typeof value === "object") {
+    const inside = Object.entries(value).flatMap(([k, v]) => leaves(v, k === "id" && key ? `${key}.id` : k));
+    return key ? [[key, JSON.stringify(value)], ...inside] : inside;
+  }
   return [[key, String(value)]];
 }
 

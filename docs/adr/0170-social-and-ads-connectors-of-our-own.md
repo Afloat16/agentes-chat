@@ -420,7 +420,9 @@ read behind a key, which `ComposioWay.auth` refuses. Clarity is a connector of o
   every Page it names, and each saved creative for its own Page and ad account. While only some Pages are on, an ad is
   refused when it names no Page, can't be read, or names (itself or its saved creative) an Instagram or Threads account
   or post, or a set of Pages: Meta doesn't say which Page those are of. JSON sent as text in a creative is
-  written anew from what was read here, so Meta can't read another Page in it, and stays text.
+  written anew from what was read here, so Meta can't read another Page in it, and stays text. A greeting
+  (`page_welcome_message`) may be plain words: what isn't JSON goes as given while it holds no object, so no Page. An
+  object where an id goes is refused, and what it holds is read like the rest.
   Turning on an ad made before checks its ad account, not its Page. The same account signed in again keeps the choice.
   Another one, such as another business, starts with everything on, and so does any after the connection was removed
   (disconnected here, or taken off on Meta's side). Agents, approvals and scopes stay as they were: this only narrows
