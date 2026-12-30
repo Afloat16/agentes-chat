@@ -18,10 +18,12 @@ import {
   rightHandReader,
   routeMessage,
   runPerson,
+  setAgentMailServer,
   setFileAccess,
   type ToolContext,
   updateArtifact,
 } from "../src";
+import { mailWorld } from "./agent-mail-fixtures";
 import { addMember, addUser, type Fixture, setup } from "./fixtures";
 import { liveDocsFor } from "./live-fixtures";
 
@@ -50,8 +52,8 @@ const fitsAll = () => {
 };
 
 /** Ana's right hand made a spreadsheet in her own conversation with it; the workspace sees it at `level`. */
-async function anasFile(level: "none" | "view" | "edit") {
-  f = await setup({ rightHand: true });
+async function anasFile(level: "none" | "view" | "edit", world?: Fixture) {
+  f = world ?? (await setup({ rightHand: true }));
   const [lodi] = await f.db.select().from(schema.agents).where(eq(schema.agents.builtin, RIGHT_HAND));
   if (!lodi) throw new Error("no right hand");
   const dm = await openPersonAgentDm(f.db, f.org.id, f.owner.id, lodi.id);
@@ -251,6 +253,27 @@ describe("a comment on a file the right hand made, that names nobody", () => {
     };
     expect(await modeOf(await routineOf(bia.id))).toBe("view");
     expect(await modeOf(await routineOf(f.owner.id))).toBe("edit");
+  });
+
+  test("a member's email changes it only when they edit it", async () => {
+    const mail = await mailWorld({ rightHand: true });
+    try {
+      const { lodi, modeOf } = await anasFile("view", mail.f);
+      const bia = await addMember(f.db, f.org.id, "member", "Bia");
+      await f.db.update(schema.users).set({ emailVerified: true });
+      const to = await mail.addressOf(lodi);
+      /** The run an email of theirs to the right hand's own address started. */
+      const mailed = async (userId: string): Promise<ArtifactActor> => {
+        const [user] = await f.db.select().from(schema.users).where(eq(schema.users.id, userId));
+        const { item } = await mail.arrives({ from: `${user?.name} <${user?.email}>`, text: "Put 42 in A1" }, to);
+        const { runId, channelId } = await mail.contextOf(item.runId);
+        return { type: "agent", agentId: lodi.id, channelId, threadId: null, runId };
+      };
+      expect(await modeOf(await mailed(bia.id))).toBe("view");
+      expect(await modeOf(await mailed(f.owner.id))).toBe("edit");
+    } finally {
+      setAgentMailServer(null);
+    }
   });
 
   test("somebody who can't open the file, a link's visitor included: no comment, so no answer", async () => {

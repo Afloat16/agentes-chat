@@ -63,8 +63,8 @@ itself reached every agent.
    an agents' DM). It still widens nobody: those readers see the file anyway. See ADR 0053 §2.
    *Amended 2026-12-30:* the right hand answers everyone, each as themselves (ADR 0137), so on a file with limited
    editors it only views while the person behind its run only views (`viewsForItsPerson`), also a file it made or one
-   that names it to edit. In a routine's run that person is its creator; a run with neither keeps the level of the
-   list. The refusal says which of the two it is
+   that names it to edit. In a routine's run that person is its creator, and in one a member's email started, that
+   member; a run with none of them keeps the level of the list. The refusal says which of the two it is
    (`whyAgentViews`): the person who asked only views the file, and who can change it or give them edit access; or the
    agent's own level, and what it can do instead.
 6. **Who changes it.** `PUT …/artifacts/{id}/access` (`setFileAccess`): someone who reads the file where it lives and
