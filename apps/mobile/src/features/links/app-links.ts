@@ -65,7 +65,7 @@ export const WEB_ONLY_QUERIES = ["mail", "connected", "outcome", "review", "inst
 const OWN_PATHS = /^\/(invite\/[^/]+|reset-password|signup)\/?$/;
 
 /** `/link?…`: what the link screen needs, encoded. */
-const linkHref = (params: Record<string, string | null | undefined>) =>
+export const linkHref = (params: Record<string, string | null | undefined>) =>
   `/link?${Object.entries(params)
     .filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== "")
     .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
