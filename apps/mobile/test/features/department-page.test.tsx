@@ -79,6 +79,29 @@ test("a department's monthly budget is set, changed and taken off where it is pr
   expect(controls()).toContain("Set a monthly budget");
 });
 
+test("a budget is read as the person's language writes it, and one that can be two amounts is asked", async () => {
+  const state = sales();
+  await show(<SectorScreen id="g1" />, { state });
+  await press("Set a monthly budget");
+  await type("Monthly budget of Sales", "1.500");
+  expect(words()).toContain("1,500 or 1.50? Type one of the two.");
+  expect(pressable("Save")).toBeNull();
+  await type("Monthly budget of Sales", "1,500");
+  await press("Save");
+  expect(asked(state, "agentGroups.update").map((a) => a?.[2])).toEqual([{ monthlyBudgetUsd: 1500 }]);
+});
+
+test("a digit added to a saved budget changes the amount it shows, never its thousands", async () => {
+  const state = sales({ monthlyBudgetUsd: 1500, spentUsd: 0, budgetUsedPercent: 0 });
+  await show(<SectorScreen id="g1" />, { state });
+  await press(/^Monthly budget, /);
+  const field = document.querySelector<HTMLInputElement>('input[aria-label="Monthly budget of Sales"]');
+  expect(field?.value).toBe("1500");
+  await type("Monthly budget of Sales", `${field?.value}0`);
+  await press("Save");
+  expect(asked(state, "agentGroups.update").map((a) => a?.[2])).toEqual([{ monthlyBudgetUsd: 15_000 }]);
+});
+
 test("while a department's budget saves, its field and Save are off, and a refusal gives both back", async () => {
   const state = sales();
   let refuse = () => {};

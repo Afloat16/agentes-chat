@@ -2096,6 +2096,7 @@
     "cantDecide": "現在あなたはこれを決められません",
     "budget": "エージェントごとの追加予算",
     "budgetHelp": "それを超えると依頼はあなたに届きます。",
+    "budgetMax": "上限は{{amount}}です。",
     "perMonth": "/月",
     "guidanceLabel": "{{name}}があなたの代わりにどう決めるか",
     "guidanceHelp": "{{name}}は決める前にこれを読みます。任意です。",
@@ -6786,6 +6787,7 @@
     "budgetDefaultChoice": "ワークスペースのデフォルト（{{amount}}）",
     "budgetOther": "その他の金額",
     "budgetInvalid": "0より大きい値を入力してください。",
+    "amountEither": "{{a}}ですか、{{b}}ですか？どちらかを入力してください。",
     "notFound": "このエージェントは存在しないか、アーカイブされています。",
     "notFoundTeam": "チームを見る"
   },

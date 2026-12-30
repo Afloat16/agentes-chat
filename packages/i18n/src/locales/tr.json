@@ -2165,6 +2165,7 @@
     "cantDecide": "Bunu şu an siz karar vermiyorsunuz",
     "budget": "Ajan başına ek bütçe",
     "budgetHelp": "Bunun üstünde istek size gelir.",
+    "budgetMax": "En fazla {{amount}}.",
     "perMonth": "/ay",
     "guidanceLabel": "{{name}} sizin yerinize nasıl karar verir",
     "guidanceHelp": "{{name}} karar vermeden önce bunu okur. İsteğe bağlı.",
@@ -7048,6 +7049,7 @@
     "budgetDefaultChoice": "Çalışma alanı varsayılanı ({{amount}})",
     "budgetOther": "Başka tutar",
     "budgetInvalid": "Sıfırdan büyük bir değer girin.",
+    "amountEither": "{{a}} veya {{b}}? İkisinden birini yazın.",
     "notFound": "Bu ajan yok ya da arşivlendi.",
     "notFoundTeam": "Ekibi gör"
   },

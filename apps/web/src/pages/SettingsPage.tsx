@@ -20,6 +20,7 @@ import {
 import { selfHosted, showsAbout } from "@agenteschat/client/lib/about";
 import { keyRemovalText } from "@agenteschat/client/lib/ai-accounts";
 import { keyAgents } from "@agenteschat/client/lib/ai-hub";
+import { amountProblem, amountText, parseAmount } from "@agenteschat/client/lib/amounts";
 import { composioUsageText, showsComposioUsage } from "@agenteschat/client/lib/composio";
 import { settingsFrozen } from "@agenteschat/client/lib/deletion";
 import { errorText, keyRefusal } from "@agenteschat/client/lib/errors";
@@ -37,7 +38,6 @@ import {
 } from "@agenteschat/client/lib/providers";
 import type { RoleTab } from "@agenteschat/client/lib/roles";
 import { settingsTabs } from "@agenteschat/client/lib/settings-nav";
-import { parseAmount } from "@agenteschat/client/lib/text";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
   Alert,
@@ -73,6 +73,7 @@ import { AccountSection } from "@/components/AccountSettings";
 import { AgentEmailSettings } from "@/components/AgentEmailSettings";
 import { AgentsAccessSection } from "@/components/AgentsAccess";
 import { AiAppsSection } from "@/components/AiApps";
+import { AmountInput } from "@/components/AmountInput";
 import { AppearanceSection } from "@/components/AppearanceSettings";
 import { ApprovalsSection } from "@/components/ApprovalCover";
 import { WorkspaceApprovalsRow } from "@/components/ApprovalsLevelDialog";
@@ -1068,10 +1069,9 @@ function DefaultBudgetCard() {
   const saved = settings.data?.defaultAgentBudgetUsd;
   const [value, setValue] = useState("");
   useEffect(() => {
-    if (saved !== undefined) setValue(new Intl.NumberFormat(i18n.language).format(saved));
+    if (saved !== undefined) setValue(amountText(i18n.language, saved));
   }, [saved, i18n.language]);
-  const amount = parseAmount(value);
-  const invalid = value.trim() !== "" && !(amount > 0);
+  const amount = parseAmount(value, i18n.language);
   const dirty = saved !== undefined && amount > 0 && amount !== saved;
   return (
     <Card aria-labelledby="sec-default-budget">
@@ -1096,12 +1096,12 @@ function DefaultBudgetCard() {
               name: t("common.about", { label: t("settings.defaultBudget") }),
               text: t("settings.defaultBudgetHelp"),
             }}
-            error={invalid ? t("agent.budgetInvalid") : undefined}
+            error={amountProblem(t, i18n.language, value)}
           >
-            <Input
-              inputMode="decimal"
+            <AmountInput
+              bare
               value={value}
-              onChange={(e) => setValue(e.target.value)}
+              onValueChange={setValue}
               readOnly={!editable}
               disabled={saved === undefined}
             />

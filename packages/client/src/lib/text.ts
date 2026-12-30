@@ -100,13 +100,6 @@ export function nameIsPassword(name: string, password: string) {
   return n !== "" && n === password.trim();
 }
 
-/** "40", "40,5", "40.5" → 40.5; anything else → NaN. */
-export function parseAmount(value: string) {
-  const normalized = value.trim().replace(/\s/g, "").replace(",", ".");
-  if (!/^\d+(\.\d+)?$/.test(normalized)) return Number.NaN;
-  return Number(normalized);
-}
-
 /** Common misspellings of webmail domains (the sign-in screen offers the fix). */
 const DOMAIN_TYPOS: Record<string, string> = {
   "gmial.com": "gmail.com",

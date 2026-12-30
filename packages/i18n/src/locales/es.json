@@ -2235,6 +2235,7 @@
     "cantDecide": "Hoy no decides esto",
     "budget": "Presupuesto extra, por agente",
     "budgetHelp": "Por encima de eso, el pedido va a ti.",
+    "budgetMax": "Como máximo {{amount}}.",
     "perMonth": "/mes",
     "guidanceLabel": "Cómo decide {{name}} por ti",
     "guidanceHelp": "{{name}} lo lee antes de decidir. Opcional.",
@@ -7308,6 +7309,7 @@
     "budgetDefaultChoice": "Predeterminado del espacio de trabajo ({{amount}})",
     "budgetOther": "Otro monto",
     "budgetInvalid": "Usa un valor mayor que cero.",
+    "amountEither": "¿{{a}} o {{b}}? Escribe uno de los dos.",
     "notFound": "Este agente no existe o fue archivado.",
     "notFoundTeam": "Ver el equipo"
   },

@@ -2096,6 +2096,7 @@
     "cantDecide": "지금은 내가 결정할 수 없어요",
     "budget": "에이전트당 추가 예산",
     "budgetHelp": "그 이상이면 요청이 나에게 와요.",
+    "budgetMax": "최대 {{amount}}까지예요.",
     "perMonth": "/월",
     "guidanceLabel": "{{name}}이(가) 나 대신 결정하는 방법",
     "guidanceHelp": "{{name}}이(가) 결정하기 전에 이 내용을 읽어요. 선택 사항이에요.",
@@ -6784,6 +6785,7 @@
     "budgetDefaultChoice": "워크스페이스 기본값({{amount}})",
     "budgetOther": "다른 금액",
     "budgetInvalid": "0보다 큰 값을 입력하세요.",
+    "amountEither": "{{a}} 또는 {{b}}인가요? 둘 중 하나를 입력하세요.",
     "notFound": "이 에이전트는 존재하지 않거나 보관되었어요.",
     "notFoundTeam": "팀 보기"
   },

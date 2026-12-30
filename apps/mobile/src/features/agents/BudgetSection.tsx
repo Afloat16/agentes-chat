@@ -3,14 +3,15 @@ import { usdSign } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { workspaceBudgetText } from "@agenteschat/client/lib/new-agent";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, TextInput, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { fieldText, GROUPED_ROW, GroupedFooter, GroupedHeader, GroupedList, Text, useRowSides } from "@/ui";
+import { AmountTextInput } from "../shared/AmountTextInput";
 import { useColors, useOrgId } from "../shared/hooks";
 
 /**
  * A monthly budget in dollars as a field row of a grouped list: the dollar's sign before what is typed ("$" or "US$",
- * as the language writes amounts), "/mês" after it, on the
- * list's own surface (Edit agent's Orçamento mensal, a setup step's limit).
+ * as the language writes amounts), "/mês" after it, on the list's own surface (Edit agent's Orçamento mensal, a setup
+ * step's limit). Left, it shows the amount as it will be saved.
  */
 export function BudgetField({
   value,
@@ -38,13 +39,12 @@ export function BudgetField({
         <Text variant="body" tone="muted">
           {usdSign(i18n.language)}
         </Text>
-        <TextInput
+        <AmountTextInput
           value={value}
           onChangeText={onChangeText}
-          {...(onEndEditing ? { onEndEditing } : {})}
+          onEndEditing={onEndEditing}
           editable={editable}
           autoFocus={autoFocus}
-          keyboardType="decimal-pad"
           {...(placeholder ? { placeholder } : {})}
           placeholderTextColor={c.faint}
           accessibilityLabel={label}

@@ -2096,6 +2096,7 @@
     "cantDecide": "你目前不能决定这个",
     "budget": "每个智能体的额外预算",
     "budgetHelp": "超过这个金额，请求会交给你。",
+    "budgetMax": "最多 {{amount}}。",
     "perMonth": "/月",
     "guidanceLabel": "{{name}} 如何替你决定",
     "guidanceHelp": "{{name}} 决定前会先读这些。可选。",
@@ -6795,6 +6796,7 @@
     "budgetDefaultChoice": "工作区默认值（{{amount}}）",
     "budgetOther": "其他金额",
     "budgetInvalid": "请输入大于零的值。",
+    "amountEither": "{{a}} 还是 {{b}}？请输入其中一个。",
     "notFound": "该智能体不存在或已归档。",
     "notFoundTeam": "查看团队"
   },

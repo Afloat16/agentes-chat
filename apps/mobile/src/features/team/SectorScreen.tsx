@@ -5,6 +5,7 @@ import {
   useMembers,
   useWorkspaceUsesApi,
 } from "@agenteschat/client";
+import { amountProblem, amountText } from "@agenteschat/client/lib/amounts";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { readBudget } from "@agenteschat/client/lib/new-agent";
 import { can } from "@agenteschat/client/lib/permissions";
@@ -353,10 +354,10 @@ function BudgetForm({
   saved: number | null;
   save: (amount: number | null) => Promise<void>;
 }) {
-  const { t } = useTranslation();
-  const [text, setText] = useState(saved === null ? "" : String(saved));
+  const { t, i18n } = useTranslation();
+  const [text, setText] = useState(saved === null ? "" : amountText(i18n.language, saved));
   const [busy, setBusy] = useState(false);
-  const { amount, invalid } = readBudget(text);
+  const { amount, invalid } = readBudget(text, i18n.language);
   // A saved 0 left as it is is no mistake.
   const wrong = invalid && amount !== saved;
   return (
@@ -364,7 +365,9 @@ function BudgetForm({
       <SheetTitle title={title} />
       <Locked when={busy}>
         <BudgetField value={text} onChangeText={setText} label={title} autoFocus />
-        <GroupedFooter wrong={wrong}>{t(wrong ? "agent.budgetInvalid" : "team.sectors.budgetHelp")}</GroupedFooter>
+        <GroupedFooter wrong={wrong}>
+          {(wrong && amountProblem(t, i18n.language, text)) || t("team.sectors.budgetHelp")}
+        </GroupedFooter>
       </Locked>
       <SheetFoot>
         <Button

@@ -91,6 +91,23 @@ describe("Lodi's page: what it does for me without asking (ADR 0139 §2)", () =>
     });
     await settle(4);
     expect(last(state, "approvals.setRightHand")).toEqual([ORG_ID, { budgetCapNanoUsd: 30_000_000_000 }]);
+    // No amount: a 0 is one here, so what it may be is said, never that it has to be over zero.
+    await act(async () => {
+      fireEvent.change(budget, { target: { value: "abc" } });
+      fireEvent.blur(budget);
+    });
+    await settle(4);
+    expect(document.body.textContent).toMatch(/No máximo US\$\s50\./);
+    expect(document.body.textContent).not.toContain("maior que zero");
+    // Over the most it may be: said, marked and not saved, never cut without a word.
+    await act(async () => {
+      fireEvent.change(budget, { target: { value: "1.500" } });
+      fireEvent.blur(budget);
+    });
+    await settle(4);
+    expect(document.body.textContent).toMatch(/No máximo US\$\s50\./);
+    expect(budget.getAttribute("aria-invalid")).toBe("true");
+    expect(last(state, "approvals.setRightHand")).toEqual([ORG_ID, { budgetCapNanoUsd: 30_000_000_000 }]);
 
     const guidance = within(card).getByRole("textbox", { name: "Como Lodi decide por você" });
     const guidanceRow = guidance.closest(".ac-setrow") as HTMLElement;

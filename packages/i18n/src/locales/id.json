@@ -2096,6 +2096,7 @@
     "cantDecide": "Saat ini kamu tidak memutuskan ini",
     "budget": "Anggaran tambahan, per agen",
     "budgetHelp": "Di atas itu, permintaan diteruskan kepadamu.",
+    "budgetMax": "Paling banyak {{amount}}.",
     "perMonth": "/bulan",
     "guidanceLabel": "Cara {{name}} memutuskan untukmu",
     "guidanceHelp": "{{name}} membaca ini sebelum memutuskan. Opsional.",
@@ -6807,6 +6808,7 @@
     "budgetDefaultChoice": "Default ruang kerja ({{amount}})",
     "budgetOther": "Jumlah lain",
     "budgetInvalid": "Gunakan nilai lebih dari nol.",
+    "amountEither": "{{a}} atau {{b}}? Ketik salah satunya.",
     "notFound": "Agen ini tidak ada atau sudah diarsipkan.",
     "notFoundTeam": "Lihat tim"
   },

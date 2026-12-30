@@ -2169,6 +2169,7 @@
     "cantDecide": "Das entscheidest du derzeit nicht",
     "budget": "Zusätzliches Budget pro Agent",
     "budgetHelp": "Darüber geht die Anfrage an dich.",
+    "budgetMax": "Höchstens {{amount}}.",
     "perMonth": "/Monat",
     "guidanceLabel": "Wie {{name}} für dich entscheidet",
     "guidanceHelp": "{{name}} liest das vor jeder Entscheidung. Optional.",
@@ -7079,6 +7080,7 @@
     "budgetDefaultChoice": "Standard des Workspace ({{amount}})",
     "budgetOther": "Anderer Betrag",
     "budgetInvalid": "Gib einen Wert über null ein.",
+    "amountEither": "{{a}} oder {{b}}? Gib eins von beiden ein.",
     "notFound": "Diesen Agenten gibt es nicht oder er wurde archiviert.",
     "notFoundTeam": "Team ansehen"
   },

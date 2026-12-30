@@ -2166,6 +2166,7 @@
     "cantDecide": "Dit beslis je nu niet",
     "budget": "Extra budget voor elke agent",
     "budgetHelp": "Daarboven gaat het verzoek naar jou.",
+    "budgetMax": "Maximaal {{amount}}.",
     "perMonth": "/maand",
     "guidanceLabel": "Hoe {{name}} voor je beslist",
     "guidanceHelp": "{{name}} leest dit voor elke beslissing. Optioneel.",
@@ -7085,6 +7086,7 @@
     "budgetDefaultChoice": "Standaard van de werkruimte ({{amount}})",
     "budgetOther": "Ander bedrag",
     "budgetInvalid": "Gebruik een waarde groter dan nul.",
+    "amountEither": "{{a}} of {{b}}? Typ een van de twee.",
     "notFound": "Deze agent bestaat niet of is gearchiveerd.",
     "notFoundTeam": "Bekijk het team"
   },

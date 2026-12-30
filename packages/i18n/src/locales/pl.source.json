@@ -5318,6 +5318,9 @@
   "rightHandApprovals.budgetHelp": {
     "value": "Above that, the request goes to you."
   },
+  "rightHandApprovals.budgetMax": {
+    "value": "At most {{amount}}."
+  },
   "rightHandApprovals.perMonth": {
     "value": "/month"
   },
@@ -17434,6 +17437,9 @@
   },
   "agent.budgetInvalid": {
     "value": "Use a value greater than zero."
+  },
+  "agent.amountEither": {
+    "value": "{{a}} or {{b}}? Type one of the two."
   },
   "agent.notFound": {
     "value": "This agent doesn't exist or was archived."

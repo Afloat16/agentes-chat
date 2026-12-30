@@ -173,6 +173,99 @@ describe("setores on Equipe (ADR 0083, ADR 0148)", () => {
     expect(calls(state, "agentGroups.update").at(-1)).toEqual([INTEGRATIONS, { backupUserId: "u-walter" }]);
   });
 
+  test("a budget is read as Portuguese writes it and shown as saved; one that can be two amounts is asked", async () => {
+    const saved = { monthlyBudgetUsd: 40, spentUsd: 0, budgetUsedPercent: 0 };
+    const { state } = await team(
+      withGroups([{ id: INTEGRATIONS, name: "Integrations", agentIds: [ATLAS_ID], ...saved }]),
+    );
+    const field = screen().getByRole("textbox", { name: "Orçamento mensal de Integrations" }) as HTMLInputElement;
+    const leave = async (value: string) => {
+      await type(field, value);
+      await act(async () => fireEvent.blur(field));
+      await settle(3);
+    };
+    await leave("1500,5");
+    expect(field.value).toBe("1.500,50");
+    await leave("1.500");
+    expect(field.value).toBe("1.500");
+    await leave("2,500");
+    expect(document.body.textContent).toContain("2.500 ou 2,50? Escreva um dos dois.");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(calls(state, "agentGroups.update")).toEqual([
+      [INTEGRATIONS, { monthlyBudgetUsd: 1500.5 }],
+      [INTEGRATIONS, { monthlyBudgetUsd: 1500 }],
+    ]);
+  });
+
+  test("a digit added to a saved budget, or taken from it, changes the amount it shows, never its thousands", async () => {
+    const saved = { monthlyBudgetUsd: 1500, spentUsd: 0, budgetUsedPercent: 0 };
+    const { state } = await team(
+      withGroups([{ id: INTEGRATIONS, name: "Integrations", agentIds: [ATLAS_ID], ...saved }]),
+    );
+    const field = screen().getByRole("textbox", { name: "Orçamento mensal de Integrations" }) as HTMLInputElement;
+    const edit = async (change: (shown: string) => string) => {
+      await act(async () => {
+        field.focus();
+        field.select();
+      });
+      await type(field, change(field.value));
+      await act(async () => field.blur());
+      await settle(3);
+    };
+    expect(field.value).toBe("1.500");
+    await edit((shown) => `${shown}0`);
+    expect(field.value).toBe("15.000");
+    await edit((shown) => shown.slice(0, -2));
+    expect(field.value).toBe("150");
+    expect(calls(state, "agentGroups.update").map((c) => c[1])).toEqual([
+      { monthlyBudgetUsd: 15_000 },
+      { monthlyBudgetUsd: 150 },
+    ]);
+  });
+
+  test("a budget typed anew while its save is on the way keeps what was typed", async () => {
+    const api = createFakeApi(withGroups([{ id: INTEGRATIONS, name: "Integrations", agentIds: [ATLAS_ID] }]));
+    const { update } = api.agentGroups;
+    const sent: unknown[] = [];
+    const answers: (() => void)[] = [];
+    api.agentGroups.update = async (org, id, input) => {
+      sent.push(input);
+      await new Promise<void>((done) => answers.push(done));
+      return update(org, id, input);
+    };
+    localStorage.setItem("agentes.team.view", "sectors");
+    await renderApp(`/org/${ORG_ID}/team`, { api });
+    await settle(8);
+    await click(
+      within(await openMenu("Opções de Integrations")).getByRole("menuitem", { name: "Definir orçamento mensal" }),
+    );
+    const field = screen().getByRole("textbox", { name: "Orçamento mensal de Integrations" }) as HTMLInputElement;
+    await act(async () => field.focus());
+    await type(field, "1500");
+    await act(async () => field.blur());
+    await act(async () => field.focus());
+    await type(field, "1500,");
+    await act(async () => answers.shift()?.());
+    await settle(3);
+    expect(field.value).toBe("1500,");
+    await type(field, `${field.value}50`);
+    await act(async () => field.blur());
+    await act(async () => answers.shift()?.());
+    await settle(3);
+    expect(sent).toEqual([{ monthlyBudgetUsd: 1500 }, { monthlyBudgetUsd: 1500.5 }]);
+    expect(field.value).toBe("1.500,50");
+  });
+
+  test("a budget field entered with Tab keeps its whole amount selected, so typing replaces it", async () => {
+    const saved = { monthlyBudgetUsd: 1500, spentUsd: 0, budgetUsedPercent: 0 };
+    await team(withGroups([{ id: INTEGRATIONS, name: "Integrations", agentIds: [ATLAS_ID], ...saved }]));
+    const field = screen().getByRole("textbox", { name: "Orçamento mensal de Integrations" }) as HTMLInputElement;
+    // As the browser does it: the text is selected before the field hears it was entered.
+    field.select();
+    await act(async () => field.focus());
+    expect([field.value, field.selectionStart, field.selectionEnd]).toEqual(["1500", 0, 4]);
+  });
+
   test("a budget field left as it was saved says nothing, a saved 0 too", async () => {
     const zero = { monthlyBudgetUsd: 0, spentUsd: 0, budgetUsedPercent: 0 };
     const { state } = await team(
