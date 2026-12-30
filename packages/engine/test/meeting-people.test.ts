@@ -59,6 +59,7 @@ import { callAskBehind, otherWork } from "../src/calls/asked";
 import { sayCallLine } from "../src/calls/bridge";
 import { meetingSpeaker } from "../src/calls/meeting-people";
 import { MEETING_UNPROVEN_JOB } from "../src/calls/meeting-proof";
+import { checkTeamAction, recordTeamAction } from "../src/team-actions";
 import type { ToolContext } from "../src/tools/types";
 import { inAgentDm, lastText } from "./consultation-fixtures";
 import { addMember, addUser, everyoneWithout, type Fixture, SECRET, setup } from "./fixtures";
@@ -821,6 +822,46 @@ test("another member's work goes to their own chat with Lodi, as theirs, with no
   // Lodi goes on finding the meeting from there.
   expect((await callAskBehind(f.db, ctx))?.callId).toBe(m.card.callId);
   expect(await toolOf(ctx, "show_in_meeting")).toBeDefined();
+});
+
+test("work asked in a meeting reads of an earlier action what it reads of the conversation it was in", async () => {
+  const targets = ["email:rui@example.com"];
+  const acted = async (agentId: string, summary: string) => {
+    const { id: channelId } = await openDm(f.db, bia.id, f.org.id, { agentId }, { pubsub: f.pubsub });
+    const action = { tool: "mail_send", source: "tool" as const, targets, summary, orgId: f.org.id };
+    await recordTeamAction(f.db, { ...action, agentId, runId: null, channelId });
+    return channelId;
+  };
+  /** The notice of a run of this agent's that this message starts. */
+  const told = async (agentId: string, channelId: string, author: Parameters<typeof insertMessage>[1]["author"]) => {
+    const { id } = await insertMessage(f.db, { orgId: f.org.id, channelId, author, body: "Write to Rui" });
+    const place = { orgId: f.org.id, agentId, channelId, threadRootId: id, triggerMessageId: id };
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({ ...place, trigger: "mention", hop: 1, status: "done" })
+      .returning();
+    return notice({ db: f.db, ...place, runId: run?.id ?? "" });
+  };
+  const notice = async (ctx: ToolContext) => {
+    const check = await checkTeamAction(f.db, ctx, { tool: "mail_send", targets });
+    return check.proceed ? "" : check.notice;
+  };
+  const dm = await acted(lodi, "LODI-DID-THIS");
+  const devs = await acted(f.agent.id, "DEV-DID-THIS");
+  const m = await meeting(ANA, BIA);
+  await m.prove("p2", bia.id);
+  const { ctx, run } = await workOf(await m.ask("p2", "Write to Rui"));
+  expect(ctx.channelId).toBe(dm);
+  // Its own, and what another agent does for it.
+  const lodis = { type: "agent" as const, agentId: lodi, runId: run.id, hop: 1 };
+  for (const said of [await notice(ctx), await told(f.agent.id, devs, lodis)]) {
+    expect(said).toContain("Someone on the team already acted on rui@example.com");
+    expect(said).not.toContain("DID-THIS");
+  }
+  // Asked by her in those chats themselves.
+  const hers = { type: "person" as const, userId: bia.id };
+  expect(await told(lodi, dm, hers)).toContain("LODI-DID-THIS");
+  expect(await told(f.agent.id, devs, hers)).toContain("DEV-DID-THIS");
 });
 
 test("work asked in a meeting that ended acts in no other one", async () => {
