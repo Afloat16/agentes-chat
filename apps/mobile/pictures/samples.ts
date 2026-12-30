@@ -10,6 +10,7 @@ import { ADA_ID, ATLAS_ID, ENG_ID, type FakeState, fakeMachinesOf, NOW } from ".
 import { connectMetaAds, listMetaAds, manyAccounts, oneAccount, oneClientOn } from "../../web/test/fakes/meta-ads";
 import { notification } from "../../web/test/fakes/notifications";
 import { departmentBudgets, departmentNoBudget, departmentShares } from "./departments";
+import { signing, withLogo } from "./signatures";
 import { reposOfTheApp, reposOfTheAppToAsk, skillJustInstalled } from "./skills";
 import { importedBefore, replyToPaste, widerToPaste } from "./team-import";
 import { DM_ADA_ID } from "./worlds";
@@ -433,6 +434,14 @@ export const SAMPLES: Record<string, Sample> = {
   /** `/invite/tok-an-invitation`: an invitation to a workspace with no seat left, and one to a workspace that takes nobody now. */
   "invitation-full": { state: (state) => invited(state, { full: true, invitedBy: "João Prado" }) },
   "invitation-paused": { state: (state) => invited(state, { closed: true, paused: true, invitedBy: null }) },
+  /** `/agent-email-settings/<Ada>`, `/agent-email-signature/<Ada>`, `/settings/email`, `/settings/email-signature`:
+   * what stands under the agents' emails, where the workspace has a logo. */
+  signature: { state: withLogo, server: signing() },
+  /** The same places with one of Ada's own, with one for every agent, and where the words typed are refused. */
+  "signature-text": { server: signing({ own: { kind: "text", text: "Orders and deliveries\nMonday to Friday" } }) },
+  "signature-picture": { server: signing({ own: { kind: "picture", picture: "banner", line: null } }) },
+  "signature-locked": { server: signing({ locked: true }) },
+  "signature-refused": { server: signing({ refuses: true }) },
   /** `/new-agent/import`, then Paste: who will be able to use each agent, who isn't here yet and what stays behind. */
   "import-access": { server: () => replyToPaste(true) },
   /** The same place, with a reply that doesn't say. */

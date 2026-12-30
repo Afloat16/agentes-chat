@@ -4326,7 +4326,7 @@
       "follow": "ワークスペースの署名を使う",
       "follows": "{{name}}はワークスペースと同じ署名になりました",
       "everyone": "すべてのエージェントの署名",
-      "madeForIt": "エージェント専用の画像",
+      "madeForIt": "エージェントごとの専用画像",
       "ownAllowed": "エージェントが自分の署名を持てる"
     },
     "addressStays": "{{name}}のメールアドレスは{{address}}のままです。",

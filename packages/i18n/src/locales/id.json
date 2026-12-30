@@ -4342,7 +4342,7 @@
       "follow": "Pakai milik ruang kerja",
       "follows": "{{name}} kini memakai tanda tangan ruang kerja",
       "everyone": "Semua agen memakai",
-      "madeForIt": "Gambar yang dibuat untuk agen",
+      "madeForIt": "Gambar yang dibuat untuk setiap agen",
       "ownAllowed": "Agen boleh punya sendiri"
     },
     "addressStays": "Alamat email {{name}} tetap {{address}}.",

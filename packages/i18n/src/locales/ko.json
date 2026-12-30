@@ -4324,7 +4324,7 @@
       "follow": "워크스페이스 서명 사용",
       "follows": "{{name}}의 서명이 이제 워크스페이스와 같아요",
       "everyone": "모든 에이전트의 서명",
-      "madeForIt": "에이전트용으로 만든 이미지",
+      "madeForIt": "에이전트별로 만든 이미지",
       "ownAllowed": "에이전트가 자기 서명을 쓸 수 있음"
     },
     "addressStays": "{{name}}의 이메일 주소는 그대로 {{address}}예요.",

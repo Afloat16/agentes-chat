@@ -4663,7 +4663,7 @@
       "follow": "Usar la del espacio de trabajo",
       "follows": "{{name}} firma como el espacio de trabajo",
       "everyone": "Todos los agentes firman con",
-      "madeForIt": "Una imagen hecha para el agente",
+      "madeForIt": "Una imagen hecha para cada agente",
       "ownAllowed": "Un agente puede tener la suya"
     },
     "addressStays": "La dirección de correo de {{name}} sigue siendo {{address}}.",

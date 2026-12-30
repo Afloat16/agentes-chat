@@ -4921,7 +4921,7 @@ export const ptBR = {
       follow: "Usar a do workspace",
       follows: "{{name}} assina como o workspace",
       everyone: "Todos os agentes assinam com",
-      madeForIt: "Uma imagem feita para o agente",
+      madeForIt: "Uma imagem feita para cada agente",
       ownAllowed: "Um agente pode ter a própria",
     },
     /** After the agent's @ changed. */

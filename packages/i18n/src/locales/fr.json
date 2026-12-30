@@ -4668,7 +4668,7 @@
       "follow": "Utiliser celle de l'espace de travail",
       "follows": "{{name}} signe comme l'espace de travail",
       "everyone": "Tous les agents signent avec",
-      "madeForIt": "Une image faite pour l'agent",
+      "madeForIt": "Une image faite pour chaque agent",
       "ownAllowed": "Un agent peut avoir la sienne"
     },
     "addressStays": "L'adresse e-mail de {{name}} reste {{address}}.",

@@ -4490,7 +4490,7 @@
       "follow": "Çalışma alanınınkini kullan",
       "follows": "{{name}} artık çalışma alanının imzasını kullanıyor",
       "everyone": "Tüm ajanların imzası",
-      "madeForIt": "Ajan için yapılmış bir resim",
+      "madeForIt": "Her ajan için yapılmış bir resim",
       "ownAllowed": "Bir ajanın kendi imzası olabilir"
     },
     "addressStays": "{{name}} e-posta adresi {{address}} olarak kalır.",

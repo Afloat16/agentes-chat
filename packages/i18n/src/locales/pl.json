@@ -4837,7 +4837,7 @@
       "follow": "Użyj podpisu przestrzeni roboczej",
       "follows": "{{name}} podpisuje się teraz jak przestrzeń robocza",
       "everyone": "Wszyscy agenci podpisują się przez",
-      "madeForIt": "Obraz zrobiony dla agenta",
+      "madeForIt": "Obraz zrobiony dla każdego agenta",
       "ownAllowed": "Agent może mieć własny"
     },
     "addressStays": "Adres e-mail agenta {{name}} to nadal {{address}}.",

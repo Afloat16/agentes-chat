@@ -159,6 +159,7 @@ export {
 } from "./PageChip";
 export { PictureCarousel, type PictureCarouselProps } from "./PictureCarousel";
 export { PictureEdge } from "./PictureEdge";
+export { PictureTile } from "./PictureTile";
 export { PresenceBadge, type PresenceBadgeProps, WithPresence } from "./PresenceBadge";
 export { Pressable } from "./Pressable";
 export {

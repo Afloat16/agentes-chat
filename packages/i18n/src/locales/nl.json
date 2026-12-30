@@ -4512,8 +4512,8 @@
       "follow": "Die van de werkruimte gebruiken",
       "follows": "{{name}} ondertekent zoals de werkruimte",
       "everyone": "Alle agents ondertekenen met",
-      "madeForIt": "Een afbeelding voor de agent",
-      "ownAllowed": "Een agent mag een eigen hebben"
+      "madeForIt": "Een afbeelding voor elke agent",
+      "ownAllowed": "Een agent mag een eigen handtekening hebben"
     },
     "addressStays": "Het e-mailadres van {{name}} blijft {{address}}.",
     "workspace": {

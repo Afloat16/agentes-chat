@@ -27,6 +27,9 @@ import {
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { EmailHealthNotice } from "../agents/AgentEmailScreen";
+import { sampleSigners } from "../agents/agent-email";
+import { SignatureSamples } from "../agents/SignatureParts";
+import { openWorkspaceSignature } from "../agents/SignatureScreen";
 import { useFailed } from "../routines/hooks";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
@@ -98,6 +101,9 @@ export function EmailSettingsScreen() {
   const { agents } = email.data;
   const emailOf = new Map(agents.map((a) => [a.agentId, a]));
   const newAgents = saving?.newAgents ?? email.data.newAgents;
+  const signers = sampleSigners(dir.agents, agents);
+  const signs = email.data.signature;
+  const ownAllowed = saving?.signatureOwn ?? signs?.own ?? true;
   const all = agents.length > 0 && agents.every(isOn);
   const setAll = (enabled: boolean) => update.mutate({ agentIds: "all", enabled }, { onError: failed });
   return (
@@ -135,6 +141,32 @@ export function EmailSettingsScreen() {
         ) : (
           <SkeletonList rows={1} />
         )}
+        {signs && signers.length > 0 ? (
+          <>
+            <GroupedHeader>{t("agentEmail.signature.title")}</GroupedHeader>
+            <SignatureSamples signature={signs.default} agents={signers} />
+            <GroupedList>
+              <GroupedRow
+                label={t("agentEmail.signature.everyone")}
+                labelLines={0}
+                sub={t(
+                  signs.default.kind === "made"
+                    ? "agentEmail.signature.madeForIt"
+                    : `agentEmail.signature.${signs.default.kind}`,
+                )}
+                subLines={0}
+                chevron
+                onPress={openWorkspaceSignature}
+              />
+              <GroupedRow
+                label={t("agentEmail.signature.ownAllowed")}
+                labelLines={0}
+                toggle={ownAllowed}
+                onPress={() => update.mutate({ signatureOwn: !ownAllowed }, { onError: failed })}
+              />
+            </GroupedList>
+          </>
+        ) : null}
         <GroupedHeader>{t("agentEmail.workspace.agents")}</GroupedHeader>
         <GroupedList>
           <GroupedRow

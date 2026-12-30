@@ -4327,7 +4327,7 @@
       "follow": "使用工作区的签名",
       "follows": "{{name}} 现在使用工作区的签名",
       "everyone": "所有智能体的签名使用",
-      "madeForIt": "为智能体制作的图片",
+      "madeForIt": "为每个智能体制作的图片",
       "ownAllowed": "智能体可以有自己的签名"
     },
     "addressStays": "{{name}} 的邮箱地址仍是 {{address}}。",

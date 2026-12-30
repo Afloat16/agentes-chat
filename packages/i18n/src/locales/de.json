@@ -4514,7 +4514,7 @@
       "follow": "Die des Workspace verwenden",
       "follows": "{{name}} signiert jetzt wie der Workspace",
       "everyone": "Alle Agenten signieren mit",
-      "madeForIt": "Einem Bild für den Agenten",
+      "madeForIt": "Einem Bild für jeden Agenten",
       "ownAllowed": "Ein Agent darf eine eigene haben"
     },
     "addressStays": "Die E-Mail-Adresse von {{name}} bleibt {{address}}.",
