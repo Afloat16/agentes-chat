@@ -21,6 +21,7 @@ export * from "./api/ai-hub";
 export * from "./api/apps";
 export * from "./api/billing";
 export * from "./api/client";
+export * from "./api/connection-levels";
 export * from "./api/context";
 export * from "./api/databases";
 export * from "./api/email-domain";

@@ -122,6 +122,7 @@ import { AllowTalkButton } from "@/components/ReachLines";
 import { questionEmailParts, RequestCard, RequestChoices } from "@/components/RequestCard";
 import { ChangeRequestCard } from "@/components/RightHandCards";
 import { CardSky, colorOf, prepareBurst } from "@/components/Sky";
+import { SkillChangeRead } from "@/components/skills/SkillChangeRead";
 import { TalkRequestActions } from "@/components/TalkAsks";
 import { WidgetNoticeActions, widgetNoticeLine } from "@/components/widgets/WidgetNotice";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -1169,6 +1170,9 @@ function InboxRead({
         )}
         {n.kind === "change_request" && !isCardAsk(n) && <ChangeRequestCard n={n} say={said} />}
         {n.kind === "usage_limit" && <UsageLimitActions n={n} />}
+        {n.kind === "skill_update" && n.source.skillId && n.source.changeId && !n.doneAt && (
+          <SkillChangeRead skillId={n.source.skillId} changeId={n.source.changeId} />
+        )}
         <DeviceNoticeActions n={n} />
         <NoInternetNoticeActions n={n} />
         <AdminAskActions n={n} />
@@ -1217,7 +1221,7 @@ function InboxRead({
             )}
             {/* What the right hand found names its way out on the button; anything else only opens. */}
             <Button
-              variant={canReply ? "default" : "primary"}
+              variant={canReply || (n.kind === "skill_update" && n.waiting) ? "default" : "primary"}
               title={t("notifications.openTip")}
               onClick={() => h.onOpen(n)}
             >

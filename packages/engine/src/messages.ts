@@ -118,7 +118,15 @@ import {
   taskReaderSql,
 } from "./task-access";
 import { WEB_USAGE_PROVIDER } from "./web-tools";
-import { linkedTo, pagesBySlugRead, pagesOf, parseWikiLinks, syncWikiLinks, withWikiLinks } from "./wiki-links";
+import {
+  linkedTo,
+  pagesBySlugRead,
+  pagesOf,
+  parseWikiLinks,
+  slugsNamed,
+  syncWikiLinks,
+  withWikiLinks,
+} from "./wiki-links";
 import { type WorkView, workViews } from "./works";
 
 export { stopChecksSettled } from "./steering";
@@ -3246,7 +3254,7 @@ async function withDetails(db: Database, orgId: string, lists: Message[][], root
   const received = list.filter((m) => m.authorType === "person" || m.mentionedAgentIds.length > 0);
   const lastOf = lists.map(lastByRun);
   const links = list.map((m) => parseWikiLinks(m.body));
-  const slugs = links.flat().map((l) => l.slug);
+  const slugs = links.flat().flatMap((l) => slugsNamed(l.title));
   const read = await readTogether(
     db,
     {

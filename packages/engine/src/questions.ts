@@ -25,6 +25,7 @@ import type { ResourcefulDeps } from "./hand-off";
 import { getMessage, messageView } from "./messages";
 import { notifyQuestion, resolveQuestionNotifications } from "./notification-producers";
 import { enqueue } from "./outbox";
+import { inTheApp } from "./own-reach";
 import type { JsonSchema } from "./tools/json-schema";
 import { WHY_MAX_CHARS } from "./tools/run-policy";
 import type { ToolContext, ToolDefinition, ToolSource } from "./tools/types";
@@ -185,7 +186,7 @@ export function createAskUserToolSource(deps: ResourcefulDeps = {}): ToolSource 
         requestedForUserId &&
         !ctx.background &&
         !(channel && isAgentOnlyDm(channel)) &&
-        !(await readableChannelIds(ctx.db, ctx.orgId, requestedForUserId, [ctx.channelId])).size
+        !(await inTheApp(() => readableChannelIds(ctx.db, ctx.orgId, requestedForUserId, [ctx.channelId]))).size
       ) {
         return { content: `${named} isn't in this conversation, so they wouldn't see the question.`, isError: true };
       }

@@ -3669,6 +3669,34 @@
       "when": 1798656160335,
       "tag": "0576_coding_asked_run",
       "breakpoints": true
+    },
+    {
+      "idx": 578,
+      "version": "7",
+      "when": 1798660354201,
+      "tag": "0578_skill_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 579,
+      "version": "7",
+      "when": 1798660354202,
+      "tag": "0579_wiki_folders_git_and_channel",
+      "breakpoints": true
+    },
+    {
+      "idx": 580,
+      "version": "7",
+      "when": 1798660354203,
+      "tag": "0580_connector_audience",
+      "breakpoints": true
+    },
+    {
+      "idx": 581,
+      "version": "7",
+      "when": 1798660354204,
+      "tag": "0581_skill_approver_role",
+      "breakpoints": true
     }
   ]
 }

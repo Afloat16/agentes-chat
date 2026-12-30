@@ -368,13 +368,13 @@
     "to": "Do",
     "line": "Dopisz coś, jeśli chcesz",
     "send": "Wyślij do: {{name}}",
-    "pick": "Wybierz agenta",
+    "pick": "Wybierz miejsce docelowe",
     "more": "+{{count}}",
     "firstTen": "Do tej wiadomości trafi pierwszych {{count}}.",
     "waiting": "Odbieranie…",
     "nothing": "Nie ma nic do udostępnienia",
     "nothingHint": "Otwórz to, co chcesz wysłać, i stuknij Udostępnij.",
-    "noneTakes": "Żaden agent tutaj nie przyjmuje od Ciebie wiadomości",
+    "noneTakes": "Nikt tutaj nie przyjmuje od Ciebie wiadomości",
     "noAgents": "Nie ma jeszcze agentów",
     "noAgentsHint": "Utwórz agenta, a pojawi się tutaj, gotowy do odbioru.",
     "createAgent": "Utwórz agenta"
@@ -3266,7 +3266,7 @@
     },
     "threads": {
       "title": "Każdy temat we własnej rozmowie",
-      "text": "Przytrzymaj wiadomość, aby odpowiedzieć w wątku albo zamienić ją w misję.",
+      "text": "Obserwuj wątek albo daj się w nim wspomnieć, a pojawi się tutaj.",
       "action": "Przejdź do czatów"
     },
     "chats": {
@@ -3613,7 +3613,7 @@
     "orderSub": "Po osiągnięciu limitu agenci przechodzą na następne konto.",
     "orderGroup": "{{plan}} · {{computer}}",
     "keyFallback": "Kontynuuj z kluczem API, gdy wszystkie plany osiągną limit",
-    "keyFallbackHint": "Po ostatnim koncie agenci korzystają z klucza API workspace'u, rozliczanego za użycie. Misje nigdy nie przechodzą na klucz.",
+    "keyFallbackHint": "Po ostatnim koncie agenci korzystają z klucza API workspace'u, rozliczanego za użycie.",
     "keyFallbackLocked": "Tylko admin może to zmienić.",
     "limits": "Limity",
     "usage": "Użycie według agenta",

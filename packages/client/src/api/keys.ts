@@ -92,6 +92,8 @@ export const keys = {
   githubAccess: (orgId: string) => ["org", orgId, "github-access"] as const,
   agentRepos: (orgId: string, agentId: string) => ["org", orgId, "agent", agentId, "repositories"] as const,
   agentMergeRepos: (orgId: string, agentId: string) => ["org", orgId, "agent", agentId, "merge-repositories"] as const,
+  /** Under `connections`: read again with them. What reads every list there leaves it out: its rows aren't connections. */
+  appAudiences: (orgId: string) => ["org", orgId, "connections", "audiences"] as const,
   customServers: (orgId: string) => ["org", orgId, "custom-servers"] as const,
   ownOAuthClient: (orgId: string, serverUrl: string) => ["org", orgId, "own-oauth-client", serverUrl] as const,
   scopes: (orgId: string, agentId: string) => ["org", orgId, "agent", agentId, "scopes"] as const,
@@ -205,6 +207,9 @@ export const keys = {
     ["org", orgId, "artifacts", "blob", id, version] as const,
   skills: (orgId: string) => ["org", orgId, "skills"] as const,
   skill: (orgId: string, id: string) => ["org", orgId, "skills", "one", id] as const,
+  skillVersion: (orgId: string, id: string, version: number) =>
+    ["org", orgId, "skills", "one", id, "version", version] as const,
+  skillChange: (orgId: string, changeId: string) => ["org", orgId, "skills", "change", changeId] as const,
   skillSettings: (orgId: string) => ["org", orgId, "skills", "settings"] as const,
   agentSkills: (orgId: string, agentId: string) => ["org", orgId, "skills", "agent", agentId] as const,
   learnedSkills: (orgId: string, agentId: string) => ["org", orgId, "skills", "learned", agentId] as const,
@@ -283,8 +288,17 @@ export const keys = {
   sidebarView: (orgId: string) => ["org", orgId, "sidebar-view"] as const,
   wiki: (orgId: string) => ["org", orgId, "wiki"] as const,
   wikiGitSync: (orgId: string) => ["org", orgId, "wiki", "git-sync"] as const,
+  wikiGitBranches: (orgId: string, connectionId: string, repoPath: string) =>
+    ["org", orgId, "wiki-git-branches", connectionId, repoPath] as const,
+  wikiGitFolders: (orgId: string, connectionId: string, repoPath: string, branch: string) =>
+    ["org", orgId, "wiki-git-folders", connectionId, repoPath, branch] as const,
+  wikiGitPreview: (orgId: string, target: object) => ["org", orgId, "wiki-git-preview", target] as const,
+  /** Under the sync, so whatever refreshes it refreshes what it did. */
+  wikiGitActivity: (orgId: string, syncId: string, failed: boolean) =>
+    ["org", orgId, "wiki", "git-sync", "activity", syncId, failed] as const,
   wikiGitConflict: (orgId: string, id: string) => ["org", orgId, "wiki-git-conflict", id] as const,
   wikiTree: (orgId: string) => ["org", orgId, "wiki", "tree"] as const,
+  wikiFolders: (orgId: string) => ["org", orgId, "wiki", "folders"] as const,
   wikiPage: (orgId: string, slug: string) => ["org", orgId, "wiki", "page", slug] as const,
   wikiHistory: (orgId: string, slug: string) => ["org", orgId, "wiki", "history", slug] as const,
   wikiGraph: (orgId: string) => ["org", orgId, "wiki", "graph"] as const,

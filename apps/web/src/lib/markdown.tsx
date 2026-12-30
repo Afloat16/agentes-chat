@@ -18,6 +18,7 @@ import { parseFileLink, parseMessageLink } from "@agenteschat/client/lib/message
 import { splitPhones } from "@agenteschat/client/lib/phones";
 import { CLOSE_QUOTE, OPEN_QUOTE, splitQuoted, wholeQuote } from "@agenteschat/client/lib/quoted-words";
 import { BoundedMap, SolidBubble } from "@agenteschat/ui";
+import { replacedOf } from "@agenteschat/ui/replaced";
 import { type ReactNode, useMemo } from "react";
 import { AppLink } from "@/chat/AppLink";
 import { FileRef } from "@/chat/FileRef";
@@ -26,6 +27,7 @@ import { MessageRef } from "@/chat/MessageRef";
 import { MermaidOrCode } from "@/components/artifacts/Mermaid";
 import { ChartOrCode } from "@/components/ChartBlock";
 import { CodeBlock } from "@/components/CodeBlock";
+import { ReplacedNote } from "@/components/ReplacedNote";
 import { TableCard } from "@/components/TableCard";
 import { ownOrigins } from "@/lib/public-origin";
 import { inAppPath } from "@/lib/web-push";
@@ -311,6 +313,8 @@ export interface MarkdownProps {
   breaks?: boolean;
   /** Its task boxes tick and clear: the box on this line of the source was pressed (`toggleTask` in the wiki's lib). */
   onToggleTask?: (line: number) => void;
+  /** The page, or that part of it ("" = all), holds again after another one had replaced it. For who may edit it. */
+  onHolds?: (part: string) => void;
 }
 
 /**
@@ -346,6 +350,7 @@ export function Markdown({
   bare,
   breaks,
   onToggleTask,
+  onHolds,
 }: MarkdownProps) {
   const message = variant === "message";
   const lineBreaks = message || Boolean(breaks);
@@ -471,6 +476,18 @@ export function Markdown({
         );
       }
       case "quote": {
+        const replaced = message && !excerpt ? null : replacedOf(b.lines);
+        if (replaced) {
+          const { target, title, part } = replaced;
+          return (
+            <ReplacedNote
+              key={k}
+              replaced={replaced}
+              link={<span>{wikiLink?.(target, title, `${k}l`) ?? title}</span>}
+              onHolds={onHolds && (() => onHolds(part))}
+            />
+          );
+        }
         // "> [!note] Título" + lines → a callout (neutral card with an icon), as in Obsidian.
         const callout = message ? null : calloutOf(b.lines[0] ?? "");
         if (callout) {

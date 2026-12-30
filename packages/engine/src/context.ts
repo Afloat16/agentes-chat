@@ -90,6 +90,7 @@ import { quietForPeople } from "./notification-producers";
 import { openApprovalsOf, openRequestsBlock, openRequestsOf } from "./open-requests";
 import { firingGivenOutside } from "./outside";
 import { askedFromOutside } from "./outsider";
+import { inTheApp, withOwnReach } from "./own-reach";
 import { parkedOnBlock } from "./parked-asks";
 import { peopleHere, peoplePrompt } from "./people-here";
 import { placeName } from "./places";
@@ -1286,12 +1287,17 @@ const latestMail = (history: readonly Message[]) =>
  *
  * Stable text goes first in the system prompt so it can be prompt-cached.
  */
-export async function buildRunContext(
+export function buildRunContext(
   db: Database,
   run: AgentRun,
   agent: Agent,
   options: RunContextOptions,
 ): Promise<RunContext> {
+  // What its turn is told of the workspace is what the person behind it takes part in (`own-reach.ts`).
+  return withOwnReach(() => runContext(db, run, agent, options));
+}
+
+async function runContext(db: Database, run: AgentRun, agent: Agent, options: RunContextOptions): Promise<RunContext> {
   // Read where the text is put together; what fails before then fails the run by itself.
   options.late?.catch(() => {});
   // Independent lookups go out together (the database may be remote); org,
@@ -2280,7 +2286,7 @@ async function actionsRead(
             // too) reads the reply: what stayed in a DM or a private channel shows only if they all read it there too.
             othersRead
               ? sql`and ((c.kind = 'channel' and c.visibility = 'public') or not exists (
-            select 1 from here_readers h where not ${channelReaderSql(sql`r.channel_id`, sql`h.user_id`)}))`
+            select 1 from here_readers h where not ${inTheApp(() => channelReaderSql(sql`r.channel_id`, sql`h.user_id`))}))`
               : sql``
           }
         order by r.created_at desc limit ${RECENT_RUNS_READ}),

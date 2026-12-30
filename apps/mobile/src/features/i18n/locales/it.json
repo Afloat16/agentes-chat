@@ -359,13 +359,13 @@
     "to": "A chi",
     "line": "Scrivi qualcosa, se vuoi",
     "send": "Invia a {{name}}",
-    "pick": "Scegli un agente",
+    "pick": "Scegli una destinazione",
     "more": "+{{count}}",
     "firstTen": "I primi {{count}} vanno in questo messaggio.",
     "waiting": "Ricezione…",
     "nothing": "Niente da condividere",
     "nothingHint": "Apri quello che vuoi inviare e tocca Condividi.",
-    "noneTakes": "Nessun agente qui riceve i tuoi messaggi",
+    "noneTakes": "Nessuno qui riceve i tuoi messaggi",
     "noAgents": "Ancora nessun agente",
     "noAgentsHint": "Creane uno e comparirà qui, pronto a ricevere.",
     "createAgent": "Crea agente"
@@ -3116,7 +3116,7 @@
     },
     "threads": {
       "title": "Ogni argomento nella sua conversazione",
-      "text": "Tieni premuto un messaggio per rispondere in un thread o trasformarlo in missione.",
+      "text": "Segui un thread o fatti menzionare in uno, e comparirà qui.",
       "action": "Vai alle chat"
     },
     "chats": {
@@ -3450,7 +3450,7 @@
     "orderSub": "Al limite, gli agenti passano all'account successivo.",
     "orderGroup": "{{plan}} · {{computer}}",
     "keyFallback": "Continuare con la chiave API quando tutti i piani sono al limite",
-    "keyFallbackHint": "Dopo l'ultimo account, gli agenti continuano con la chiave API del workspace, che si paga a consumo. Le missioni non passano mai alla chiave.",
+    "keyFallbackHint": "Dopo l'ultimo account, gli agenti continuano con la chiave API del workspace, che si paga a consumo.",
     "keyFallbackLocked": "Solo un admin può cambiarlo.",
     "limits": "Limiti",
     "usage": "Utilizzo per agente",

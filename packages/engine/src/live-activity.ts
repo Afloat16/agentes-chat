@@ -12,6 +12,7 @@ import { AGENT_HEARTBEAT_FRESH_MS } from "./agent-status";
 import { agentsOnlyIn, anchorsSql, outageIn } from "./agent-work";
 import { runAuthority, runAuthorityById } from "./authority";
 import { readableChannelIds } from "./channels";
+import { mutedPlaceSql } from "./follows";
 import {
   LIVE_ACTIVITY_CHANNEL_GRACE_MS,
   openLiveActivityChannel,
@@ -116,6 +117,8 @@ export interface LiveActivityItem {
   /** A paused run's: when it runs again (its limit's reset, ms since the epoch); null when that isn't known. */
   resumesAt?: number | null;
   step: LiveActivityStep;
+  /** Work in a conversation they muted (`mutedPlaceSql`): shown with the rest, it never starts an activity. */
+  muted?: true;
 }
 
 /** What a person's activity shows, in order (one item per agent): requests waiting first, then the latest work. */
@@ -195,6 +198,7 @@ type RunRow = {
   thread_root_id: string;
   anchor_trigger_id: string;
   placed: boolean | string;
+  muted: boolean | string;
 };
 
 const truthy = (v: boolean | string | null | undefined) => v === true || v === "t";
@@ -264,7 +268,8 @@ async function runsOf(db: Database, userId: string, orgId: string, orgName: stri
         g.status_subject as line_subject, g.status_text as line_text,
         c.id as channel_id, c.kind as channel_kind, c.name as channel_name, a.thread_root_id,
         a.trigger_message_id as anchor_trigger_id,
-        (c.archived_at is null and not ${agentsOnlyIn("c")} and not a.background) as placed
+        (c.archived_at is null and not ${agentsOnlyIn("c")} and not a.background) as placed,
+        ${mutedPlaceSql(orgId, userId, sql`c.id`, sql`a.thread_root_id`)} as muted
       from anchors t
       join agent_runs r on r.id = t.run_id
       join agents g on g.id = r.agent_id
@@ -307,6 +312,7 @@ async function runsOf(db: Database, userId: string, orgId: string, orgName: stri
       since,
       ...(paused ? { resumesAt: paused.resumesAt } : {}),
       step: stepOfRun(r),
+      ...(truthy(r.muted) ? { muted: true as const } : {}),
     };
     const best = byAgent.get(r.agent_id);
     if (!best || item.since > best.since) byAgent.set(r.agent_id, item);
@@ -872,12 +878,12 @@ type Plan =
 
 /**
  * Whether what the person's activity would show may start one now (ADR 0210, addendum of 2026-12-07): a run of theirs
- * at work (not queued, not paused on its plan, not a request: a request rang as its own push) for
+ * at work (not queued, not paused on its plan, not in a conversation they muted, not a request: a request rang as its own push) for
  * `LIVE_ACTIVITY_START_AFTER_MS`, while they have no app open. True; else when to look again (the first run that will
  * have worked long enough, or a moment on while they look); null when nothing there ever starts one by itself.
  */
 export function liveActivityStartable(state: LiveActivityState, t: number, looking: boolean): true | number | null {
-  const work = state.items.filter((i) => i.kind === "working" && i.step.kind !== "queued");
+  const work = state.items.filter((i) => i.kind === "working" && i.step.kind !== "queued" && !i.muted);
   if (work.length === 0) return null;
   const longSince = Math.min(...work.map((i) => i.since + LIVE_ACTIVITY_START_AFTER_MS));
   if (looking) return Math.max(longSince, t + LIVE_ACTIVITY_LOOKING_RECHECK_MS);

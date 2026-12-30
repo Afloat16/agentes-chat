@@ -115,6 +115,7 @@ import type {
   AiAccounts,
   AiStatus,
   ApiRule,
+  AppAudience,
   AppConsent,
   AppConsentDecision,
   AppNotification,
@@ -175,6 +176,8 @@ import type {
   ComputerSetup,
   ComputerTarget,
   Connection,
+  ConnectionAudience,
+  ConnectionLevelSaved,
   ConnectionResources,
   ConnectLink,
   ConnectLinkState,
@@ -331,6 +334,8 @@ import type {
   NewAgentSetup,
   NotebookPage,
   NoticeCategory,
+  NoticeFrom,
+  NoticeLevel,
   NoticePrefs,
   NotificationCount,
   NotificationFilter,
@@ -413,6 +418,9 @@ import type {
   SignInProvider,
   SignIns,
   Skill,
+  SkillAccessPatch,
+  SkillChange,
+  SkillChangeDetail,
   SkillDetail,
   SkillDraft,
   SkillDraftInput,
@@ -423,6 +431,8 @@ import type {
   SkillSettings,
   SkillSourceUpdate,
   SkillSuggestion,
+  SkillText,
+  SkillVersion,
   SpeechKey,
   SpeechKeyInput,
   StartChoice,
@@ -471,14 +481,23 @@ import type {
   WikiBulkFailed,
   WikiBulkTarget,
   WikiFolderAudience,
+  WikiFolderState,
+  WikiFollow,
+  WikiGitBranches,
   WikiGitConflictDetail,
+  WikiGitFolder,
+  WikiGitPreview,
+  WikiGitRepository,
   WikiGitResolution,
+  WikiGitRuns,
   WikiGitSync,
   WikiGitSyncInput,
   WikiGitSyncResult,
+  WikiGitTarget,
   WikiGraph,
   WikiImportInput,
   WikiImportResult,
+  WikiMessageSource,
   WikiPage,
   WikiPageInput,
   WikiPageSummary,
@@ -1619,6 +1638,10 @@ export interface ApiClient {
      * 409 `connector.label_taken`.
      */
     rename(orgId: string, connectionId: string, label: string): Promise<Connection>;
+    /** The team's connected apps with who each is for (who manages connectors). Absent on an older client. */
+    audiences?(orgId: string): Promise<AppAudience[]>;
+    /** Who a team connection is for: agents use it only in work for them, from now on. */
+    setAudience?(orgId: string, connectionId: string, audience: ConnectionAudience): Promise<ConnectionAudience>;
     /** Moves the person's own connection to the team (they must manage connectors). 409: the team already has it. */
     moveToTeam(orgId: string, connectionId: string): Promise<Connection>;
     /** Meta Ads: the ad accounts and Pages its sign-in shares, read from Meta now, and which of them agents use. */
@@ -1964,13 +1987,30 @@ export interface ApiClient {
       input: Omit<SkillDraft, "apps"> & { agentIds: string[]; personal?: boolean; defaultForNewAgents?: boolean },
     ): Promise<SkillDetail>;
     /** A change asked in words, written by Lodi and nothing saved: what to show as a diff before applying it. */
-    propose?(orgId: string, id: string, words: string): Promise<SkillProposal>;
+    propose?(orgId: string, id: string, words: string, text?: SkillText): Promise<SkillProposal>;
     /** New text as a new version, with undo; refused (`skill.changed_meanwhile`) when the skill moved past `version`. */
     saveText?(
       orgId: string,
       id: string,
       input: { description: string; body: string; version: number; words?: string },
     ): Promise<SkillDetail>;
+    /** Who sees and edits a team skill, and who answers for it (older servers: absent, as the rest below). */
+    setAccess?(orgId: string, id: string, patch: SkillAccessPatch): Promise<SkillDetail>;
+    /** A version it has or had, with what it changed. */
+    version?(orgId: string, id: string, version: number): Promise<SkillVersion>;
+    /** Brings a version back as a new one: at once by who answers for the skill, else a change (`change`). */
+    restoreVersion?(orgId: string, id: string, version: number): Promise<SkillDetail>;
+    /** One change to a team skill, with the text and files before and after. */
+    change?(orgId: string, changeId: string): Promise<SkillChangeDetail>;
+    /** Lets a waiting change in, read on the skill's `version`: as it is, or with `text` in its place. */
+    approveChange?(orgId: string, changeId: string, read: { version: number; text?: SkillText }): Promise<SkillChange>;
+    refuseChange?(orgId: string, changeId: string, note?: string): Promise<SkillChange>;
+    /** Takes back one's own change. */
+    withdrawChange?(orgId: string, changeId: string): Promise<SkillChange>;
+    /** Undo of a refusal, or of taking one's own back. */
+    reopenChange?(orgId: string, changeId: string): Promise<SkillChange>;
+    /** Asks an agent to read a waiting change and say whether it would approve it. */
+    askOpinion?(orgId: string, changeId: string, agentId: string): Promise<SkillChange>;
     /** The library's skills that would help an agent, from its last week. */
     suggestions?(orgId: string, agentId: string): Promise<SkillSuggestion[]>;
     /** Whether the agent learns skills on its own. */
@@ -1987,6 +2027,15 @@ export interface ApiClient {
     get(orgId: string, agentId: string, options?: { others?: boolean }): Promise<AgentAccess>;
     /** Someone else's personal connection keeps what the agent holds unless `connectors[id]` is `false`. */
     set(orgId: string, agentId: string, input: AccessInput, options?: { others?: boolean }): Promise<AgentAccess>;
+    /**
+     * One connection's level on many agents, up to 500, each keeping the rest of its access. The ones it is refused on
+     * come in `failed`; refused on all of them, it throws. 404 on a server from before it (`saveConnectionLevels`).
+     */
+    setConnection(
+      orgId: string,
+      connectionId: string,
+      agents: { agentId: string; level: "none" | "read" | "write" }[],
+    ): Promise<{ agents: ConnectionLevelSaved[]; failed: { agentId: string; code: string; message: string }[] }>;
   };
   /** The GitHub repositories an agent may use, in order (`owner/name` or `owner/*`); empty = every repository. */
   repositories: {
@@ -2427,6 +2476,17 @@ export interface ApiClient {
     graph(orgId: string): Promise<WikiGraph>;
     /** Moves a page to another folder ("" = the root). */
     move(orgId: string, slug: string, folder: string): Promise<WikiPage>;
+    /** The folders someone made and the ones with an access of their own; the pages say the rest. */
+    folders(orgId: string): Promise<WikiFolderState[]>;
+    /** A folder with no page yet (its whole path). */
+    createFolder(orgId: string, folder: string): Promise<{ folder: string }>;
+    /** Renames a folder or puts it in another, with what is in it. `kept`: pages this person may not change. */
+    moveFolder(orgId: string, from: string, to: string): Promise<{ folder: string; moved: number; kept: number }>;
+    moveMany(
+      orgId: string,
+      ids: string[],
+      folder: string,
+    ): Promise<{ moved: number; kept: number; failed: WikiBulkFailed }>;
     /** Admins: only admins edit a locked page. */
     lock(orgId: string, slug: string, locked: boolean): Promise<WikiPage>;
     /** "Fixadas": at the top of the wiki for everyone. */
@@ -2436,8 +2496,14 @@ export interface ApiClient {
     audience(
       orgId: string,
       slug: string,
-      access: Partial<WikiAccess> & Pick<WikiAccess, "audience">,
+      access: (Partial<WikiAccess> & Pick<WikiAccess, "audience">) | WikiFollow,
     ): Promise<WikiPage>;
+    /** One access for many pages, or each one's folder's. */
+    setAudienceMany(
+      orgId: string,
+      ids: string[],
+      access: WikiAccess | WikiFollow,
+    ): Promise<{ changed: number; kept: number; failed: WikiBulkFailed }>;
     /** A folder's audience, the closest limited folder above it and the agent that wrote most of its pages. */
     folderAudience(
       orgId: string,
@@ -2468,11 +2534,17 @@ export interface ApiClient {
     import(orgId: string, input: WikiImportInput): Promise<WikiImportResult>;
     /** The Markdown notes behind a GitHub link and the files they may embed, as a zip (nothing is saved). */
     githubNotes(orgId: string, url: string): Promise<Blob>;
-    gitSync(orgId: string): Promise<WikiGitSync | null>;
+    /** The folders with a repository that the person sees, the whole wiki's first. */
+    gitSyncs(orgId: string): Promise<WikiGitSync[]>;
+    gitBranches(orgId: string, repository: WikiGitRepository): Promise<WikiGitBranches>;
+    gitFolders(orgId: string, repository: WikiGitRepository, branch: string): Promise<WikiGitFolder[]>;
+    /** What a sync to there would do. It writes nothing on either side. */
+    previewGitSync(orgId: string, target: WikiGitTarget): Promise<WikiGitPreview>;
+    gitActivity(orgId: string, syncId: string, options?: { failed?: boolean; cursor?: string }): Promise<WikiGitRuns>;
     configureGitSync(orgId: string, input: WikiGitSyncInput): Promise<WikiGitSync>;
-    runGitSync(orgId: string): Promise<WikiGitSyncResult>;
-    setGitSyncEnabled(orgId: string, enabled: boolean): Promise<WikiGitSync | null>;
-    removeGitSync(orgId: string): Promise<void>;
+    runGitSync(orgId: string, syncId: string): Promise<WikiGitSyncResult>;
+    setGitSyncEnabled(orgId: string, syncId: string, enabled: boolean): Promise<WikiGitSync | null>;
+    removeGitSync(orgId: string, syncId: string): Promise<void>;
     gitConflict(orgId: string, conflictId: string): Promise<WikiGitConflictDetail>;
     resolveGitConflict(orgId: string, conflictId: string, resolution: WikiGitResolution): Promise<WikiGitSync | null>;
     /** Appends a block (e.g. a chat message) with a link back to where it came from. */
@@ -2481,9 +2553,15 @@ export interface ApiClient {
       slug: string,
       input: {
         text: string;
-        source: { kind: "message"; channelId: string; messageId: string };
+        source: WikiMessageSource;
+        /** From a private channel, into a page that people outside it read: they may read this too. */
+        wider?: boolean;
       },
     ): Promise<WikiPage>;
+    /** A new page from a message. One from a private channel is seen by its people only. */
+    save(orgId: string, input: { title: string; text: string; source: WikiMessageSource }): Promise<WikiPage>;
+    /** The page, or a part of it, gives way to the one that holds. `by` null: it holds again. */
+    replaced(orgId: string, slug: string, input: { by: string | null; part?: string }): Promise<WikiPage>;
   };
   /** My inbox in this organization: mentions, replies, what waits on me. */
   notifications: {
@@ -2509,6 +2587,8 @@ export interface ApiClient {
     /** What reaches my devices as a notification in this workspace (ADR 0071 §8). */
     prefs(orgId: string): Promise<NoticePrefs>;
     setPref(orgId: string, category: NoticeCategory, on: boolean): Promise<NoticePrefs>;
+    setPrefLevel(orgId: string, level: NoticeLevel): Promise<NoticePrefs>;
+    setPrefFrom(orgId: string, from: NoticeFrom): Promise<NoticePrefs>;
     /** "Pedir a um admin": an inbox row for whoever may do it (`admin_ask`); how many it reached. */
     askAdmins(orgId: string, ask: AdminAsk): Promise<{ sent: number }>;
     /** "Pedir para falar" in a conversation: my own asks and the waiting ones I may decide. */

@@ -350,13 +350,13 @@
     "to": "Aan wie",
     "line": "Schrijf er iets bij, als je wilt",
     "send": "Versturen naar {{name}}",
-    "pick": "Kies een agent",
+    "pick": "Kies een bestemming",
     "more": "+{{count}}",
     "firstTen": "De eerste {{count}} gaan mee in dit bericht.",
     "waiting": "Ontvangen…",
     "nothing": "Niets om te delen",
     "nothingHint": "Open wat je wilt versturen en tik op Delen.",
-    "noneTakes": "Geen agent hier ontvangt berichten van je",
+    "noneTakes": "Niemand hier ontvangt berichten van je",
     "noAgents": "Nog geen agents",
     "noAgentsHint": "Maak er een aan en hij verschijnt hier, klaar om te ontvangen.",
     "createAgent": "Agent aanmaken"
@@ -2987,7 +2987,7 @@
     },
     "threads": {
       "title": "Elk onderwerp in een eigen gesprek",
-      "text": "Houd een bericht ingedrukt om in een thread te antwoorden of er een missie van te maken.",
+      "text": "Volg een thread of word erin genoemd, dan verschijnt die hier.",
       "action": "Naar gesprekken"
     },
     "chats": {
@@ -3308,7 +3308,7 @@
     "orderSub": "Bij een limiet gaan de agents verder met het volgende account.",
     "orderGroup": "{{plan}} · {{computer}}",
     "keyFallback": "Doorgaan met de API-sleutel als alle abonnementen hun limiet bereiken",
-    "keyFallbackHint": "Na het laatste account gaan de agents verder met de API-sleutel van de workspace, die per gebruik betaald wordt. Missies stappen nooit over op de sleutel.",
+    "keyFallbackHint": "Na het laatste account gaan de agents verder met de API-sleutel van de workspace, die per gebruik betaald wordt.",
     "keyFallbackLocked": "Alleen een admin wijzigt dit.",
     "limits": "Limieten",
     "usage": "Gebruik per agent",

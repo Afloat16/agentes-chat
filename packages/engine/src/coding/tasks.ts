@@ -31,6 +31,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from ".
 import { publishChannelEvent, publishMessageCreated } from "../events";
 import { followThread } from "../follows";
 import { cutText, plainWords } from "../format";
+import { githubOpenTo } from "../git/audience";
 import { ownTyped } from "../message-origin";
 import {
   getMessage,
@@ -281,7 +282,8 @@ async function controlledCard(deps: CodingDeps, actorId: string, row: CodingTask
   if (!allowed) return codingCard(row, { canControl: false });
   const [targetLabel, canMerge] = await Promise.all([
     codingTargetLabel(deps.db, actorId, row),
-    row.prState === "open" && decidesMerge(deps.db, actorId, row).then((may) => may && mayMergePull(deps, row)),
+    row.prState === "open" &&
+      decidesMerge(deps.db, actorId, row).then((may) => may && mayMergePull(deps, row, actorId)),
   ]);
   return codingCard(row, { canControl: true, canMerge: canMerge === true, targetLabel });
 }
@@ -307,13 +309,15 @@ async function decidesMerge(db: Database, actorId: string, row: CodingTask) {
 export async function mergeCodingTask(deps: CodingDeps, actorId: string, orgId: string, id: string) {
   const { row, canControl } = await readFor(deps.db, actorId, orgId, id);
   if (!canControl || !(await decidesMerge(deps.db, actorId, row))) throw new ForbiddenError();
+  if (!(await githubOpenTo(deps.db, orgId, actorId)))
+    throw new ForbiddenError("The team's GitHub isn't open to you", "connector.not_for_you");
   await currentAccess(deps, row);
   if (active(row.state) || !row.session?.prUrl) throw new ConflictError("There is no pull request to merge yet");
   // A person merges what they were shown: checks that turned red or started again since then stop it.
-  const checks = await readChecks(deps, row, row.session.prUrl);
+  const checks = await readChecks(deps, row, actorId, row.session.prUrl);
   if (checks?.prState !== "open" || checks.ci === "failed" || checks.ci === "pending")
     throw new ConflictError("The pull request changed. Check it before merging");
-  const outcome = await mergePull(deps, row, checks.head);
+  const outcome = await mergePull(deps, row, actorId, checks.head);
   if (outcome === "refused") throw new ConflictError("GitHub didn't merge this pull request");
   await recordAudit(deps.db, {
     orgId,
@@ -531,7 +535,7 @@ async function withChecks(deps: CodingDeps, row: CodingTask, remote: CodingSessi
   const previous = same ? { prState: row.prState, ci: row.ci } : { prState: null, ci: null };
   if (!session.prUrl || (!check && same)) return { state: session.state, session, ...previous };
   try {
-    const checks = await readChecks(deps, row, session.prUrl);
+    const checks = await readChecks(deps, row, row.createdBy, session.prUrl);
     delete session.checkRetry;
     session.prDetails = checks?.prDetails;
     return { state: session.state, session, prState: checks?.prState ?? null, ci: checks?.ci ?? null };

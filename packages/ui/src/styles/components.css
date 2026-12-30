@@ -4072,6 +4072,10 @@ html:not([data-pointer]) .ac-tab:focus-visible {
   /* biome-ignore lint/suspicious/noDuplicateProperties: dvh with a vh fallback for older browsers */
   height: calc(100dvh - 48px - var(--window-top));
 }
+/* As tall as it has been since it opened (`keepTallest`), within the window's room as it is now. */
+.ac-dialog--steady {
+  min-height: min(var(--tallest, 0px), 100dvh - 48px - var(--window-top));
+}
 .ac-dialog:focus {
   outline: none;
 }
@@ -5548,6 +5552,24 @@ html:not([data-pointer]) .ac-back:focus-visible {
   background: var(--tray, var(--surface-sunken));
 }
 
+/* The whole text as it reads, each change on its tint where it is: every word, changed or not, on one edge a card's
+   padding in, the tints filling the column from side to side and never past it. */
+.ac-marked {
+  --marked-pad: var(--space-4);
+  padding-inline: var(--marked-pad);
+}
+.ac-marked > .ac-diff__block {
+  padding: 0;
+}
+.ac-marked > .ac-diff__block + .ac-diff__block {
+  margin-top: var(--space-2);
+}
+.ac-marked > :is(.ac-diff__block--add, .ac-diff__block--del) {
+  margin-inline: calc(-1 * var(--marked-pad));
+  padding: var(--space-1) var(--marked-pad);
+  border-radius: var(--radius-sm);
+}
+
 /* Words read in one flow, what changed marked in place: the rows' tints and strike, on the words alone. */
 .ac-diffwords {
   white-space: pre-wrap;
@@ -6667,7 +6689,7 @@ html:not([data-pointer]) .ac-date__day:focus-visible {
   white-space: nowrap;
 }
 /* A leading face sits concentric with the round end, as in a chip. */
-.ac-token:has(> .ac-avatar:first-child) {
+.ac-token:has(> :is(.ac-avatar, .ac-rolemark):first-child) {
   padding-inline-start: 4px;
 }
 .ac-token__remove {
@@ -13664,10 +13686,14 @@ html:not([data-pointer]) .ac-recur__day:focus-visible {
 }
 /* A phone: the buttons take their own row under the title, as wide as it, without their keys. */
 @media (max-width: 760px) {
+  .ac-pagehead,
+  .ac-pagehead__title {
+    --pagehead-line: 36px;
+  }
   .ac-pagehead__label,
   .ac-pagehead__title {
     font-size: 24px;
-    line-height: 36px;
+    line-height: var(--pagehead-line);
   }
   .ac-pagehead__actions {
     flex-basis: 100%;
@@ -13679,18 +13705,21 @@ html:not([data-pointer]) .ac-recur__day:focus-visible {
   }
   /* A slot holding only a status (Settings' "Saved", there between saves too, to fade in place) stays on the title's
      line: on a line of its own each save would push the page down and back. */
-  .ac-pagehead__actions:has(> .ac-acts:only-child):not(:has(> .ac-acts > :not([role="status"]))),
-  /* A lone ⋯ too: alone on a row it reads as left behind. */
-  .ac-pagehead__actions:has(> .ac-btn--icon:only-child) {
+  .ac-pagehead__actions:has(> .ac-acts:only-child):not(:has(> .ac-acts > :not([role="status"]))) {
     flex-basis: auto;
     align-self: center;
+  }
+  /* A lone ⋯ too: alone on a row it reads as left behind. It centres on the title's own line, whatever goes under it. */
+  .ac-pagehead__actions:has(> .ac-btn--icon:only-child) {
+    flex-basis: auto;
+    margin-top: calc((var(--pagehead-line) - var(--control-h-md)) / 2);
   }
   .ac-pagehead__actions > .ac-btn:not(.ac-btn--icon, .ac-btn--sm) {
     flex: 1 1 auto;
   }
   /* A lone button keeps its width at the end of the title's line, as a toolbar's does, while the title and the line
      under it fit beside it whole; with no room there it starts the line under them. */
-  .ac-pagehead__row:has(> .ac-pagehead__actions > .ac-btn:is(:only-child, .ac-btn--sm))
+  .ac-pagehead__row:has(> .ac-pagehead__actions > .ac-btn:is(:only-child, .ac-btn--sm):not(.ac-btn--icon:only-child))
     > .ac-pagehead__text
     > .ac-pagehead__meta {
     contain: none;
@@ -16911,11 +16940,40 @@ html:not([data-pointer]) .ac-carousel__arrow:focus-visible {
 .ac-access__row {
   padding-block: var(--row-py);
 }
-.ac-access__row .ac-select {
-  flex: none;
-  width: 132px;
+/* Every row's level as wide as the longest of them (`data-levels`, laid out here and never seen): the selects line up
+   and none of their words is cut. */
+.ac-access__row:has(.ac-access__pick) {
+  --mediarow-axis: max(var(--mediarow-face), var(--control-h-sm));
 }
-/* Narrow: a short name's level stays on its line, a long name takes the line beside its face and the level goes under. */
+.ac-access__pick {
+  flex: none;
+  display: grid;
+  min-width: 132px;
+  font-size: var(--control-fs-sm);
+}
+.ac-access__pick > *,
+.ac-access__pick::before {
+  grid-area: 1 / 1;
+}
+.ac-access__pick::before {
+  content: attr(data-levels);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
+  border-inline: 1px solid transparent;
+  padding-inline: var(--control-px-sm) calc(var(--control-px-sm) + var(--space-6));
+}
+/* One level alone is nothing to choose: its word, where the others' stand in their selects. */
+.ac-access__only {
+  align-self: center;
+  border-inline-start: 1px solid transparent;
+  padding-inline-start: var(--control-px-sm);
+  color: var(--ink-muted);
+}
+/* Narrow: a name that fits on two lines beside its level wraps there, so every row keeps one shape. A longer one takes
+   the lines beside its face, and so do all of them where the levels leave no room: the level goes under, from the row's
+   edge to its ×. */
 @container (max-width: 439px) {
   .ac-access__row.ac-mediarow:not(:has(> .ac-access__level)) {
     display: flex;
@@ -16923,9 +16981,15 @@ html:not([data-pointer]) .ac-carousel__arrow:focus-visible {
     row-gap: var(--space-2);
   }
   .ac-access__row:not(:has(> .ac-access__level)) > .ac-mediarow__head {
-    flex: 9999 1 auto;
+    flex: 9999 1 min-content;
+    flex-basis: calc-size(max-content, size / 2);
     flex-direction: column;
+    min-width: min(104px, 100%);
     max-width: calc(100% - var(--mediarow-face) - var(--space-3));
+    overflow-wrap: break-word;
+  }
+  .ac-access__row:not(:has(> .ac-access__level)) .ac-mediarow__meta {
+    overflow-wrap: anywhere;
   }
   /* Under the name the level starts at the row's edge, its × at the end. */
   .ac-access__row > .ac-mediarow__end:not(.ac-access__level) {
@@ -16933,6 +16997,17 @@ html:not([data-pointer]) .ac-carousel__arrow:focus-visible {
   }
   .ac-access__row > .ac-mediarow__end > :is(.ac-close, .ac-access__slot) {
     margin-inline-start: auto;
+  }
+  .ac-access__pick {
+    flex: 1 1 auto;
+  }
+  /* One word needs no room for the others: it starts where their selects do. */
+  .ac-access__pick:has(> .ac-access__only) {
+    flex: none;
+    min-width: 0;
+  }
+  .ac-access__pick:has(> .ac-access__only)::before {
+    content: none;
   }
 }
 .ac-access__slot {
@@ -16942,6 +17017,61 @@ html:not([data-pointer]) .ac-carousel__arrow:focus-visible {
 .ac-access__level {
   color: var(--ink-muted);
   font-size: var(--text-sm);
+}
+/* In sections: every row's name over its line beside a 32 face, its capitals on the face's top (`.ac-captop`) and its
+   level centred on the face; the parts stand apart by space. */
+.ac-access--sections {
+  gap: var(--space-4);
+}
+.ac-access__part > .ac-select + .ac-access__list {
+  margin-block-start: var(--space-1);
+}
+.ac-access__name {
+  font-weight: 600;
+}
+.ac-access--sections .ac-access__row {
+  --mediarow-face: 32px;
+  column-gap: var(--space-3);
+  padding-block: var(--space-2) var(--space-1);
+}
+.ac-access--sections .ac-mediarow__head {
+  flex-direction: column;
+  flex-wrap: nowrap;
+}
+.ac-access--sections .ac-mediarow__head.ac-captop {
+  padding-block-start: 0;
+}
+/* A glyph in a face's place stands on a tile as large as the faces under it. */
+.ac-access--sections .ac-mediarow__face:has(> svg) {
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+/* Who always has access has nothing to take out: its word ends where the levels do. */
+.ac-access--sections .ac-access__list:has(.ac-close) .ac-access__level {
+  margin-inline-end: calc(var(--control-h-sm) + var(--space-2));
+}
+@container (max-width: 439px) {
+  /* Every track under its name, from the row's edge: none beside a short name while the next one goes under. */
+  .ac-access--sections .ac-access__row > .ac-mediarow__end:not(.ac-access__level) {
+    flex: 1 1 100%;
+    justify-content: space-between;
+    height: auto;
+    margin-inline-start: 0;
+  }
+  .ac-access--sections .ac-access__row {
+    padding-block: var(--space-2) var(--space-3);
+  }
+  .ac-access--sections .ac-access__list:has(.ac-close) .ac-access__level {
+    margin-inline-end: 0;
+  }
+  /* With no track to put under the name, the × alone ends its line. */
+  .ac-access--sections .ac-access__row.ac-access__row--plain {
+    flex-wrap: nowrap;
+  }
+  .ac-access--sections .ac-access__row--plain > .ac-mediarow__end:not(.ac-access__level) {
+    flex: none;
+    margin-inline-start: auto;
+  }
 }
 
 /*

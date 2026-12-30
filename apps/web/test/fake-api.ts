@@ -33,6 +33,7 @@ import type {
   ChannelOverride,
   ComposioUsage,
   Connection,
+  ConnectionAudience,
   ConnectionResources,
   ConnectorCatalog,
   ConnectorDef,
@@ -187,6 +188,7 @@ import { createFakeMissions } from "./fakes/missions";
 import { createFakeNotifications } from "./fakes/notifications";
 import { createMockPlanning } from "./fakes/planning";
 import { createFakeSandbox } from "./fakes/sandbox";
+import type { FakeSkillChanges } from "./fakes/skill-changes";
 import { createFakeSkills } from "./fakes/skills";
 import { createMockStorage } from "./fakes/storage";
 import { createFakeThreads } from "./fakes/threads";
@@ -600,8 +602,12 @@ const NO_NOTEBOOK = { shared: EMPTY_PAGE, mine: EMPTY_PAGE };
 
 export interface FakeState {
   me: Me | null;
-  gitSync?: WikiGitSync | null;
+  gitSyncs?: WikiGitSync[];
   gitConflict?: WikiGitConflictDetail;
+  gitPreview?: MockContext["gitPreview"];
+  gitRuns?: MockContext["gitRuns"];
+  gitBranches?: MockContext["gitBranches"];
+  wikiFolders?: MockContext["wikiFolders"];
   /** "Ver modelos de time" (`agents.teamTemplates`; default none). */
   teamTemplates?: TeamTemplate[];
   /** What a one-click proposed agent thinks with (default: what its draft suggested). */
@@ -740,6 +746,8 @@ export interface FakeState {
   /** What each agent runs without asking ("Aprovar sempre"), by agent id; unset = none. */
   approvalRules?: Record<string, ApprovalRule[]>;
   connections: Connection[];
+  /** Who each team connection is for, by its id (`connectors.setAudience`); one that isn't here is everyone's. */
+  audiences: Record<string, ConnectionAudience>;
   /** What a Meta Ads connection shares, by its id. */
   connectionResources?: Record<string, ConnectionResources>;
   /**
@@ -1490,6 +1498,7 @@ export function seedState(overrides: Partial<FakeState> = {}): FakeState {
         canDecide: false,
       },
     ],
+    audiences: {},
     connections: [
       {
         id: "conn-gh",
@@ -5382,6 +5391,24 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           authorizeUrl: `https://github.com/login/oauth/authorize?state=s&return=${encodeURIComponent(input.returnTo)}`,
         };
       },
+      // The team's own connections, each for everyone until its audience is set.
+      audiences: async () =>
+        state.connections
+          .filter((c) => !c.ownerUserId && !c.revokedAt)
+          .map((c) => ({
+            id: c.id,
+            connector: c.connector,
+            label: c.label,
+            accountLabel: c.accountLabel,
+            serverUrl: c.serverUrl,
+            icon: null,
+            audience: state.audiences[c.id] ?? { everyone: true, roleIds: [], userIds: [] },
+          })),
+      setAudience: async (orgId, connectionId, audience) => {
+        log("connectors.setAudience", orgId, connectionId, audience);
+        state.audiences[connectionId] = audience;
+        return audience;
+      },
       relayReady: async (input) => {
         log("connectors.relayReady", input);
       },
@@ -6035,6 +6062,9 @@ export const fakeAppsOf = new WeakMap<ApiClient, FakeApps>();
 /** The boards and widgets fake behind each `createFakeApi` client (tests add boards and finish widgets with it). */
 export const fakeDashboardsOf = new WeakMap<ApiClient, FakeDashboards>();
 
+/** The skills' changes fake behind each `createFakeApi` client (tests send a change, or say how one is evaluated). */
+export const fakeSkillChangesOf = new WeakMap<ApiClient, FakeSkillChanges>();
+
 /**
  * The live files fake behind each `createFakeApi` client (ADR 0196): its in-memory live server, the files' pictures,
  * image requests (`finishImages`) and Office previews. `render.tsx` routes the app's live sockets to its server.
@@ -6053,8 +6083,12 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
   const http = createFakeHttpApi(state);
   const ctx: MockContext = {
     seed: options.seed ?? true,
-    gitSync: state.gitSync,
+    gitSyncs: state.gitSyncs,
     gitConflict: state.gitConflict,
+    gitPreview: state.gitPreview,
+    gitRuns: state.gitRuns,
+    gitBranches: state.gitBranches,
+    wikiFolders: state.wikiFolders,
     now: () => new Date(),
     lookup: {
       me: () => http.account.me(),
@@ -6066,6 +6100,14 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
     },
   };
   const threads = createFakeThreads(ctx, (method, ...args) => state.calls.push({ method, args }));
+  const skills = createFakeSkills(
+    ctx,
+    (method, ...args) => state.calls.push({ method, args }),
+    () => {
+      const github = state.connections.find((c) => c.connector === "github" && !c.revokedAt);
+      return !github ? "none" : github.id === state.refusedGithub ? "refused" : "ok";
+    },
+  );
   const missions = createFakeMissions(ctx, (method, ...args) => state.calls.push({ method, args }));
   state.openThread = threads.openByReply;
   state.syncWorkThread = threads.syncWorkThread;
@@ -6168,14 +6210,7 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
       follow: (orgId, threadId) => threads.setFollowing(orgId, threadId, true),
       unfollow: (orgId, threadId) => threads.setFollowing(orgId, threadId, false),
     },
-    skills: createFakeSkills(
-      ctx,
-      (method, ...args) => state.calls.push({ method, args }),
-      () => {
-        const github = state.connections.find((c) => c.connector === "github" && !c.revokedAt);
-        return !github ? "none" : github.id === state.refusedGithub ? "refused" : "ok";
-      },
-    ),
+    skills: skills.client,
     access,
     // Someone else's personal server comes with the agents that hold it, as the backend lists it with `others`.
     customConnectors: {
@@ -6187,6 +6222,21 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
     },
     connectors: {
       ...http.connectors,
+      // The team's servers too, beside the catalog's connections.
+      audiences: async (orgId) => [
+        ...((await http.connectors.audiences?.(orgId)) ?? []),
+        ...(await customConnectors.list(orgId))
+          .filter((x) => !x.ownerUserId)
+          .map((x) => ({
+            id: x.id,
+            connector: `custom:${x.id}`,
+            label: x.label,
+            accountLabel: x.accountLabel ?? null,
+            serverUrl: x.serverUrl,
+            icon: null,
+            audience: state.audiences[x.id] ?? { everyone: true, roleIds: [], userIds: [] },
+          })),
+      ],
       takeOffAgent: async (orgId, connectionId, agentId) => {
         await http.connectors.takeOffAgent(orgId, connectionId, agentId);
         access.takeOff(connectionId, agentId);
@@ -6758,6 +6808,7 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
   if (state.agentEmail) fakeAgentEmailOf.set(client, state.agentEmail);
   fakeDatabasesOf.set(client, databases);
   fakeDashboardsOf.set(client, dashboards);
+  fakeSkillChangesOf.set(client, skills.changes);
   fakeLiveOf.set(client, live);
   fakeBrowserOf.set(client, browser);
   fakeAppsOf.set(client, apps);

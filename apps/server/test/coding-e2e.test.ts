@@ -1614,6 +1614,20 @@ test("a person watches the session step by step, opens a file, answers, and merg
   expect(await (await api(file)).json()).toMatchObject({ patch: "", partial: true });
 
   expect((await member(`${base}${task}/merge`, { json: {} })).status).toBe(403);
+  // The team's GitHub becomes only for some people, and whoever asked for the task isn't one (ADR 0350): of the pull
+  // request they have what the session itself told, and the button is gone.
+  const githubFor = (audienceEveryone: boolean) =>
+    t.db
+      .update(schema.connectorConnections)
+      .set({ audienceEveryone })
+      .where(and(eq(schema.connectorConnections.orgId, orgId), eq(schema.connectorConnections.connector, "github")));
+  await githubFor(false);
+  expect(await (await api(`${task}/files`)).json()).toMatchObject({ from: "edits" });
+  expect(await view()).toMatchObject({ canMerge: false });
+  const refused = await api(`${task}/merge`, { json: {} });
+  expect([refused.status, await refused.json()]).toMatchObject([403, { error: { code: "connector.not_for_you" } }]);
+  expect(remote.merges).toEqual([]);
+  await githubFor(true);
   remote.check = "failure";
   expect((await api(`${task}/merge`, { json: {} })).status).toBe(409);
   expect(remote.merges).toEqual([]);

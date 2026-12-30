@@ -86,6 +86,7 @@ export {
 } from "./camera/catalog";
 export { channelQuery, insertChannelRef } from "./channel-refs";
 export {
+  type AccessAlways,
   type AccessBase,
   AccessDialog,
   type AccessDialogLabels,
@@ -208,6 +209,7 @@ export {
   type DiffLine,
   diffBlocks,
   diffLines,
+  diffProse,
   diffWords,
 } from "./components/Diff";
 export { Disclosure } from "./components/Disclosure";
