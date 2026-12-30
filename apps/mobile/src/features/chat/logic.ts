@@ -1982,6 +1982,12 @@ export function parseInline(text: string): Inline[] {
   return joined(out);
 }
 
+/** `parseInline` of a text whose start (`written`) is outside words, shown as they are: no mark or link is read there. */
+export const parseAfter = (written: string, text: string): Inline[] =>
+  written && text.startsWith(written)
+    ? [{ kind: "text", text: written }, ...parseInline(text.slice(written.length))]
+    : parseInline(text);
+
 /**
  * Blocks: collapsed `<details>` (outside fenced code), then in the text around them fenced code (with its language),
  * tables (the web's rule: `tableAt` from the shared parser, so a table right under a sentence is still a table),

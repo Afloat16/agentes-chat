@@ -4,6 +4,7 @@ import { and, eq, schema } from "@agenteschat/db";
 import { systemText } from "@agenteschat/providers";
 import {
   ASK_APPROVALS_TOGETHER,
+  approvalView,
   buildRunContext,
   cancelRun,
   decideApproval,
@@ -119,6 +120,9 @@ test("a reason that opens with somebody's long words rings with them whole", asy
   await askFour();
   const [row] = await f.db.select().from(schema.notifications).where(eq(schema.notifications.kind, "approval"));
   expect(row?.latest.text).toBe(`"${words}" Ana asked for this in the channel.`);
+  // No email is behind it: the card has no line of the server's to draw apart.
+  const [asked] = await f.db.select().from(schema.approvals);
+  expect(asked && approvalView(asked)).not.toHaveProperty("emailLine");
 });
 
 test("'Aprovar tudo' approves the four rows, resumes the run once, and the card's notification goes away", async () => {

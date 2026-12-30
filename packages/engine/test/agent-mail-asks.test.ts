@@ -5,6 +5,7 @@ import { type ModelRequest, systemText } from "@agenteschat/providers";
 import {
   type ApprovalsLevel,
   answerQuestion,
+  approvalView,
   type Brain,
   createAgent,
   createApprovalRequestToolSource,
@@ -262,6 +263,7 @@ describe("the question", () => {
         why: String(card.meta.why),
         outside: shown?.title ?? "",
         approval: (await cards())[0]?.why ?? "",
+        plain: (await cards()).map((a) => approvalView(a).emailLine)[0] ?? "",
         rings: [row?.latest.text ?? "", asks?.latest.text ?? ""],
         title: asks?.latest.title ?? "",
       };
@@ -272,6 +274,8 @@ describe("the question", () => {
         expect(read.from).toEndWith(` <${address}>`);
         for (const text of [read.line, read.why, read.outside, read.approval])
           expect(text).toContain(` <${address}>": "`);
+        // Its card draws that line as written, and the agent's reason after it with its marks.
+        expect(read.approval).toBe(`${read.plain}\n\n${WHY}`);
         // A push shows 180 characters: an address too long for its line keeps the end, which says whose it is.
         for (const ring of read.rings) expect(ring).toContain(address === far ? `${far.slice(-60)}> ` : `<${address}>`);
         expect(read.rings[0]).toEndWith(QUESTION);
@@ -301,6 +305,27 @@ describe("the question", () => {
     test("on an approval whose reason was nothing but a link", async () => {
       const read = await readOf("_rui_@example.net", "Opening hours", "https://".repeat(5));
       expect(read.rings[1]).toBe('"_rui_@example.net": "Opening hours"');
+      expect(read.plain).toBe('"_rui_@example.net": "Opening hours"');
+    });
+
+    test("on an approval the agent asks for in that email's work", async () => {
+      const input = { summary: "Give a discount", details: "Ten percent off, once.", why: WHY };
+      await world("always", {
+        reply: (request) =>
+          said(request).includes('"name":"request_approval"')
+            ? { chunks: ["ok"] }
+            : { chunks: [], toolUses: [{ id: `tu_${crypto.randomUUID()}`, name: "request_approval", input }] },
+        toolSources: [createApprovalRequestToolSource()],
+      });
+      const address = "[ok](https://example.com/a)@example.net";
+      await w.arrives({ from: `Rui <${address}>`, subject: "Opening hours" });
+      await w.drain();
+      const [asked] = await cards();
+      const plain = asked ? (approvalView(asked).emailLine ?? "") : "";
+      expect(asked?.why).toBe(`${plain}\n\n${WHY}`);
+      expect(plain).not.toContain("](");
+      expect(plain).not.toMatch(/:\/\/\S/);
+      expect(plain.replaceAll(" ", "")).toContain(address);
     });
   });
 

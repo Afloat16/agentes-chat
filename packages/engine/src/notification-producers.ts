@@ -3,7 +3,7 @@ import { appLocale } from "@agenteschat/i18n/locale";
 import type { PlanModel } from "@agenteschat/providers/plans";
 import { HANDLE_END } from "@agenteschat/tokens/handle-end";
 import { answersAppOf, waitsOnPerson } from "./app-answers";
-import { approvalCardThreads, approvalOriginOf, askedByMail, notifiedIds } from "./approvals";
+import { approvalCardThreads, approvalOriginOf, emailLineOf, notifiedIds } from "./approvals";
 import { agentManagerIds, agentOwnerIds, OWNER_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
 import { accountablePerson, runAuthorityById } from "./authority";
@@ -707,8 +707,6 @@ export async function notifyQuestion(deps: NotificationDeps, q: QuestionRow) {
 const EMAIL_LINE_LENGTH = 90;
 
 const QUOTED = /"(?:[^"\\]|\\.)*"/.source;
-/** A request's reason after the line on whose email it is for (`emailOnCard`). */
-const FOR_EMAIL = new RegExp(`^(${QUOTED}(?:: ${QUOTED})?)\\n\\n([^]*)$`);
 
 /** What the quote a text opens with holds; "" when it isn't one of ours (an agent's own reason may open with any). */
 function firstQuoted(text: string): string {
@@ -734,9 +732,12 @@ const afterLead = (lead: string, text: string, max: number) =>
   lead ? `${lead} ${notificationSnippet(text, max - lead.length - 1)}`.trimEnd() : notificationSnippet(text, max);
 
 /** Why an approval is asked for, for its notification. */
-function reasonSnippet(why: string, max: number): string {
-  const [, line, reason = ""] = FOR_EMAIL.exec(why) ?? [];
-  return line && firstQuoted(line) ? afterLead(emailLead(line), reason, max) : notificationSnippet(why, max);
+function reasonSnippet(approval: ApprovalRow, max: number): string {
+  const { why } = approval;
+  const line = emailLineOf(approval);
+  return firstQuoted(line)
+    ? afterLead(emailLead(line), why.slice(line.length).trimStart(), max)
+    : notificationSnippet(why, max);
 }
 
 /** How much of the agent's reason an email's question carries to the inbox. Its card has it whole. */
@@ -917,7 +918,7 @@ const approvalLatest = (approval: ApprovalRow, sealed: boolean) => ({
   title: sealed
     ? ""
     : (isOwnMail({ ...approval, name: approval.tool }) ? cutMarked : notificationSnippet)(approval.title, 200),
-  text: sealed ? "" : (askedByMail(approval) ? reasonSnippet : notificationSnippet)(approval.why, 200),
+  text: sealed ? "" : reasonSnippet(approval, 200),
   origin: approvalOriginOf(approval.origin) ?? undefined,
   expiresAt: approval.expiresAt.toISOString(),
 });

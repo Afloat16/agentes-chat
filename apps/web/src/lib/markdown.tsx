@@ -269,6 +269,17 @@ export function inlineWords(words: ReactNode, key = "w"): ReactNode {
     : words;
 }
 
+/** `inlineWords` of a text whose start (`written`) is outside words, drawn as they are: no mark or link is read there. */
+export function wordsAfter(written: string, words: string, key = "w"): ReactNode {
+  if (!written || !words.startsWith(written)) return inlineWords(words, key);
+  return (
+    <>
+      {written}
+      {inlineWords(words.slice(written.length), key)}
+    </>
+  );
+}
+
 export interface MarkdownProps {
   source: string;
   /**

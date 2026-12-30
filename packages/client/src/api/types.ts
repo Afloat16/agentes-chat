@@ -3006,6 +3006,11 @@ export interface Approval {
   /** Why it asks (ADR 0053 §8): what the agent found and why this action. Shown above the action. */
   why?: string | null;
   /**
+   * What `why` opens with when an email led to it: who wrote it and its subject. Outside words, drawn as written
+   * (`writtenWhy`). Absent from any other request and from an older server.
+   */
+  emailLine?: string;
+  /**
    * Asked while nobody watched: by a routine (its name) or by an unattended run. Null: a person was there, or an email
    * is behind it, which its card shows.
    */
