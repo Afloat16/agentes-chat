@@ -324,6 +324,7 @@ const LODI_APP_ONLY: Record<string, string> = {
   "PATCH /team-proposals/:messageId/agents/:handle": CARD_TAP,
   "POST /team-proposals/:messageId/create": CARD_TAP,
   "POST /team-proposals/:messageId/deny": CARD_TAP,
+  "POST /team-proposals/:messageId/later": CARD_TAP,
   "POST /team-proposals/:messageId/undo": CARD_TAP,
   "POST /proposals/:proposalId/accept": CARD_TAP,
   "POST /proposals/:proposalId/ask": CARD_TAP,

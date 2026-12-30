@@ -4333,6 +4333,10 @@
       "title": "{{name}} adresi hazırlanıyor",
       "text": "Birçok ajan aynı anda adres aldığında bu biraz sürebilir."
     },
+    "held": {
+      "title": "{{name}}, plan başlayınca bir adres alır",
+      "text": "Plan başlayınca bir adres alır"
+    },
     "failed": {
       "title": "{{name}} adresi henüz hazır değil",
       "text": "Denemeye devam ediyoruz. Şimdi siz de deneyebilirsiniz."
@@ -4359,6 +4363,7 @@
     "state": {
       "off": "Kapalı",
       "creating": "Hazırlanıyor",
+      "held": "Plan başlayınca",
       "failed": "Henüz hazır değil"
     },
     "reason": {
@@ -23551,13 +23556,15 @@
       "helpingYou": "Siz yardım ediyorsunuz",
       "watch": "İzle",
       "continue": "Devam et",
-      "doneBy": "{{time}} saatinde {{name}} yaptı. {{agent}} sayfayı yeniden okudu ve devam etti.",
-      "doneByYou": "{{time}} saatinde siz yaptınız. {{agent}} sayfayı yeniden okudu ve devam etti.",
-      "doneAt": "{{time}} saatinde yapıldı. {{agent}} sayfayı yeniden okudu ve devam etti.",
-      "failed": "Olmadı.",
-      "expired": "Kimse zamanında açmadı. {{name}} durdu ve bunu bildirdi.",
-      "cancelled": "İstek iptal edildi.",
-      "withdrawn": "{{name}} artık buna ihtiyaç duymuyor.",
+      "doneBy": "{{name}} yaptı",
+      "doneByYou": "Siz yaptınız",
+      "done": "Yapıldı",
+      "failed": "Olmadı",
+      "expired": "Kimse zamanında açmadı",
+      "leftBy": "{{name}} açtı ve geri vermeden çıktı",
+      "leftByYou": "Açtınız ve geri vermeden çıktınız",
+      "cancelled": "İstek iptal edildi",
+      "withdrawn": "{{name}} artık buna ihtiyaç duymuyor",
       "busy": "Başka biri zaten yardım ediyor.",
       "openFailed": "Şu anda açılamadı. Tekrar deneyin."
     },
@@ -24216,10 +24223,7 @@
     "seeWhole": "Tüm ekranı gör",
     "card": {
       "group": "{{name}} bilgisayarda yardım istiyor",
-      "where": "{{name}} ekranında",
-      "doneBy": "{{time}} saatinde {{name}} tarafından yapıldı. {{agent}} ekrana yeniden baktı ve devam etti.",
-      "doneByYou": "{{time}} saatinde sizin tarafınızdan yapıldı. {{agent}} ekrana yeniden baktı ve devam etti.",
-      "doneAt": "{{time}} saatinde yapıldı. {{agent}} ekrana yeniden baktı ve devam etti."
+      "where": "{{name}} ekranında"
     },
     "after": {
       "titleNoSite": "Ekranı kullandı",

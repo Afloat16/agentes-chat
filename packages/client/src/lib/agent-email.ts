@@ -9,6 +9,7 @@ import type {
   AgentEmailPage,
   AgentEmailQuestion,
   AgentEmailSettings,
+  AgentEmailState,
   AgentEmailThread,
   AgentEmailWriters,
   AgentSignature,
@@ -23,6 +24,13 @@ import { errorCode } from "./errors";
 import { formatShare, formatWeekdayTime } from "./format";
 import { agentGrammar } from "./grammar";
 import { sentLine as oneLine, visibleText } from "./text";
+
+/**
+ * An address's state as the apps say it. Without a plan in force (`usePlanHold`) none is made yet, so one still
+ * `creating` waits for the plan (`held`): "Setting up" would never end.
+ */
+export const shownEmailState = <S extends AgentEmailState>(state: S, held: boolean): S | "held" =>
+  held && state === "creating" ? "held" : state;
 
 const HELD = {
   phishing: "phishing",

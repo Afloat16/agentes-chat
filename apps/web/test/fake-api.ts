@@ -3656,6 +3656,13 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         if (m) m.meta = { ...m.meta, actionCard: next };
         return { card: next };
       },
+      putOffTeamTasks: async (orgId, messageId) => {
+        log("agents.putOffTeamTasks", orgId, messageId);
+        const m = state.messages.find((x) => x.id === messageId);
+        const next = { ...(m?.meta?.actionCard as TeamProposalCard), tasksLaterAt: new Date().toISOString() };
+        if (m) m.meta = { ...m.meta, actionCard: next };
+        return { card: next };
+      },
       adjustTeamAgent: async (orgId, messageId, handle, patch) => {
         log("agents.adjustTeamAgent", orgId, messageId, handle, patch);
         const m = state.messages.find((x) => x.id === messageId);

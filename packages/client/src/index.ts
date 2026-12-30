@@ -129,6 +129,7 @@ export {
   HANDOFF_OVER,
   HELD_STALE_MS,
   type HeldPlace,
+  handoffEnding,
   handoffIsMine,
   handoffScreen,
   heldRowsIn,

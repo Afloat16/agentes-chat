@@ -30,6 +30,7 @@ import { EmailHealthNotice } from "../agents/AgentEmailScreen";
 import { sampleSigners } from "../agents/agent-email";
 import { SignatureSamples } from "../agents/SignatureParts";
 import { openWorkspaceSignature } from "../agents/SignatureScreen";
+import { usePlanHold } from "../ai/parts";
 import { useFailed } from "../routines/hooks";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
@@ -58,6 +59,7 @@ function domainRow(t: TFunction, domain: EmailDomain) {
 export function EmailSettingsScreen() {
   const { t } = useTranslation();
   const { orgId, org } = useOrg();
+  const held = usePlanHold(orgId, org) !== null;
   const dir = useDirectory();
   const team = useAllAgents(orgId);
   const failed = useFailed();
@@ -201,7 +203,7 @@ export function EmailSettingsScreen() {
             // Off, it keeps its address, and the row its line.
             const sub =
               on && a.state === "creating"
-                ? t("agentEmail.workspace.settingUp")
+                ? t(held ? "agentEmail.held.text" : "agentEmail.workspace.settingUp")
                 : on && a.state === "failed"
                   ? t("agentEmail.workspace.notReady")
                   : a.address;

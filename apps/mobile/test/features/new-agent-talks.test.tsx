@@ -3,6 +3,7 @@ import type { AgentProposalCard, ApiClient, Message, PackageCard, TeamProposalCa
 import { PRIVATE_AUDIENCE } from "@agenteschat/client/lib/audience";
 import type { AgentImport } from "../../src/features/agents/useAgentImport";
 import {
+  ADA_ID,
   ATLAS_ID,
   asked,
   controls,
@@ -218,6 +219,33 @@ test("a team's card and a template's page take one pick for all of their agents"
   await pickEveryone();
   await press("Create the team");
   expect(asked(state, "agents.applyTeamTemplate").at(-1)?.[3]).toEqual(EVERYONE);
+});
+
+test("Later on a made team's first tasks is kept on the card: read again, they aren't there", async () => {
+  const [iara] = plan.agents;
+  const state = seedState();
+  state.aiStatus = { any: true, agents: [] };
+  const made: TeamProposalCard = {
+    ...teamProposal,
+    params: {
+      ...plan,
+      agents: iara ? [{ ...iara, name: "Ada", handle: "ada", firstTask: "Answer the last one" }] : [],
+    },
+    state: "created",
+    decidedByUserId: "u-walter",
+    decidedAt: new Date().toISOString(),
+    created: { agentIds: [ADA_ID], channelIds: [], routineIds: [], skillIds: [], skipped: [], noAi: [] },
+  };
+  const card = message({ actionCard: made }, "m-later");
+  state.messages.push(card);
+  await show(<TeamCard message={card} />, { state });
+  expect(words()).toContain("Answer the last one");
+  await press("Later");
+  expect(asked(state, "agents.putOffTeamTasks")).toEqual([[ORG_ID, "m-later"]]);
+  expect(words()).not.toContain("Answer the last one");
+  const kept = state.messages.find((m) => m.id === "m-later") as Message;
+  await show(<TeamCard message={{ ...kept }} />, { state });
+  expect(words()).not.toContain("Answer the last one");
 });
 
 /** The package's card on screen, and what its install sent. */

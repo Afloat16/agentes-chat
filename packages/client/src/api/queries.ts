@@ -63,6 +63,7 @@ import { ISSUES_VIEW_DEFAULT, type IssuesViewChange, withIssuesView } from "../l
 import { CLI_INSTALL_POLL_MS, LoginReadError, loginReadPasses } from "../lib/machines";
 import { GIF_PAGE, isMediaAfterReply, messageMediaOf, postedMedia } from "../lib/media";
 import { lostForward, wordsGone } from "../lib/message-changes";
+import { noAiCardOf } from "../lib/no-ai";
 import {
   allItems,
   findIn,
@@ -1813,7 +1814,10 @@ export function cacheTeamCard(
   cacheMessageMeta(qc, orgId, where.channelId, where.messageId, () => ({ actionCard: card }));
 }
 
-/** "Criar o time", "Descartar", "Desfazer" and "Ajustar" on the team card: the card comes back as it is now. */
+/**
+ * "Criar o time", "Descartar", "Desfazer", "Ajustar" and its first tasks' "Depois" on the team card: the card comes
+ * back as it is now.
+ */
 export function useTeamCard(orgId: string, where: { channelId: string; messageId: string }) {
   const api = useApi();
   const qc = useQueryClient();
@@ -1830,6 +1834,10 @@ export function useTeamCard(orgId: string, where: { channelId: string; messageId
     }),
     deny: useMutation({ mutationFn: () => api.agents.denyTeam(orgId, messageId), onSuccess: settle }),
     undo: useMutation({ mutationFn: () => api.agents.undoTeam(orgId, messageId), onSuccess: settle }),
+    later: useMutation({
+      mutationFn: () => api.agents.putOffTeamTasks(orgId, messageId),
+      onSuccess: ({ card }) => cacheTeamCard(qc, orgId, where, card),
+    }),
     adjust: useMutation({
       mutationFn: ({
         handle,
@@ -10030,6 +10038,52 @@ export function useThreadMessages(orgId: string, channelId: string | undefined, 
     // this channel wasn't listened to.
     refetchOnMount: "always",
   });
+}
+
+/** A press on "Answer now": the runs that answer it, and how far the conversations this client held then went. */
+export interface AnswerPress {
+  runs: string[];
+  since: string;
+}
+
+/** "Answer now" on a no-AI card, with what `useRepliedSince` needs to know its answer from what was said before it. */
+export async function pressAnswerNow(
+  api: ApiClient,
+  qc: QueryClient,
+  orgId: string,
+  messageId: string,
+): Promise<AnswerPress> {
+  // The server's time, never this device's clock: messages are compared with it.
+  const since = listedMessages(qc, ["org", orgId, "channel"]).reduce(
+    (last, m) => (!m.local && m.createdAt > last ? m.createdAt : last),
+    "",
+  );
+  const { runs } = await api.chat.answerNow(orgId, messageId);
+  return { runs: runs.map((r) => r.runId), since };
+}
+
+/**
+ * Whether `agentId` has said something after `message` where that message stands (its channel, or its thread); undefined
+ * until that is read. Another "no AI" card of its own is not an answer. With `press`, only what came after it counts, or
+ * a run it names that is over (it had answered before this press); null, nobody pressed: it reads nothing.
+ */
+export function useRepliedSince(
+  orgId: string,
+  message: Pick<Message, "channelId" | "threadId" | "createdAt">,
+  agentId: string,
+  press?: AnswerPress | null,
+): boolean | undefined {
+  const { channelId, threadId, createdAt } = message;
+  const enabled = press !== null;
+  const channel = useMessages(orgId, channelId, enabled && !threadId).data;
+  const thread = useThreadMessages(orgId, enabled && threadId ? channelId : undefined, threadId ?? "").data;
+  if (!enabled) return undefined;
+  const since = press && press.since > createdAt ? press.since : createdAt;
+  return (threadId ? thread : channel)?.some(
+    (m) =>
+      (m.author.id === agentId && m.createdAt > since && !noAiCardOf(m.meta)) ||
+      m.receipts?.handled.some((h) => h.status === "done" && press?.runs.some((id) => id === h.runId)),
+  );
 }
 
 /** How far back the context block looks for the start of a range (pages of 200). */

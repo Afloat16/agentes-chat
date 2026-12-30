@@ -4504,6 +4504,10 @@
       "title": "Preparando la dirección de {{name}}",
       "text": "Puede tardar cuando muchos agentes reciben una a la vez."
     },
+    "held": {
+      "title": "{{name}} recibe una dirección cuando empiece el plan",
+      "text": "Recibe una dirección cuando empiece el plan"
+    },
     "failed": {
       "title": "La dirección de {{name}} aún no está lista",
       "text": "Seguimos intentándolo. También puedes intentarlo ahora."
@@ -4531,6 +4535,7 @@
     "state": {
       "off": "Desactivado",
       "creating": "En preparación",
+      "held": "Cuando empiece el plan",
       "failed": "Aún no está listo"
     },
     "reason": {
@@ -24257,13 +24262,15 @@
       "helpingYou": "Estás ayudando",
       "watch": "Mirar",
       "continue": "Continuar",
-      "doneBy": "Hecho por {{name}} a las {{time}}. {{agent}} volvió a leer la página y siguió.",
-      "doneByYou": "Hecho por ti a las {{time}}. {{agent}} volvió a leer la página y siguió.",
-      "doneAt": "Hecho a las {{time}}. {{agent}} volvió a leer la página y siguió.",
-      "failed": "No funcionó.",
-      "expired": "Nadie lo abrió a tiempo. {{name}} se detuvo y lo avisó.",
-      "cancelled": "Pedido cancelado.",
-      "withdrawn": "{{name}} ya no necesita esto.",
+      "doneBy": "Hecho por {{name}}",
+      "doneByYou": "Hecho por ti",
+      "done": "Hecho",
+      "failed": "No funcionó",
+      "expired": "Nadie lo abrió a tiempo",
+      "leftBy": "{{name}} lo abrió y salió sin devolverlo",
+      "leftByYou": "Lo abriste y saliste sin devolverlo",
+      "cancelled": "Pedido cancelado",
+      "withdrawn": "{{name}} ya no necesita esto",
       "busy": "Otra persona ya está ayudando.",
       "openFailed": "No se pudo abrir ahora. Inténtalo de nuevo."
     },
@@ -24971,12 +24978,7 @@
       "group": "Pedido de ayuda de {{name}} en la computadora",
       "group_female": "Pedido de ayuda de {{name}} en la computadora",
       "where": "En la pantalla de {{name}}",
-      "where_female": "En la pantalla de {{name}}",
-      "doneBy": "Lo hizo {{name}} a las {{time}}. {{agent}} volvió a mirar la pantalla y siguió.",
-      "doneBy_female": "Lo hizo {{name}} a las {{time}}. {{agent}} volvió a mirar la pantalla y siguió.",
-      "doneByYou": "Lo hiciste tú a las {{time}}. {{agent}} volvió a mirar la pantalla y siguió.",
-      "doneByYou_female": "Lo hiciste tú a las {{time}}. {{agent}} volvió a mirar la pantalla y siguió.",
-      "doneAt": "Hecho a las {{time}}. {{agent}} volvió a mirar la pantalla y siguió."
+      "where_female": "En la pantalla de {{name}}"
     },
     "after": {
       "titleNoSite": "Usó la pantalla",

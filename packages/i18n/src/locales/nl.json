@@ -4355,6 +4355,10 @@
       "title": "Adres van {{name}} wordt ingesteld",
       "text": "Dit kan even duren als veel agents er tegelijk een krijgen."
     },
+    "held": {
+      "title": "{{name}} krijgt een adres als het abonnement begint",
+      "text": "Krijgt een adres als het abonnement begint"
+    },
     "failed": {
       "title": "Het adres van {{name}} is nog niet klaar",
       "text": "We blijven het proberen. Je kunt het ook nu proberen."
@@ -4381,6 +4385,7 @@
     "state": {
       "off": "Uit",
       "creating": "Wordt ingesteld",
+      "held": "Als het abonnement begint",
       "failed": "Nog niet klaar"
     },
     "reason": {
@@ -23713,17 +23718,15 @@
       "helpingYou": "Jij helpt",
       "watch": "Meekijken",
       "continue": "Doorgaan",
-      "doneBy": "Gedaan door {{name}} om {{time}}. {{agent}} las de pagina opnieuw en ging verder.",
-      "doneBy_female": "Gedaan door {{name}} om {{time}}. {{agent}} las de pagina opnieuw en ging verder.",
-      "doneByYou": "Gedaan door jou om {{time}}. {{agent}} las de pagina opnieuw en ging verder.",
-      "doneByYou_female": "Gedaan door jou om {{time}}. {{agent}} las de pagina opnieuw en ging verder.",
-      "doneAt": "Gedaan om {{time}}. {{agent}} las de pagina opnieuw en ging verder.",
-      "failed": "Lukte niet.",
-      "expired": "Niemand opende het op tijd. {{name}} stopte en liet het weten.",
-      "expired_female": "Niemand opende het op tijd. {{name}} stopte en liet het weten.",
-      "cancelled": "Verzoek geannuleerd.",
-      "withdrawn": "{{name}} heeft dit niet meer nodig.",
-      "withdrawn_female": "{{name}} heeft dit niet meer nodig.",
+      "doneBy": "Gedaan door {{name}}",
+      "doneByYou": "Gedaan door jou",
+      "done": "Gedaan",
+      "failed": "Lukte niet",
+      "expired": "Niemand opende het op tijd",
+      "leftBy": "{{name}} opende het en ging weg zonder het terug te geven",
+      "leftByYou": "Je opende het en ging weg zonder het terug te geven",
+      "cancelled": "Verzoek geannuleerd",
+      "withdrawn": "{{name}} heeft dit niet meer nodig",
       "busy": "Iemand anders helpt al.",
       "openFailed": "Kon het nu niet openen. Probeer het opnieuw."
     },
@@ -24456,12 +24459,7 @@
       "group": "Hulpvraag van {{name}} op de computer",
       "group_female": "Hulpvraag van {{name}} op de computer",
       "where": "Op het scherm van {{name}}",
-      "where_female": "Op het scherm van {{name}}",
-      "doneBy": "Gedaan door {{name}} om {{time}}. {{agent}} keek opnieuw naar het scherm en ging verder.",
-      "doneBy_female": "Gedaan door {{name}} om {{time}}. {{agent}} keek opnieuw naar het scherm en ging verder.",
-      "doneByYou": "Gedaan door jou om {{time}}. {{agent}} keek opnieuw naar het scherm en ging verder.",
-      "doneByYou_female": "Gedaan door jou om {{time}}. {{agent}} keek opnieuw naar het scherm en ging verder.",
-      "doneAt": "Gedaan om {{time}}. {{agent}} keek opnieuw naar het scherm en ging verder."
+      "where_female": "Op het scherm van {{name}}"
     },
     "after": {
       "titleNoSite": "Het scherm gebruikt",

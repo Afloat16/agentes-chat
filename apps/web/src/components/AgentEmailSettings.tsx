@@ -24,6 +24,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentEmailHealth } from "@/components/AgentEmailHealth";
 import { AgentSwitches } from "@/components/AgentSwitches";
+import { usePlanHold } from "@/components/ai/plan-hold";
 import { EmailDomainDialog } from "@/components/EmailDomainDialog";
 import { SignatureSample } from "@/components/EmailSignature";
 import { EmailSignatureDialog } from "@/components/EmailSignatureDialog";
@@ -44,6 +45,7 @@ export function AgentEmailSettings() {
 function EmailSettings({ mail }: { mail: OrgAgentMail }) {
   const { t } = useTranslation();
   const { org } = useOrg();
+  const held = usePlanHold() !== null;
   const email = useWorkspaceEmail(org.id);
   const { updateWorkspace } = useAgentEmailMutations(org.id);
   const [allOff, setAllOff] = useState(false);
@@ -103,7 +105,7 @@ function EmailSettings({ mail }: { mail: OrgAgentMail }) {
                 if (agent.state === "failed") return t("agentEmail.workspace.notReady");
                 return agent.address && agent.state !== "creating"
                   ? agent.address
-                  : t("agentEmail.workspace.settingUp");
+                  : t(held ? "agentEmail.held.text" : "agentEmail.workspace.settingUp");
               }}
             />
           </Locked>

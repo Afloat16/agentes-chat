@@ -1,7 +1,19 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { ApiClient, Message } from "@agenteschat/client";
+import { type ApiClient, keys, type Message } from "@agenteschat/client";
 import { holdMessage, openChat } from "../chat";
-import { asked, type FakeState, GENERAL_ID, press, seedState, settle, show, until, words } from "../render";
+import {
+  asked,
+  controls,
+  type FakeState,
+  GENERAL_ID,
+  press,
+  seedState,
+  settle,
+  show,
+  tell,
+  until,
+  words,
+} from "../render";
 
 const { Platform } = await import("react-native");
 const { NoAiCard } = await import("../../src/features/ai/NoAiCard");
@@ -92,6 +104,38 @@ test("a kept message is never a name with nothing under it: while the AI's state
   await openChat({ state, server, channelId: GENERAL_ID });
   expect(words()).toContain("I kept your message");
   expect(words()).not.toContain("Plan active");
+});
+
+test("told to answer, the agent is answering until it has, and only then is done", async () => {
+  const state = seedState();
+  state.aiStatus = { any: true, agents: [{ agentId, state: "ready" }] };
+  const asks: Message = {
+    ...kept,
+    id: "m-noai",
+    meta: { bodyCode: "no_ai", noAi: { agentId, forUserId: "u-walter", reason: "no_ai", intent: "task" } },
+    createdAt: new Date(Date.now() - 1000).toISOString(),
+  };
+  // It said something else since the card: that is not its answer.
+  const later = { ...asks, id: "m-later", body: "On Friday.", meta: undefined };
+  later.createdAt = new Date(Date.now() - 500).toISOString();
+  state.messages = [asks, later];
+  const { client, org } = await show(<NoAiCard message={asks} />, { state });
+  client.setQueryData(keys.messages(org, GENERAL_ID), [...state.messages]);
+  await press("Answer now");
+  expect(words()).toContain("is answering…");
+  const answer: Message = {
+    ...kept,
+    id: "m-answer",
+    body: "Three.",
+    meta: undefined,
+    createdAt: new Date(Date.now() + 1000).toISOString(),
+  };
+  state.messages.push(answer);
+  await tell(() => void client.invalidateQueries());
+  await settle();
+  expect(words()).not.toContain("is answering…");
+  expect(words()).toContain("has an AI now");
+  expect(controls()).toEqual([]);
 });
 
 describe("the first run's plan step", () => {

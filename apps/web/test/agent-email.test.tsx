@@ -14,6 +14,7 @@ import {
   ENG_ID,
   type FakeState,
   fakeAgentEmailOf,
+  fakeMachinesOf,
   ORG_ID,
   seedState,
   withRightHand,
@@ -34,12 +35,16 @@ type Mail = {
   own?: boolean;
   change?: (fake: FakeAgentEmail, state: FakeState) => void;
   readsIt?: boolean;
+  /** The Cloud, with no plan in force. */
+  held?: boolean;
 };
-async function open(path: string, { on = true, own = false, change, readsIt = true }: Mail = {}) {
+async function open(path: string, { on = true, own = false, change, readsIt = true, held = false }: Mail = {}) {
   const state = inEnglish(withRightHand(seedState()) ?? seedState());
   if (state.me) state.me.user = { ...state.me.user, locale: "en", localeAuto: false };
   if (!readsIt) for (const agent of state.agents) agent.canEdit = false;
+  if (held) for (const org of state.me?.organizations ?? []) org.standing = { state: "hold", reason: "payment" };
   const api = createFakeApi(state);
+  if (held) fakeMachinesOf.get(api)?.setSetup({ state: null });
   const fake = fakeAgentEmailOf.get(api);
   if (!fake) throw new Error("no fake");
   if (on) fake.on(undefined, own);
@@ -766,6 +771,28 @@ test("an agent whose list is empty says nobody can write to it, and a paused one
     },
   });
   expect(shown()).toContain("Ada's work is paused, so they can't answer email.");
+});
+
+test("with no plan in force an address waits for the plan, in every place that says where it is", async () => {
+  const waiting = (mail: FakeAgentEmail, state: FakeState) => {
+    mail.threads.clear();
+    Object.assign(mail.settings.get(ADA_ID) ?? {}, { state: "creating" });
+    for (const agent of state.agents) if (agent.email) agent.email = { ...agent.email, state: "creating" };
+  };
+  await open(TAB, { change: waiting, held: true });
+  expect(shown()).toContain("Ada gets an address when the plan starts");
+  // The one it will have is no mailbox yet: nothing to copy and hand out.
+  expect(document.querySelectorAll(".agp-mail__address")).toHaveLength(0);
+  await click(button("Email settings"));
+  expect(screen().getByRole("dialog").textContent).toContain("Gets an address when the plan starts");
+  expect(shown()).not.toContain("Setting up");
+  cleanup();
+  await open(`/agents/${ADA_ID}`, { change: waiting, held: true });
+  expect(shown()).toContain("EmailWhen the plan starts");
+  cleanup();
+  await open("/settings/email", { change: waiting, held: true });
+  expect(shown()).toContain("Gets an address when the plan starts");
+  expect(shown()).not.toContain("Setting up its address");
 });
 
 /** Ada answers only her owner. */

@@ -683,6 +683,7 @@ const APP_ONLY: Record<string, string> = {
   "POST /memories/:memoryId/team": GAP_AGENT_STEPS,
   "PATCH /team-proposals/:messageId/agents/:handle": GAP_AGENT_STEPS,
   "POST /team-proposals/:messageId/deny": GAP_AGENT_STEPS,
+  "POST /team-proposals/:messageId/later": GAP_AGENT_STEPS,
   // GAP_BROWSER
   "POST /agents/:agentId/browser/open": GAP_BROWSER,
   "POST /agents/:agentId/browser/restart": GAP_BROWSER,

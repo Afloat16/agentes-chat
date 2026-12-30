@@ -4676,6 +4676,10 @@
       "title": "Przygotowujemy adres agenta {{name}}",
       "text": "To może potrwać, gdy wielu agentów dostaje adres jednocześnie."
     },
+    "held": {
+      "title": "{{name}} dostanie adres, gdy zacznie się plan",
+      "text": "Dostanie adres, gdy zacznie się plan"
+    },
     "failed": {
       "title": "Adres agenta {{name}} nie jest jeszcze gotowy",
       "text": "Wciąż próbujemy. Możesz też spróbować teraz."
@@ -4704,6 +4708,7 @@
     "state": {
       "off": "Wyłączony",
       "creating": "Przygotowywany",
+      "held": "Gdy zacznie się plan",
       "failed": "Jeszcze niegotowy"
     },
     "reason": {
@@ -25099,18 +25104,15 @@
       "helpingYou": "Pomagasz",
       "watch": "Obserwuj",
       "continue": "Kontynuuj",
-      "doneBy": "Zrobione przez: {{name}} o {{time}}. {{agent}} ponownie przeczytał stronę i kontynuował.",
-      "doneBy_female": "Zrobione przez: {{name}} o {{time}}. {{agent}} ponownie przeczytała stronę i kontynuowała.",
-      "doneByYou": "Zrobione przez ciebie o {{time}}. {{agent}} ponownie przeczytał stronę i kontynuował.",
-      "doneByYou_female": "Zrobione przez ciebie o {{time}}. {{agent}} ponownie przeczytała stronę i kontynuowała.",
-      "doneAt": "Zrobione o {{time}}. {{agent}} ponownie przeczytał stronę i kontynuował.",
-      "doneAt_female": "Zrobione o {{time}}. {{agent}} ponownie przeczytała stronę i kontynuowała.",
-      "failed": "Nie udało się.",
-      "expired": "Nikt nie otworzył tego na czas. {{name}} przerwał i dał o tym znać.",
-      "expired_female": "Nikt nie otworzył tego na czas. {{name}} przerwała i dała o tym znać.",
-      "cancelled": "Prośba anulowana.",
-      "withdrawn": "{{name}} już tego nie potrzebuje.",
-      "withdrawn_female": "{{name}} już tego nie potrzebuje.",
+      "doneBy": "Zrobione przez: {{name}}",
+      "doneByYou": "Zrobione przez ciebie",
+      "done": "Zrobione",
+      "failed": "Nie udało się",
+      "expired": "Nikt nie otworzył tego na czas",
+      "leftBy": "Otwarte, ale nieoddane przez: {{name}}",
+      "leftByYou": "Otwarte, ale nieoddane przez ciebie",
+      "cancelled": "Prośba anulowana",
+      "withdrawn": "{{name}} już tego nie potrzebuje",
       "busy": "Ktoś inny już pomaga.",
       "openFailed": "Nie udało się teraz otworzyć. Spróbuj ponownie."
     },
@@ -25816,13 +25818,7 @@
     "seeWhole": "Zobacz cały ekran",
     "card": {
       "group": "Prośba o pomoc przy komputerze: {{name}}",
-      "where": "Na ekranie agenta {{name}}",
-      "doneBy": "Zrobione przez: {{name}}, {{time}}. {{agent}} ponownie spojrzał na ekran i kontynuował.",
-      "doneBy_female": "Zrobione przez: {{name}}, {{time}}. {{agent}} ponownie spojrzała na ekran i kontynuowała.",
-      "doneByYou": "Zrobione przez ciebie, {{time}}. {{agent}} ponownie spojrzał na ekran i kontynuował.",
-      "doneByYou_female": "Zrobione przez ciebie, {{time}}. {{agent}} ponownie spojrzała na ekran i kontynuowała.",
-      "doneAt": "Zrobione o {{time}}. {{agent}} ponownie spojrzał na ekran i kontynuował.",
-      "doneAt_female": "Zrobione o {{time}}. {{agent}} ponownie spojrzała na ekran i kontynuowała."
+      "where": "Na ekranie agenta {{name}}"
     },
     "after": {
       "titleNoSite": "Użył ekranu",

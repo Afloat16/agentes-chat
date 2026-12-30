@@ -29,6 +29,12 @@ test("the steps picked of a recap never reach the route that makes a task of eve
   expect(calls.map(({ init }) => init.method)).toEqual(["PUT"]);
 });
 
+test("an invitation cancelled as the page closes: the request goes on without it", async () => {
+  const { fetch, calls } = fakeFetch({ "DELETE /api/app/organizations/o1/invitations/i1": { status: 204 } });
+  await createHttpApi({ fetch }).orgs.revokeInvitation("o1", "i1");
+  expect(calls.map(({ init }) => init.keepalive)).toEqual([true]);
+});
+
 describe("requester", () => {
   test("GET has no body nor content-type; writes are JSON (CSRF rule)", async () => {
     const { fetch, calls } = fakeFetch({

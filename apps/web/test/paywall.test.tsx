@@ -76,7 +76,7 @@ const click = async (el: Element, rounds = 6) => {
   await act(async () => fireEvent.click(el));
   await settle(rounds);
 };
-const card = () => document.querySelector(":is(.rq--note, .rq-done)") as HTMLElement;
+const card = () => document.querySelector(":is(.rq--note, .rq-done, .rq-open)") as HTMLElement;
 const calls = (state: State, method: string) => state.calls.filter((c) => c.method === method);
 
 describe("the wall", () => {

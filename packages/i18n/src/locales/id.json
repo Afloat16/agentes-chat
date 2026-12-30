@@ -4187,6 +4187,10 @@
       "title": "Menyiapkan alamat {{name}}",
       "text": "Ini bisa butuh waktu saat banyak agen mendapatkannya sekaligus."
     },
+    "held": {
+      "title": "{{name}} mendapat alamat saat paket dimulai",
+      "text": "Mendapat alamat saat paket dimulai"
+    },
     "failed": {
       "title": "Alamat {{name}} belum siap",
       "text": "Kami terus mencoba. Kamu juga bisa mencoba sekarang."
@@ -4212,6 +4216,7 @@
     "state": {
       "off": "Nonaktif",
       "creating": "Sedang disiapkan",
+      "held": "Saat paket dimulai",
       "failed": "Belum siap"
     },
     "reason": {
@@ -22920,13 +22925,15 @@
       "helpingYou": "Kamu sedang membantu",
       "watch": "Tonton",
       "continue": "Lanjutkan",
-      "doneBy": "Diselesaikan oleh {{name}} pukul {{time}}. {{agent}} membaca halamannya lagi lalu lanjut.",
-      "doneByYou": "Diselesaikan olehmu pukul {{time}}. {{agent}} membaca halamannya lagi lalu lanjut.",
-      "doneAt": "Diselesaikan pukul {{time}}. {{agent}} membaca halamannya lagi lalu lanjut.",
-      "failed": "Tidak berhasil.",
-      "expired": "Tidak ada yang membukanya tepat waktu. {{name}} berhenti dan memberi tahu.",
-      "cancelled": "Permintaan dibatalkan.",
-      "withdrawn": "{{name}} tidak membutuhkan ini lagi.",
+      "doneBy": "Diselesaikan oleh {{name}}",
+      "doneByYou": "Diselesaikan olehmu",
+      "done": "Selesai",
+      "failed": "Tidak berhasil",
+      "expired": "Tidak ada yang membukanya tepat waktu",
+      "leftBy": "{{name}} membukanya lalu pergi tanpa mengembalikannya",
+      "leftByYou": "Kamu membukanya lalu pergi tanpa mengembalikannya",
+      "cancelled": "Permintaan dibatalkan",
+      "withdrawn": "{{name}} tidak membutuhkan ini lagi",
       "busy": "Orang lain sudah membantu.",
       "openFailed": "Tidak bisa membukanya sekarang. Coba lagi."
     },
@@ -23622,12 +23629,7 @@
       "group": "Permintaan bantuan {{name}} di komputer",
       "group_female": "Permintaan bantuan {{name}} di komputer",
       "where": "Di layar {{name}}",
-      "where_female": "Di layar {{name}}",
-      "doneBy": "Diselesaikan oleh {{name}} pukul {{time}}. {{agent}} melihat layar lagi lalu melanjutkan.",
-      "doneBy_female": "Diselesaikan oleh {{name}} pukul {{time}}. {{agent}} melihat layar lagi lalu melanjutkan.",
-      "doneByYou": "Kamu selesaikan pukul {{time}}. {{agent}} melihat layar lagi lalu melanjutkan.",
-      "doneByYou_female": "Kamu selesaikan pukul {{time}}. {{agent}} melihat layar lagi lalu melanjutkan.",
-      "doneAt": "Diselesaikan pukul {{time}}. {{agent}} melihat layar lagi lalu melanjutkan."
+      "where_female": "Di layar {{name}}"
     },
     "after": {
       "titleNoSite": "Memakai layar",

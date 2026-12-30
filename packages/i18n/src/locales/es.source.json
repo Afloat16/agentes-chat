@@ -10619,6 +10619,12 @@
   "agentEmail.creating.text": {
     "value": "This can take a while when many agents get one at once."
   },
+  "agentEmail.held.title": {
+    "value": "{{name}} gets an address when the plan starts"
+  },
+  "agentEmail.held.text": {
+    "value": "Gets an address when the plan starts"
+  },
   "agentEmail.failed.title": {
     "value": "{{name}}'s address isn't ready yet"
   },
@@ -10675,6 +10681,9 @@
   },
   "agentEmail.state.creating": {
     "value": "Setting up"
+  },
+  "agentEmail.state.held": {
+    "value": "When the plan starts"
   },
   "agentEmail.state.failed": {
     "value": "Not ready yet"
@@ -57432,25 +57441,31 @@
     "value": "Continue"
   },
   "browser.card.doneBy": {
-    "value": "Done by {{name}} at {{time}}. {{agent}} read the page again and went on."
+    "value": "Done by {{name}}"
   },
   "browser.card.doneByYou": {
-    "value": "Done by you at {{time}}. {{agent}} read the page again and went on."
+    "value": "Done by you"
   },
-  "browser.card.doneAt": {
-    "value": "Done at {{time}}. {{agent}} read the page again and went on."
+  "browser.card.done": {
+    "value": "Done"
   },
   "browser.card.failed": {
-    "value": "Didn't work."
+    "value": "Didn't work"
   },
   "browser.card.expired": {
-    "value": "Nobody opened it in time. {{name}} stopped and said so."
+    "value": "Nobody opened it in time"
+  },
+  "browser.card.leftBy": {
+    "value": "{{name}} opened it and left without handing it back"
+  },
+  "browser.card.leftByYou": {
+    "value": "You opened it and left without handing it back"
   },
   "browser.card.cancelled": {
-    "value": "Request cancelled."
+    "value": "Request cancelled"
   },
   "browser.card.withdrawn": {
-    "value": "{{name}} no longer needs this."
+    "value": "{{name}} no longer needs this"
   },
   "browser.card.busy": {
     "value": "Someone else is already helping."
@@ -59008,15 +59023,6 @@
   },
   "desktop.card.where": {
     "value": "On {{name}}'s screen"
-  },
-  "desktop.card.doneBy": {
-    "value": "Done by {{name}} at {{time}}. {{agent}} looked at the screen again and went on."
-  },
-  "desktop.card.doneByYou": {
-    "value": "Done by you at {{time}}. {{agent}} looked at the screen again and went on."
-  },
-  "desktop.card.doneAt": {
-    "value": "Done at {{time}}. {{agent}} looked at the screen again and went on."
   },
   "desktop.after.titleNoSite": {
     "value": "Used the screen"

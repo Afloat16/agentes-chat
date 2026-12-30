@@ -4172,6 +4172,10 @@
       "title": "正在准备 {{name}} 的地址",
       "text": "很多智能体同时获取地址时，可能需要一些时间。"
     },
+    "held": {
+      "title": "套餐开始后，{{name}} 会获得一个地址",
+      "text": "套餐开始后会获得一个地址"
+    },
     "failed": {
       "title": "{{name}} 的地址还没准备好",
       "text": "我们会继续尝试。你也可以现在再试一次。"
@@ -4197,6 +4201,7 @@
     "state": {
       "off": "已关闭",
       "creating": "准备中",
+      "held": "套餐开始后",
       "failed": "还没准备好"
     },
     "reason": {
@@ -22952,17 +22957,15 @@
       "helpingYou": "你正在帮忙",
       "watch": "观看",
       "continue": "继续",
-      "doneBy": "{{name}} 于 {{time}} 完成。{{agent}} 重新读取了页面并继续工作。",
-      "doneBy_female": "{{name}} 于 {{time}} 完成。{{agent}} 重新读取了页面并继续工作。",
-      "doneByYou": "你于 {{time}} 完成。{{agent}} 重新读取了页面并继续工作。",
-      "doneByYou_female": "你于 {{time}} 完成。{{agent}} 重新读取了页面并继续工作。",
-      "doneAt": "于 {{time}} 完成。{{agent}} 重新读取了页面并继续工作。",
-      "failed": "没有成功。",
-      "expired": "没有人及时打开。{{name}} 已停止并告知。",
-      "expired_female": "没有人及时打开。{{name}} 已停止并告知。",
-      "cancelled": "请求已取消。",
-      "withdrawn": "{{name}} 不再需要这个了。",
-      "withdrawn_female": "{{name}} 不再需要这个了。",
+      "doneBy": "由 {{name}} 完成",
+      "doneByYou": "由你完成",
+      "done": "已完成",
+      "failed": "没有成功",
+      "expired": "没有人及时打开",
+      "leftBy": "{{name}} 打开后未交还就离开了",
+      "leftByYou": "你打开后未交还就离开了",
+      "cancelled": "请求已取消",
+      "withdrawn": "{{name}} 不再需要这个了",
       "busy": "已有其他人在帮忙。",
       "openFailed": "暂时无法打开，请重试。"
     },
@@ -23689,12 +23692,7 @@
       "group": "{{name}} 在电脑上请求协助",
       "group_female": "{{name}} 在电脑上请求协助",
       "where": "在 {{name}} 的屏幕上",
-      "where_female": "在 {{name}} 的屏幕上",
-      "doneBy": "{{name}} 于 {{time}} 完成。{{agent}} 重新查看了屏幕并继续工作。",
-      "doneBy_female": "{{name}} 于 {{time}} 完成。{{agent}} 重新查看了屏幕并继续工作。",
-      "doneByYou": "你于 {{time}} 完成。{{agent}} 重新查看了屏幕并继续工作。",
-      "doneByYou_female": "你于 {{time}} 完成。{{agent}} 重新查看了屏幕并继续工作。",
-      "doneAt": "于 {{time}} 完成。{{agent}} 重新查看了屏幕并继续工作。"
+      "where_female": "在 {{name}} 的屏幕上"
     },
     "after": {
       "titleNoSite": "使用了屏幕",

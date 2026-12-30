@@ -1103,6 +1103,8 @@ export interface ApiClient {
     denyTeam(orgId: string, messageId: string): Promise<{ card: TeamProposalCard }>;
     /** "Desfazer" on the team's receipt, within a day. */
     undoTeam(orgId: string, messageId: string): Promise<{ card: TeamProposalCard }>;
+    /** "Depois" on the first tasks under a team I created: they don't come back. */
+    putOffTeamTasks(orgId: string, messageId: string): Promise<{ card: TeamProposalCard }>;
     /** "Ajustar": one agent's draft on the open card. */
     adjustTeamAgent(
       orgId: string,

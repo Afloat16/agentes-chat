@@ -1111,7 +1111,9 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         }),
       invitations: async (orgId) =>
         (await request<{ invitations: Invitation[] }>(`${org(orgId)}/invitations`)).invitations,
-      revokeInvitation: (orgId, id) => request<void>(`${org(orgId)}/invitations/${enc(id)}`, { method: "DELETE" }),
+      // The page may be closing: a cancelled invitation waits for its Undo until then.
+      revokeInvitation: (orgId, id) =>
+        request<void>(`${org(orgId)}/invitations/${enc(id)}`, { method: "DELETE", keepalive: true }),
       previewInvitation: (token) => nullOn(404, () => request<InvitationPreview>(`/api/app/invitations/${enc(token)}`)),
       invitationState: (token) =>
         nullOn(404, () => request<InvitationState>(`/api/app/invitations/${enc(token)}/state`)),
@@ -1263,6 +1265,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<{ card: TeamProposalCard }>(`${org(orgId)}/team-proposals/${enc(messageId)}/deny`, { json: {} }),
       undoTeam: (orgId, messageId) =>
         request<{ card: TeamProposalCard }>(`${org(orgId)}/team-proposals/${enc(messageId)}/undo`, { json: {} }),
+      putOffTeamTasks: (orgId, messageId) =>
+        request<{ card: TeamProposalCard }>(`${org(orgId)}/team-proposals/${enc(messageId)}/later`, { json: {} }),
       adjustTeamAgent: (orgId, messageId, handle, patch) =>
         request<{ card: TeamProposalCard }>(`${org(orgId)}/team-proposals/${enc(messageId)}/agents/${enc(handle)}`, {
           method: "PATCH",

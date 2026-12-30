@@ -4357,6 +4357,10 @@
       "title": "Adresse von {{name}} wird eingerichtet",
       "text": "Das kann dauern, wenn viele Agenten gleichzeitig eine bekommen."
     },
+    "held": {
+      "title": "{{name}} bekommt eine Adresse, sobald der Tarif beginnt",
+      "text": "Bekommt eine Adresse, sobald der Tarif beginnt"
+    },
     "failed": {
       "title": "Die Adresse von {{name}} ist noch nicht bereit",
       "text": "Wir versuchen es weiter. Du kannst es auch jetzt versuchen."
@@ -4383,6 +4387,7 @@
     "state": {
       "off": "Aus",
       "creating": "Wird eingerichtet",
+      "held": "Sobald der Tarif beginnt",
       "failed": "Noch nicht bereit"
     },
     "reason": {
@@ -23631,13 +23636,15 @@
       "helpingYou": "Du hilfst",
       "watch": "Zusehen",
       "continue": "Weiter",
-      "doneBy": "Erledigt von {{name}} um {{time}}. {{agent}} hat die Seite neu gelesen und weitergemacht.",
-      "doneByYou": "Von dir erledigt um {{time}}. {{agent}} hat die Seite neu gelesen und weitergemacht.",
-      "doneAt": "Erledigt um {{time}}. {{agent}} hat die Seite neu gelesen und weitergemacht.",
-      "failed": "Hat nicht geklappt.",
-      "expired": "Niemand hat es rechtzeitig geöffnet. {{name}} hat aufgehört und Bescheid gesagt.",
-      "cancelled": "Anfrage abgebrochen.",
-      "withdrawn": "{{name}} braucht das nicht mehr.",
+      "doneBy": "Erledigt von {{name}}",
+      "doneByYou": "Von dir erledigt",
+      "done": "Erledigt",
+      "failed": "Hat nicht geklappt",
+      "expired": "Niemand hat es rechtzeitig geöffnet",
+      "leftBy": "{{name}} hat es geöffnet und nicht zurückgegeben",
+      "leftByYou": "Du hast es geöffnet und nicht zurückgegeben",
+      "cancelled": "Anfrage abgebrochen",
+      "withdrawn": "{{name}} braucht das nicht mehr",
       "busy": "Jemand anderes hilft schon.",
       "openFailed": "Konnte gerade nicht geöffnet werden. Versuch es noch einmal."
     },
@@ -24296,10 +24303,7 @@
     "seeWhole": "Ganzen Bildschirm ansehen",
     "card": {
       "group": "Bitte von {{name}} um Hilfe am Computer",
-      "where": "Auf dem Bildschirm von {{name}}",
-      "doneBy": "Erledigt von {{name}} um {{time}}. {{agent}} hat sich den Bildschirm noch einmal angesehen und weitergemacht.",
-      "doneByYou": "Von dir erledigt um {{time}}. {{agent}} hat sich den Bildschirm noch einmal angesehen und weitergemacht.",
-      "doneAt": "Erledigt um {{time}}. {{agent}} hat sich den Bildschirm noch einmal angesehen und weitergemacht."
+      "where": "Auf dem Bildschirm von {{name}}"
     },
     "after": {
       "titleNoSite": "Hat den Bildschirm genutzt",

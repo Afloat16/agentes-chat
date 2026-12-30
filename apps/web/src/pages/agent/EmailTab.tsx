@@ -17,6 +17,7 @@ import {
   emailHealthNotice,
   emailWho,
   rowMark,
+  shownEmailState,
 } from "@agenteschat/client/lib/agent-email";
 import { listTime } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
@@ -47,6 +48,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { usePlanHold } from "@/components/ai/plan-hold";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useCopy } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
@@ -80,6 +82,7 @@ export function EmailTab({
 }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
+  const held = usePlanHold() !== null;
   const { agent, can, goTo, openWork } = useAgentEdit();
   const g = agentGrammar(agent.name);
   // Null while a conversation opened by its address alone hasn't said where it belongs.
@@ -148,6 +151,7 @@ export function EmailTab({
   const state = settings.data?.state ?? agent.email?.state ?? "off";
   const address = settings.data?.address ?? agent.email?.address ?? null;
   const writers = settings.data?.writers;
+  const said = shownEmailState(state, held);
   const counts = first?.counts;
 
   if (openId)
@@ -191,9 +195,9 @@ export function EmailTab({
   const note =
     first?.notice === "workspace_paused" && (state === "on" || state === "creating") ? (
       <EmailNote icon="pause">{t("agentEmail.notice.workspacePaused", g)}</EmailNote>
-    ) : any && state !== "on" ? (
+    ) : any && said !== "on" ? (
       <EmailNote icon="mail" action={turnOn}>
-        {t(`agentEmail.${state}.title`, g)}
+        {t(`agentEmail.${said}.title`, g)}
       </EmailNote>
     ) : first?.notice === "plan" && state === "on" && !health?.paused ? (
       <EmailNote
@@ -288,7 +292,7 @@ export function EmailTab({
             />
           ) : (
             <h2>
-              {address ? (
+              {address && said !== "held" ? (
                 <Button
                   variant="bare"
                   className="agp-mail__address"
@@ -392,7 +396,7 @@ export function EmailTab({
           <EmptyState size="panel" title={t(`agentEmail.empty.${folder}`)}>
             {folder === "spam" ? t("agentEmail.dialog.whoHelp", g) : undefined}
           </EmptyState>
-        ) : state === "on" ? (
+        ) : said === "on" ? (
           <EmptyState size="panel" agent={lookOf(agent) ?? true} title={t("agentEmail.empty.title")}>
             {t(
               writers === "team"
@@ -410,7 +414,7 @@ export function EmailTab({
             size="panel"
             agent={lookOf(agent) ?? true}
             mood="thinking"
-            title={t(`agentEmail.${state}.title`, g)}
+            title={t(`agentEmail.${said}.title`, g)}
             actions={
               turnOn && (
                 <Button
@@ -424,7 +428,7 @@ export function EmailTab({
               )
             }
           >
-            {t(state === "off" ? "agentEmail.off.textNew" : `agentEmail.${state}.text`, g)}
+            {said !== "held" && t(said === "off" ? "agentEmail.off.textNew" : `agentEmail.${said}.text`, g)}
           </EmptyState>
         )}
       </Refreshing>

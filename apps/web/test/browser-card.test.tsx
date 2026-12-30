@@ -116,7 +116,7 @@ describe("a help request opens the agent's browser in its card", () => {
     // The same card, the request still its words, how it ended where its button was.
     const ended = document.querySelector('.rq--ended[data-ask-kind="browser"]') as HTMLElement;
     expect(ended.textContent).toContain("Entrar no painel com a conta de teste");
-    expect(ended.querySelector(".rq__result")?.textContent).toContain("Ninguém abriu a tempo. A Ada parou e avisou.");
+    expect(ended.querySelector(".rq__result")?.textContent).toBe("Ninguém abriu a tempo · agora");
     expect(within(ended).queryByRole("button")).toBeNull();
   }, 15_000);
 
@@ -1452,7 +1452,7 @@ describe("its browser on the agent's screen: the card shows the whole screen (AD
 });
 
 describe("a helper this screen doesn't know (gone from the workspace)", () => {
-  test("is Alguém while helping, and the request over says Feito às: never a blank where the name goes", async () => {
+  test("is Alguém while helping, and the request over says Feito: never a blank where the name goes", async () => {
     const { state, handoff } = seedRequest();
     const gone: BrowserHandoff = { ...handoff, controllerUserId: "u-gone" };
     await renderPage(<BrowserHandoffCard handoff={{ ...gone, status: "active" }} />, {
@@ -1468,7 +1468,16 @@ describe("a helper this screen doesn't know (gone from the workspace)", () => {
       { api: createFakeApi(state), org: true },
     );
     await settle(6);
-    expect(document.querySelector(".rq__result")?.textContent).toStartWith("Feito às ");
+    expect(document.querySelector(".rq__result")?.textContent).toBe("Feito · agora");
+    cleanup();
+
+    // Gone without handing it back: somebody did open it.
+    await renderPage(
+      <BrowserHandoffCard handoff={{ ...gone, status: "expired", resolvedAt: new Date().toISOString() }} />,
+      { api: createFakeApi(state), org: true },
+    );
+    await settle(6);
+    expect(document.querySelector(".rq__result")?.textContent).toBe("Alguém abriu e saiu sem devolver · agora");
   });
 });
 
