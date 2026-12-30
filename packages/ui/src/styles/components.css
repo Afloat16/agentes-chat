@@ -2597,9 +2597,6 @@ html:not([data-pointer]) .ac-msg__time--details:focus-visible {
 :root[data-bulkbar] .ac-bulkbar-room {
   padding-bottom: var(--bulkbar-room);
 }
-:root[data-bulkbar] .ac-toasts {
-  bottom: var(--bulkbar-room);
-}
 @media (max-width: 640px) {
   .ac-bulkbar {
     inset-inline: var(--space-3);
@@ -5315,12 +5312,32 @@ html:not([data-pointer]) .ac-row:focus-visible {
  * `--toast-n` how many (set by the web app's ToastProvider). A transform is no layout shift, and the lift glides.
  */
 .ac-toasts {
+  --toasts-foot: 16px;
   position: fixed;
   right: 16px;
-  bottom: 16px;
+  bottom: var(--toasts-foot);
   z-index: var(--z-toast);
   width: min(420px, calc(100% - 32px));
   height: 0;
+  /* Above what stands at the window's foot (`holdFoot`) and the call's small window in their corner, never on a button
+     of theirs, and no higher than leaves every toast (`--toasts-y` their heights, `--toasts-n` how many) whole in the
+     window: in a short one they stand over the call's faces instead. */
+  translate: 0
+    calc(
+      -1 *
+      max(
+        0px,
+        min(
+          max(var(--foot-room, 0px), var(--call-room, 0px)),
+          100dvh -
+          max(var(--window-top), env(safe-area-inset-top, 0px)) -
+          var(--toasts-foot) -
+          var(--toasts-y, 0px) -
+          var(--toasts-n, 0) *
+          var(--space-2)
+        )
+      )
+    );
 }
 /* A dialog whose one button closes it saves each change as it is made: its toasts take the room beside it, never over
    that button. In a narrower window there is no such room, and on a phone they stand over the button (below). */
@@ -15082,9 +15099,9 @@ html:not([data-pointer]) .ac-filter__option:focus-visible {
     width: calc(100vw - 24px);
   }
   .ac-toasts {
+    --toasts-foot: calc(12px + env(safe-area-inset-bottom, 0px));
     left: 12px;
     right: 12px;
-    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
     width: auto;
   }
   /* A sheet whose one button closes it saves each change as it is made: the toast stands over the button, never on it. */

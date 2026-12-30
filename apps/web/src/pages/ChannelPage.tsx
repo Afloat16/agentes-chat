@@ -314,6 +314,7 @@ import {
   FORMAT_KINDS,
   type FormatKind,
   focusAtEnd,
+  holdFoot,
   Icon,
   Input,
   isIdHandle,
@@ -1141,7 +1142,7 @@ export function ChannelSkeleton({
           <div className="channel__spacer" aria-hidden="true" />
           <SkeletonConversationRows />
         </div>
-        <div className="channel__composer">
+        <div ref={holdFoot} className="channel__composer">
           <div className="ac-composer channel__composer-skeleton" aria-hidden="true">
             <span className="channel__composer-skeleton-line" />
             <div className="ac-composer__tools">
@@ -4260,7 +4261,7 @@ function ChannelView({
                             )}
                           </section>
                         </RowsProvider>
-                        <div className="channel__composer">
+                        <div ref={holdFoot} className="channel__composer">
                           {/* Over its top edge, stacked up from there and taking no room in the conversation: the
                               day's greeting stands on it, the ways down to the latest messages float over that. */}
                           <div className="channel__floor">

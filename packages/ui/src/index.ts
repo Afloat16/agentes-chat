@@ -530,6 +530,7 @@ export {
   searchEmoji,
 } from "./emoji-data";
 export { placeList } from "./floating";
+export { footRoom, holdFoot, useFootRoom } from "./foot-room";
 export {
   applyFormat,
   codeBlock,

@@ -34,3 +34,9 @@
    */
   --window-top: 0px;
 }
+/* A length, so a script reads it in px whatever it is worked out from. */
+@property --window-top {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
