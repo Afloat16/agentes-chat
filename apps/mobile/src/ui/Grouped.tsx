@@ -39,7 +39,7 @@ import { OnCard } from "./on-card";
 import { Pressable } from "./Pressable";
 import { PRESS_DELAY } from "./PressScale";
 import { cardEdge, withAlpha } from "./palette";
-import { CheckMark, Disclosure, MenuMark, ROW_MARK } from "./RowMarks";
+import { CheckboxMark, CheckMark, Disclosure, MenuMark, ROW_MARK } from "./RowMarks";
 import { ROW_MENU_ROOM, RowMenu, type RowMenuProps } from "./RowMenu";
 import { RowPressable } from "./RowPressable";
 import { SOFT_RADIUS } from "./radius";
@@ -191,8 +191,8 @@ function useSheetBleed() {
  */
 function leads(props: unknown, depth = 0): boolean {
   if (!props || typeof props !== "object" || depth > 2) return false;
-  const p = props as { icon?: unknown; logo?: unknown; leading?: unknown; children?: unknown };
-  if (p.icon || p.logo || p.leading) return true;
+  const p = props as { icon?: unknown; logo?: unknown; leading?: unknown; many?: unknown; children?: unknown };
+  if (p.icon || p.logo || p.leading || p.many === "box") return true;
   const inner = isValidElement(p.children) ? p.children.props : null;
   return inner ? leads(inner, depth + 1) : false;
 }
@@ -550,8 +550,11 @@ interface RowProps {
   moreRoom?: boolean;
   /** Whether this option is chosen: a check at the row's end. TalkBack says which kind of choice it is (`many`). */
   checked?: boolean;
-  /** `checked` is one of several picks (a list that takes many). */
-  many?: boolean;
+  /**
+   * `checked` is one of several picks (a list that takes many). `"box"`: a box at the row's start, on or off, in place
+   * of the check at its end: for rows that end in a button of their own, where an empty end reads as nothing to pick.
+   */
+  many?: boolean | "box";
   /** A switch on the right (the whole row toggles). */
   toggle?: boolean;
   danger?: boolean;
@@ -597,6 +600,8 @@ interface RowProps {
   /** A level in a tree of any depth (a folder picker): moved in a step per level, a thin guide line per level. */
   depth?: number;
   onLongPress?: () => void;
+  /** What `below` says in words, for VoiceOver, which reads the row as one element. */
+  said?: string;
 }
 
 export interface RowButton {
@@ -679,7 +684,7 @@ function Row({
   onLongPress,
   said,
   labelAfter,
-}: RowProps & { said?: string; labelAfter?: ReactNode }) {
+}: RowProps & { labelAfter?: ReactNode }) {
   const { colors: c } = useTheme();
   const { width, fontScale, fullWidth } = useRowType();
   const layout = listTextLayout(fontScale, requestedLabelLines, requestedSubLines, toggle !== undefined);
@@ -737,7 +742,8 @@ function Row({
   // At accessibility sizes, stack a setting and its note under the label. Keep short counts at the end.
   const trailing = (valueLeading && !wholeValue) || (figure && inlineFigure(fullWidth, value));
   const summary = stacked && !trailing ? [value, valueNote].filter(Boolean).join(" · ") : "";
-  const choice = rowChoice(ANDROID ? "android" : "ios", checked, many);
+  const boxed = many === "box";
+  const choice = rowChoice(ANDROID ? "android" : "ios", checked, Boolean(many));
   // A switch answers the finger as it flips, as `Toggle` does: the system's switch feel for where it lands (Android's
   // on or off, iOS's selection tick). An option not yet chosen (`checked` false) ticks as it is chosen on iOS, as the
   // app's pickers do (`PickerSheet`), where Android's lists give a pick none. The chosen one and a plain row give none.
@@ -750,7 +756,13 @@ function Row({
         }
       : onPress;
   // A line icon or a logo: one column, one size.
-  const glyph = logo ?? (icon ? iconOf(icon, mark, danger ? c.danger : c.ink2) : null);
+  const glyph = boxed ? (
+    <View style={styles.box}>
+      <CheckboxMark on={checked === true} />
+    </View>
+  ) : (
+    (logo ?? (icon ? iconOf(icon, mark, danger ? c.danger : c.ink2) : null))
+  );
   // What goes under the label goes under the lead too: the lead, the label and the end share one centred line.
   const flat = media && Boolean(glyph || leading);
   // At the largest letters a switch goes under the words. Where a word would break beside its icon, the icon goes over
@@ -1035,7 +1047,7 @@ function Row({
           <MenuMark />
         </View>
       ) : null}
-      {checked ? (
+      {checked && !boxed ? (
         <View style={[onLine(ROW_MARK.check), dim]}>
           <CheckMark />
         </View>
@@ -1435,6 +1447,7 @@ function StackedField({ label, hint, children, onPress, fills = false }: Omit<Gr
 
 const styles = StyleSheet.create({
   off: { opacity: 0.4 },
+  box: { height: ICON, justifyContent: "center" },
   marked: { fontWeight: "600" },
   list: { borderRadius: SOFT_RADIUS, borderCurve: "continuous", overflow: "hidden" },
   piece: { overflow: "hidden", borderCurve: "continuous" },

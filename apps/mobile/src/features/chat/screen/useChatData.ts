@@ -1,5 +1,6 @@
 import {
   type Channel,
+  callRecapUpdateOf,
   cardsInto,
   changeMessage,
   channelsQuery,
@@ -467,6 +468,9 @@ export function useChatData({
         leaveOlder(event);
         return;
       }
+      const recap = callRecapUpdateOf(event);
+      const recapped = recap && olderNow.current.rows.find((m) => m.id === recap.messageId);
+      if (recapped) changeOlder({ ...recapped, meta: { ...recapped.meta, callRecap: recap.recap } });
       if (event.type !== "message.created") return;
       if (event.changedMessage) changeOlder(event.changedMessage);
       // Too long for its event: read alone, as only the latest page is read again for it.

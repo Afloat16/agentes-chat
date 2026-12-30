@@ -1,4 +1,4 @@
-import { recapStateOf } from "@agenteschat/client/lib/call-card";
+import { recapStateOf, recapSteps } from "@agenteschat/client/lib/call-card";
 import {
   transcriptCsv,
   transcriptFileName,
@@ -16,7 +16,8 @@ import { useDirectory } from "../shared/hooks";
 import { PaperScreen } from "../shared/PaperScreen";
 import { callClock, callMinutes, identityOf, transcriptParagraphs } from "./logic";
 import { useTranscript } from "./queries";
-import { ActionItemRow, RecapFaces, recapOpened } from "./RecapCard";
+import { ActionItemRow, RecapFaces } from "./RecapCard";
+import { useRecap } from "./recap-now";
 
 type Tab = "recap" | "transcript";
 
@@ -28,7 +29,7 @@ export function RecapScreen({ callId }: { callId: string }) {
   const { t, i18n } = useTranslation();
   const { colors } = useTheme();
   const dir = useDirectory();
-  const card = recapOpened(callId);
+  const card = useRecap(callId);
   // A recap that couldn't be written opens on what was said.
   const [tab, setTab] = useState<Tab>(card && recapStateOf(card) === "failed" ? "transcript" : "recap");
   const transcript = useTranscript(callId, tab === "transcript");
@@ -89,7 +90,7 @@ export function RecapScreen({ callId }: { callId: string }) {
               <View style={styles.block}>
                 <GroupedHeader>{t("mobile.phoneCall.recap.actionItems")}</GroupedHeader>
                 <ItemRows>
-                  {card.actionItems.map((item) => (
+                  {recapSteps(card).map((item) => (
                     <ActionItemRow key={item.id} card={card} item={item} big />
                   ))}
                 </ItemRows>

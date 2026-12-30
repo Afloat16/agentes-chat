@@ -8438,20 +8438,14 @@
   "phoneCall.recap.summary": {
     "value": "Summary"
   },
-  "phoneCall.recap.noOwner": {
-    "value": "No owner"
+  "phoneCall.recap.notStarted": {
+    "value": {
+      "one": "{{count}} task was created, but its agent didn't start.",
+      "other": "{{count}} tasks were created, but their agents didn't start."
+    }
   },
   "phoneCall.recap.task": {
     "value": "Task #{{number}}"
-  },
-  "phoneCall.recap.more": {
-    "value": {
-      "one": "{{count}} more in the recap",
-      "other": "{{count}} more in the recap"
-    }
-  },
-  "phoneCall.recap.makeTasks": {
-    "value": "Make tasks"
   },
   "phoneCall.recap.open": {
     "value": "Open the recap"
