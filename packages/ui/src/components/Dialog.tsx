@@ -72,8 +72,8 @@ export interface DialogProps {
   /** The × in its place but off, while a save is on its way: closing then would look like undoing it. */
   closeDisabled?: boolean;
   /**
-   * One width per kind: `sm` 440 (a confirm, a short form), `md` 600 (a form or a list, the default), `lg` 960 (an
-   * editor, a dialog with `DialogSections`), `xl` 1200 (a store of many things beside its sections, the app store),
+   * One width per kind: `sm` 440 (a confirm, a short form), `md` 600 (a form or a list, the default), `table` 680
+   * (a list in columns), `lg` 960 (an editor, a dialog with `DialogSections`), `xl` 1200 (a store of many things beside its sections, the app store),
    * `full` the window less a margin.
    */
   size?: DialogSize;
@@ -117,7 +117,7 @@ export interface DialogProps {
   unsaved?: boolean;
 }
 
-export type DialogSize = "sm" | "md" | "lg" | "xl" | "full";
+export type DialogSize = "sm" | "md" | "table" | "lg" | "xl" | "full";
 
 export interface DialogShellProps {
   open: boolean;

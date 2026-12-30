@@ -99,6 +99,7 @@ import type {
   Proposal,
   ReactionCount,
   RecentPlace,
+  RecentSignIn,
   RightHandApprovals,
   Role,
   RoleMailLoss,
@@ -127,6 +128,8 @@ import type {
   TeamProposalCard,
   TeamTemplate,
   ThreadAfterReturn,
+  TwoStep,
+  TwoStepPolicy,
   UnreadTask,
   UsageOutlook,
   UsageOverview,
@@ -192,6 +195,20 @@ import { createFakeWiki } from "./fakes/wiki";
 
 export const NOW = new Date("2026-10-14T13:44:00.000Z");
 /** The session the fake server answers a view link's token with (`views.open`). */
+/** What `account.confirmTwoStep` and `newRecoveryCodes` answer. */
+export const RECOVERY_CODES = [
+  "K7Q4-ZP2M",
+  "B9XW-3HTD",
+  "M4RC-8YFE",
+  "Q2VN-6JAS",
+  "T5GK-9WPB",
+  "X8DH-2CMR",
+  "F3YE-7QZV",
+  "N6SA-4KTG",
+  "W9PB-5XHD",
+  "C2MR-8FYQ",
+];
+
 export const FAKE_VIEW_SESSION = "view-session-0000000000000000";
 export const ORG_ID = "00000000-0000-4000-8000-000000000001";
 export const GENERAL_ID = "00000000-0000-4000-8000-0000000000c1";
@@ -733,6 +750,10 @@ export interface FakeState {
   githubApp?: GitHubAppInfo & { uninstallRefused?: boolean; callbackMissing?: string };
   /** Sua conta › Formas de entrar (`GET /me/sign-ins`), and the server's refusal to unlink one. */
   signIns?: SignInMethod[];
+  /** Absent: a server from before the records. */
+  recentSignIns?: RecentSignIn[];
+  refusedSignIns?: number;
+  othersSignedOut?: boolean;
   signInRefusal?: Error;
   githubAccess?: { orgs: string[] | null; manageUrl: string | null };
   /** The workspace's Composio calls this month (default: none counted, no cap). */
@@ -990,6 +1011,13 @@ export interface FakeState {
   exportError?: ApiError;
   /** Make `orgs.deletionCode` and `account.deletionCode` fail with this error (`reauth.code_wait`…). */
   codeError?: ApiError;
+  /** `account.twoStep` (ADR 0352); unset: off. */
+  twoStep?: TwoStep;
+  /** What `account.startTwoStep` refuses until it gets a proof (`reauth.password`, `reauth.code`, `reauth.sign_in`). */
+  twoStepAsks?: string;
+  /** Make a two-step code wrong (`confirmTwoStep`, `newRecoveryCodes`, `turnTwoStepOff`). */
+  twoStepError?: ApiError;
+  twoStepPolicy?: TwoStepPolicy;
   /** Make `account.addPassword` fail with this error (`reauth.sign_in`…). */
   addPasswordError?: ApiError;
   /** What `account.changeEmail` answers without a code; unset: a code goes to my address first (`code`). */
@@ -2321,7 +2349,54 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         if (state.addPasswordError) throw state.addPasswordError;
         if (state.me) state.me.user.hasPassword = true;
       },
-      signIns: async () => ({ providers: state.signIns ?? [] }),
+      twoStep: async () => state.twoStep ?? { on: false, codesLeft: 0, offAt: null },
+      startTwoStep: async (proof = {}) => {
+        log("account.startTwoStep", proof);
+        if (state.twoStepAsks && !proof.password && !proof.code) throw new ApiError(403, state.twoStepAsks, "Prove it");
+        const secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+        return { secret, uri: `otpauth://totp/agentes.chat:walter%40example.com?secret=${secret}&issuer=agentes.chat` };
+      },
+      sendTwoStepCode: async () => {
+        log("account.sendTwoStepCode", {});
+        return { email: state.me?.user.email ?? "", resendIn: 60 };
+      },
+      confirmTwoStep: async (code) => {
+        log("account.confirmTwoStep", code);
+        if (state.twoStepError) throw state.twoStepError;
+        state.twoStep = { on: true, codesLeft: 10, offAt: null };
+        if (state.me) state.me = { ...state.me, user: { ...state.me.user, twoStep: true } };
+        return { codes: RECOVERY_CODES };
+      },
+      newRecoveryCodes: async (code) => {
+        log("account.newRecoveryCodes", code);
+        if (state.twoStepError) throw state.twoStepError;
+        return { codes: RECOVERY_CODES };
+      },
+      turnTwoStepOff: async (code) => {
+        log("account.turnTwoStepOff", code);
+        if (state.twoStepError) throw state.twoStepError;
+        state.twoStep = { on: false, codesLeft: 0, offAt: null };
+        if (state.me) state.me = { ...state.me, user: { ...state.me.user, twoStep: false } };
+      },
+      keepTwoStep: async () => {
+        log("account.keepTwoStep", {});
+        if (state.twoStep) state.twoStep = { ...state.twoStep, offAt: null };
+        if (state.me) state.me = { ...state.me, user: { ...state.me.user, twoStepOffAt: undefined } };
+      },
+      twoStepPolicy: async () => state.twoStepPolicy ?? { required: false, missing: 0 },
+      requireTwoStep: async (_orgId, required) => {
+        log("account.requireTwoStep", required);
+        state.twoStepPolicy = { missing: 0, ...state.twoStepPolicy, required };
+        return state.twoStepPolicy;
+      },
+      signIns: async () => ({
+        providers: state.signIns ?? [],
+        recent: state.recentSignIns,
+        refused: state.refusedSignIns,
+      }),
+      signOutOthers: async () => {
+        state.othersSignedOut = true;
+      },
       unlinkSignIn: async (provider) => {
         log("account.unlinkSignIn", provider);
         if (state.signInRefusal) throw state.signInRefusal;

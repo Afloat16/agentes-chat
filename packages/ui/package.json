@@ -80,6 +80,7 @@
     "./search": "./src/search.ts",
     "./timezones": "./src/timezones.ts",
     "./brand/flags": "./src/brand/flags.ts",
+    "./brand/all-flags": "./src/brand/all-flags.ts",
     "./blocks/spec": "./src/blocks/spec.ts",
     "./widgets/custom": "./src/widgets/custom.ts",
     "./widgets/look": "./src/widgets/look.ts",
@@ -97,6 +98,7 @@
   "dependencies": {
     "@agenteschat/i18n": "workspace:*",
     "@agenteschat/tokens": "workspace:*",
+    "country-flag-icons": "1.6.20",
     "radix-ui": "^1.8.1",
     "uqr": "0.1.3"
   },

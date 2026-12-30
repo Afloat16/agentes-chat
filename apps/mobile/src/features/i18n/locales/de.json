@@ -1264,6 +1264,10 @@
     "accountNoWorkspace": "Noch kein Workspace",
     "teamServerLeadShort": "Dieselbe, die du im Browser öffnest.",
     "teamServerQuestion": "Wie lautet die Adresse des Servers?",
+    "twoStep": {
+      "noApp": "Keine Authenticator-App gefunden. Kopier den Schlüssel in deine.",
+      "share": "Woanders speichern"
+    },
     "computerSignIn": {
       "title": "Auf einem Computer anmelden",
       "stepOpen": "Öffne auf dem Computer {{server}}.",

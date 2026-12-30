@@ -908,16 +908,6 @@
   "onboarding": {
     "deleteLink": "Usuń tę przestrzeń roboczą",
     "stepDone": "(gotowe)",
-    "stepNames": {
-      "workspace": "Przestrzeń robocza",
-      "context": "Kontekst",
-      "import": "Przenieś swoich agentów",
-      "agents": "Agenci",
-      "computer": "Komputer",
-      "ai": "AI",
-      "team": "Zespół",
-      "done": "Gotowe"
-    },
     "hosts": {
       "ada": "Cześć, jestem Ada. Skonfiguruję wszystko razem z tobą.",
       "lia": "Cześć, jestem Lia. Zajmuję się researchem.",
@@ -11095,32 +11085,10 @@
     "pausedToast": "Rutyna wstrzymana. Nie uruchomi się, dopóki jej znowu nie włączysz.",
     "resumedToast": "Rutyna wznowiona.",
     "horizon": {
-      "title": "Najbliższe {{count}} godz.",
-      "lanes_one": "{{count}} zaplanowana rutyna",
-      "lanes_few": "{{count}} zaplanowane rutyny",
-      "lanes_many": "{{count}} zaplanowanych rutyn",
-      "lanes_other": "{{count}} zaplanowanej rutyny",
-      "later_one": "później: {{count}}",
-      "later_few": "później: {{count}}",
-      "later_many": "później: {{count}}",
-      "later_other": "później: {{count}}",
-      "now": "teraz",
-      "lane": "{{name}}: następne {{when}}",
-      "laneNone": "{{name}}: nic w najbliższych godzinach",
       "agentRoutines_one": "{{count}} rutyna",
       "agentRoutines_few": "{{count}} rutyny",
       "agentRoutines_many": "{{count}} rutyn",
-      "agentRoutines_other": "{{count}} rutyny",
-      "andMore": "{{name}} i jeszcze {{count}}",
-      "restLater_one": "jeszcze {{count}} agent uruchomi się później",
-      "restLater_few": "jeszcze {{count}} agentów uruchomi się później",
-      "restLater_many": "jeszcze {{count}} agentów uruchomi się później",
-      "restLater_other": "jeszcze {{count}} agenta uruchomi się później",
-      "restIdle_one": "{{count}} bez niczego w najbliższych {{hours}} godz.",
-      "restIdle_few": "{{count}} bez niczego w najbliższych {{hours}} godz.",
-      "restIdle_many": "{{count}} bez niczego w najbliższych {{hours}} godz.",
-      "restIdle_other": "{{count}} bez niczego w najbliższych {{hours}} godz.",
-      "showAll": "Pokaż wszystkich"
+      "agentRoutines_other": "{{count}} rutyny"
     },
     "panel": {
       "label": "Szczegóły: {{name}}",
@@ -17031,7 +16999,92 @@
     "unlinked": "Odłączono {{provider}}.",
     "linkedToast": "Połączone. Możesz się teraz nim logować.",
     "last": "To Twój jedyny sposób logowania. Najpierw dodaj hasło albo połącz inny.",
-    "emailMismatch": "To konto używa innego adresu e-mail. Połącz takie z adresem tego konta."
+    "emailMismatch": "To konto używa innego adresu e-mail. Połącz takie z adresem tego konta.",
+    "recent": {
+      "title": "Ostatnie logowania",
+      "refused_one": "{{count, number}} błędne hasło lub kod w ciągu ostatnich 7 dni.",
+      "refused_few": "{{count, number}} błędne hasła lub kody w ciągu ostatnich 7 dni.",
+      "refused_many": "{{count, number}} błędnych haseł lub kodów w ciągu ostatnich 7 dni.",
+      "refused_other": "{{count, number}} błędnego hasła lub kodu w ciągu ostatnich 7 dni.",
+      "notYou": "Któreś to nie Ty? Wyloguj swoje inne urządzenia i ustaw nowe hasło.",
+      "signOutOthers": "Wyloguj inne urządzenia",
+      "signedOutOthers": "Twoje inne urządzenia zostały wylogowane.",
+      "desktop": "Aplikacja na komputer",
+      "unknown": "Nieznana przeglądarka",
+      "here": "To urządzenie",
+      "way": {
+        "password": "Hasło",
+        "email_code": "Kod z e-maila",
+        "second_step": "Drugi krok",
+        "device": "Z innego urządzenia",
+        "owner": "Klucz właściciela"
+      },
+      "columns": {
+        "program": "Przeglądarka lub aplikacja",
+        "way": "Jak"
+      }
+    }
+  },
+  "twoStep": {
+    "title": "Logowanie dwuetapowe",
+    "on": "Włączone",
+    "off": "Wyłączone",
+    "turnsOff": "Wyłączy się {{day}}",
+    "about": "Po haśle lub kodzie z e-maila wpisujesz też kod z aplikacji w telefonie. Google, Apple i GitHub proszą o swój.",
+    "scan": "Dodaj to konto do aplikacji uwierzytelniającej, np. Google Authenticator lub aplikacji Hasła w telefonie.",
+    "qr": "Kod QR dla twojej aplikacji uwierzytelniającej",
+    "typeKey": "Albo wpisz ten klucz w aplikacji",
+    "openApp": "Otwórz moją aplikację uwierzytelniającą",
+    "code": "Kod z aplikacji",
+    "turnOn": "Włącz",
+    "codesTitle": "Zapisz swoje kody odzyskiwania",
+    "codesText": "Każdy kod pozwala zalogować się raz, jeśli zgubisz telefon. Nie pokażemy ich ponownie.",
+    "saved": "Mam je zapisane",
+    "codesLeft_one": "Został {{count}} kod odzyskiwania",
+    "codesLeft_few": "Zostały {{count}} kody odzyskiwania",
+    "codesLeft_many": "Zostało {{count}} kodów odzyskiwania",
+    "codesLeft_other": "Zostało {{count}} kodu odzyskiwania",
+    "newCodes": "Nowe kody odzyskiwania",
+    "turnOff": "Wyłącz",
+    "anyCode": "Kod z aplikacji lub kod odzyskiwania",
+    "turnedOff": "Logowanie dwuetapowe jest wyłączone.",
+    "ending": "Ktoś przy logowaniu na twoje konto zgłosił utratę aplikacji i kodów odzyskiwania, więc logowanie dwuetapowe wyłączy się {{day}}.",
+    "keep": "Zostaw włączone",
+    "kept": "Logowanie dwuetapowe pozostaje włączone.",
+    "startAgain": "Zamknij to i zacznij od nowa.",
+    "alreadyOn": "Logowanie dwuetapowe jest już włączone.",
+    "codeUsed": "Ten kod został już użyty. Poczekaj na następny w aplikacji.",
+    "linkFirst": "To konto ma logowanie dwuetapowe. Zaloguj się e-mailem, a potem połącz ten sposób logowania w sekcji Twoje konto w wersji webowej.",
+    "signIn": {
+      "title": "Jaki kod pokazuje aplikacja?",
+      "lead": "Otwórz aplikację uwierzytelniającą i wpisz 6 cyfr.",
+      "remember": "Zapamiętaj to urządzenie na 30 dni",
+      "useRecovery": "Użyj kodu odzyskiwania",
+      "recoveryTitle": "Wpisz kod odzyskiwania",
+      "recoveryLead": "Jeden z kodów zapisanych przy włączaniu logowania dwuetapowego.",
+      "recoveryLabel": "Kod odzyskiwania",
+      "useApp": "Użyj kodu z aplikacji",
+      "lost": "Nie mam aplikacji ani kodów",
+      "lostTitle": "Nie masz aplikacji ani kodów?",
+      "lostLead": "Wyślemy ci kod e-mailem. Logowanie dwuetapowe wyłączy się 7 dni później. Nikt nie może tego przyspieszyć.",
+      "lostNoEmail": "Poproś osoby prowadzące ten serwer o wyłączenie logowania dwuetapowego na twoim koncie.",
+      "turnOff": "Wyłącz za 7 dni",
+      "doneTitle": "Wyłączy się {{day}}",
+      "doneLead": "Od tej pory zalogujesz się bez drugiego kodu. Jeśli wcześniej znajdziesz aplikację, zaloguj się z nią i nic się nie zmieni.",
+      "startOver": "To logowanie wygasło. Zacznij od nowa."
+    },
+    "required": {
+      "title": "{{org}} wymaga logowania dwuetapowego",
+      "lead": "Skonfiguruj je, aby przejść dalej. Wystarczy minuta i aplikacja uwierzytelniająca.",
+      "setUp": "Skonfiguruj",
+      "setting": "Wymagaj logowania dwuetapowego",
+      "settingHelp": "Kto go nie ma, skonfiguruje je przy następnym otwarciu przestrzeni roboczej. Nikt nie straci dostępu.",
+      "missing_one": "{{count}} osoba jeszcze go nie ma",
+      "missing_few": "{{count}} osoby jeszcze go nie mają",
+      "missing_many": "{{count}} osób jeszcze go nie ma",
+      "missing_other": "{{count}} osoby jeszcze go nie ma",
+      "yoursFirst": "Najpierw włącz je na swoim koncie."
+    }
   },
   "oauthReturn": {
     "cancelled": "Połączenie anulowano. Nic się nie zmieniło.",
@@ -22278,6 +22331,17 @@
       "period": "od {{from}} do {{to}}"
     },
     "change": {
+      "twoStep": {
+        "on": "Włączenie logowania dwuetapowego",
+        "off": "Wyłączenie logowania dwuetapowego",
+        "codes": "Utworzenie nowych kodów odzyskiwania",
+        "recovery": "Logowanie kodem odzyskiwania",
+        "ending": "Utrata aplikacji uwierzytelniającej: logowanie dwuetapowe wyłączy się za 7 dni",
+        "kept": "Pozostawienie włączonego logowania dwuetapowego",
+        "provider": "Połączono {{provider}} do logowania",
+        "required": "Rozpoczęcie wymagania logowania dwuetapowego",
+        "notRequired": "Koniec wymagania logowania dwuetapowego"
+      },
       "mergedWithoutAsking": "Scalono w {{repo}} bez pytania",
       "approvalRuleAdded": "Zatwierdzono na stałe działanie agenta",
       "approvalRuleRemoved": "Przywrócono pytanie o zgodę dla działania agenta",
@@ -22651,13 +22715,7 @@
           "ask": "Ile jeszcze zostało?",
           "answer": "Zostało 14. Dać znać?",
           "go": "Możesz dać znać.",
-          "send": "Wyślij do 14 klinik.",
-          "sent": "Wysłano do wszystkich 14.",
-          "new1": "9 już potwierdziło.",
-          "new2": "Przed chwilą jeszcze 3.",
-          "new3": "Zostały 2, zadzwonię jutro.",
-          "new4": "Raport zaktualizowany na Drive.",
-          "newCount": "4 nowe"
+          "send": "Wyślij do 14 klinik."
         },
         "wallpaper": {
           "title": "Tło",
@@ -26545,13 +26603,6 @@
       "lineAny": "Alert, gdy coś jest nie tak",
       "where": "W „Czeka na ciebie”",
       "none": "Bez alertów"
-    },
-    "cost": {
-      "day": "≈ {{amount}} dziennie z budżetu agenta {{name}}",
-      "week": "≈ {{amount}} tygodniowo z budżetu agenta {{name}}",
-      "manual": "Kosztuje tylko wtedy, gdy prosisz o aktualizację",
-      "plan": "Korzysta z planu agenta {{name}}",
-      "unknown": "Każda aktualizacja korzysta z budżetu agenta {{name}}"
     },
     "exposure": "Kto widzi dashboard, widzi to, co przynieśli agenci, nawet bez dostępu do kont, z których to pochodzi. Agenci też tworzą dashboardy. Zanim pokażą któryś większej liczbie osób niż ta, która o niego prosiła, najpierw pytają w „Czeka na ciebie”.",
     "exposureShort": "Kto widzi dashboard, widzi te dane.",

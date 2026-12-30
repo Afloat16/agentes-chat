@@ -874,16 +874,6 @@
   "onboarding": {
     "deleteLink": "Deze werkruimte verwijderen",
     "stepDone": "(klaar)",
-    "stepNames": {
-      "workspace": "Werkruimte",
-      "context": "Context",
-      "import": "Breng je agents mee",
-      "agents": "Agents",
-      "computer": "Computer",
-      "ai": "AI",
-      "team": "Team",
-      "done": "Klaar"
-    },
     "hosts": {
       "ada": "Hoi, ik ben Ada. Ik regel alles samen met jou.",
       "lia": "Hoi, ik ben Lia. Ik doe onderzoek.",
@@ -10414,22 +10404,8 @@
     "pausedToast": "Routine gepauzeerd. Hij draait niet tot je hem weer aanzet.",
     "resumedToast": "Routine hervat.",
     "horizon": {
-      "title": "Komende {{count}} uur",
-      "lanes_one": "{{count}} geplande routine",
-      "lanes_other": "{{count}} geplande routines",
-      "later_one": "{{count}} daarna",
-      "later_other": "{{count}} daarna",
-      "now": "nu",
-      "lane": "{{name}}: volgende {{when}}",
-      "laneNone": "{{name}}: niets in de komende uren",
       "agentRoutines_one": "{{count}} routine",
-      "agentRoutines_other": "{{count}} routines",
-      "andMore": "{{name}} en nog {{count}}",
-      "restLater_one": "nog {{count}} agent draait later",
-      "restLater_other": "nog {{count}} agents draaien later",
-      "restIdle_one": "{{count}} zonder iets in de komende {{hours}} uur",
-      "restIdle_other": "{{count}} zonder iets in de komende {{hours}} uur",
-      "showAll": "Alles tonen"
+      "agentRoutines_other": "{{count}} routines"
     },
     "panel": {
       "label": "Details: {{name}}",
@@ -15889,7 +15865,86 @@
     "unlinked": "{{provider}} ontkoppeld.",
     "linkedToast": "Gekoppeld. Je kunt er nu mee inloggen.",
     "last": "Dit is je enige manier om in te loggen. Voeg eerst een wachtwoord toe of koppel een andere.",
-    "emailMismatch": "Dat account gebruikt een ander e-mailadres. Koppel er een met het adres van dit account."
+    "emailMismatch": "Dat account gebruikt een ander e-mailadres. Koppel er een met het adres van dit account.",
+    "recent": {
+      "title": "Recente logins",
+      "refused_one": "{{count, number}} verkeerd wachtwoord of verkeerde code in de afgelopen 7 dagen.",
+      "refused_other": "{{count, number}} verkeerde wachtwoorden of codes in de afgelopen 7 dagen.",
+      "notYou": "Was jij er één niet? Log je andere apparaten uit en maak een nieuw wachtwoord.",
+      "signOutOthers": "Andere apparaten uitloggen",
+      "signedOutOthers": "Je andere apparaten zijn uitgelogd.",
+      "desktop": "Desktop-app",
+      "unknown": "Onbekende browser",
+      "here": "Dit apparaat",
+      "way": {
+        "password": "Wachtwoord",
+        "email_code": "Code per e-mail",
+        "second_step": "Tweede stap",
+        "device": "Vanaf een ander apparaat",
+        "owner": "Eigenaarssleutel"
+      },
+      "columns": {
+        "program": "Browser of app",
+        "way": "Hoe"
+      }
+    }
+  },
+  "twoStep": {
+    "title": "Inloggen in twee stappen",
+    "on": "Aan",
+    "off": "Uit",
+    "turnsOff": "Gaat uit op {{day}}",
+    "about": "Na je wachtwoord of een code per e-mail typ je ook een code uit een app op je telefoon. Google, Apple en GitHub vragen om hun eigen code.",
+    "scan": "Voeg dit account toe aan een authenticator-app, zoals Google Authenticator of de Wachtwoorden-app van je telefoon.",
+    "qr": "QR-code voor je authenticator-app",
+    "typeKey": "Of typ deze sleutel in de app",
+    "openApp": "Mijn authenticator-app openen",
+    "code": "Code uit de app",
+    "turnOn": "Aanzetten",
+    "codesTitle": "Bewaar je herstelcodes",
+    "codesText": "Met elke code kun je één keer inloggen als je je telefoon kwijtraakt. Ze worden niet opnieuw getoond.",
+    "saved": "Ik heb ze bewaard",
+    "codesLeft_one": "Nog {{count}} herstelcode over",
+    "codesLeft_other": "Nog {{count}} herstelcodes over",
+    "newCodes": "Nieuwe herstelcodes",
+    "turnOff": "Uitzetten",
+    "anyCode": "Code uit de app of een herstelcode",
+    "turnedOff": "Inloggen in twee stappen staat uit.",
+    "ending": "Iemand die inlogde op je account zei de app en de herstelcodes kwijt te zijn, dus inloggen in twee stappen gaat uit op {{day}}.",
+    "keep": "Aan laten",
+    "kept": "Inloggen in twee stappen blijft aan.",
+    "startAgain": "Sluit dit en begin opnieuw.",
+    "alreadyOn": "Inloggen in twee stappen staat al aan.",
+    "codeUsed": "Die code is al gebruikt. Wacht op de volgende in de app.",
+    "linkFirst": "Dit account gebruikt inloggen in twee stappen. Log in met je e-mail en koppel deze inlogmethode daarna op het web in Je account.",
+    "signIn": {
+      "title": "Wat is de code in je app?",
+      "lead": "Open je authenticator-app en typ de 6 cijfers.",
+      "remember": "Dit apparaat 30 dagen onthouden",
+      "useRecovery": "Een herstelcode gebruiken",
+      "recoveryTitle": "Typ een herstelcode",
+      "recoveryLead": "Een van de codes die je hebt bewaard toen je inloggen in twee stappen aanzette.",
+      "recoveryLabel": "Herstelcode",
+      "useApp": "De code uit de app gebruiken",
+      "lost": "Ik ben de app en de codes kwijt",
+      "lostTitle": "App en codes kwijt?",
+      "lostLead": "We mailen je een code. Inloggen in twee stappen gaat dan 7 dagen later uit. Niemand kan dat vervroegen.",
+      "lostNoEmail": "Vraag de mensen die deze server beheren om inloggen in twee stappen voor je account uit te zetten.",
+      "turnOff": "Over 7 dagen uitzetten",
+      "doneTitle": "Het gaat uit op {{day}}",
+      "doneLead": "Daarna log je in zonder tweede code. Vind je de app eerder, log er dan mee in en er verandert niets.",
+      "startOver": "Die inlogpoging is verlopen. Begin opnieuw."
+    },
+    "required": {
+      "title": "{{org}} vraagt om inloggen in twee stappen",
+      "lead": "Stel het in om verder te gaan. Het kost een minuut en je hebt een authenticator-app nodig.",
+      "setUp": "Instellen",
+      "setting": "Inloggen in twee stappen verplichten",
+      "settingHelp": "Wie het niet heeft, stelt het in bij de volgende keer dat die de werkruimte opent. Niemand verliest toegang.",
+      "missing_one": "{{count}} persoon heeft het nog niet",
+      "missing_other": "{{count}} mensen hebben het nog niet",
+      "yoursFirst": "Zet het eerst aan voor je eigen account."
+    }
   },
   "oauthReturn": {
     "cancelled": "Het koppelen is geannuleerd. Er is niets veranderd.",
@@ -20971,6 +21026,17 @@
       "period": "{{from}} t/m {{to}}"
     },
     "change": {
+      "twoStep": {
+        "on": "Heeft inloggen in twee stappen aangezet",
+        "off": "Heeft inloggen in twee stappen uitgezet",
+        "codes": "Heeft nieuwe herstelcodes gemaakt",
+        "recovery": "Heeft ingelogd met een herstelcode",
+        "ending": "Is de authenticator-app kwijt: inloggen in twee stappen gaat over 7 dagen uit",
+        "kept": "Heeft inloggen in twee stappen aan gelaten",
+        "provider": "Heeft {{provider}} gekoppeld om in te loggen",
+        "required": "Verplicht inloggen in twee stappen nu",
+        "notRequired": "Verplicht inloggen in twee stappen niet meer"
+      },
       "mergedWithoutAsking": "Gemerged in {{repo}} zonder te vragen",
       "approvalRuleAdded": "Heeft een actie van een agent voorgoed goedgekeurd",
       "approvalRuleRemoved": "Heeft een actie van een agent weer om goedkeuring laten vragen",
@@ -21336,13 +21402,7 @@
           "ask": "Hoeveel nog?",
           "answer": "Nog 14. Zal ik het laten weten?",
           "go": "Laat het maar weten.",
-          "send": "Stuur het naar de 14 klinieken.",
-          "sent": "Naar alle 14 gestuurd.",
-          "new1": "9 hebben al bevestigd.",
-          "new2": "Net nog 3.",
-          "new3": "Nog 2, ik bel morgen.",
-          "new4": "Rapport bijgewerkt in de Drive.",
-          "newCount": "4 nieuwe"
+          "send": "Stuur het naar de 14 klinieken."
         },
         "wallpaper": {
           "title": "Achtergrond",
@@ -25129,13 +25189,6 @@
       "lineAny": "Melden als er iets mis is",
       "where": "In “Wacht op jou”",
       "none": "Geen meldingen"
-    },
-    "cost": {
-      "day": "≈ {{amount}} per dag van het budget van {{name}}",
-      "week": "≈ {{amount}} per week van het budget van {{name}}",
-      "manual": "Kost alleen iets als je om een update vraagt",
-      "plan": "Gebruikt het abonnement van {{name}}",
-      "unknown": "Elke update gebruikt het budget van {{name}}"
     },
     "exposure": "Wie het dashboard ziet, ziet wat de agents hebben opgehaald, ook zonder toegang tot de accounts waar het vandaan komt. Agents maken ook dashboards. Om er een aan meer mensen te tonen dan wie erom vroeg, vragen ze het eerst, in “Wacht op jou”.",
     "exposureShort": "Wie het dashboard ziet, ziet deze gegevens.",

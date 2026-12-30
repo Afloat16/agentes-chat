@@ -1264,6 +1264,10 @@
     "accountNoWorkspace": "Henüz çalışma alanı yok",
     "teamServerLeadShort": "Tarayıcıda açtığınızla aynı.",
     "teamServerQuestion": "Sunucunun adresi nedir?",
+    "twoStep": {
+      "noApp": "Kimlik doğrulama uygulaması bulunamadı. Anahtarı kendi uygulamanıza kopyalayın.",
+      "share": "Başka bir yere kaydet"
+    },
     "computerSignIn": {
       "title": "Bilgisayarda oturum aç",
       "stepOpen": "Bilgisayarda {{server}} adresini açın.",

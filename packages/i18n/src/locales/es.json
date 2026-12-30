@@ -891,16 +891,6 @@
   "onboarding": {
     "deleteLink": "Borrar este espacio de trabajo",
     "stepDone": "(hecho)",
-    "stepNames": {
-      "workspace": "Espacio de trabajo",
-      "context": "Contexto",
-      "import": "Trae tus agentes",
-      "agents": "Agentes",
-      "computer": "Computadora",
-      "ai": "IA",
-      "team": "Equipo",
-      "done": "Listo"
-    },
     "hosts": {
       "ada": "Hola, soy Ada. Voy a configurar todo contigo.",
       "lia": "Hola, soy Lia. Me dedico a investigar.",
@@ -10684,27 +10674,9 @@
     "pausedToast": "Rutina en pausa. No se ejecutará hasta que la vuelvas a activar.",
     "resumedToast": "Rutina reanudada.",
     "horizon": {
-      "title": "Próximas {{count}} horas",
-      "lanes_one": "{{count}} rutina programada",
-      "lanes_many": "{{count}} rutinas programadas",
-      "lanes_other": "{{count}} rutinas programadas",
-      "later_one": "{{count}} después",
-      "later_many": "{{count}} después",
-      "later_other": "{{count}} después",
-      "now": "ahora",
-      "lane": "{{name}}: próxima {{when}}",
-      "laneNone": "{{name}}: nada en las próximas horas",
       "agentRoutines_one": "{{count}} rutina",
       "agentRoutines_many": "{{count}} rutinas",
-      "agentRoutines_other": "{{count}} rutinas",
-      "andMore": "{{name}} y {{count}} más",
-      "restLater_one": "{{count}} agente más se ejecuta más tarde",
-      "restLater_many": "{{count}} agentes más se ejecutan más tarde",
-      "restLater_other": "{{count}} agentes más se ejecutan más tarde",
-      "restIdle_one": "{{count}} sin nada en las próximas {{hours}} horas",
-      "restIdle_many": "{{count}} sin nada en las próximas {{hours}} horas",
-      "restIdle_other": "{{count}} sin nada en las próximas {{hours}} horas",
-      "showAll": "Mostrar todos"
+      "agentRoutines_other": "{{count}} rutinas"
     },
     "panel": {
       "label": "Detalles: {{name}}",
@@ -16332,7 +16304,89 @@
     "unlinked": "{{provider}} desvinculado.",
     "linkedToast": "Vinculada. Ahora puedes entrar con ella.",
     "last": "Es tu única forma de entrar. Añade una contraseña o vincula otra antes.",
-    "emailMismatch": "Esa cuenta usa otro email. Vincula una con la dirección de esta cuenta."
+    "emailMismatch": "Esa cuenta usa otro email. Vincula una con la dirección de esta cuenta.",
+    "recent": {
+      "title": "Inicios de sesión recientes",
+      "refused_one": "{{count, number}} contraseña o código incorrecto en los últimos 7 días.",
+      "refused_many": "{{count, number}} contraseñas o códigos incorrectos en los últimos 7 días.",
+      "refused_other": "{{count, number}} contraseñas o códigos incorrectos en los últimos 7 días.",
+      "notYou": "¿Alguno no fuiste tú? Cierra la sesión de tus otros dispositivos y crea una contraseña nueva.",
+      "signOutOthers": "Cerrar sesión en los otros dispositivos",
+      "signedOutOthers": "Se cerró la sesión en tus otros dispositivos.",
+      "desktop": "App de escritorio",
+      "unknown": "Navegador desconocido",
+      "here": "Este dispositivo",
+      "way": {
+        "password": "Contraseña",
+        "email_code": "Código por correo",
+        "second_step": "Segundo paso",
+        "device": "Desde otro dispositivo",
+        "owner": "Clave del propietario"
+      },
+      "columns": {
+        "program": "Navegador o app",
+        "way": "Cómo"
+      }
+    }
+  },
+  "twoStep": {
+    "title": "Verificación en dos pasos",
+    "on": "Activada",
+    "off": "Desactivada",
+    "turnsOff": "Se desactiva el {{day}}",
+    "about": "Después de tu contraseña o de un código por correo, también escribes un código de una app en tu teléfono. Google, Apple y GitHub piden el suyo.",
+    "scan": "Agrega esta cuenta a una app de autenticación, como Google Authenticator o la app Contraseñas de tu teléfono.",
+    "qr": "Código QR para tu app de autenticación",
+    "typeKey": "O escribe esta clave en la app",
+    "openApp": "Abrir mi app de autenticación",
+    "code": "Código de la app",
+    "turnOn": "Activar",
+    "codesTitle": "Guarda tus códigos de recuperación",
+    "codesText": "Cada código te deja iniciar sesión una vez si pierdes el teléfono. No se volverán a mostrar.",
+    "saved": "Ya los guardé",
+    "codesLeft_one": "Queda {{count}} código de recuperación",
+    "codesLeft_many": "Quedan {{count}} de códigos de recuperación",
+    "codesLeft_other": "Quedan {{count}} códigos de recuperación",
+    "newCodes": "Nuevos códigos de recuperación",
+    "turnOff": "Desactivar",
+    "anyCode": "Código de la app o un código de recuperación",
+    "turnedOff": "La verificación en dos pasos está desactivada.",
+    "ending": "Alguien que iniciaba sesión en tu cuenta dijo que perdió la app y los códigos de recuperación, así que la verificación en dos pasos se desactiva el {{day}}.",
+    "keep": "Mantener activada",
+    "kept": "La verificación en dos pasos sigue activada.",
+    "startAgain": "Cierra esto y empieza de nuevo.",
+    "alreadyOn": "La verificación en dos pasos ya está activada.",
+    "codeUsed": "Ese código ya se usó. Espera al siguiente de la app.",
+    "linkFirst": "Esta cuenta tiene la verificación en dos pasos. Entra con tu correo y luego vincula este acceso en Tu cuenta, en la web.",
+    "signIn": {
+      "title": "¿Cuál es el código en tu app?",
+      "lead": "Abre tu app de autenticación y escribe los 6 dígitos.",
+      "remember": "Recordar este dispositivo durante 30 días",
+      "useRecovery": "Usar un código de recuperación",
+      "recoveryTitle": "Escribe un código de recuperación",
+      "recoveryLead": "Uno de los códigos que guardaste al activar la verificación en dos pasos.",
+      "recoveryLabel": "Código de recuperación",
+      "useApp": "Usar el código de la app",
+      "lost": "Perdí la app y los códigos",
+      "lostTitle": "¿Perdiste la app y los códigos?",
+      "lostLead": "Te enviamos un código por correo. La verificación en dos pasos se desactiva 7 días después. Nadie puede adelantarlo.",
+      "lostNoEmail": "Pide a quienes administran este servidor que desactiven la verificación en dos pasos de tu cuenta.",
+      "turnOff": "Desactivarla en 7 días",
+      "doneTitle": "Se desactiva el {{day}}",
+      "doneLead": "Desde entonces inicias sesión sin un segundo código. Si encuentras la app antes, inicia sesión con ella y nada cambia.",
+      "startOver": "Ese inicio de sesión caducó. Empieza de nuevo."
+    },
+    "required": {
+      "title": "{{org}} pide la verificación en dos pasos",
+      "lead": "Configúrala para continuar. Toma un minuto y una app de autenticación.",
+      "setUp": "Configurarla",
+      "setting": "Exigir la verificación en dos pasos",
+      "settingHelp": "Quien no la tenga la configura la próxima vez que abra el espacio de trabajo. Nadie pierde el acceso.",
+      "missing_one": "{{count}} persona aún no la tiene",
+      "missing_many": "{{count}} de personas aún no la tienen",
+      "missing_other": "{{count}} personas aún no la tienen",
+      "yoursFirst": "Actívala primero en tu propia cuenta."
+    }
   },
   "oauthReturn": {
     "cancelled": "Se canceló la conexión. No cambió nada.",
@@ -21498,6 +21552,17 @@
       "period": "del {{from}} al {{to}}"
     },
     "change": {
+      "twoStep": {
+        "on": "Activó la verificación en dos pasos",
+        "off": "Desactivó la verificación en dos pasos",
+        "codes": "Creó nuevos códigos de recuperación",
+        "recovery": "Inició sesión con un código de recuperación",
+        "ending": "Perdió la app de autenticación: la verificación en dos pasos se desactiva en 7 días",
+        "kept": "Mantuvo activada la verificación en dos pasos",
+        "provider": "Vinculó {{provider}} para entrar",
+        "required": "Empezó a exigir la verificación en dos pasos",
+        "notRequired": "Dejó de exigir la verificación en dos pasos"
+      },
       "mergedWithoutAsking": "Hizo merge en {{repo}} sin preguntar",
       "approvalRuleAdded": "Aprobó para siempre una acción de un agente",
       "approvalRuleRemoved": "Hizo que una acción de un agente vuelva a pedir aprobación",
@@ -21867,13 +21932,7 @@
           "ask": "¿Cuántas faltan?",
           "answer": "Faltan 14. ¿Aviso?",
           "go": "Puedes avisar.",
-          "send": "Envíalo a las 14 clínicas.",
-          "sent": "Enviado a las 14.",
-          "new1": "9 ya confirmaron.",
-          "new2": "3 más hace un momento.",
-          "new3": "Faltan 2, llamo mañana.",
-          "new4": "Informe actualizado en el Drive.",
-          "newCount": "4 nuevos"
+          "send": "Envíalo a las 14 clínicas."
         },
         "wallpaper": {
           "title": "Fondo",
@@ -25665,13 +25724,6 @@
       "lineAny": "Alertar cuando algo ande mal",
       "where": "En “Te esperan”",
       "none": "Sin alertas"
-    },
-    "cost": {
-      "day": "≈ {{amount}} al día del presupuesto de {{name}}",
-      "week": "≈ {{amount}} a la semana del presupuesto de {{name}}",
-      "manual": "Solo gasta cuando pides una actualización",
-      "plan": "Usa el plan de {{name}}",
-      "unknown": "Cada actualización usa el presupuesto de {{name}}"
     },
     "exposure": "Quien ve el panel ve lo que trajeron los agentes, aunque no tenga acceso a las cuentas de donde salió. Los agentes también crean paneles. Para mostrar uno a más personas que quien lo pidió, primero preguntan, en “Te esperan”.",
     "exposureShort": "Quien ve el panel ve estos datos.",

@@ -1170,6 +1170,10 @@
     "accountNoWorkspace": "Belum ada ruang kerja",
     "teamServerLeadShort": "Sama dengan yang kamu buka di browser.",
     "teamServerQuestion": "Apa alamat servernya?",
+    "twoStep": {
+      "noApp": "Aplikasi autentikator tidak ditemukan. Salin kuncinya ke aplikasimu.",
+      "share": "Simpan di tempat lain"
+    },
     "computerSignIn": {
       "title": "Masuk di komputer",
       "stepOpen": "Di komputer, buka {{server}}.",

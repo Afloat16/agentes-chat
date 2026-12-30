@@ -1170,6 +1170,10 @@
     "accountNoWorkspace": "还没有工作区",
     "teamServerLeadShort": "与你在浏览器中打开的相同。",
     "teamServerQuestion": "服务器的地址是什么？",
+    "twoStep": {
+      "noApp": "未找到身份验证器应用。请将密钥复制到你的应用中。",
+      "share": "保存到其他位置"
+    },
     "computerSignIn": {
       "title": "在电脑上登录",
       "stepOpen": "在电脑上打开 {{server}}。",

@@ -20,6 +20,7 @@ import {
 import { LIVE_ACTIVITY_DELAY_MS, noteLiveActivityInUse, queueLiveActivity } from "./live-activity-queue";
 import { inboxVisible, type NotificationLatest, type NotificationSource } from "./notifications";
 import { listMemberships } from "./organizations";
+import { sessionLives } from "./push";
 import { type PushLocale, pushLocale, pushStrings } from "./push-messages";
 import { AGENTS_PAUSED_WAIT } from "./run-state";
 import { accountClosed } from "./standing";
@@ -546,6 +547,8 @@ export interface LiveActivityDeviceInput {
   appId?: string | null;
   sandbox?: boolean;
   locale?: string;
+  /** The session that registers it: the registration goes with it. */
+  sessionId?: string;
 }
 
 /**
@@ -553,7 +556,7 @@ export interface LiveActivityDeviceInput {
  * didn't know replaces the one it had (and its start is settled: its token came back), a channel's one included,
  * whose channel is closed; its content goes to it again at the next refresh, which this queues when anything changed
  * (the app registers again every few seconds while it is open). Keeps the newest `MAX_LIVE_ACTIVITY_DEVICES`, closing
- * the channels of the ones that go. False for a closed account.
+ * the channels of the ones that go. False for a closed account, or a session that ended meanwhile.
  */
 export async function registerLiveActivityDevice(
   db: Database,
@@ -562,12 +565,14 @@ export async function registerLiveActivityDevice(
   now = new Date(),
 ): Promise<boolean> {
   if (await accountClosed(db, userId)) return false;
+  if (input.sessionId && !(await sessionLives(db, userId, input.sessionId, now))) return false;
   const [known] = await db
     .select()
     .from(liveActivityDevices)
     .where(and(eq(liveActivityDevices.userId, userId), eq(liveActivityDevices.installId, input.installId)));
   const fields = {
     widgetsDir: input.widgetsDir,
+    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
     ...(input.appId !== undefined ? { appId: input.appId } : {}),
     ...(input.sandbox !== undefined ? { apnsSandbox: input.sandbox } : {}),
     ...(input.locale ? { locale: input.locale } : {}),

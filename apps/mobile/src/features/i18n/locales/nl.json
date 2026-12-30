@@ -1264,6 +1264,10 @@
     "accountNoWorkspace": "Nog geen werkruimte",
     "teamServerLeadShort": "Hetzelfde dat je in de browser opent.",
     "teamServerQuestion": "Wat is het adres van de server?",
+    "twoStep": {
+      "noApp": "Geen authenticator-app gevonden. Kopieer de sleutel naar die van jou.",
+      "share": "Ergens anders bewaren"
+    },
     "computerSignIn": {
       "title": "Inloggen op een computer",
       "stepOpen": "Open op de computer {{server}}.",

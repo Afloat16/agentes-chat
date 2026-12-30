@@ -578,6 +578,10 @@ export interface User {
   image: string | null;
   /** Signs in with a password (false: only Google or Apple, or the desktop app that runs the server). */
   hasPassword?: boolean;
+  /** Two-step sign-in is on (ADR 0352). Absent from an older server, which has none. */
+  twoStep?: boolean;
+  /** When it goes off by itself, somebody signing in having said the app and the codes are lost. Absent otherwise. */
+  twoStepOffAt?: string;
   /** Opened the link that confirms the email address. */
   emailVerified?: boolean;
   /**
@@ -665,6 +669,8 @@ export interface OrgSummary {
   deletion?: OrgDeletion;
   /** From `GET /me`: I pay for its plan (ADR 0079), so I may move it to another workspace. Absent otherwise. */
   paysPlan?: true;
+  /** From `GET /me`: its owner asks everybody for two-step sign-in (ADR 0352). Absent otherwise. */
+  twoStepRequired?: true;
   /** From `GET /me`: what opens when the app starts here (ADR 0108). Absent from older servers: the home. */
   start?: StartChoice;
   /** From `GET /me`: whether I see what agents did under each reply. Absent (an older server): off. */
@@ -3290,6 +3296,33 @@ export interface SignInMethod {
   login: string | null;
   /** `social`: the provider's own sign-in (the same email only). `app`: GitHub through this server's GitHub App. */
   link: "social" | "app" | null;
+}
+
+/** One of my last sign-ins (ADR 0353): with what, from where and how. */
+export interface RecentSignIn {
+  at: string;
+  /** A browser, the desktop app, the phone app, or an AI app. */
+  client: "web" | "desktop" | "phone" | "app";
+  /** The browser's name as the server reads it (`chrome`); null when it didn't say. */
+  program: string | null;
+  os: string | null;
+  address: string | null;
+  /** Its address's country then, two letters, where the server knows it. */
+  country: string | null;
+  /** That country in the person's language. */
+  countryName: string | null;
+  /** `password`, `email_code`, `google`…; null when this server didn't keep it. */
+  way: string | null;
+  /** The one I am asking from. */
+  current: boolean;
+}
+
+/** `GET /me/sign-ins`. A server from before ADR 0353 says neither `recent` nor `refused`. */
+export interface SignIns {
+  providers: SignInMethod[];
+  recent?: RecentSignIn[];
+  /** Wrong passwords and codes on my account in the last 7 days. */
+  refused?: number;
 }
 
 /** `GET …/github-app`: whether the app can be installed here, the organization's installations, the server's app. */
@@ -11668,4 +11701,17 @@ export interface WorkspaceEmailInput {
   enabled?: boolean;
   signature?: AgentSignature;
   signatureOwn?: boolean;
+}
+
+/** My two-step sign-in (ADR 0352): `offAt`, when it goes off unless I keep it on. */
+export interface TwoStep {
+  on: boolean;
+  codesLeft: number;
+  offAt: string | null;
+}
+
+/** A workspace that asks everybody for two-step sign-in, and how many people have none yet. */
+export interface TwoStepPolicy {
+  required: boolean;
+  missing: number;
 }

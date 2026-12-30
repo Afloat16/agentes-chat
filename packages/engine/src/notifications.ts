@@ -561,7 +561,7 @@ export interface NotificationLatest {
   /** `device.join_request`: the computer's system (`darwin`, `windows`, `linux`), address and rough place. */
   os?: string;
   ip?: string;
-  /** `new_sign_in`: the browser's family and major version (`chrome 142`), or `app` for the phone app. */
+  /** `new_sign_in`: the browser's family and major version (`chrome 142`), `app` for the phone app or `desktop`. */
   browser?: string;
   location?: string;
   /** `app_created`: how many of each kind (`agent`, `routine`, `skill`, `memory`, `channel`), summed as rows merge. */

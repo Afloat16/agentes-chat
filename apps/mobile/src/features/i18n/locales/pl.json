@@ -1453,6 +1453,10 @@
     "accountNoWorkspace": "Nie ma jeszcze przestrzeni roboczej",
     "teamServerLeadShort": "Ten sam, który otwierasz w przeglądarce.",
     "teamServerQuestion": "Jaki jest adres serwera?",
+    "twoStep": {
+      "noApp": "Nie znaleziono aplikacji uwierzytelniającej. Skopiuj klucz do swojej.",
+      "share": "Zapisz gdzie indziej"
+    },
     "computerSignIn": {
       "title": "Zaloguj się na komputerze",
       "stepOpen": "Na komputerze otwórz {{server}}.",

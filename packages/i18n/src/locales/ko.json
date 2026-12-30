@@ -857,16 +857,6 @@
   "onboarding": {
     "deleteLink": "이 워크스페이스 삭제",
     "stepDone": "(완료)",
-    "stepNames": {
-      "workspace": "워크스페이스",
-      "context": "컨텍스트",
-      "import": "에이전트 가져오기",
-      "agents": "에이전트",
-      "computer": "컴퓨터",
-      "ai": "AI",
-      "team": "팀",
-      "done": "완료"
-    },
     "hosts": {
       "ada": "안녕하세요, 저는 Ada예요. 함께 모든 걸 설정해 볼게요.",
       "lia": "안녕하세요, 저는 Lia예요. 리서치를 맡고 있어요.",
@@ -9980,17 +9970,7 @@
     "pausedToast": "루틴을 일시 중지했어요. 다시 켤 때까지 실행되지 않아요.",
     "resumedToast": "루틴을 재개했어요.",
     "horizon": {
-      "title": "다음 {{count}}시간",
-      "lanes_other": "예약된 루틴 {{count}}개",
-      "later_other": "그 후 {{count}}개",
-      "now": "지금",
-      "lane": "{{name}}: 다음 실행 {{when}}",
-      "laneNone": "{{name}}: 다음 몇 시간 동안 일정 없음",
-      "agentRoutines_other": "루틴 {{count}}개",
-      "andMore": "{{name}} 외 {{count}}개",
-      "restLater_other": "에이전트 {{count}}개는 나중에 실행",
-      "restIdle_other": "{{count}}개는 다음 {{hours}}시간 동안 일정 없음",
-      "showAll": "모두 보기"
+      "agentRoutines_other": "루틴 {{count}}개"
     },
     "panel": {
       "label": "세부 정보: {{name}}",
@@ -15173,7 +15153,83 @@
     "unlinked": "{{provider}} 연결을 해제했습니다.",
     "linkedToast": "연결했습니다. 이제 이 방법으로 로그인할 수 있습니다.",
     "last": "유일한 로그인 방법입니다. 먼저 비밀번호를 추가하거나 다른 방법을 연결하세요.",
-    "emailMismatch": "그 계정은 다른 이메일 주소를 사용합니다. 이 계정과 같은 주소의 계정을 연결하세요."
+    "emailMismatch": "그 계정은 다른 이메일 주소를 사용합니다. 이 계정과 같은 주소의 계정을 연결하세요.",
+    "recent": {
+      "title": "최근 로그인",
+      "refused_other": "지난 7일 동안 잘못된 비밀번호나 코드가 {{count, number}}번 입력되었습니다.",
+      "notYou": "본인이 아닌 로그인이 있나요? 다른 기기를 로그아웃하고 새 비밀번호를 만드세요.",
+      "signOutOthers": "다른 기기 로그아웃",
+      "signedOutOthers": "다른 기기에서 로그아웃했습니다.",
+      "desktop": "데스크톱 앱",
+      "unknown": "알 수 없는 브라우저",
+      "here": "이 기기",
+      "way": {
+        "password": "비밀번호",
+        "email_code": "이메일 코드",
+        "second_step": "2단계 인증",
+        "device": "다른 기기에서",
+        "owner": "소유자 키"
+      },
+      "columns": {
+        "program": "브라우저 또는 앱",
+        "way": "방법"
+      }
+    }
+  },
+  "twoStep": {
+    "title": "2단계 로그인",
+    "on": "켜짐",
+    "off": "꺼짐",
+    "turnsOff": "{{day}}에 꺼져요",
+    "about": "비밀번호나 이메일 코드를 입력한 뒤 휴대폰 앱의 코드도 입력해요. Google, Apple, GitHub는 각자의 코드를 요청해요.",
+    "scan": "Google Authenticator나 휴대폰의 암호 앱 같은 인증 앱에 이 계정을 추가하세요.",
+    "qr": "인증 앱용 QR 코드",
+    "typeKey": "또는 이 키를 앱에 입력하세요",
+    "openApp": "내 인증 앱 열기",
+    "code": "앱의 코드",
+    "turnOn": "켜기",
+    "codesTitle": "복구 코드를 저장하세요",
+    "codesText": "휴대폰을 잃어버리면 코드마다 한 번씩 로그인할 수 있어요. 다시 표시되지 않아요.",
+    "saved": "저장했어요",
+    "codesLeft_other": "복구 코드 {{count}}개 남음",
+    "newCodes": "새 복구 코드",
+    "turnOff": "끄기",
+    "anyCode": "앱의 코드 또는 복구 코드",
+    "turnedOff": "2단계 로그인이 꺼졌어요.",
+    "ending": "내 계정에 로그인하던 사람이 앱과 복구 코드를 잃어버렸다고 알렸어요. 그래서 2단계 로그인이 {{day}}에 꺼져요.",
+    "keep": "계속 켜 두기",
+    "kept": "2단계 로그인을 계속 켜 둬요.",
+    "startAgain": "창을 닫고 다시 시작하세요.",
+    "alreadyOn": "2단계 로그인이 이미 켜져 있어요.",
+    "codeUsed": "이미 사용한 코드예요. 앱에 다음 코드가 나올 때까지 기다리세요.",
+    "linkFirst": "이 계정은 2단계 로그인을 사용해요. 이메일로 로그인한 다음 웹의 내 계정에서 이 로그인 방법을 연결하세요.",
+    "signIn": {
+      "title": "앱에 표시된 코드가 무엇인가요?",
+      "lead": "인증 앱을 열고 6자리 숫자를 입력하세요.",
+      "remember": "이 기기를 30일 동안 기억하기",
+      "useRecovery": "복구 코드 사용하기",
+      "recoveryTitle": "복구 코드를 입력하세요",
+      "recoveryLead": "2단계 로그인을 켤 때 저장한 코드 중 하나예요.",
+      "recoveryLabel": "복구 코드",
+      "useApp": "앱의 코드 사용하기",
+      "lost": "앱과 코드를 모두 잃어버렸어요",
+      "lostTitle": "앱과 코드를 잃어버렸나요?",
+      "lostLead": "이메일로 코드를 보내 드려요. 2단계 로그인은 7일 후에 꺼져요. 누구도 앞당길 수 없어요.",
+      "lostNoEmail": "이 서버를 관리하는 사람에게 내 계정의 2단계 로그인을 꺼 달라고 요청하세요.",
+      "turnOff": "7일 후에 끄기",
+      "doneTitle": "{{day}}에 꺼져요",
+      "doneLead": "그때부터는 두 번째 코드 없이 로그인해요. 그 전에 앱을 찾으면 앱으로 로그인하세요. 그러면 아무것도 바뀌지 않아요.",
+      "startOver": "로그인 시간이 지났어요. 다시 시작하세요."
+    },
+    "required": {
+      "title": "{{org}}에서 2단계 로그인을 요청해요",
+      "lead": "계속하려면 설정하세요. 1분과 인증 앱만 있으면 돼요.",
+      "setUp": "설정하기",
+      "setting": "2단계 로그인 필수로 하기",
+      "settingHelp": "아직 없는 사람은 다음에 워크스페이스를 열 때 설정해요. 아무도 접근 권한을 잃지 않아요.",
+      "missing_other": "{{count}}명이 아직 설정하지 않았어요",
+      "yoursFirst": "먼저 내 계정에서 켜세요."
+    }
   },
   "oauthReturn": {
     "cancelled": "연결이 취소됐어요. 바뀐 것은 없어요.",
@@ -20175,6 +20231,17 @@
       "period": "{{from}}~{{to}}"
     },
     "change": {
+      "twoStep": {
+        "on": "2단계 로그인을 켰어요",
+        "off": "2단계 로그인을 껐어요",
+        "codes": "새 복구 코드를 만들었어요",
+        "recovery": "복구 코드로 로그인했어요",
+        "ending": "인증 앱을 잃어버렸어요: 2단계 로그인이 7일 후에 꺼져요",
+        "kept": "2단계 로그인을 계속 켜 뒀어요",
+        "provider": "로그인용으로 {{provider}} 연결",
+        "required": "2단계 로그인을 필수로 했어요",
+        "notRequired": "2단계 로그인 필수를 해제했어요"
+      },
       "mergedWithoutAsking": "{{repo}}에서 묻지 않고 병합했어요",
       "approvalRuleAdded": "에이전트의 작업을 앞으로 항상 승인하도록 했어요",
       "approvalRuleRemoved": "에이전트의 작업이 다시 승인을 요청하도록 했어요",
@@ -20536,13 +20603,7 @@
           "ask": "몇 개 남았어요?",
           "answer": "14개 남았어요. 알릴까요?",
           "go": "알려 주세요.",
-          "send": "14개 병원에 보내 주세요.",
-          "sent": "14곳에 보냈어요.",
-          "new1": "9곳이 이미 확인했어요.",
-          "new2": "방금 3곳 더요.",
-          "new3": "2곳 남았어요, 내일 전화할게요.",
-          "new4": "Drive의 보고서를 업데이트했어요.",
-          "newCount": "새 메시지 4개"
+          "send": "14개 병원에 보내 주세요."
         },
         "wallpaper": {
           "title": "배경",
@@ -24152,13 +24213,6 @@
       "lineAny": "뭔가 이상하면 알림",
       "where": "“내 확인 대기”에서",
       "none": "알림 없음"
-    },
-    "cost": {
-      "day": "{{name}}의 예산에서 하루 약 {{amount}}",
-      "week": "{{name}}의 예산에서 주당 약 {{amount}}",
-      "manual": "업데이트를 요청할 때만 비용이 들어요",
-      "plan": "{{name}}의 요금제를 사용해요",
-      "unknown": "업데이트할 때마다 {{name}}의 예산을 사용해요"
     },
     "exposure": "대시보드를 보는 사람은 데이터가 나온 계정에 접근 권한이 없어도 에이전트가 가져온 내용을 볼 수 있어요. 에이전트도 대시보드를 만들어요. 요청한 사람보다 더 많은 사람에게 보여 주려면 먼저 “내 확인 대기”에서 물어봐요.",
     "exposureShort": "대시보드를 보는 사람은 이 데이터를 볼 수 있어요.",

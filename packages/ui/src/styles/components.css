@@ -4055,6 +4055,9 @@ html:not([data-pointer]) .ac-tab:focus-visible {
 .ac-dialog--sm {
   --ac-dialog-width: var(--dialog-sm);
 }
+.ac-dialog--table {
+  --ac-dialog-width: var(--dialog-table);
+}
 .ac-dialog--lg {
   --ac-dialog-width: var(--dialog-lg);
 }

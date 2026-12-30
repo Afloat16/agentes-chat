@@ -1170,6 +1170,10 @@
     "accountNoWorkspace": "ワークスペースはまだありません",
     "teamServerLeadShort": "ブラウザで開くものと同じです。",
     "teamServerQuestion": "サーバーのアドレスは？",
+    "twoStep": {
+      "noApp": "認証アプリが見つかりません。キーをお使いのアプリにコピーしてください。",
+      "share": "別の場所に保存"
+    },
     "computerSignIn": {
       "title": "コンピューターでサインイン",
       "stepOpen": "コンピューターで {{server}} を開きます。",

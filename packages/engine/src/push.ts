@@ -18,6 +18,7 @@ import {
   asc,
   type Database,
   desc,
+  type Executor,
   eq,
   gt,
   gte,
@@ -55,6 +56,7 @@ import { isPersonalWorkspace } from "./workspace-mode";
 
 const {
   pushDevices,
+  liveActivityDevices,
   notifications,
   agents,
   users,
@@ -177,6 +179,7 @@ export type PushDeviceInput =
       sandbox?: boolean;
       /** The app's version, from its `X-Agentes-App-Version` header. */
       appVersion?: string | null;
+      sessionId?: string;
       sharedWith?: readonly string[];
       elsewhere?: boolean;
     }
@@ -296,10 +299,11 @@ const MAX_SHARED_ACCOUNTS = 8;
  * (`sharedWith`, ADR 0183): then each account hears its own pushes there.
  * Keeps the newest `MAX_PUSH_DEVICES` per person.
  *
- * A browser belongs to the session that turned it on (ADR 0071): signing out,
- * signing out everywhere, or the session running out stops its pushes, which
- * matters on a computer people share. False when that session is no longer
- * the person's (ended meanwhile): nothing is registered.
+ * It belongs to the session that registered it (ADR 0071): signing out, here
+ * or from another device, or a password reset stops its pushes, which matters
+ * on a computer people share and on a phone somebody else holds. False when
+ * that session is no longer the person's (ended meanwhile): nothing is
+ * registered.
  */
 export async function registerPushDevice(
   db: Database,
@@ -308,13 +312,7 @@ export async function registerPushDevice(
   now = new Date(),
 ): Promise<boolean> {
   if (await accountClosed(db, userId)) return false;
-  if (input.platform === "web") {
-    const [live] = await db
-      .select({ id: sessions.id })
-      .from(sessions)
-      .where(and(eq(sessions.id, input.sessionId), eq(sessions.userId, userId), gt(sessions.expiresAt, now)));
-    if (!live) return false;
-  }
+  if (input.sessionId && !(await sessionLives(db, userId, input.sessionId, now))) return false;
   const device =
     input.platform === "web"
       ? {
@@ -331,7 +329,7 @@ export async function registerPushDevice(
           token: input.token,
           platform: input.platform,
           webKeys: null,
-          sessionId: null,
+          sessionId: input.sessionId ?? null,
           locale: input.locale,
           appId: input.platform === "ios" ? (input.appId ?? null) : null,
           apnsSandbox: input.platform === "ios" && input.sandbox === true,
@@ -379,6 +377,28 @@ export async function registerPushDevice(
   const extra = devices.slice(0, Math.max(0, devices.length - MAX_PUSH_DEVICES)).map((d) => d.id);
   if (extra.length > 0) await db.delete(pushDevices).where(inArray(pushDevices.id, extra));
   return true;
+}
+
+/** Whether a session is `userId`'s and still on. */
+export async function sessionLives(db: Database, userId: string, sessionId: string, now: Date): Promise<boolean> {
+  const [live] = await db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId), gt(sessions.expiresAt, now)));
+  return live !== undefined;
+}
+
+/**
+ * Forgets the person's phones registered with no session (by a server from before phones said theirs), when sessions of
+ * theirs end: which of them it was can't be known. One still signed in registers again within a day of being opened.
+ */
+export async function forgetUnboundPhones(db: Executor, userId: string) {
+  await db
+    .delete(pushDevices)
+    .where(and(eq(pushDevices.userId, userId), ne(pushDevices.platform, "web"), isNull(pushDevices.sessionId)));
+  await db
+    .delete(liveActivityDevices)
+    .where(and(eq(liveActivityDevices.userId, userId), isNull(liveActivityDevices.sessionId)));
 }
 
 /** Forgets one of the person's devices (sign-out, notifications turned off). Other people's tokens are untouched. */

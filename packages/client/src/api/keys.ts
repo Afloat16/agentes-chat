@@ -17,6 +17,7 @@ export const keys = {
   supportChatIdentity: ["support-chat", "identity"] as const,
   me: ["me"] as const,
   signIns: ["me", "sign-ins"] as const,
+  twoStep: ["me", "two-step"] as const,
   accountDeletion: ["account-deletion"] as const,
   phoneSignIn: ["phone-sign-in"] as const,
   /** My outside chat surface links (ADR 0187): per account, not per workspace. */
@@ -28,6 +29,7 @@ export const keys = {
   invitation: (token: string) => ["invitation", token] as const,
   invitationState: (token: string) => ["invitation", token, "state"] as const,
   org: (orgId: string) => ["org", orgId] as const,
+  twoStepPolicy: (orgId: string) => ["org", orgId, "two-step"] as const,
   conversationCoding: (orgId: string, channelId: string) => ["org", orgId, "conversation-coding", channelId] as const,
   codingTask: (orgId: string, id: string) => ["org", orgId, "coding-task", id] as const,
   codingActivity: (orgId: string, id: string) => ["org", orgId, "coding-activity", id] as const,

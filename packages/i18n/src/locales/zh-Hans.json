@@ -857,16 +857,6 @@
   "onboarding": {
     "deleteLink": "删除此工作区",
     "stepDone": "（已完成）",
-    "stepNames": {
-      "workspace": "工作区",
-      "context": "背景信息",
-      "import": "带上你的智能体",
-      "agents": "智能体",
-      "computer": "电脑",
-      "ai": "AI",
-      "team": "团队",
-      "done": "完成"
-    },
     "hosts": {
       "ada": "你好，我是 Ada。我会和你一起把一切设置好。",
       "lia": "你好，我是 Lia。我负责做研究。",
@@ -10024,17 +10014,7 @@
     "pausedToast": "例行工作已暂停。在你重新开启之前它不会运行。",
     "resumedToast": "例行工作已恢复。",
     "horizon": {
-      "title": "接下来 {{count}} 小时",
-      "lanes_other": "{{count}} 个定时例行工作",
-      "later_other": "之后 {{count}} 个",
-      "now": "现在",
-      "lane": "{{name}}：下次 {{when}}",
-      "laneNone": "{{name}}：接下来几小时没有安排",
-      "agentRoutines_other": "{{count}} 个例行工作",
-      "andMore": "{{name}} 等另外 {{count}} 个",
-      "restLater_other": "另有 {{count}} 个智能体稍后运行",
-      "restIdle_other": "{{count}} 个在接下来 {{hours}} 小时内没有安排",
-      "showAll": "全部显示"
+      "agentRoutines_other": "{{count}} 个例行工作"
     },
     "panel": {
       "label": "详情：{{name}}",
@@ -15249,7 +15229,83 @@
     "unlinked": "已取消关联 {{provider}}。",
     "linkedToast": "已关联。现在可以用它登录了。",
     "last": "这是你唯一的登录方式。请先添加密码或关联其他方式。",
-    "emailMismatch": "该账号使用的是另一个邮箱地址。请关联一个与本账号地址相同的账号。"
+    "emailMismatch": "该账号使用的是另一个邮箱地址。请关联一个与本账号地址相同的账号。",
+    "recent": {
+      "title": "最近的登录",
+      "refused_other": "过去 7 天内有 {{count, number}} 次错误的密码或验证码。",
+      "notYou": "有不是你本人的登录？请退出其他设备并设置新密码。",
+      "signOutOthers": "退出其他设备",
+      "signedOutOthers": "你的其他设备已退出登录。",
+      "desktop": "桌面应用",
+      "unknown": "未知浏览器",
+      "here": "此设备",
+      "way": {
+        "password": "密码",
+        "email_code": "邮件验证码",
+        "second_step": "第二步验证",
+        "device": "来自其他设备",
+        "owner": "所有者密钥"
+      },
+      "columns": {
+        "program": "浏览器或应用",
+        "way": "方式"
+      }
+    }
+  },
+  "twoStep": {
+    "title": "两步登录",
+    "on": "已开启",
+    "off": "已关闭",
+    "turnsOff": "将于 {{day}} 关闭",
+    "about": "输入密码或邮件验证码后，还需输入手机应用中的验证码。Google、Apple 和 GitHub 会要求它们自己的验证。",
+    "scan": "将此账号添加到身份验证器应用，例如 Google Authenticator 或手机上的“密码”应用。",
+    "qr": "用于身份验证器应用的二维码",
+    "typeKey": "或在应用中输入此密钥",
+    "openApp": "打开我的身份验证器应用",
+    "code": "应用中的验证码",
+    "turnOn": "开启",
+    "codesTitle": "保存你的恢复码",
+    "codesText": "手机丢失时，每个恢复码可登录一次。恢复码不会再次显示。",
+    "saved": "我已保存",
+    "codesLeft_other": "剩余 {{count}} 个恢复码",
+    "newCodes": "新的恢复码",
+    "turnOff": "关闭",
+    "anyCode": "应用中的验证码或恢复码",
+    "turnedOff": "两步登录已关闭。",
+    "ending": "有人在登录你的账号时表示丢失了应用和恢复码，因此两步登录将于 {{day}} 关闭。",
+    "keep": "保持开启",
+    "kept": "两步登录保持开启。",
+    "startAgain": "请关闭此窗口，重新开始。",
+    "alreadyOn": "两步登录已经开启。",
+    "codeUsed": "此验证码已用过。请等待应用显示下一个。",
+    "linkFirst": "此账号已开启两步登录。请用邮箱登录，然后在网页版的“你的账号”中关联此登录方式。",
+    "signIn": {
+      "title": "应用中的验证码是什么？",
+      "lead": "打开身份验证器应用，输入 6 位数字。",
+      "remember": "30 天内记住此设备",
+      "useRecovery": "使用恢复码",
+      "recoveryTitle": "输入恢复码",
+      "recoveryLead": "开启两步登录时你保存的恢复码之一。",
+      "recoveryLabel": "恢复码",
+      "useApp": "使用应用中的验证码",
+      "lost": "我丢失了应用和恢复码",
+      "lostTitle": "丢失了应用和恢复码？",
+      "lostLead": "我们会通过邮件发送验证码。两步登录将在 7 天后关闭，任何人都无法提前。",
+      "lostNoEmail": "请联系此服务器的管理者，为你的账号关闭两步登录。",
+      "turnOff": "7 天后关闭",
+      "doneTitle": "将于 {{day}} 关闭",
+      "doneLead": "此后登录不再需要第二个验证码。如果在此之前找到了应用，用它登录即可，一切保持不变。",
+      "startOver": "本次登录已超时，请重新开始。"
+    },
+    "required": {
+      "title": "{{org}} 要求两步登录",
+      "lead": "请先设置再继续。只需一分钟和一个身份验证器应用。",
+      "setUp": "去设置",
+      "setting": "要求两步登录",
+      "settingHelp": "尚未设置的成员会在下次打开工作区时设置。没有人会失去访问权限。",
+      "missing_other": "还有 {{count}} 人尚未设置",
+      "yoursFirst": "请先为你自己的账号开启。"
+    }
   },
   "oauthReturn": {
     "cancelled": "连接已取消。没有任何改动。",
@@ -20249,6 +20305,17 @@
       "period": "{{from}}至{{to}}"
     },
     "change": {
+      "twoStep": {
+        "on": "开启了两步登录",
+        "off": "关闭了两步登录",
+        "codes": "生成了新的恢复码",
+        "recovery": "使用恢复码登录",
+        "ending": "丢失了身份验证器应用：两步登录将在 7 天后关闭",
+        "kept": "保持两步登录开启",
+        "provider": "关联了 {{provider}} 用于登录",
+        "required": "开始要求两步登录",
+        "notRequired": "不再要求两步登录"
+      },
       "mergedWithoutAsking": "未经询问在 {{repo}} 中合并",
       "approvalRuleAdded": "始终批准了智能体的一项操作",
       "approvalRuleRemoved": "让智能体的一项操作重新请求批准",
@@ -20610,13 +20677,7 @@
           "ask": "还剩多少？",
           "answer": "还剩 14 个。要通知吗？",
           "go": "可以通知。",
-          "send": "发给那 14 家诊所。",
-          "sent": "已发给全部 14 家。",
-          "new1": "9 家已确认。",
-          "new2": "刚刚又有 3 家。",
-          "new3": "还剩 2 家，我明天打电话。",
-          "new4": "Drive 中的报告已更新。",
-          "newCount": "4 条新消息"
+          "send": "发给那 14 家诊所。"
         },
         "wallpaper": {
           "title": "背景",
@@ -24333,13 +24394,6 @@
       "lineAny": "出现异常时提醒",
       "where": "在“等你处理”中",
       "none": "无提醒"
-    },
-    "cost": {
-      "day": "每天约 {{amount}}，来自 {{name}} 的预算",
-      "week": "每周约 {{amount}}，来自 {{name}} 的预算",
-      "manual": "只在你要求更新时产生费用",
-      "plan": "使用 {{name}} 的套餐",
-      "unknown": "每次更新都使用 {{name}} 的预算"
     },
     "exposure": "能看到仪表盘的人，就能看到智能体带来的内容，即使没有数据来源账号的权限。智能体也会创建仪表盘。要给比提出请求的人更多的人看时，它们会先在“等你处理”中征求同意。",
     "exposureShort": "能看到仪表盘的人，就能看到这些数据。",

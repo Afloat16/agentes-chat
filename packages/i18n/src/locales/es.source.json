@@ -2153,30 +2153,6 @@
   "onboarding.stepDone": {
     "value": "(done)"
   },
-  "onboarding.stepNames.workspace": {
-    "value": "Workspace"
-  },
-  "onboarding.stepNames.context": {
-    "value": "Context"
-  },
-  "onboarding.stepNames.import": {
-    "value": "Bring your agents"
-  },
-  "onboarding.stepNames.agents": {
-    "value": "Agents"
-  },
-  "onboarding.stepNames.computer": {
-    "value": "Computer"
-  },
-  "onboarding.stepNames.ai": {
-    "value": "AI"
-  },
-  "onboarding.stepNames.team": {
-    "value": "Team"
-  },
-  "onboarding.stepNames.done": {
-    "value": "Done"
-  },
   "onboarding.hosts.ada": {
     "value": "Hi, I'm Ada. I'll set everything up with you."
   },
@@ -25237,53 +25213,11 @@
   "routines.resumedToast": {
     "value": "Routine resumed."
   },
-  "routines.horizon.title": {
-    "value": "Next {{count}} hours"
-  },
-  "routines.horizon.lanes": {
-    "value": {
-      "one": "{{count}} scheduled routine",
-      "other": "{{count}} scheduled routines"
-    }
-  },
-  "routines.horizon.later": {
-    "value": {
-      "one": "{{count}} after that",
-      "other": "{{count}} after that"
-    }
-  },
-  "routines.horizon.now": {
-    "value": "now"
-  },
-  "routines.horizon.lane": {
-    "value": "{{name}}: next {{when}}"
-  },
-  "routines.horizon.laneNone": {
-    "value": "{{name}}: nothing in the next hours"
-  },
   "routines.horizon.agentRoutines": {
     "value": {
       "one": "{{count}} routine",
       "other": "{{count}} routines"
     }
-  },
-  "routines.horizon.andMore": {
-    "value": "{{name}} and {{count}} more"
-  },
-  "routines.horizon.restLater": {
-    "value": {
-      "one": "{{count}} more agent runs later",
-      "other": "{{count}} more agents run later"
-    }
-  },
-  "routines.horizon.restIdle": {
-    "value": {
-      "one": "{{count}} with nothing in the next {{hours}} hours",
-      "other": "{{count}} with nothing in the next {{hours}} hours"
-    }
-  },
-  "routines.horizon.showAll": {
-    "value": "Show all"
   },
   "routines.panel.label": {
     "value": "Details: {{name}}"
@@ -38510,6 +38444,207 @@
   "signIns.emailMismatch": {
     "value": "That account uses another email address. Link one with this account's address."
   },
+  "signIns.recent.title": {
+    "value": "Recent sign-ins"
+  },
+  "signIns.recent.refused": {
+    "value": {
+      "one": "{{count, number}} wrong password or code in the last 7 days.",
+      "other": "{{count, number}} wrong passwords or codes in the last 7 days."
+    }
+  },
+  "signIns.recent.notYou": {
+    "value": "See one that wasn't you? Sign out your other devices and set a new password."
+  },
+  "signIns.recent.signOutOthers": {
+    "value": "Sign out other devices"
+  },
+  "signIns.recent.signedOutOthers": {
+    "value": "Your other devices are signed out."
+  },
+  "signIns.recent.desktop": {
+    "value": "Desktop app"
+  },
+  "signIns.recent.unknown": {
+    "value": "Unknown browser"
+  },
+  "signIns.recent.here": {
+    "value": "This device"
+  },
+  "signIns.recent.way.password": {
+    "value": "Password"
+  },
+  "signIns.recent.way.email_code": {
+    "value": "Emailed code"
+  },
+  "signIns.recent.way.second_step": {
+    "value": "Second step"
+  },
+  "signIns.recent.way.device": {
+    "value": "From another device"
+  },
+  "signIns.recent.way.owner": {
+    "value": "Owner key"
+  },
+  "signIns.recent.columns.program": {
+    "value": "Browser or app"
+  },
+  "signIns.recent.columns.way": {
+    "value": "How"
+  },
+  "twoStep.title": {
+    "value": "Two-step sign-in"
+  },
+  "twoStep.on": {
+    "value": "On"
+  },
+  "twoStep.off": {
+    "value": "Off"
+  },
+  "twoStep.turnsOff": {
+    "value": "Turns off on {{day}}"
+  },
+  "twoStep.about": {
+    "value": "After your password or an emailed code, you also type a code from an app on your phone. Google, Apple and GitHub ask for their own."
+  },
+  "twoStep.scan": {
+    "value": "Add this account to an authenticator app, like Google Authenticator or your phone's Passwords app."
+  },
+  "twoStep.qr": {
+    "value": "QR code for your authenticator app"
+  },
+  "twoStep.typeKey": {
+    "value": "Or type this key in the app"
+  },
+  "twoStep.openApp": {
+    "value": "Open my authenticator app"
+  },
+  "twoStep.code": {
+    "value": "Code from the app"
+  },
+  "twoStep.turnOn": {
+    "value": "Turn on"
+  },
+  "twoStep.codesTitle": {
+    "value": "Save your recovery codes"
+  },
+  "twoStep.codesText": {
+    "value": "Each code signs you in once if you lose your phone. They won't be shown again."
+  },
+  "twoStep.saved": {
+    "value": "I saved them"
+  },
+  "twoStep.codesLeft": {
+    "value": {
+      "one": "{{count}} recovery code left",
+      "other": "{{count}} recovery codes left"
+    }
+  },
+  "twoStep.newCodes": {
+    "value": "New recovery codes"
+  },
+  "twoStep.turnOff": {
+    "value": "Turn off"
+  },
+  "twoStep.anyCode": {
+    "value": "Code from the app, or a recovery code"
+  },
+  "twoStep.turnedOff": {
+    "value": "Two-step sign-in is off."
+  },
+  "twoStep.ending": {
+    "value": "Someone signing in to your account said they lost the app and the recovery codes, so two-step sign-in turns off on {{day}}."
+  },
+  "twoStep.keep": {
+    "value": "Keep it on"
+  },
+  "twoStep.kept": {
+    "value": "Two-step sign-in stays on."
+  },
+  "twoStep.startAgain": {
+    "value": "Close this and start again."
+  },
+  "twoStep.alreadyOn": {
+    "value": "Two-step sign-in is already on."
+  },
+  "twoStep.codeUsed": {
+    "value": "That code was already used. Wait for the app's next one."
+  },
+  "twoStep.linkFirst": {
+    "value": "This account has two-step sign-in. Sign in with your email, then link this one in Your account on the web."
+  },
+  "twoStep.signIn.title": {
+    "value": "What's the code in your app?"
+  },
+  "twoStep.signIn.lead": {
+    "value": "Open your authenticator app and type the 6 digits."
+  },
+  "twoStep.signIn.remember": {
+    "value": "Remember this device for 30 days"
+  },
+  "twoStep.signIn.useRecovery": {
+    "value": "Use a recovery code"
+  },
+  "twoStep.signIn.recoveryTitle": {
+    "value": "Type a recovery code"
+  },
+  "twoStep.signIn.recoveryLead": {
+    "value": "One of the codes you saved when you turned on two-step sign-in."
+  },
+  "twoStep.signIn.recoveryLabel": {
+    "value": "Recovery code"
+  },
+  "twoStep.signIn.useApp": {
+    "value": "Use the app's code"
+  },
+  "twoStep.signIn.lost": {
+    "value": "I lost the app and the codes"
+  },
+  "twoStep.signIn.lostTitle": {
+    "value": "Lost the app and the codes?"
+  },
+  "twoStep.signIn.lostLead": {
+    "value": "We email you a code. Two-step sign-in then turns off 7 days later. Nobody can make it sooner."
+  },
+  "twoStep.signIn.lostNoEmail": {
+    "value": "Ask the people who run this server to turn off two-step sign-in for your account."
+  },
+  "twoStep.signIn.turnOff": {
+    "value": "Turn it off in 7 days"
+  },
+  "twoStep.signIn.doneTitle": {
+    "value": "It turns off on {{day}}"
+  },
+  "twoStep.signIn.doneLead": {
+    "value": "From then on you sign in without a second code. If you find the app before, sign in with it and nothing changes."
+  },
+  "twoStep.signIn.startOver": {
+    "value": "That sign-in ran out. Start again."
+  },
+  "twoStep.required.title": {
+    "value": "{{org}} asks for two-step sign-in"
+  },
+  "twoStep.required.lead": {
+    "value": "Set it up to go on. It takes a minute and an authenticator app."
+  },
+  "twoStep.required.setUp": {
+    "value": "Set it up"
+  },
+  "twoStep.required.setting": {
+    "value": "Require two-step sign-in"
+  },
+  "twoStep.required.settingHelp": {
+    "value": "Whoever doesn't have it sets it up when they next open the workspace. Nobody loses access."
+  },
+  "twoStep.required.missing": {
+    "value": {
+      "one": "{{count}} person doesn't have it yet",
+      "other": "{{count}} people don't have it yet"
+    }
+  },
+  "twoStep.required.yoursFirst": {
+    "value": "Turn it on for your own account first."
+  },
   "oauthReturn.cancelled": {
     "value": "The connection was cancelled. Nothing changed."
   },
@@ -50987,6 +51122,33 @@
   "audit.operatorReview.period": {
     "value": "{{from}} to {{to}}"
   },
+  "audit.change.twoStep.on": {
+    "value": "Turned on two-step sign-in"
+  },
+  "audit.change.twoStep.off": {
+    "value": "Turned off two-step sign-in"
+  },
+  "audit.change.twoStep.codes": {
+    "value": "Made new recovery codes"
+  },
+  "audit.change.twoStep.recovery": {
+    "value": "Signed in with a recovery code"
+  },
+  "audit.change.twoStep.ending": {
+    "value": "Lost the authenticator app: two-step sign-in turns off in 7 days"
+  },
+  "audit.change.twoStep.kept": {
+    "value": "Kept two-step sign-in on"
+  },
+  "audit.change.twoStep.provider": {
+    "value": "Linked {{provider}} to sign in"
+  },
+  "audit.change.twoStep.required": {
+    "value": "Started requiring two-step sign-in"
+  },
+  "audit.change.twoStep.notRequired": {
+    "value": "Stopped requiring two-step sign-in"
+  },
   "audit.change.mergedWithoutAsking": {
     "value": "Merged in {{repo}} without asking"
   },
@@ -51925,24 +52087,6 @@
   },
   "settings.account.chat.sample.send": {
     "value": "Send it to the 14 clinics."
-  },
-  "settings.account.chat.sample.sent": {
-    "value": "Sent to all 14."
-  },
-  "settings.account.chat.sample.new1": {
-    "value": "9 have confirmed already."
-  },
-  "settings.account.chat.sample.new2": {
-    "value": "3 more just now."
-  },
-  "settings.account.chat.sample.new3": {
-    "value": "2 left, I'll call tomorrow."
-  },
-  "settings.account.chat.sample.new4": {
-    "value": "Report updated in the Drive."
-  },
-  "settings.account.chat.sample.newCount": {
-    "value": "4 new"
   },
   "settings.account.chat.wallpaper.title": {
     "value": "Background"
@@ -60583,21 +60727,6 @@
   },
   "widgets.alert.none": {
     "value": "No alerts"
-  },
-  "widgets.cost.day": {
-    "value": "≈ {{amount}} a day of {{name}}'s budget"
-  },
-  "widgets.cost.week": {
-    "value": "≈ {{amount}} a week of {{name}}'s budget"
-  },
-  "widgets.cost.manual": {
-    "value": "Only spends when you ask for an update"
-  },
-  "widgets.cost.plan": {
-    "value": "Uses {{name}}'s plan"
-  },
-  "widgets.cost.unknown": {
-    "value": "Each update uses {{name}}'s budget"
   },
   "widgets.exposure": {
     "value": "Whoever sees the dashboard sees what the agents brought, even without access to the accounts it came from. Agents create dashboards too. To show one to more people than whoever asked, they ask first, in Waiting for you."

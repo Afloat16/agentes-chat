@@ -108,6 +108,7 @@ import { threadRoutes } from "./routes/app/threads";
 import { thumbRoutes } from "./routes/app/thumbs";
 import { toolLabelRoutes } from "./routes/app/tool-labels";
 import { trackerRoutes } from "./routes/app/tracker";
+import { twoStepRoutes } from "./routes/app/two-step";
 import { vaultRoutes } from "./routes/app/vault";
 import { viewRoutes } from "./routes/app/views";
 import { speechKeyRoutes, voiceRoutes } from "./routes/app/voice";
@@ -266,6 +267,7 @@ export function createApp(options: AppOptions) {
     // What a phone sends to agents waits for the person's yes (ADR 0346).
     api.use("/app/*", aiSharingGate(deps));
     api.route("/app", accountRoutes(deps));
+    api.route("/app", twoStepRoutes(deps));
     // A workspace's first screen in one read, each part through its own route on this app (ADR 0268).
     api.route(
       "/app",

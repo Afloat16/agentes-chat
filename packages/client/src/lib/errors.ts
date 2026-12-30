@@ -15,6 +15,8 @@ import { endSentence } from "./text";
 export const REAUTH_SIGN_IN = "reauth.sign_in";
 /** No password, or a wrong one, where it proves it's the person (deleting on a server that sends no email). */
 export const REAUTH_PASSWORD = "reauth.password";
+/** Two-step sign-in waits for the account's address to be confirmed (apps/server two-step.ts). */
+export const TWO_STEP_CONFIRM_EMAIL = "two_step.confirm_email";
 
 // Scheduled wiki runs store only the code. Use the same words as the API without needing request parameters.
 const WIKI_GIT_ERRORS = {
@@ -479,6 +481,19 @@ const KNOWN = {
   "reauth.code_tries": "errors.code.tries",
   "reauth.code_limit": "errors.code.limit",
   "reauth.code_wait": "errors.code.wait",
+  // Two-step sign-in (ADR 0352): ours, then Better Auth's at the sign-in's second step.
+  "two_step.code_wrong": "errors.code.wrong",
+  "two_step.code_used": "twoStep.codeUsed",
+  "two_step.link_first": "twoStep.linkFirst",
+  [TWO_STEP_CONFIRM_EMAIL]: "auth.confirm.banner",
+  "two_step.tries": "auth.tooManyTries",
+  "two_step.on": "twoStep.alreadyOn",
+  "two_step.start_again": "twoStep.startAgain",
+  "two_step.yours_first": "twoStep.required.yoursFirst",
+  INVALID_CODE: "errors.code.wrong",
+  INVALID_BACKUP_CODE: "errors.code.wrong",
+  INVALID_TWO_FACTOR_COOKIE: "twoStep.signIn.startOver",
+  TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE: "twoStep.signIn.startOver",
   // A new address for the account (apps/server auth.ts `changeAccountEmail`) and its "This wasn't me".
   "email.same": "shell.email.same",
   "email.held": "shell.email.held",
@@ -1356,6 +1371,13 @@ const FIELD_ISSUES = {
 
 /** The app has its own line for this server code. */
 export const hasWordsFor = (code: string) => Object.hasOwn(KNOWN, code);
+
+/** A password (or an emailed code) that was right, on an account with two-step sign-in (ADR 0352): nobody is in yet. */
+export const TWO_STEP_NEEDED = "TWO_STEP_NEEDED";
+
+/** Better Auth's answer to a sign-in that waits for its second step. */
+export const waitsForCode = (data: unknown) =>
+  (data as { twoFactorRedirect?: unknown } | null | undefined)?.twoFactorRedirect === true;
 
 /** The server knows no session for this request (401): only signing in again helps. */
 export const sessionEnded = (error: unknown) => error instanceof ApiError && error.status === 401;

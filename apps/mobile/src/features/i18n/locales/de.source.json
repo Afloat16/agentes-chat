@@ -3095,6 +3095,12 @@
   "me.teamServerQuestion": {
     "value": "What's the server's address?"
   },
+  "me.twoStep.noApp": {
+    "value": "No authenticator app found. Copy the key into yours."
+  },
+  "me.twoStep.share": {
+    "value": "Save somewhere else"
+  },
   "me.computerSignIn.title": {
     "value": "Sign in on a computer"
   },

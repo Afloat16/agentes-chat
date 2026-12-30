@@ -874,16 +874,6 @@
   "onboarding": {
     "deleteLink": "Diesen Workspace löschen",
     "stepDone": "(erledigt)",
-    "stepNames": {
-      "workspace": "Workspace",
-      "context": "Kontext",
-      "import": "Deine Agenten mitbringen",
-      "agents": "Agenten",
-      "computer": "Computer",
-      "ai": "KI",
-      "team": "Team",
-      "done": "Fertig"
-    },
     "hosts": {
       "ada": "Hallo, ich bin Ada. Ich richte alles mit dir ein.",
       "lia": "Hallo, ich bin Lia. Ich recherchiere.",
@@ -10375,22 +10365,8 @@
     "pausedToast": "Routine pausiert. Sie läuft erst wieder, wenn du sie einschaltest.",
     "resumedToast": "Routine fortgesetzt.",
     "horizon": {
-      "title": "Nächste {{count}} Stunden",
-      "lanes_one": "{{count}} geplante Routine",
-      "lanes_other": "{{count}} geplante Routinen",
-      "later_one": "{{count}} danach",
-      "later_other": "{{count}} danach",
-      "now": "jetzt",
-      "lane": "{{name}}: nächste {{when}}",
-      "laneNone": "{{name}}: nichts in den nächsten Stunden",
       "agentRoutines_one": "{{count}} Routine",
-      "agentRoutines_other": "{{count}} Routinen",
-      "andMore": "{{name}} und {{count}} weitere",
-      "restLater_one": "{{count}} weiterer Agent läuft später",
-      "restLater_other": "{{count}} weitere Agenten laufen später",
-      "restIdle_one": "{{count}} ohne Lauf in den nächsten {{hours}} Stunden",
-      "restIdle_other": "{{count}} ohne Lauf in den nächsten {{hours}} Stunden",
-      "showAll": "Alle anzeigen"
+      "agentRoutines_other": "{{count}} Routinen"
     },
     "panel": {
       "label": "Details: {{name}}",
@@ -15823,7 +15799,86 @@
     "unlinked": "{{provider}} getrennt.",
     "linkedToast": "Verknüpft. Du kannst dich jetzt damit anmelden.",
     "last": "Das ist deine einzige Anmeldemethode. Füge zuerst ein Passwort hinzu oder verknüpfe eine andere.",
-    "emailMismatch": "Dieses Konto nutzt eine andere E-Mail-Adresse. Verknüpfe eines mit der Adresse dieses Kontos."
+    "emailMismatch": "Dieses Konto nutzt eine andere E-Mail-Adresse. Verknüpfe eines mit der Adresse dieses Kontos.",
+    "recent": {
+      "title": "Letzte Anmeldungen",
+      "refused_one": "{{count, number}} falsches Passwort oder falscher Code in den letzten 7 Tagen.",
+      "refused_other": "{{count, number}} falsche Passwörter oder Codes in den letzten 7 Tagen.",
+      "notYou": "War eine nicht von dir? Melde deine anderen Geräte ab und leg ein neues Passwort fest.",
+      "signOutOthers": "Andere Geräte abmelden",
+      "signedOutOthers": "Deine anderen Geräte sind abgemeldet.",
+      "desktop": "Desktop-App",
+      "unknown": "Unbekannter Browser",
+      "here": "Dieses Gerät",
+      "way": {
+        "password": "Passwort",
+        "email_code": "Code per E-Mail",
+        "second_step": "Zweiter Schritt",
+        "device": "Über ein anderes Gerät",
+        "owner": "Inhaberschlüssel"
+      },
+      "columns": {
+        "program": "Browser oder App",
+        "way": "Wie"
+      }
+    }
+  },
+  "twoStep": {
+    "title": "Anmeldung in zwei Schritten",
+    "on": "An",
+    "off": "Aus",
+    "turnsOff": "Wird am {{day}} ausgeschaltet",
+    "about": "Nach deinem Passwort oder einem Code per E-Mail gibst du noch einen Code aus einer App auf deinem Handy ein. Google, Apple und GitHub fragen nach ihrem eigenen.",
+    "scan": "Füge dieses Konto zu einer Authenticator-App hinzu, zum Beispiel Google Authenticator oder der Passwörter-App deines Handys.",
+    "qr": "QR-Code für deine Authenticator-App",
+    "typeKey": "Oder gib diesen Schlüssel in der App ein",
+    "openApp": "Meine Authenticator-App öffnen",
+    "code": "Code aus der App",
+    "turnOn": "Einschalten",
+    "codesTitle": "Speichere deine Codes",
+    "codesText": "Mit jedem Code kannst du dich einmal anmelden, wenn du dein Handy verlierst. Sie werden nicht noch einmal angezeigt.",
+    "saved": "Ich habe sie gespeichert",
+    "codesLeft_one": "{{count}} Wiederherstellungscode übrig",
+    "codesLeft_other": "{{count}} Wiederherstellungscodes übrig",
+    "newCodes": "Neue Wiederherstellungscodes",
+    "turnOff": "Ausschalten",
+    "anyCode": "Code aus der App oder ein Wiederherstellungscode",
+    "turnedOff": "Die Anmeldung in zwei Schritten ist aus.",
+    "ending": "Jemand hat beim Anmelden bei deinem Konto angegeben, die App und die Wiederherstellungscodes verloren zu haben. Deshalb wird die Anmeldung in zwei Schritten am {{day}} ausgeschaltet.",
+    "keep": "Anlassen",
+    "kept": "Die Anmeldung in zwei Schritten bleibt an.",
+    "startAgain": "Schließ das und fang noch einmal an.",
+    "alreadyOn": "Die Anmeldung in zwei Schritten ist schon an.",
+    "codeUsed": "Dieser Code wurde schon benutzt. Warte auf den nächsten in der App.",
+    "linkFirst": "Dieses Konto nutzt die Anmeldung in zwei Schritten. Melde dich mit deiner E-Mail an und verknüpfe diese Anmeldung dann im Web unter Dein Konto.",
+    "signIn": {
+      "title": "Wie lautet der Code in deiner App?",
+      "lead": "Öffne deine Authenticator-App und gib die 6 Ziffern ein.",
+      "remember": "Dieses Gerät 30 Tage lang merken",
+      "useRecovery": "Einen Wiederherstellungscode verwenden",
+      "recoveryTitle": "Gespeicherten Code eingeben",
+      "recoveryLead": "Einer der Codes, die du beim Einrichten gespeichert hast.",
+      "recoveryLabel": "Wiederherstellungscode",
+      "useApp": "Den Code aus der App verwenden",
+      "lost": "Ich habe die App und die Codes verloren",
+      "lostTitle": "App und Codes verloren?",
+      "lostLead": "Wir schicken dir einen Code per E-Mail. 7 Tage später wird die Anmeldung in zwei Schritten ausgeschaltet. Niemand kann das beschleunigen.",
+      "lostNoEmail": "Bitte die Leute, die diesen Server betreiben, die Anmeldung in zwei Schritten für dein Konto auszuschalten.",
+      "turnOff": "In 7 Tagen ausschalten",
+      "doneTitle": "Sie wird am {{day}} ausgeschaltet",
+      "doneLead": "Danach meldest du dich ohne zweiten Code an. Findest du die App vorher, melde dich mit ihr an und alles bleibt, wie es ist.",
+      "startOver": "Diese Anmeldung ist abgelaufen. Fang noch einmal an."
+    },
+    "required": {
+      "title": "{{org}} verlangt die Anmeldung in zwei Schritten",
+      "lead": "Richte sie ein, um weiterzumachen. Du brauchst eine Minute und eine Authenticator-App.",
+      "setUp": "Einrichten",
+      "setting": "Anmeldung in zwei Schritten verlangen",
+      "settingHelp": "Wer sie nicht hat, richtet sie beim nächsten Öffnen des Workspace ein. Niemand verliert den Zugang.",
+      "missing_one": "{{count}} Person hat sie noch nicht",
+      "missing_other": "{{count}} Personen haben sie noch nicht",
+      "yoursFirst": "Schalte sie zuerst für dein eigenes Konto ein."
+    }
   },
   "oauthReturn": {
     "cancelled": "Die Verbindung wurde abgebrochen. Nichts hat sich geändert.",
@@ -20909,6 +20964,17 @@
       "period": "{{from}} bis {{to}}"
     },
     "change": {
+      "twoStep": {
+        "on": "Hat die Anmeldung in zwei Schritten eingeschaltet",
+        "off": "Hat die Anmeldung in zwei Schritten ausgeschaltet",
+        "codes": "Hat neue Wiederherstellungscodes erstellt",
+        "recovery": "Hat sich mit einem Wiederherstellungscode angemeldet",
+        "ending": "Hat die Authenticator-App verloren: Die Anmeldung in zwei Schritten wird in 7 Tagen ausgeschaltet",
+        "kept": "Hat die Anmeldung in zwei Schritten angelassen",
+        "provider": "Hat {{provider}} zum Anmelden verknüpft",
+        "required": "Verlangt jetzt die Anmeldung in zwei Schritten",
+        "notRequired": "Verlangt die Anmeldung in zwei Schritten nicht mehr"
+      },
       "mergedWithoutAsking": "In {{repo}} ohne Nachfrage gemergt",
       "approvalRuleAdded": "Hat eine Aktion eines Agenten dauerhaft freigegeben",
       "approvalRuleRemoved": "Hat eine Aktion eines Agenten wieder freigabepflichtig gemacht",
@@ -21274,13 +21340,7 @@
           "ask": "Wie viele fehlen noch?",
           "answer": "Noch 14. Soll ich Bescheid geben?",
           "go": "Gib Bescheid.",
-          "send": "Schick es an die 14 Praxen.",
-          "sent": "An alle 14 gesendet.",
-          "new1": "9 haben schon bestätigt.",
-          "new2": "Gerade noch 3.",
-          "new3": "Noch 2, ich rufe morgen an.",
-          "new4": "Bericht im Drive aktualisiert.",
-          "newCount": "4 neu"
+          "send": "Schick es an die 14 Praxen."
         },
         "wallpaper": {
           "title": "Hintergrund",
@@ -24960,13 +25020,6 @@
       "lineAny": "Alarm, wenn etwas nicht stimmt",
       "where": "In „Wartet auf dich“",
       "none": "Keine Alarme"
-    },
-    "cost": {
-      "day": "≈ {{amount}} pro Tag aus dem Budget von {{name}}",
-      "week": "≈ {{amount}} pro Woche aus dem Budget von {{name}}",
-      "manual": "Kostet nur, wenn du eine Aktualisierung anforderst",
-      "plan": "Nutzt das Abo von {{name}}",
-      "unknown": "Jede Aktualisierung nutzt das Budget von {{name}}"
     },
     "exposure": "Wer das Dashboard sieht, sieht, was die Agenten geholt haben, auch ohne Zugriff auf die Konten, aus denen es stammt. Agenten erstellen auch Dashboards. Um eines mehr Personen zu zeigen als der Person, die es angefragt hat, fragen sie zuerst, in „Wartet auf dich“.",
     "exposureShort": "Wer das Dashboard sieht, sieht diese Daten.",

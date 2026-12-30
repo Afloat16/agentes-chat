@@ -874,16 +874,6 @@
   "onboarding": {
     "deleteLink": "Bu çalışma alanını sil",
     "stepDone": "(tamamlandı)",
-    "stepNames": {
-      "workspace": "Çalışma alanı",
-      "context": "Bağlam",
-      "import": "Ajanlarınızı getirin",
-      "agents": "Ajanlar",
-      "computer": "Bilgisayar",
-      "ai": "Yapay zeka",
-      "team": "Ekip",
-      "done": "Bitti"
-    },
     "hosts": {
       "ada": "Merhaba, ben Ada. Her şeyi sizinle birlikte kuracağım.",
       "lia": "Merhaba, ben Lia. Araştırma yaparım.",
@@ -10321,22 +10311,8 @@
     "pausedToast": "Rutin duraklatıldı. Siz yeniden açana kadar çalışmaz.",
     "resumedToast": "Rutin sürdürüldü.",
     "horizon": {
-      "title": "Sonraki {{count}} saat",
-      "lanes_one": "Zamanlanmış {{count}} rutin",
-      "lanes_other": "Zamanlanmış {{count}} rutin",
-      "later_one": "Sonrasında {{count}}",
-      "later_other": "Sonrasında {{count}}",
-      "now": "şimdi",
-      "lane": "{{name}}: sonraki {{when}}",
-      "laneNone": "{{name}}: sonraki saatlerde bir şey yok",
       "agentRoutines_one": "{{count}} rutin",
-      "agentRoutines_other": "{{count}} rutin",
-      "andMore": "{{name}} ve {{count}} tane daha",
-      "restLater_one": "{{count}} ajan daha sonra çalışacak",
-      "restLater_other": "{{count}} ajan daha sonra çalışacak",
-      "restIdle_one": "{{count}} ajanın sonraki {{hours}} saatte işi yok",
-      "restIdle_other": "{{count}} ajanın sonraki {{hours}} saatte işi yok",
-      "showAll": "Tümünü göster"
+      "agentRoutines_other": "{{count}} rutin"
     },
     "panel": {
       "label": "Ayrıntılar: {{name}}",
@@ -15752,7 +15728,86 @@
     "unlinked": "{{provider}} bağlantısı kaldırıldı.",
     "linkedToast": "Bağlandı. Artık bununla giriş yapabilirsiniz.",
     "last": "Bu tek giriş yolunuz. Önce bir parola ekleyin veya başka bir yol bağlayın.",
-    "emailMismatch": "Bu hesap başka bir e-posta adresi kullanıyor. Bu hesabın adresiyle olan birini bağlayın."
+    "emailMismatch": "Bu hesap başka bir e-posta adresi kullanıyor. Bu hesabın adresiyle olan birini bağlayın.",
+    "recent": {
+      "title": "Son girişler",
+      "refused_one": "Son 7 günde {{count, number}} yanlış şifre veya kod.",
+      "refused_other": "Son 7 günde {{count, number}} yanlış şifre veya kod.",
+      "notYou": "Size ait olmayan bir giriş mi var? Diğer cihazlarınızın oturumunu kapatın ve yeni bir şifre oluşturun.",
+      "signOutOthers": "Diğer cihazlardan çıkış yapın",
+      "signedOutOthers": "Diğer cihazlarınızın oturumu kapatıldı.",
+      "desktop": "Masaüstü uygulaması",
+      "unknown": "Bilinmeyen tarayıcı",
+      "here": "Bu cihaz",
+      "way": {
+        "password": "Şifre",
+        "email_code": "E-posta kodu",
+        "second_step": "İkinci adım",
+        "device": "Başka bir cihazdan",
+        "owner": "Sahip anahtarı"
+      },
+      "columns": {
+        "program": "Tarayıcı veya uygulama",
+        "way": "Nasıl"
+      }
+    }
+  },
+  "twoStep": {
+    "title": "İki adımlı giriş",
+    "on": "Açık",
+    "off": "Kapalı",
+    "turnsOff": "Kapanma tarihi: {{day}}",
+    "about": "Şifrenizden veya e-postayla gelen koddan sonra telefonunuzdaki bir uygulamanın kodunu da yazarsınız. Google, Apple ve GitHub kendi kodlarını ister.",
+    "scan": "Bu hesabı Google Authenticator veya telefonunuzun Parolalar uygulaması gibi bir kimlik doğrulama uygulamasına ekleyin.",
+    "qr": "Kimlik doğrulama uygulamanız için QR kodu",
+    "typeKey": "Ya da bu anahtarı uygulamaya yazın",
+    "openApp": "Kimlik doğrulama uygulamamı aç",
+    "code": "Uygulamadaki kod",
+    "turnOn": "Aç",
+    "codesTitle": "Kurtarma kodlarınızı saklayın",
+    "codesText": "Telefonunuzu kaybederseniz her kod bir kez giriş yapmanızı sağlar. Bir daha gösterilmeyecekler.",
+    "saved": "Kodları sakladım",
+    "codesLeft_one": "{{count}} kurtarma kodu kaldı",
+    "codesLeft_other": "{{count}} kurtarma kodu kaldı",
+    "newCodes": "Yeni kurtarma kodları",
+    "turnOff": "Kapat",
+    "anyCode": "Uygulamadaki kod veya bir kurtarma kodu",
+    "turnedOff": "İki adımlı giriş kapalı.",
+    "ending": "Hesabınıza giriş yapan biri uygulamayı ve kurtarma kodlarını kaybettiğini söyledi. Bu nedenle iki adımlı giriş şu tarihte kapanacak: {{day}}.",
+    "keep": "Açık kalsın",
+    "kept": "İki adımlı giriş açık kalıyor.",
+    "startAgain": "Bunu kapatıp yeniden başlayın.",
+    "alreadyOn": "İki adımlı giriş zaten açık.",
+    "codeUsed": "Bu kod zaten kullanıldı. Uygulamadaki bir sonraki kodu bekleyin.",
+    "linkFirst": "Bu hesapta iki adımlı giriş açık. E-postanızla giriş yapın, sonra bu giriş yöntemini web'de Hesabınız bölümünde bağlayın.",
+    "signIn": {
+      "title": "Uygulamanızdaki kod nedir?",
+      "lead": "Kimlik doğrulama uygulamanızı açın ve 6 rakamı yazın.",
+      "remember": "Bu cihazı 30 gün hatırla",
+      "useRecovery": "Kurtarma kodu kullan",
+      "recoveryTitle": "Bir kurtarma kodu yazın",
+      "recoveryLead": "İki adımlı girişi açarken sakladığınız kodlardan biri.",
+      "recoveryLabel": "Kurtarma kodu",
+      "useApp": "Uygulamadaki kodu kullan",
+      "lost": "Uygulamayı ve kodları kaybettim",
+      "lostTitle": "Uygulamayı ve kodları mı kaybettiniz?",
+      "lostLead": "Size e-postayla bir kod göndeririz. İki adımlı giriş 7 gün sonra kapanır. Bunu kimse öne alamaz.",
+      "lostNoEmail": "Bu sunucuyu yönetenlerden hesabınızın iki adımlı girişini kapatmalarını isteyin.",
+      "turnOff": "7 gün sonra kapat",
+      "doneTitle": "Kapanma tarihi: {{day}}",
+      "doneLead": "O günden sonra ikinci kod olmadan giriş yaparsınız. Uygulamayı daha önce bulursanız onunla giriş yapın, hiçbir şey değişmez.",
+      "startOver": "Bu girişin süresi doldu. Yeniden başlayın."
+    },
+    "required": {
+      "title": "{{org}} iki adımlı giriş istiyor",
+      "lead": "Devam etmek için ayarlayın. Bir dakika ve bir kimlik doğrulama uygulaması yeter.",
+      "setUp": "Ayarla",
+      "setting": "İki adımlı girişi zorunlu kıl",
+      "settingHelp": "Kullanmayanlar, çalışma alanını bir sonraki açışlarında ayarlar. Kimse erişimini kaybetmez.",
+      "missing_one": "{{count}} kişi henüz kullanmıyor",
+      "missing_other": "{{count}} kişi henüz kullanmıyor",
+      "yoursFirst": "Önce kendi hesabınızda açın."
+    }
   },
   "oauthReturn": {
     "cancelled": "Bağlantı iptal edildi. Hiçbir şey değişmedi.",
@@ -20834,6 +20889,17 @@
       "period": "{{from}} – {{to}}"
     },
     "change": {
+      "twoStep": {
+        "on": "İki adımlı girişi açtı",
+        "off": "İki adımlı girişi kapattı",
+        "codes": "Yeni kurtarma kodları oluşturdu",
+        "recovery": "Kurtarma koduyla giriş yaptı",
+        "ending": "Kimlik doğrulama uygulamasını kaybetti: iki adımlı giriş 7 gün sonra kapanacak",
+        "kept": "İki adımlı girişi açık tuttu",
+        "provider": "Giriş için {{provider}} bağladı",
+        "required": "İki adımlı girişi zorunlu kıldı",
+        "notRequired": "İki adımlı giriş zorunluluğunu kaldırdı"
+      },
       "mergedWithoutAsking": "{{repo}} içinde sormadan birleştirdi",
       "approvalRuleAdded": "Bir ajanın işlemini kalıcı olarak onayladı",
       "approvalRuleRemoved": "Bir ajanın işleminin yeniden onay istemesini sağladı",
@@ -21199,13 +21265,7 @@
           "ask": "Kaç tane kaldı?",
           "answer": "14 kaldı. Haber vereyim mi?",
           "go": "Haber verebilirsiniz.",
-          "send": "14 kliniğe gönderin.",
-          "sent": "14'üne de gönderildi.",
-          "new1": "9'u zaten onayladı.",
-          "new2": "Az önce 3 tane daha.",
-          "new3": "2 kaldı, yarın ararım.",
-          "new4": "Rapor Drive'da güncellendi.",
-          "newCount": "4 yeni"
+          "send": "14 kliniğe gönderin."
         },
         "wallpaper": {
           "title": "Arka plan",
@@ -24880,13 +24940,6 @@
       "lineAny": "Bir şeyler ters gidince uyar",
       "where": "“Sizi bekleyenler” bölümünde",
       "none": "Uyarı yok"
-    },
-    "cost": {
-      "day": "{{name}} bütçesinden günde ≈ {{amount}}",
-      "week": "{{name}} bütçesinden haftada ≈ {{amount}}",
-      "manual": "Yalnızca güncelleme istediğinizde harcar",
-      "plan": "{{name}} adlı ajanın planını kullanır",
-      "unknown": "Her güncelleme {{name}} bütçesini kullanır"
     },
     "exposure": "Panoyu gören kişi, verinin geldiği hesaplara erişimi olmasa bile ajanların getirdiklerini görür. Ajanlar da pano oluşturur. Bir panoyu isteyen kişiden daha fazla kişiye göstermek için önce “Sizi bekleyenler” bölümünde sorarlar.",
     "exposureShort": "Panoyu gören kişi bu verileri görür.",

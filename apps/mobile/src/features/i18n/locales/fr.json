@@ -1355,6 +1355,10 @@
     "accountNoWorkspace": "Pas encore d'espace de travail",
     "teamServerLeadShort": "La même que vous ouvrez dans le navigateur.",
     "teamServerQuestion": "Quelle est l'adresse du serveur ?",
+    "twoStep": {
+      "noApp": "Aucune application d'authentification trouvée. Copiez la clé dans la vôtre.",
+      "share": "Enregistrer ailleurs"
+    },
     "computerSignIn": {
       "title": "Se connecter sur un ordinateur",
       "stepOpen": "Sur l'ordinateur, ouvrez {{server}}.",

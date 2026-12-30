@@ -66,9 +66,10 @@ export const BUDGET = {
    * email, why one is in Spam and the way out, and where a domain's records go, ADR 0333; 410: the questions before a
    * run stops, who sees a new dashboard, and the choices the message box and the Vault gained, on words that already
    * filled 403; 412: the signature under an agent's emails, its kinds, backgrounds and what each is refused for, ADR
-   * 0333, and choosing which steps of a call's recap become tasks, ADR 0298, on words that already filled 410.
+   * 0333, and choosing which steps of a call's recap become tasks, ADR 0298, on words that already filled 410; 413:
+   * two-step sign-in, setting it up, its recovery codes and its way out, ADR 0352, on words that already filled 412.
    */
-  locale: 412,
+  locale: 413,
 } as const;
 
 const kib = (bytes: number) => Math.round(bytes / 1024);
