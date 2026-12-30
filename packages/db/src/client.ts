@@ -106,8 +106,8 @@ const LOCKED_RETRY_MS = 5 * 60_000;
  * that failed leaves an invalid index under its name, which only a DROP before the CREATE clears. It has no lock limit:
  * a concurrent build waits by design, and holds nobody meanwhile.
  *
- * Any other step that waited past the connection's `lock_timeout` is rolled back whole and tried again
- * (`LOCKED_RETRY_MS`), after `onLocked`.
+ * Any other step that waited past the connection's `lock_timeout`, or lost a deadlock, is rolled back whole and tried
+ * again (`LOCKED_RETRY_MS`), after `onLocked`.
  */
 export async function migrateInSteps(db: unknown, folder: string, upTo?: number, onLocked?: () => void) {
   // Both of Drizzle's Postgres migrators are `dialect.migrate(readMigrationFiles(config), session, config)`.
@@ -133,10 +133,11 @@ export async function migrateInSteps(db: unknown, folder: string, upTo?: number,
         await dialect.migrate(step, session, { migrationsFolder: folder });
         break;
       } catch (error) {
-        // lock_not_available, the driver's error being under Drizzle's.
+        // The driver's error is under Drizzle's. A step keeps the lock of every table it has altered, so a query that
+        // holds a later table and waits for an earlier one is a deadlock (40P01): Postgres may end the migration.
         const { code, cause } = error as { code?: string; cause?: { code?: string } };
         until ||= Date.now() + LOCKED_RETRY_MS;
-        if ((cause?.code ?? code) !== "55P03" || Date.now() >= until) throw error;
+        if (!["55P03", "40P01"].includes(cause?.code ?? code ?? "") || Date.now() >= until) throw error;
         onLocked?.();
         await Bun.sleep(LOCKED_PAUSE_MS);
       }
