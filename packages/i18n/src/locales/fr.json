@@ -10369,7 +10369,6 @@
     "askButton_female": "Demander à {{name}}",
     "askSection": "Demander à un agent",
     "asked": "Demande envoyée. {{name}} travaille dans la conversation de la tâche, que suivent tous ceux qui voient la tâche.",
-    "asked_female": "Demande envoyée. {{name}} travaille dans la conversation de la tâche, que suivent tous ceux qui voient la tâche.",
     "notStarted": "{{name}} n’a pas commencé.",
     "activity": "Activité",
     "noActivity": "Rien pour l'instant.",
@@ -23039,6 +23038,7 @@
       "missingWhy": "Elle a été supprimée, ou vous ne voyez plus l’endroit où elle a été demandée.",
       "helping": "aide {{name}}",
       "helping_female": "aide {{name}}",
+      "asked": "à la demande de {{name}}",
       "see": "Voir la conversation",
       "whole": "Voir toute la conversation",
       "relay": "Réponse de {{name}} : {{excerpt}}. Voir la conversation"

@@ -10321,7 +10321,6 @@
     "askButton_female": "Pedírselo a {{name}}",
     "askSection": "Pedírselo a un agente",
     "asked": "Solicitud enviada. {{name}} trabaja en la conversación de la tarea, que siguen todos los que ven la tarea.",
-    "asked_female": "Solicitud enviada. {{name}} trabaja en la conversación de la tarea, que siguen todos los que ven la tarea.",
     "notStarted": "{{name}} no empezó.",
     "activity": "Actividad",
     "noActivity": "Nada todavía.",
@@ -22951,6 +22950,7 @@
       "missing": "Esta conversación ya no está aquí.",
       "missingWhy": "Se eliminó, o ya no ves dónde se pidió.",
       "helping": "ayudando a {{name}}",
+      "asked": "a pedido de {{name}}",
       "see": "Ver conversación",
       "whole": "Ver la conversación completa",
       "relay": "Respuesta de {{name}}: {{excerpt}}. Ver la conversación"

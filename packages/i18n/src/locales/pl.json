@@ -23770,6 +23770,7 @@
       "missingWhy": "Została usunięta albo nie widzisz już miejsca, w którym o nią poproszono.",
       "helping": "pomaga agentowi {{name}}",
       "helping_female": "pomaga agentce {{name}}",
+      "asked": "na prośbę: {{name}}",
       "see": "Zobacz rozmowę",
       "whole": "Zobacz całą rozmowę",
       "relay": "Odpowiedź od {{name}}: {{excerpt}}. Zobacz rozmowę"

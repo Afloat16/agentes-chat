@@ -23466,6 +23466,8 @@ export const ptBR = {
       /** On a card the consulted agent posted where the person asked. */
       helping: "ajudando o {{name}}",
       helping_female: "ajudando a {{name}}",
+      asked: "a pedido do {{name}}",
+      asked_female: "a pedido da {{name}}",
       see: "Ver conversa",
       /** Over one exchange: everything the two agents said to each other from this conversation. */
       whole: "Ver a conversa inteira",

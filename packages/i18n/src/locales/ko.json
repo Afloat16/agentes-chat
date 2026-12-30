@@ -21573,6 +21573,7 @@
       "missing": "이 대화는 더 이상 여기에 없어요.",
       "missingWhy": "삭제되었거나, 요청된 곳을 더 이상 볼 수 없어요.",
       "helping": "{{name}} 돕는 중",
+      "asked": "{{name}} 요청",
       "see": "대화 보기",
       "whole": "전체 대화 보기",
       "relay": "{{name}}의 답변: {{excerpt}}. 대화 보기"

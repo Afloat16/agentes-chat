@@ -22335,6 +22335,7 @@
       "missing": "Diese Unterhaltung ist nicht mehr da.",
       "missingWhy": "Sie wurde gelöscht, oder du siehst nicht mehr, wo sie angefragt wurde.",
       "helping": "hilft {{name}}",
+      "asked": "auf Wunsch von {{name}}",
       "see": "Unterhaltung ansehen",
       "whole": "Ganze Unterhaltung ansehen",
       "relay": "Antwort von {{name}}: {{excerpt}}. Unterhaltung ansehen"

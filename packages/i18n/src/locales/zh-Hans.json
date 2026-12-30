@@ -9682,7 +9682,6 @@
     "askButton_female": "请 {{name}} 处理",
     "askSection": "询问智能体",
     "asked": "请求已发送。{{name}} 在任务的对话里工作，能看到这个任务的人都能跟进。",
-    "asked_female": "请求已发送。{{name}} 在任务的对话里工作，能看到这个任务的人都能跟进。",
     "notStarted": "{{name}} 没有开始。",
     "activity": "动态",
     "noActivity": "还没有内容。",
@@ -21657,6 +21656,7 @@
       "missingWhy": "它已被删除，或者你已无法查看它被提出的地方。",
       "helping": "正在协助 {{name}}",
       "helping_female": "正在协助 {{name}}",
+      "asked": "应 {{name}} 的要求",
       "see": "查看对话",
       "whole": "查看完整对话",
       "relay": "{{name}} 的回答：{{excerpt}}。查看对话"

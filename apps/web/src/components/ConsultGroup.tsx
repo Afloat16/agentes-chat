@@ -70,6 +70,7 @@ const EMPTY: ConsultGroups = {
   elsewhere: new Set(),
   folds: new Map(),
   relayed: new Set(),
+  wordless: new Set(),
   standIns: new Map(),
   earlier: new Map(),
 };
@@ -344,8 +345,8 @@ export function ConsultAnswerLine({ message, consultation: c }: { message: Messa
 }
 
 /**
- * On a card the consulted agent posted here (its approval, question or secret request): whom it is helping, and
- * "Ver conversa" opening the two agents' conversation over the channel ("ajudando o Theo  Ver conversa").
+ * Beside the consulted agent's name on what it posted here (its approval, question, secret request or file): who asked
+ * it, and "Ver conversa" opening the two agents' conversation over the channel ("a pedido do Theo  Ver conversa").
  */
 export function ConsultHelpingTag({ consultation: c }: { consultation: RunConsultation }) {
   const { t } = useTranslation();
@@ -355,7 +356,7 @@ export function ConsultHelpingTag({ consultation: c }: { consultation: RunConsul
   const from = agentGrammar(dir.agentById.get(c.agentId)?.name ?? t("channel.unknownAgent"));
   return (
     <span className="msg-reminder msg-talker">
-      {withAgentFace(t("chat.consultPanel.helping", { name: from.name, context: from.context }), from.name, c.agentId)}
+      {withAgentFace(t("chat.consultPanel.asked", { name: from.name, context: from.context }), from.name, c.agentId)}
       {actions?.openConsultation && (
         <>
           {" "}

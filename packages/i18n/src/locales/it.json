@@ -10387,7 +10387,6 @@
     "askButton_female": "Chiedi a {{name}}",
     "askSection": "Chiedi a un agente",
     "asked": "Richiesta inviata. {{name}} lavora nella conversazione dell'attività, che seguono tutti quelli che vedono l'attività.",
-    "asked_female": "Richiesta inviata. {{name}} lavora nella conversazione dell'attività, che seguono tutti quelli che vedono l'attività.",
     "notStarted": "{{name}} non ha iniziato.",
     "activity": "Attività recenti",
     "noActivity": "Ancora niente.",
@@ -23057,6 +23056,7 @@
       "missingWhy": "È stata eliminata, oppure non vedi più dove è stata chiesta.",
       "helping": "aiuta {{name}}",
       "helping_female": "aiuta {{name}}",
+      "asked": "su richiesta di {{name}}",
       "see": "Vedi conversazione",
       "whole": "Vedi l'intera conversazione",
       "relay": "Risposta di {{name}}: {{excerpt}}. Vedi la conversazione"

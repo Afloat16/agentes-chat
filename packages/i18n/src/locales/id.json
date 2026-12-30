@@ -9679,7 +9679,6 @@
     "askButton_female": "Minta {{name}}",
     "askSection": "Minta ke agen",
     "asked": "Permintaan terkirim. {{name}} bekerja di percakapan tugas, yang diikuti semua orang yang melihat tugas ini.",
-    "asked_female": "Permintaan terkirim. {{name}} bekerja di percakapan tugas, yang diikuti semua orang yang melihat tugas ini.",
     "notStarted": "{{name}} belum mulai.",
     "activity": "Aktivitas",
     "noActivity": "Belum ada apa-apa.",
@@ -21636,6 +21635,7 @@
       "missing": "Percakapan ini sudah tidak ada di sini.",
       "missingWhy": "Percakapan ini dihapus, atau kamu tidak bisa lagi melihat tempat percakapan ini diminta.",
       "helping": "membantu {{name}}",
+      "asked": "diminta oleh {{name}}",
       "see": "Lihat percakapan",
       "whole": "Lihat seluruh percakapan",
       "relay": "Jawaban {{name}}: {{excerpt}}. Lihat percakapan"

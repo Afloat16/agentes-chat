@@ -24294,6 +24294,8 @@ export const en = {
       missingWhy: "It was deleted, or you no longer see where it was asked.",
       /** On a card the consulted agent posted where the person asked. */
       helping: "helping {{name}}",
+      /** Beside the consulted agent's name, on what it posts where the person asked: who asked it. */
+      asked: "asked by {{name}}",
       see: "See conversation",
       /** Over one exchange: everything the two agents said to each other from this conversation. */
       whole: "See the whole conversation",

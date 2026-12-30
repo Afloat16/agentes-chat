@@ -4196,6 +4196,7 @@ function ChannelView({
                                     divider={divider}
                                     channelId={channel.id}
                                     runVisible={runVisible}
+                                    dm={isDm}
                                     dmPersonId={thread ? undefined : chrome?.dmPersonId}
                                     consultGroups={consultGroups}
                                     seenId={thread ? null : seenId}
@@ -4772,6 +4773,7 @@ const Timeline = memo(function Timeline({
   divider,
   channelId,
   runVisible,
+  dm,
   dmPersonId,
   consultGroups,
   seenId = null,
@@ -4792,6 +4794,8 @@ const Timeline = memo(function Timeline({
   /** This conversation's channel, and which runs' threads it shows (a held browser card's place). */
   channelId: string;
   runVisible: { current: (r: { threadId: string | null; provisional?: boolean }) => boolean };
+  /** A direct conversation, or a thread of one. */
+  dm: boolean;
   /** A DM with this person: my turns' time lines keep the slot of their face (`SeenMark`). */
   dmPersonId?: string;
   /** The agents' questions to other agents: inside the replies that asked, and how their answers draw. */
@@ -5122,6 +5126,7 @@ const Timeline = memo(function Timeline({
           seen={m.id === seenId}
           codingAction={codingAction?.messageId === m.id ? codingAction.content : null}
           helping={m.agentRunId && !isMediaAfterReply(m.meta) ? consultGroups.helping.get(m.agentRunId) : undefined}
+          wordless={dm && consultGroups.wordless.has(m.id)}
           run={run}
           answer={answers.has(m.id)}
         />
@@ -6018,6 +6023,7 @@ const MessageLine = memo(function MessageLine({
   seen = false,
   codingAction,
   helping,
+  wordless = false,
   readOnly = false,
   run = "solo",
   answer = false,
@@ -6043,8 +6049,10 @@ const MessageLine = memo(function MessageLine({
   /** My latest message, which they read: their face in that slot. */
   seen?: boolean;
   codingAction?: ReactNode;
-  /** Posted by a run answering another agent's question from here: "ajudando o Theo · Ver conversa". */
+  /** Posted by a run answering another agent's question from here: "a pedido do Theo · Ver conversa". */
   helping?: RunConsultation;
+  /** In a DM, its files alone: its words stay in the two agents' conversation (`ConsultPlaces.wordless`). */
+  wordless?: boolean;
   /** Shown where the person can't act on it (a question opened in the panel): no feedback, reactions or menu. */
   readOnly?: boolean;
   /** Its place in its author’s run (`runPosition`), for the corners on the speaker’s side. */
@@ -6366,7 +6374,8 @@ const MessageLine = memo(function MessageLine({
   // A bubble needs words. A reply in progress shows them all at once when it lands.
   const bodyShown = live
     ? false
-    : !missionCard &&
+    : !wordless &&
+      !missionCard &&
       // A request says its action itself ("Pedido de aprovação: …" would repeat it).
       !approvalId &&
       // A call's recap card is titled with the call: "Call recap: Standup" above it would say it twice.
