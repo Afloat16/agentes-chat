@@ -7006,8 +7006,9 @@ export const en = {
   question: {
     answer: "Answer",
     placeholder: "Your answer",
-    answered: "Answered by {{name}}: <b>{{answer}}</b>",
-    answeredByYou: "You answered: <b>{{answer}}</b>",
+    /** On the answered card, whose chosen option shows the answer; the time follows both. */
+    answered: "Answered by {{name}}",
+    answeredByYou: "You answered",
     chip: "Waiting for an answer",
     group: "Question from {{agent}}",
     alreadyAnswered: "This question was already answered or closed.",
@@ -16761,17 +16762,6 @@ export const en = {
     close: "Close",
     closed: "{{title}} · closed",
     reopen: "Show again",
-    answeredBy: "{{name}} picked",
-    /**
-     * An answered card of several questions in a conversation, folded to one line (a click opens it): who answered how
-     * many. The time follows it.
-     */
-    receipt_one: "You answered {{count}} question",
-    receipt_other: "You answered {{count}} questions",
-    receiptBy_one: "{{name}} answered {{count}} question",
-    receiptBy_other: "{{name}} answered {{count}} questions",
-    /** The chevron that folds an opened answered card back to its one line. */
-    fold: "Collapse",
     failed: "Your pick didn't go through. Try again.",
     /** After the message's size and limit, when a written answer makes the reply too long. */
     tooLongFix: "Shorten the answer.",

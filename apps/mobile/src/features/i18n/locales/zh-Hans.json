@@ -435,8 +435,6 @@
     "question": {
       "own": "用我自己的话回答",
       "placeholder": "你的回答",
-      "answered": "{{name}} 回答：{{answer}}",
-      "answeredByYou": "你回答：{{answer}}",
       "taken": "这个问题已被回答或已关闭。",
       "closed": "未回答即已关闭。"
     },

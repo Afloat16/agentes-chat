@@ -6587,8 +6587,8 @@ export const ptBR = {
   question: {
     answer: "Responder",
     placeholder: "Sua resposta",
-    answered: "Respondida por {{name}}: <b>{{answer}}</b>",
-    answeredByYou: "Você respondeu: <b>{{answer}}</b>",
+    answered: "Respondida por {{name}}",
+    answeredByYou: "Você respondeu",
     chip: "Esperando resposta",
     group: "Pergunta de {{agent}}",
     alreadyAnswered: "Esta pergunta já foi respondida ou encerrada.",
@@ -16297,12 +16297,6 @@ export const ptBR = {
     close: "Fechar",
     closed: "{{title}} · fechado",
     reopen: "Mostrar de novo",
-    answeredBy: "{{name}} escolheu",
-    receipt_one: "Você respondeu {{count}} pergunta",
-    receipt_other: "Você respondeu {{count}} perguntas",
-    receiptBy_one: "{{name}} respondeu {{count}} pergunta",
-    receiptBy_other: "{{name}} respondeu {{count}} perguntas",
-    fold: "Recolher",
     failed: "Não deu para mandar sua escolha. Tente de novo.",
     /** After the message's size and limit, when a written answer makes the reply too long. */
     tooLongFix: "Encurte a resposta.",

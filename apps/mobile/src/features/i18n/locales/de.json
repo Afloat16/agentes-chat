@@ -451,8 +451,6 @@
     "question": {
       "own": "Mit eigenen Worten antworten",
       "placeholder": "Deine Antwort",
-      "answered": "{{name}} hat geantwortet: {{answer}}",
-      "answeredByYou": "Du hast geantwortet: {{answer}}",
       "taken": "Diese Frage wurde schon beantwortet oder geschlossen.",
       "closed": "Ohne Antwort geschlossen."
     },

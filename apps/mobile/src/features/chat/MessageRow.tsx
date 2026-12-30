@@ -100,7 +100,6 @@ import {
   haptics,
   Icon,
   InkOrbit,
-  LineIcon,
   MarkIcon,
   Pressable,
   PressScale,
@@ -336,9 +335,10 @@ interface RowProps {
   elsewhere?: string | undefined;
   /** Its tasks a hand-off card here follows, space-joined: they draw no chip (`chippedTasksOf`). */
   linedTasks?: string | undefined;
+  /** A pick its card, the row above, already says: drawn only when something hangs from it. */
+  onCard?: true | undefined;
   /** Its files alone (`ChatRow.wordless`). */
   wordless?: true | undefined;
-  answeredChoiceId?: string | undefined;
   /** The exchanges right above that its first hand-off card stands for. */
   before?: readonly ConsultPairItem[] | undefined;
   /** The conversation's last message: on a page mine says under it when it went and who read it, until an answer. */
@@ -370,8 +370,8 @@ function RowBody({
   works,
   elsewhere,
   linedTasks,
+  onCard,
   wordless,
-  answeredChoiceId,
   before,
   tail = false,
   lit = false,
@@ -626,8 +626,7 @@ function RowBody({
   const link = missionLinkOf(meta);
   // A code session it suggested for a change asked here (ADR 0215 §11): the person's card under the reply.
   const suggestion = m.author.type === "agent" && !m.local ? codeSuggestionOf(meta) : null;
-  const refs = artifactsOf(meta);
-  const files = answeredChoiceId ? refs.filter((r) => r.id !== answeredChoiceId) : refs;
+  const files = artifactsOf(meta);
   // One picture, video, PDF or page: its comments are the message's talk, the only line under it (ADR 0199).
   const one = files.length === 1 && !files[0]?.deleted ? files[0] : undefined;
   const oneFile = useArtifact(orgId, one?.id ?? null).data;
@@ -977,6 +976,7 @@ function RowBody({
     holdParts.bare.current = bare;
   }, [holdParts, emptyTop, bare]);
 
+  if (onCard && !hasFooter) return null;
   if (onRight) {
     const swipeTime =
       m.local !== "failed" && !stamped ? (
@@ -2057,17 +2057,14 @@ function StoppedLine({
   );
 }
 
-/** The person's pick sent from a choice card (ADR 0124): a check and what they picked. */
 /**
- * The person's picks on a choice card, as the web draws them: the check on the first line, then a line per question,
- * the question quiet and the answer standing out. A reply that doesn't carry them apart is one line.
+ * The person's picks on a choice card (ADR 0124) away from it, as the web draws them: a line per question, the question
+ * quiet and the answer standing out. A reply that doesn't carry them apart is one line.
  */
 function ChoiceReply({ body, meta }: { body: string; meta: Record<string, unknown> | undefined }) {
-  const c = useColors();
   const rows = choiceReplyRows(body, meta);
   return (
     <View style={styles.choiceReply}>
-      <LineIcon name="check" size={13} color={c.muted} variant="footnote" />
       {rows ? (
         <View style={styles.choiceRows}>
           {rows.map((r, i) => (
@@ -2433,8 +2430,7 @@ const styles = StyleSheet.create({
   aboutAbove: { paddingRight: 16 },
   avslot: { alignItems: "center" },
   body: { flex: 1, minWidth: 0 },
-  // A long pick wraps: the check stays on its first line.
-  choiceReply: { flexDirection: "row", alignItems: "flex-start", gap: 6, paddingVertical: 2 },
+  choiceReply: { flexDirection: "row", paddingVertical: 2 },
   choiceRows: { flexShrink: 1, gap: 2 },
   // Wraps on a narrow phone: a routine's tag and "Ver relatório" go to the next line instead of off the edge.
   who: {

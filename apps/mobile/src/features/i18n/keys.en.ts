@@ -520,8 +520,6 @@ export const featureKeysEn = {
     question: {
       own: "Answer in my own words",
       placeholder: "Your answer",
-      answered: "{{name}} answered: {{answer}}",
-      answeredByYou: "You answered: {{answer}}",
       taken: "This question was already answered or closed.",
       closed: "Closed without an answer.",
     },

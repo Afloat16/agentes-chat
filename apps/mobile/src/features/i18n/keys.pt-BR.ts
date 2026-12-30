@@ -492,8 +492,6 @@ export const featureKeysPtBR = {
     question: {
       own: "Responder do meu jeito",
       placeholder: "Sua resposta",
-      answered: "{{name}} respondeu: {{answer}}",
-      answeredByYou: "Você respondeu: {{answer}}",
       taken: "Esta pergunta já foi respondida ou encerrada.",
       closed: "Encerrada sem resposta.",
     },

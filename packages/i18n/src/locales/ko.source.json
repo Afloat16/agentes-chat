@@ -14907,10 +14907,10 @@
     "value": "Your answer"
   },
   "question.answered": {
-    "value": "Answered by {{name}}: <b>{{answer}}</b>"
+    "value": "Answered by {{name}}"
   },
   "question.answeredByYou": {
-    "value": "You answered: <b>{{answer}}</b>"
+    "value": "You answered"
   },
   "question.chip": {
     "value": "Waiting for an answer"
@@ -37033,24 +37033,6 @@
   },
   "choices.reopen": {
     "value": "Show again"
-  },
-  "choices.answeredBy": {
-    "value": "{{name}} picked"
-  },
-  "choices.receipt": {
-    "value": {
-      "one": "You answered {{count}} question",
-      "other": "You answered {{count}} questions"
-    }
-  },
-  "choices.receiptBy": {
-    "value": {
-      "one": "{{name}} answered {{count}} question",
-      "other": "{{name}} answered {{count}} questions"
-    }
-  },
-  "choices.fold": {
-    "value": "Collapse"
   },
   "choices.failed": {
     "value": "Your pick didn't go through. Try again."

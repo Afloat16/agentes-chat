@@ -451,8 +451,6 @@
     "question": {
       "own": "Kendi sözlerimle yanıtla",
       "placeholder": "Yanıtınız",
-      "answered": "{{name}} yanıtladı: {{answer}}",
-      "answeredByYou": "Yanıtınız: {{answer}}",
       "taken": "Bu soru zaten yanıtlandı ya da kapatıldı.",
       "closed": "Yanıtsız kapatıldı."
     },

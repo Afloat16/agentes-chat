@@ -483,8 +483,6 @@
     "question": {
       "own": "Odpowiem własnymi słowami",
       "placeholder": "Twoja odpowiedź",
-      "answered": "{{name}} odpowiada: {{answer}}",
-      "answeredByYou": "Twoja odpowiedź: {{answer}}",
       "taken": "To pytanie ma już odpowiedź albo zostało zamknięte.",
       "closed": "Zamknięte bez odpowiedzi."
     },

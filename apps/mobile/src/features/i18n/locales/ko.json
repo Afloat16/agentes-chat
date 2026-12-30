@@ -435,8 +435,6 @@
     "question": {
       "own": "직접 답하기",
       "placeholder": "내 답변",
-      "answered": "{{name}}의 답: {{answer}}",
-      "answeredByYou": "내 답: {{answer}}",
       "taken": "이미 답했거나 닫힌 질문이에요.",
       "closed": "답변 없이 닫혔어요."
     },

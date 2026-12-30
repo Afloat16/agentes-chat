@@ -451,8 +451,6 @@
     "question": {
       "own": "Antwoorden in mijn eigen woorden",
       "placeholder": "Je antwoord",
-      "answered": "{{name}} antwoordde: {{answer}}",
-      "answeredByYou": "Je antwoordde: {{answer}}",
       "taken": "Deze vraag is al beantwoord of gesloten.",
       "closed": "Gesloten zonder antwoord."
     },

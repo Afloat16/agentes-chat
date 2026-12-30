@@ -435,8 +435,6 @@
     "question": {
       "own": "自分の言葉で回答する",
       "placeholder": "あなたの回答",
-      "answered": "{{name}}の回答: {{answer}}",
-      "answeredByYou": "あなたの回答: {{answer}}",
       "taken": "この質問はすでに回答済みか、終了しています。",
       "closed": "回答がないまま終了しました。"
     },

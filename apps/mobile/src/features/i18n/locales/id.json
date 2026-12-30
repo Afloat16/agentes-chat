@@ -435,8 +435,6 @@
     "question": {
       "own": "Jawab dengan kata-kataku sendiri",
       "placeholder": "Jawabanmu",
-      "answered": "{{name}} menjawab: {{answer}}",
-      "answeredByYou": "Kamu menjawab: {{answer}}",
       "taken": "Pertanyaan ini sudah dijawab atau ditutup.",
       "closed": "Ditutup tanpa jawaban."
     },

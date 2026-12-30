@@ -1078,12 +1078,6 @@
   "chat.question.placeholder": {
     "value": "Your answer"
   },
-  "chat.question.answered": {
-    "value": "{{name}} answered: {{answer}}"
-  },
-  "chat.question.answeredByYou": {
-    "value": "You answered: {{answer}}"
-  },
   "chat.question.taken": {
     "value": "This question was already answered or closed."
   },

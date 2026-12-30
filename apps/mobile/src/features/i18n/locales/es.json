@@ -467,8 +467,6 @@
     "question": {
       "own": "Responder con mis palabras",
       "placeholder": "Tu respuesta",
-      "answered": "{{name}} respondió: {{answer}}",
-      "answeredByYou": "Respondiste: {{answer}}",
       "taken": "Esta pregunta ya se respondió o se cerró.",
       "closed": "Se cerró sin respuesta."
     },

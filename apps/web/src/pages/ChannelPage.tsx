@@ -818,7 +818,9 @@ const OLDER_REREAD_PAGE = 200;
 type OlderPages = { pages: MessageType[]; done: boolean; joins?: string };
 /** Scrolls to a message on screen and gives it the soft highlight; false when it isn't there. */
 function highlightMessage(scroller: HTMLElement | null, messageId: string) {
-  const el = scroller?.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
+  const found = scroller?.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
+  // A pick its card already says (`PickOnCard`): the card.
+  const el = found?.matches(".choice-said:empty") ? (found.previousElementSibling as HTMLElement | null) : found;
   if (!scroller || !el) return false;
   centerChatItem(scroller, el);
   // A soft plate that fades (CSS; static with reduced motion), one at a time: a thread's root the conversation opened
@@ -5093,6 +5095,10 @@ const Timeline = memo(function Timeline({
       rows.push(special);
       continue;
     }
+    if (item.onCard) {
+      rows.push(<PickOnCard key={item.key} message={m} reportedFailures={reported} />);
+      continue;
+    }
     const entering = initial !== null && entersWithMotion(item.key, m.createdAt, initial, mountedAt);
     const blockKey = m.agentRunId && blockRows.get(m.agentRunId) === item.key ? runKeys.get(m.agentRunId) : undefined;
     rows.push(
@@ -5106,7 +5112,6 @@ const Timeline = memo(function Timeline({
           entering={false}
           modelLabels={modelLabels}
           replyContext={item.context}
-          answeredChoiceId={item.answeredChoiceId}
           lastOfRun={lastByRun.get(m.agentRunId) === item.key}
           run={run}
           answer={answers.has(m.id)}
@@ -5119,7 +5124,6 @@ const Timeline = memo(function Timeline({
           entering={entering}
           modelLabels={modelLabels}
           replyContext={item.context}
-          answeredChoiceId={item.answeredChoiceId}
           reportedFailures={m.author.type === "person" ? reported : undefined}
           lastOfRun={Boolean(m.agentRunId && lastByRun.get(m.agentRunId) === item.key)}
           dmPersonId={dmPersonId}
@@ -5228,7 +5232,6 @@ function RunBlock({
   entering: boolean;
   modelLabels: Map<string, string>;
   replyContext?: ReplyRef;
-  answeredChoiceId?: string;
   lastOfRun?: boolean;
   run?: RunPosition;
   answer?: boolean;
@@ -5419,14 +5422,40 @@ function RunTail({ run, canStop = true }: { run: LiveRun; canStop?: boolean }) {
 }
 
 /**
- * The person's picks on a choice card (ADR 0124), sent as their message: the check on the first line, then a line per
- * question, the question quiet and the answer standing out. A reply that doesn't carry them apart is one line.
+ * A pick whose card is the row right above it (`pickedOnCardAbove`): the card says it, so here stands only what hangs
+ * from the message (why its agent can't answer, its thread, its reactions), and mostly nothing.
+ */
+function PickOnCard({
+  message: m,
+  reportedFailures,
+}: {
+  message: MessageType;
+  reportedFailures: ReadonlySet<string> | undefined;
+}) {
+  const threadLine = useChannelThread((view) => view?.lines.get(m.id));
+  const inChannel = useChannelThread((view) => view !== null);
+  const reactions = useMessageReactions(m.id, m.reactions, { feedback: false, load: false });
+  return (
+    <div className="choice-said" data-message-id={m.id}>
+      <MessageReceipts message={m} part="line" reportedFailures={reportedFailures} />
+      {threadLine ? (
+        <ThreadReplyLine thread={threadLine.thread} count={threadLine.count} />
+      ) : (
+        inChannel && !m.threadId && <ThreadReplyingLine messageId={m.id} channelId={m.channelId} />
+      )}
+      <MessageReactions reactions={reactions} />
+    </div>
+  );
+}
+
+/**
+ * The person's picks on a choice card (ADR 0124), sent as their message, away from their card: a line per question, the
+ * question quiet and the answer standing out. A reply that doesn't carry them apart is one line.
  */
 function ChoiceReply({ body, meta }: { body: string; meta: Record<string, unknown> | undefined }) {
   const rows = choiceReplyRows(body, meta);
   return (
-    <div className="choice-reply ac-iconline">
-      <Icon name="check" size={14} />
+    <div className="choice-reply">
       {rows ? (
         <span className="choice-reply__rows">
           {rows.map((r, i) => (
@@ -6013,7 +6042,6 @@ const MessageLine = memo(function MessageLine({
   entering,
   modelLabels,
   replyContext,
-  answeredChoiceId,
   reportedFailures,
   live = null,
   failureSaid = false,
@@ -6034,7 +6062,6 @@ const MessageLine = memo(function MessageLine({
   modelLabels: Map<string, string>;
   /** Shown away from the message it answers: that message, quoted above (`buildTimeline`). */
   replyContext?: ReplyRef;
-  answeredChoiceId?: string;
   reportedFailures?: ReadonlySet<string> | undefined;
   /** The run still at work (the row is its live block; `message` is a placeholder). */
   live?: LiveRun | null;
@@ -6214,10 +6241,9 @@ const MessageLine = memo(function MessageLine({
   );
   // Files an agent made, or a person attached.
   const refs = artifactRefs(meta);
-  const artifacts = answeredChoiceId ? refs.filter((r) => r.id !== answeredChoiceId) : refs;
   // In a code session a phone's recording or screenshot is a line that opens its tab (ADR 0215 §18), not a card.
-  const captures = screenPanel ? artifacts.filter(isPhoneCapture) : [];
-  const fileCards = captures.length > 0 ? artifacts.filter((r) => !isPhoneCapture(r)) : artifacts;
+  const captures = screenPanel ? refs.filter(isPhoneCapture) : [];
+  const fileCards = captures.length > 0 ? refs.filter((r) => !isPhoneCapture(r)) : refs;
   // One picture, video, PDF or page: its comments are the message's talk, the only line under it.
   const one = fileCards.length === 1 && !fileCards[0]?.deleted ? fileCards[0] : undefined;
   const oneFile = useArtifact(org.id, one?.id ?? null).data;
@@ -6392,7 +6418,7 @@ const MessageLine = memo(function MessageLine({
       !(question && body.trim() === question.text.trim()) &&
       !(voice && !body.trim()) &&
       !choiceReply &&
-      Boolean(body.trim() || (!card && !stopped.canceled && artifacts.length === 0 && !media && !passedOn));
+      Boolean(body.trim() || (!card && !stopped.canceled && refs.length === 0 && !media && !passedOn));
   // A routine's or a reminder's message says so on its name's line, in every look (ADR 0273, addendum of 2026-12-14,
   // second round): its words stay the message's alone.
   const reminding = reminder ? reminderOf(m.meta) : null;
@@ -6659,7 +6685,10 @@ const MessageLine = memo(function MessageLine({
         aside={
           receipted || seenSlot ? (
             <>
-              {receipted && <MessageReceipts message={m} part="check" reportedFailures={reportedFailures} />}
+              {/* A pick is lines of its own, no bubble whose end the mark could stand at. */}
+              {receipted && !choiceReply && (
+                <MessageReceipts message={m} part="check" reportedFailures={reportedFailures} />
+              )}
               {seenSlot && <SeenMark personId={seen ? dmPersonId : undefined} />}
             </>
           ) : undefined
