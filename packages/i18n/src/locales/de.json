@@ -6555,6 +6555,24 @@
       "organize": "Widgets anordnen"
     }
   },
+  "homeTeam": {
+    "nameWorking": "{{name}} arbeitet",
+    "working_one": "{{count}} arbeitet",
+    "working_other": "{{count}} arbeiten",
+    "nameWaits": "{{name}} braucht dich",
+    "waits_one": "{{count}} braucht dich",
+    "waits_other": "{{count}} brauchen dich",
+    "namePaused": "{{name}} pausiert",
+    "paused_one": "{{count}} pausiert",
+    "paused_other": "{{count}} pausieren",
+    "resumes": "Weiter um {{time}}",
+    "quiet": "Alles ruhig",
+    "team": "Dein Team",
+    "finished": "{{name}} war um {{time}} fertig",
+    "finishedYesterday": "{{name}} war gestern um {{time}} fertig",
+    "see": "Tippe, um nach ihnen zu sehen",
+    "create": "Erstelle deinen ersten Agenten"
+  },
   "notifications": {
     "title": "Posteingang",
     "departmentBudget": "{{name}} hat {{percent}} % des Budgets für diesen Monat verbraucht.",

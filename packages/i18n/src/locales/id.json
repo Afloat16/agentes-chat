@@ -6324,6 +6324,21 @@
       "organize": "Atur widget"
     }
   },
+  "homeTeam": {
+    "nameWorking": "{{name}} bekerja",
+    "working_other": "{{count}} bekerja",
+    "nameWaits": "{{name}} butuh kamu",
+    "waits_other": "{{count}} butuh kamu",
+    "namePaused": "{{name}} dijeda",
+    "paused_other": "{{count}} dijeda",
+    "resumes": "Lanjut pukul {{time}}",
+    "quiet": "Semua tenang",
+    "team": "Timmu",
+    "finished": "{{name}} selesai pukul {{time}}",
+    "finishedYesterday": "{{name}} selesai kemarin pukul {{time}}",
+    "see": "Ketuk untuk melihat kabar mereka",
+    "create": "Buat agen pertamamu"
+  },
   "notifications": {
     "title": "Kotak masuk",
     "departmentBudget": "{{name}} sudah memakai {{percent}}% dari anggaran bulan ini.",

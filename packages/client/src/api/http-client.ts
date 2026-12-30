@@ -1013,6 +1013,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       liveActivity: (input) => request<void>("/api/app/push/live-activity", { json: input }),
       liveActivityOff: (installId) =>
         request<void>("/api/app/push/live-activity", { method: "DELETE", json: { installId } }),
+      homeWidgetKey: async () => (await request<{ key: string }>("/api/app/home-widget/key", { json: {} })).key,
       stale: async (ids) => (await request<{ stale: string[] }>("/api/app/push/stale", { json: { ids } })).stale,
     },
     orgs: {

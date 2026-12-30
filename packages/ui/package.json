@@ -54,6 +54,7 @@
     "./sky/call-art": "./src/sky/call-art.ts",
     "./sky/workspace": "./src/sky/workspace.ts",
     "./sky/team": "./src/sky/team.ts",
+    "./home-team/horizon": "./src/home-team/horizon.ts",
     "./usage/city": "./src/usage/city.ts",
     "./usage/days": "./src/usage/days.ts",
     "./usage/pen": "./src/usage/pen.ts",

@@ -2998,7 +2998,7 @@
       "screenIos": "Appuyez longuement sur une zone vide de l’écran d’accueil. Touchez Modifier puis Ajouter un widget, ou touchez +. Recherchez agentes et ajoutez le widget.",
       "screenChoose": "Pour choisir le contenu, appuyez longuement sur le widget et touchez Modifier le widget.",
       "screenLatest": "Cet iPhone affiche le dernier widget autorisé.",
-      "screenAndroid": "Appuyez longuement sur une zone vide de l’écran d’accueil. Touchez Widgets, recherchez agentes et choisissez votre widget."
+      "screenAndroid": "Appuyez longuement sur une zone vide de l’écran d’accueil. Touchez Widgets, recherchez agentes et ajoutez le widget. Pour choisir le contenu, appuyez longuement sur le widget et ouvrez ses paramètres."
     },
     "example": {
       "stats1": "Visiteurs",

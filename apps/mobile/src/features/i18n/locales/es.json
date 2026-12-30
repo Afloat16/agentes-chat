@@ -2998,7 +2998,7 @@
       "screenIos": "Mantén pulsado un espacio vacío en la pantalla de inicio. Toca Editar y luego Añadir widget, o toca +. Busca agentes y añade el widget.",
       "screenChoose": "Para elegir qué muestra, mantén pulsado el widget y toca Editar widget.",
       "screenLatest": "Este iPhone muestra el último widget que has permitido.",
-      "screenAndroid": "Mantén pulsado un espacio vacío en la pantalla de inicio. Toca Widgets, busca agentes y elige tu widget."
+      "screenAndroid": "Mantén pulsado un espacio vacío en la pantalla de inicio. Toca Widgets, busca agentes y añade el widget. Para elegir qué muestra, mantén pulsado el widget y abre sus ajustes."
     },
     "example": {
       "stats1": "Visitantes",

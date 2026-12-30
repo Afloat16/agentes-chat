@@ -6303,6 +6303,21 @@
       "organize": "위젯 정리"
     }
   },
+  "homeTeam": {
+    "nameWorking": "{{name}} 작업 중",
+    "working_other": "{{count}}명 작업 중",
+    "nameWaits": "{{name}}이(가) 기다려요",
+    "waits_other": "{{count}}명이 기다려요",
+    "namePaused": "{{name}} 일시 중지됨",
+    "paused_other": "{{count}}명 일시 중지됨",
+    "resumes": "{{time}}에 다시 시작",
+    "quiet": "모두 조용해요",
+    "team": "내 팀",
+    "finished": "{{name}}이(가) {{time}}에 끝냈어요",
+    "finishedYesterday": "{{name}}이(가) 어제 {{time}}에 끝냈어요",
+    "see": "탭해서 근황 보기",
+    "create": "첫 에이전트를 만드세요"
+  },
   "notifications": {
     "title": "받은편지함",
     "departmentBudget": "{{name}}: 이번 달 예산의 {{percent}}%를 사용했어요.",

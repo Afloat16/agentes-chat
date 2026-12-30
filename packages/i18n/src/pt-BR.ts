@@ -7107,6 +7107,28 @@ export const ptBR = {
       organize: "Organizar widgets",
     },
   },
+  /** O widget da tela de início do celular enquanto não mostra um widget do painel: duas linhas curtas sobre um desenho. */
+  homeTeam: {
+    nameWorking: "{{name}} trabalhando",
+    working_one: "{{count}} trabalhando",
+    working_other: "{{count}} trabalhando",
+    nameWaits: "{{name}} espera você",
+    waits_one: "{{count}} espera você",
+    waits_other: "{{count}} esperam você",
+    /** O trabalho parou no limite do plano ou do orçamento. */
+    namePaused: "{{name}} em pausa",
+    paused_one: "{{count}} em pausa",
+    paused_other: "{{count}} em pausa",
+    resumes: "Volta às {{time}}",
+    /** Ninguém trabalhando. */
+    quiet: "Tudo quieto",
+    team: "Seu time",
+    finished: "{{name}} terminou às {{time}}",
+    finishedYesterday: "{{name}} terminou ontem às {{time}}",
+    see: "Toque para ver como estão",
+    /** Antes do primeiro agente. */
+    create: "Crie seu primeiro agente",
+  },
   notifications: {
     title: "Caixa de entrada",
     departmentBudget: "{{name}} usou {{percent}}% do orçamento deste mês.",

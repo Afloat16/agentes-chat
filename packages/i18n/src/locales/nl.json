@@ -6553,6 +6553,24 @@
       "organize": "Widgets ordenen"
     }
   },
+  "homeTeam": {
+    "nameWorking": "{{name}} is bezig",
+    "working_one": "{{count}} bezig",
+    "working_other": "{{count}} bezig",
+    "nameWaits": "{{name}} heeft je nodig",
+    "waits_one": "{{count}} heeft je nodig",
+    "waits_other": "{{count}} hebben je nodig",
+    "namePaused": "{{name}} is gepauzeerd",
+    "paused_one": "{{count}} gepauzeerd",
+    "paused_other": "{{count}} gepauzeerd",
+    "resumes": "Verder om {{time}}",
+    "quiet": "Alles rustig",
+    "team": "Je team",
+    "finished": "{{name}} was klaar om {{time}}",
+    "finishedYesterday": "{{name}} was gisteren klaar om {{time}}",
+    "see": "Tik om te kijken hoe het gaat",
+    "create": "Maak je eerste agent"
+  },
   "notifications": {
     "title": "Postvak IN",
     "departmentBudget": "{{name}} heeft {{percent}}% van het budget van deze maand gebruikt.",

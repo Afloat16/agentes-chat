@@ -6751,6 +6751,27 @@
       "organize": "Organiser les widgets"
     }
   },
+  "homeTeam": {
+    "nameWorking": "{{name}} au travail",
+    "working_one": "{{count}} au travail",
+    "working_many": "{{count}} au travail",
+    "working_other": "{{count}} au travail",
+    "nameWaits": "{{name}} a besoin de vous",
+    "waits_one": "{{count}} a besoin de vous",
+    "waits_many": "{{count}} ont besoin de vous",
+    "waits_other": "{{count}} ont besoin de vous",
+    "namePaused": "{{name}} en pause",
+    "paused_one": "{{count}} en pause",
+    "paused_many": "{{count}} en pause",
+    "paused_other": "{{count}} en pause",
+    "resumes": "Reprend à {{time}}",
+    "quiet": "Tout est calme",
+    "team": "Votre équipe",
+    "finished": "{{name}} a terminé à {{time}}",
+    "finishedYesterday": "{{name}} a terminé hier à {{time}}",
+    "see": "Touchez pour voir où ils en sont",
+    "create": "Créez votre premier agent"
+  },
   "notifications": {
     "title": "Boîte de réception",
     "departmentBudget": "{{name}} a utilisé {{percent}} % du budget de ce mois-ci.",

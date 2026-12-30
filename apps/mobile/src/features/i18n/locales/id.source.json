@@ -6978,7 +6978,7 @@
     "value": "This iPhone shows the last widget you allowed."
   },
   "dashboards.widget.screenAndroid": {
-    "value": "Touch and hold an empty spot on the Home Screen. Tap Widgets, find agentes and choose your widget."
+    "value": "Touch and hold an empty spot on the Home Screen. Tap Widgets, find agentes and add the widget. To choose what it shows, touch and hold it and open its settings."
   },
   "dashboards.example.stats1": {
     "value": "Visitors"

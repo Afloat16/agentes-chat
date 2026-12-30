@@ -3018,7 +3018,7 @@ export const featureKeysPtBR = {
       screenChoose: "Para escolher o que aparece, toque e segure o widget e toque em Editar Widget.",
       screenLatest: "Este iPhone mostra o último widget que você permitiu.",
       screenAndroid:
-        "Toque e segure um espaço vazio na tela inicial. Toque em Widgets, procure agentes e escolha seu widget.",
+        "Toque e segure um espaço vazio na tela inicial. Toque em Widgets, procure agentes e adicione o widget. Para escolher o que aparece, toque e segure o widget e abra as configurações dele.",
     },
     example: {
       stats1: "Visitantes",

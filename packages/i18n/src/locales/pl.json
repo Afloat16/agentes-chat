@@ -6996,6 +6996,30 @@
       "organize": "Uporządkuj widżety"
     }
   },
+  "homeTeam": {
+    "nameWorking": "{{name}} pracuje",
+    "working_one": "{{count}} pracuje",
+    "working_few": "{{count}} pracują",
+    "working_many": "{{count}} pracuje",
+    "working_other": "{{count}} pracuje",
+    "nameWaits": "{{name}} czeka na ciebie",
+    "waits_one": "{{count}} czeka na ciebie",
+    "waits_few": "{{count}} czekają na ciebie",
+    "waits_many": "{{count}} czeka na ciebie",
+    "waits_other": "{{count}} czeka na ciebie",
+    "namePaused": "{{name}} ma przerwę",
+    "paused_one": "{{count}} ma przerwę",
+    "paused_few": "{{count}} mają przerwę",
+    "paused_many": "{{count}} ma przerwę",
+    "paused_other": "{{count}} ma przerwę",
+    "resumes": "Wraca o {{time}}",
+    "quiet": "Wszędzie spokój",
+    "team": "Twój zespół",
+    "finished": "{{name}}: gotowe o {{time}}",
+    "finishedYesterday": "{{name}}: gotowe wczoraj o {{time}}",
+    "see": "Dotknij, aby zobaczyć, co u nich",
+    "create": "Utwórz pierwszego agenta"
+  },
   "notifications": {
     "title": "Skrzynka odbiorcza",
     "departmentBudget": "{{name}}: wykorzystano {{percent}}% budżetu na ten miesiąc.",

@@ -799,6 +799,11 @@ export interface ApiClient {
     /** Stops the agents' Live Activity on this install (its switch turned off, or signing out). */
     liveActivityOff(installId: string): Promise<void>;
     /**
+     * What this phone's Home Screen widget reads its person's agents with, by itself (ADR 0307): it opens that alone and
+     * ends with this session, which always gets the same one.
+     */
+    homeWidgetKey(): Promise<string>;
+    /**
      * Of these notification ids (at most 100), the ones no longer open and unread for me (read, done, snoozed or
      * gone): a browser closes the notifications it still shows for them (clear on read, ADR 0071).
      */

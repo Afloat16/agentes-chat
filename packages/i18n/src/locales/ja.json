@@ -6305,6 +6305,21 @@
       "organize": "ウィジェットを並べ替え"
     }
   },
+  "homeTeam": {
+    "nameWorking": "{{name}}が作業中",
+    "working_other": "{{count}}人が作業中",
+    "nameWaits": "{{name}}が待っています",
+    "waits_other": "{{count}}人が待っています",
+    "namePaused": "{{name}}が一時停止中",
+    "paused_other": "{{count}}人が一時停止中",
+    "resumes": "{{time}}に再開",
+    "quiet": "今は静かです",
+    "team": "あなたのチーム",
+    "finished": "{{name}}が{{time}}に完了",
+    "finishedYesterday": "{{name}}が昨日{{time}}に完了",
+    "see": "タップして様子を見る",
+    "create": "最初のエージェントを作成"
+  },
   "notifications": {
     "title": "受信トレイ",
     "departmentBudget": "{{name}} は今月の予算の{{percent}}%を使いました。",

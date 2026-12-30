@@ -290,6 +290,7 @@ export * from "./git/tools";
 export * from "./group-budget";
 export * from "./hand-off";
 export * from "./holds-restarted";
+export * from "./home-team";
 export * from "./host-computer";
 export * from "./hosts";
 export * from "./id-refs";

@@ -6991,6 +6991,30 @@
       "organize": "Упорядочить виджеты"
     }
   },
+  "homeTeam": {
+    "nameWorking": "{{name}} работает",
+    "working_one": "{{count}} работает",
+    "working_few": "{{count}} работают",
+    "working_many": "{{count}} работают",
+    "working_other": "{{count}} работают",
+    "nameWaits": "{{name}} ждёт вас",
+    "waits_one": "{{count}} ждёт вас",
+    "waits_few": "{{count}} ждут вас",
+    "waits_many": "{{count}} ждут вас",
+    "waits_other": "{{count}} ждут вас",
+    "namePaused": "{{name}} на паузе",
+    "paused_one": "{{count}} на паузе",
+    "paused_few": "{{count}} на паузе",
+    "paused_many": "{{count}} на паузе",
+    "paused_other": "{{count}} на паузе",
+    "resumes": "Продолжит в {{time}}",
+    "quiet": "Всё тихо",
+    "team": "Ваша команда",
+    "finished": "{{name}}: готово в {{time}}",
+    "finishedYesterday": "{{name}}: готово вчера в {{time}}",
+    "see": "Нажмите, чтобы узнать, как дела",
+    "create": "Создайте первого агента"
+  },
   "notifications": {
     "title": "Входящие",
     "departmentBudget": "{{name}}: использовано {{percent}}% бюджета на этот месяц.",

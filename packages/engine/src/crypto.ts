@@ -31,7 +31,8 @@ export type KeyPurpose =
   | "connector-media"
   | "drive-public-link"
   | "surface-sign-up"
-  | "app-files";
+  | "app-files"
+  | "home-widget";
 
 function deriveKey(masterSecret: string, purpose: KeyPurpose): Buffer {
   return Buffer.from(hkdfSync("sha256", masterSecret, "agentes.chat", `agentes.chat/${purpose}/v1`, 32));
@@ -179,6 +180,11 @@ export function driveLinkToken(masterSecret: string, linkId: string): string {
 /** The signature of a link a vendor fetches a Drive file from for an hour (ADR 0170: Threads' and TikTok's media). */
 export function connectorMediaSignature(masterSecret: string, payload: string): string {
   return createHmac("sha256", deriveKey(masterSecret, "connector-media")).update(payload).digest("base64url");
+}
+
+/** What proves the key of a phone's Home Screen widget (ADR 0307, `home-team/key.ts`): an HMAC of its session's id. */
+export function homeWidgetProof(masterSecret: string, sessionId: string): string {
+  return createHmac("sha256", deriveKey(masterSecret, "home-widget")).update(sessionId).digest("base64url");
 }
 
 /**

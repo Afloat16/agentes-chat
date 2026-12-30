@@ -2872,7 +2872,7 @@
       "screenIos": "Ana ekranda boş bir alana basılı tut. Düzenle’ye, ardından Araç Takımı Ekle’ye veya + simgesine dokun. agentes’i bul ve araç takımını ekle.",
       "screenChoose": "İçeriği seçmek için araç takımına basılı tut ve Araç Takımını Düzenle’ye dokun.",
       "screenLatest": "Bu iPhone, en son izin verdiğin araç takımını gösterir.",
-      "screenAndroid": "Ana ekranda boş bir alana basılı tut. Widget’lar seçeneğine dokun, agentes’i bul ve araç takımını seç."
+      "screenAndroid": "Ana ekranda boş bir alana basılı tut. Widget’lar seçeneğine dokun, agentes’i bul ve araç takımını ekle. İçeriği seçmek için araç takımına basılı tut ve ayarlarını aç."
     },
     "example": {
       "stats1": "Ziyaretçiler",

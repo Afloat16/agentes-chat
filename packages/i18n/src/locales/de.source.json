@@ -16025,6 +16025,54 @@
   "home.firstRun": {
     "value": "First steps · {{done}} of {{total}}"
   },
+  "homeTeam.nameWorking": {
+    "value": "{{name}} is working"
+  },
+  "homeTeam.working": {
+    "value": {
+      "one": "{{count}} working",
+      "other": "{{count}} working"
+    }
+  },
+  "homeTeam.nameWaits": {
+    "value": "{{name}} needs you"
+  },
+  "homeTeam.waits": {
+    "value": {
+      "one": "{{count}} needs you",
+      "other": "{{count}} need you"
+    }
+  },
+  "homeTeam.namePaused": {
+    "value": "{{name}} is paused"
+  },
+  "homeTeam.paused": {
+    "value": {
+      "one": "{{count}} paused",
+      "other": "{{count}} paused"
+    }
+  },
+  "homeTeam.resumes": {
+    "value": "Resumes at {{time}}"
+  },
+  "homeTeam.quiet": {
+    "value": "All quiet"
+  },
+  "homeTeam.team": {
+    "value": "Your team"
+  },
+  "homeTeam.finished": {
+    "value": "{{name}} finished at {{time}}"
+  },
+  "homeTeam.finishedYesterday": {
+    "value": "{{name}} finished yesterday at {{time}}"
+  },
+  "homeTeam.see": {
+    "value": "Tap to see how they're doing"
+  },
+  "homeTeam.create": {
+    "value": "Create your first agent"
+  },
   "home.customize.open": {
     "value": "Customize"
   },
