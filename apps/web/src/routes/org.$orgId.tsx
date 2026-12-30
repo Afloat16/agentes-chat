@@ -128,7 +128,7 @@ function OrgLayout() {
   const bannerWaits = useHoldBannerWaits();
   // Notifications in this browser (ADR 0071), when already on: the server hears of them again, quietly.
   useWebPushRefresh(me.user.id);
-  useServerLocale(me.user);
+  useServerLocale();
   // Connector tools' names in the person's language on the work lines, written for this workspace.
   const { i18n } = useTranslation();
   useToolLabelSource(i18n, orgId, useApi().connectors.toolLabels);
