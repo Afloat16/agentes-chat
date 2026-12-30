@@ -194,6 +194,9 @@ person who asked got two names and no answer. This replaces the 2026-12-02 rule 
 
 - **The report draws** as its agent's message, under its own face and name, "asked by Theo" and "See conversation"
   (`relayedAnswers`). A long one shows its first paragraph and "See more", as long talk between agents does (`foldTalk`).
+- **A fold shows about three lines** (amends decision 7). A first paragraph shorter than that goes on into the prose or
+  the list after it, up to a heading, code or a table: "11 of the 12 went out." alone hid the one that didn't. One that
+  opens with a heading or a list shows the first lines under or of it.
 - **Unless the asking agent told it.** When some of the hand-offs reported nothing to the people, the agent that handed
   them over is woken to tell what came of all of them (`wake` without `home`), and that notice names every result it
   stands for (`results`). A reply says which of them its run had read (`meta.tells`, from `handedBackTo`), and only a

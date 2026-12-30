@@ -6175,9 +6175,9 @@ const MessageLine = memo(function MessageLine({
   const choiceReply = Boolean(m.meta?.choiceReply);
   // My own message with a code block or a table: the bubble takes the row's whole width.
   const wide = useMemo(() => own && hasWideBlock(body), [own, body]);
-  // A long message from one agent to another, or the report of work another agent handed it (ADR 0034): its first
-  // paragraph and "Ver mais", which opens the rest in place. In a thread view (no panel), where it is already read, it
-  // stays whole.
+  // A long message from one agent to another, or the report of work another agent handed it (ADR 0034): how it starts
+  // and "Ver mais", which opens the rest in place. In a thread view (no panel), where it is already read, it stays
+  // whole.
   const foldsTalk = !live && !m.local && !readOnly && Boolean(actions?.openThread);
   const talk = useMemo(
     () =>

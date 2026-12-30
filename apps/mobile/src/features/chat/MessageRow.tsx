@@ -496,7 +496,7 @@ function RowBody({
   const passedFrom = passedOn && !passedWords ? passedOn : null;
   const choiceReply = meta?.choiceReply && body ? <ChoiceReply body={body} meta={meta} /> : null;
   const consulted = isAgent && m.author.id ? consultationsOf(meta) : [];
-  // A long message from one agent to another (ADR 0034): its first paragraph and "Ver mais", which opens the rest in
+  // A long message from one agent to another (ADR 0034): how it starts and "Ver mais", which opens the rest in
   // place. On its thread's screen, and where it is read only, it stays whole. Who it talks to is found among every
   // agent, unlisted ones too, by their handles, once per directory (`rowTalkOf`).
   const talk = isAgent && !inThread && !readOnly && !m.local ? rowTalkOf(m, t, language, names, dir.agentById) : null;

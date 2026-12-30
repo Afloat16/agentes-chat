@@ -61,11 +61,54 @@ describe("foldTalk", () => {
   });
 
   test("a long one: its first paragraph as written, and about how many lines more", () => {
+    // "O que vi:" stays with the list it opens.
     const fold = foldTalk(LONG, TALK_LINE_CHARS.web);
     expect(fold?.lead).toBe(
       "@Theo Olhei o servidor e o banco. Resumo: o pool do pgbouncer está esgotado desde o deploy do v2.41.",
     );
     expect(fold?.more).toBeGreaterThanOrEqual(12);
+  });
+
+  test("a short first paragraph goes on into the prose and the list after it, about three lines in all", () => {
+    const rest = ["", "Os recibos:", "", ...Array.from({ length: 14 }, (_, i) => `- Recibo ${i + 1}, enviado`)];
+    const report = (after: string) => ["Saíram 11 dos 12.", "", after, ...rest].join("\n");
+    const left = "Falta o de **junho**: o banco recusou a conta.";
+    expect(foldTalk(report(left), TALK_LINE_CHARS.web)?.lead).toBe(`Saíram 11 dos 12.\n\n${left}`);
+    expect(foldTalk(report("- Falta junho\n- Falta a nota\n- Enviado o resto"), TALK_LINE_CHARS.web)?.lead).toBe(
+      "Saíram 11 dos 12.\n\n- Falta junho\n- Falta a nota",
+    );
+    // One that goes on past those lines is cut at a word, with no mark left open.
+    const long = `**Falta o de junho, que o banco recusou** porque a conta do cliente mudou em maio, e ${"mais ".repeat(80)}`;
+    const phone = foldTalk(report(long), TALK_LINE_CHARS.phone)?.lead;
+    expect(phone).toBe(
+      "Saíram 11 dos 12.\n\n**Falta o de junho, que o banco recusou** porque a conta do cliente mudou em…",
+    );
+    const bold = `**Falta o de junho, que o banco recusou porque a conta do cliente mudou em maio**. ${"mais ".repeat(80)}`;
+    expect(foldTalk(report(bold), TALK_LINE_CHARS.phone)?.lead.endsWith(" mudou em**…")).toBe(true);
+  });
+
+  test("a cut never goes through a link, and counts the words it shows, not its address", () => {
+    const rest = `\n\n${Array.from({ length: 14 }, (_, i) => `- Recibo ${i + 1}, enviado`).join("\n")}`;
+    const phone = (after: string) => foldTalk(`Saíram 11 dos 12.\n\n${after}${rest}`, TALK_LINE_CHARS.phone)?.lead;
+    const address = "https://example.com/recibos/2026/12/junho-que-voltou-do-banco";
+    const more = "e ".repeat(80);
+    expect(phone(`Falta junho: veja o [recibo](${address}), que o banco recusou, ${more}`)).toContain(
+      `[recibo](${address}), que o banco recusou`,
+    );
+    expect(
+      phone(
+        `Falta o de junho, que o banco recusou, veja [o recibo que voltou e a conta nova dele](${address}) ${more}`,
+      ),
+    ).toBe("Saíram 11 dos 12.\n\nFalta o de junho, que o banco recusou, veja…");
+    // An item that is one long link is shown whole, not as a bullet with nothing after it.
+    const item = `- [O recibo de junho, que o banco recusou porque a conta mudou em maio, e a conta nova do cliente](${address})`;
+    expect(phone(item)).toBe(`Saíram 11 dos 12.\n\n${item}`);
+  });
+
+  test("a short first paragraph stays alone before a heading, code or a table", () => {
+    const list = Array.from({ length: 14 }, (_, i) => `- item ${i}`).join("\n");
+    for (const after of ["## O que falta", "```\nSELECT 1;\n```", "| a | b |\n| --- | --- |\n| 1 | 2 |"])
+      expect(foldTalk(`Saíram 11 dos 12.\n\n${after}\n\n${list}`, TALK_LINE_CHARS.web)?.lead).toBe("Saíram 11 dos 12.");
   });
 
   test("the same text folds sooner on a phone, with more lines behind", () => {
@@ -94,8 +137,12 @@ describe("foldTalk", () => {
     expect(fold?.lead.includes("palavra0 palavra1")).toBe(true);
   });
 
-  test("opening with a list or code: the first line of prose, plain", () => {
-    const list = ["- **Pool** em 20 de 20", ...Array.from({ length: 14 }, (_, i) => `- item ${i}`)].join("\n");
-    expect(foldTalk(list, TALK_LINE_CHARS.web)?.lead).toBe("Pool em 20 de 20");
+  test("opening with a heading or a list: the lines that say something; with code, the first line of prose", () => {
+    const items = Array.from({ length: 14 }, (_, i) => `- item ${i}`);
+    const list = ["- **Pool** em 20 de 20", ...items].join("\n");
+    const first = "- **Pool** em 20 de 20\n- item 0\n- item 1";
+    expect(foldTalk(list, TALK_LINE_CHARS.web)?.lead).toBe(first);
+    expect(foldTalk(`## O banco\n\n${list}`, TALK_LINE_CHARS.web)?.lead).toBe(first);
+    expect(foldTalk(`\`\`\`sql\nSELECT 1;\n\`\`\`\n\n${list}`, TALK_LINE_CHARS.web)?.lead).toBe("Pool em 20 de 20");
   });
 });

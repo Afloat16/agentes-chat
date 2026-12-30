@@ -33,9 +33,10 @@ export const BUDGET = {
    * lines on code that already filled 238; 240: older messages read again after a lost connection, ADR 0268, and
    * "Continue all" saying how many went on, a few lines on code that already filled 239; 241: the way to Meta Ads' ad
    * accounts and Pages, ADR 0170, a few lines on code that already filled 240; their page loads on its own;
-   * and a face before every name a line says does something).
+   * and a face before every name a line says does something; 242: how a colleague's folded result starts, about three
+   * lines and never a link cut in two, ADR 0034, a few lines on code that already filled 241).
    */
-  chunk: 241,
+  chunk: 242,
   /**
    * One language's words (loaded with the app, the person's language only; 365: the widgets' six kinds, ADR 0135; 366:
    * an AI account its provider put on hold, a state of its own, and product analytics' note and switch, ADR 0274; 367:
