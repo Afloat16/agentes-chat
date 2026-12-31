@@ -2,7 +2,7 @@ import { type AgentColorName, gradientOf, mixHex } from "@agenteschat/ui/agent/e
 import { BAYER, bayerAt, ditherIndex } from "@agenteschat/ui/sky/math";
 
 /** The web's soft tones (activity bar, cards): the same function, so both draw the same colors. */
-export { softTones } from "@agenteschat/ui/sky/math";
+export { callTones, softTones } from "@agenteschat/ui/sky/math";
 
 export { BAYER, bayerAt };
 
@@ -46,6 +46,16 @@ export function fromSurface(surface: string, depth = 1, color: AgentColorName = 
     mixHex(top, "#ffffff", 0.5),
   ];
 }
+
+/**
+ * The day sky's clouds on the phone's black ground: the sky's own deepest tone, lit (a cloud's top) and barely (its
+ * body). White thinned toward black, right on the web's gray menu, is as dark as the sky around it here: a gray stain
+ * behind the bar's buttons.
+ */
+export const darkClouds = (deepest: string) => ({
+  bright: mixHex(deepest, "#ffffff", 0.24),
+  dim: mixHex(deepest, "#ffffff", 0.08),
+});
 
 /** A pixel agent going up an agent's computer's sky: its column, pace (sky cells a second) and where it starts. */
 export interface ComputerSprite {
@@ -96,6 +106,22 @@ export const skyField: Field = (u, v, t, x, y) => {
   if (f < 0.12 && h > 0.988 && v < 0.7) f = 0.45 + 0.4 * Math.sin(t * 1.6 + h * 90);
   return f;
 };
+
+/**
+ * The sign-in's sky (the `team` shader): the home sky's glow and stars, its middle at `glow` (a share of the height,
+ * where the team stands) and as tall in points whatever the drawing's `height`; the stars only well above it.
+ */
+export const teamField =
+  (glow: number, height: number): Field =>
+  (u, v, t, x, y) => {
+    const dx = (u - 0.5) * 1.5;
+    const dy = (((v - glow) * height) / 380) * 1.8;
+    let f = 0.62 * Math.exp(-(dx * dx + dy * dy) / 0.26);
+    f *= 1 + 0.06 * Math.sin(t * 0.6 + u * 5);
+    const h = hash2(x, y);
+    if (f < 0.12 && h > 0.988 && v < glow - 0.2) f = 0.45 + 0.4 * Math.sin(t * 1.6 + h * 90);
+    return f;
+  };
 
 /** The fuse of a request: lit up to `remaining` (0..1) with a bright, flickering edge; dotted after it. */
 export const fuseField =

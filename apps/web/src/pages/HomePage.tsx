@@ -1,68 +1,90 @@
-import type { Agent, AppNotification, Mission, Routine } from "@agenteschat/client";
+import type { Agent, AppNotification, Mission, RecentPlace, Routine } from "@agenteschat/client";
 import {
   useAiStatus,
+  useBlockedPeople,
   useChannels,
   useDms,
+  useHomeParts,
   useMissionList,
   useNotificationAction,
   useNotifications,
+  useRecents,
   useRoutines,
   useSendDm,
-  useSetStart,
   useWorkingRuns,
 } from "@agenteschat/client";
-import { canTalk, listsAgent } from "@agenteschat/client/lib/audience";
-import { firstName, relativeTime, timeLeft, upcomingAt } from "@agenteschat/client/lib/format";
+import { canTalk, listsAgent, writesDm } from "@agenteschat/client/lib/audience";
+import { errorText } from "@agenteschat/client/lib/errors";
+import { firstName, relativeTime, upcomingAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import {
   HOME_ROWS,
+  type HomePart,
+  type HomePlace,
   homeDone,
-  homeMentions,
   homeWaiting,
   homeWidgetFailures,
+  showsPart,
   upcomingRoutines,
+  withPartShown,
 } from "@agenteschat/client/lib/home";
-import { latestText } from "@agenteschat/client/lib/message-body";
+import { latestText, previewBody } from "@agenteschat/client/lib/message-body";
 import { waitingParts, waitingText } from "@agenteschat/client/lib/missions";
 import { allItems, waitingCardOf, widgetNoticeOf } from "@agenteschat/client/lib/notifications";
+import { recentDid, recentFace, recentName, recentTarget, recentWhere } from "@agenteschat/client/lib/recents";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
+import { zoneOf } from "@agenteschat/client/lib/routines";
 import { dayPart } from "@agenteschat/client/lib/welcome";
 import { WORKING_POLL_MS, type WorkItem, workByAgent, workingNow } from "@agenteschat/client/lib/working";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
-import { Composer, EmptyState, GroupHeading, Icon, OrbitGlyph, PageHeader, Select } from "@agenteschat/ui";
+import { Button, Composer, Icon, PageHeader, Select, scrollerOf, scrollMotion } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, type RefObject, useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { type ReactNode, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { ActorAvatar, AgentAvatar, withAgentFace } from "@/components/AgentAvatar";
+import { useActors } from "@/components/actors";
 import { useFirstRun } from "@/components/FirstRun";
+import { HomePanel, wideParts } from "@/components/home/HomePanel";
+import { HomeSetup } from "@/components/home/HomeSetup";
+import { ErrorState, LoadingCards, LoadingList } from "@/components/Loading";
 import { useMissionsWaitingYou } from "@/components/missions/MissionWaiting";
-import { useNotificationOpener } from "@/components/NotificationOpen";
+import { goToTarget, useNotificationOpener } from "@/components/NotificationOpen";
 import { Face, Headline, SystemFace } from "@/components/NotificationParts";
 import { useOrg } from "@/components/org-context";
-import { HomeMural } from "@/components/widgets/HomeMural";
+import { openPalette } from "@/components/palette";
+import { HomeWidgets, HomeWidgetsActions, HomeWidgetsLayers, useHomeWidgets } from "@/components/widgets/HomeWidgets";
 import { WidgetNoticeActions, widgetNoticeLine } from "@/components/widgets/WidgetNotice";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useNow } from "@/hooks/useNow";
 import { agentLine, useAgentPresence } from "@/hooks/usePresence";
+import { useSlide } from "@/hooks/useSlide";
 import { TYPED_VALUES } from "@/i18n";
-import { lookOf } from "@/lib/look";
+import { Trans } from "@/i18n/Trans";
+import { usePageTitle } from "@/lib/page-title";
+import { RECENT_ICON } from "@/lib/recents";
+import { useToast } from "@/lib/toast";
 import "./home.css";
 // Its "Para você" draws the inbox's rows (Face, SystemFace, the calm card).
 import "./notifications.css";
 
 /*
- * Início (ADR 0108): what waits on me, what my agents are doing, what got done and what comes next, from the lists
- * the inbox, Threads and Rotinas already read. A section shows only with something in it; a new workspace starts
- * with its first steps.
+ * Início (ADR 0108): where I left off, what waits on me, what my agents are doing, my widgets, what got done and what
+ * comes next, from the lists the inbox, Threads and Rotinas already read. Which of them show and in what order is each
+ * person's (ADR 0135, addendum of 2026-12-30), and one shows only with something in it, but what waits on me and who
+ * works, which say it when it is nothing.
  */
 
 type Dir = ReturnType<typeof useDirectory>;
 
 export function HomePage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
+  const toast = useToast();
+  // The tab says where, not the greeting.
+  usePageTitle([t("shell.home")]);
   const dir = useDirectory(org.id);
   const now = useNow(60_000);
+  const places = useRecents(org.id).data ?? [];
   const waitingList = useNotifications(org.id, "waiting");
   const inbox = useNotifications(org.id, "all");
   const { list: missionList, missions: mine } = useMissionsWaitingYou();
@@ -70,203 +92,302 @@ export function HomePage() {
   const active = useMissionList(org.id, { status: "active" });
   const routines = useRoutines(org.id);
   const dms = useDms(org.id);
-  const composer = useRef<HTMLTextAreaElement>(null);
 
   const listed = (id: string) => listsAgent(org, dir.agentById.get(id));
   const waiting = homeWaiting(allItems(waitingList.data), now);
   // My widgets that stopped updating wait on me too (ADR 0135), with Resolve.
   const failures = homeWidgetFailures(allItems(inbox.data), now);
   const missions = mine.filter((m) => waitingParts(m).length > 0);
-  const mentions = homeMentions(allItems(inbox.data), now);
   const done = homeDone(allItems(inbox.data), now);
   // A run stopped on my ok or my answer waits on me: it is in "Esperando você", not working.
   const working = workByAgent(
     workingNow(runs.data, active.data?.missions).filter((w) => !w.waiting && listed(w.agentId)),
   );
   // Being deleted, its routines' slots pass: none is ahead (the server says so too, once the list is read again).
-  const upcoming = org.deletion ? [] : upcomingRoutines(routines.data ?? [], now);
-  const waitingCount = waiting.length + failures.length + missions.length + mentions.length;
+  const upcoming = org.deletion ? [] : upcomingRoutines(routines.data ?? [], now, HOME_ROWS);
+  const waitingCount = waiting.length + failures.length + missions.length;
 
-  // Who I may ask, the one I talked to last first.
+  // Who I may ask in our DM, the one I talked to last first.
   const lastTalk = new Map((dms.data ?? []).map((d) => [d.with.id, d.lastMessage?.createdAt ?? ""]));
   const askable = dir.agents
-    .filter((a) => listsAgent(org, a) && canTalk(a))
+    .filter((a) => listsAgent(org, a) && canTalk(a) && writesDm(org, a))
     .sort((a, b) => (lastTalk.get(b.id) ?? "").localeCompare(lastTalk.get(a.id) ?? ""));
 
-  // The right hand's first-run checklist (ADR 0155 §6), while a row is left: one line back to it, never a second list.
+  // The right hand's first-run checklist (ADR 0155 §6), while a row is left: the greeting's line leads back to it, never
+  // a second list.
   const lodi = dir.agents.find(isRightHand);
   const firstRun = useFirstRun(lodi);
   const showSteps = firstRun.ready && firstRun.state === "open";
   const loaded = waitingList.isSuccess && inbox.isSuccess && missionList.isSuccess && !runs.isLoading;
-  const calm = loaded && !showSteps && waitingCount === 0 && working.length === 0 && done.length === 0;
+  const canAsk = askable.length > 0 && !org.deletion;
+  const waitingError = waitingList.error ?? inbox.error ?? missionList.error;
+  const workingError = runs.error ?? active.error;
+  const waitingPending = waitingList.isPending || inbox.isPending || missionList.isPending;
+  const workingPending = runs.isLoading || active.isPending || dir.loading;
 
+  // What the page shows, in its person's order: kept on their own home board, whichever dashboard's widgets it shows.
+  const widgets = useHomeWidgets(org.id);
+  const { own, ownPending, ownFailed } = widgets.home;
+  const { parts, save } = useHomeParts(org.id, own);
+  const latest = useRef(parts);
+  latest.current = parts;
+  const names: Record<HomePart, string> = {
+    recents: t("recents.title"),
+    waiting: t("home.waiting.title"),
+    working: t("home.working.title"),
+    widgets: t("home.customize.widgets"),
+    done: t("home.done.title"),
+    routines: t("home.routines.title"),
+  };
+  const empty = new Set<HomePart>();
+  if (places.length === 0) empty.add("recents");
+  if (!widgets.any) empty.add("widgets");
+  if (done.length === 0) empty.add("done");
+  if (upcoming.length === 0) empty.add("routines");
+  // The widgets keep their place with none in it, so the first one moves none of the panels.
+  const layout = parts.filter((p) => !p.hidden && (p.key === "widgets" || !empty.has(p.key))).map((p) => p.key);
+  const wide = wideParts(layout);
+  const slide = useSlide(layout.map((key) => (wide.has(key) ? `${key} wide` : key)).join());
+
+  /** The header's Customize, or "Done" in its place while the widgets are being organized. */
+  const headButton = useRef<HTMLButtonElement>(null);
+  const [settingUp, setSettingUp] = useState(false);
+  const mayChange = !!own?.canEdit && !org.deletion;
+  const change = (next: HomePlace[]) =>
+    save(next, { onError: (e) => toast.show(errorText(t, e, i18n.language), "error") });
+  const hide = (key: HomePart) => {
+    change(withPartShown(parts, key, false));
+    // Its ⋯ went with it: the focus goes to where it can be brought back.
+    headButton.current?.focus({ preventScroll: true });
+    toast.show(t("home.customize.hidden", { name: names[key] }), "info", {
+      label: t("channelCategories.undo"),
+      run: () => change(withPartShown(latest.current, key, true)),
+    });
+  };
+  const customize = () => {
+    // The focus goes up first: given back to the panel's ⋯, it would hold the page where it is.
+    headButton.current?.focus({ preventScroll: true });
+    scrollerOf(headButton.current)?.scrollTo({ top: 0, behavior: scrollMotion() });
+    // Organizing hides the button the list opens from, and each of its moves is kept already.
+    widgets.setArranging(false);
+    setSettingUp(true);
+  };
+
+  /** Each way out says of what, for who hears them one after the other. */
+  const seeAll = (key: HomePart) => ({
+    className: "home-panel__more",
+    "aria-label": `${t("home.seeAll")}: ${names[key]}`,
+    children: t("home.seeAll"),
+  });
+  const params = { orgId: org.id };
+  const panels: Record<Exclude<HomePart, "widgets">, { count?: number; more?: ReactNode; body: ReactNode }> = {
+    recents: {
+      more: places.length > HOME_ROWS && <Button variant="bare" onClick={openPalette} {...seeAll("recents")} />,
+      body: (
+        <ul className="home-list">
+          {places.slice(0, HOME_ROWS).map((p) => (
+            <RecentRow key={`${p.channelId}:${p.threadId ?? ""}`} p={p} now={now} />
+          ))}
+        </ul>
+      ),
+    },
+    waiting: {
+      count: waitingCount,
+      more: waitingCount > HOME_ROWS && (
+        <Link to="/org/$orgId/notifications" params={params} search={{ filter: "waiting" }} {...seeAll("waiting")} />
+      ),
+      body:
+        waitingCount > 0 ? (
+          <ul className="home-list">
+            {[
+              ...waiting.map((n) =>
+                widgetNoticeOf(n) ? (
+                  <WidgetNoticeRow key={n.id} n={n} dir={dir} now={now} />
+                ) : (
+                  <InboxRow key={n.id} n={n} dir={dir} now={now} />
+                ),
+              ),
+              ...failures.map((n) => <WidgetNoticeRow key={n.id} n={n} dir={dir} now={now} />),
+              ...missions.map((m) => <MissionRow key={m.id} m={m} dir={dir} />),
+            ].slice(0, HOME_ROWS)}
+          </ul>
+        ) : waitingError ? (
+          <ErrorState
+            error={waitingError}
+            onRetry={() => {
+              if (waitingList.error) void waitingList.refetch();
+              if (inbox.error) void inbox.refetch();
+              if (missionList.error) void missionList.refetch();
+            }}
+          />
+        ) : waitingPending ? (
+          <LoadingList count={1} className="home-panel__loading" />
+        ) : (
+          <p className="home-quiet">{t("home.calm.title")}</p>
+        ),
+    },
+    working: {
+      count: working.length,
+      more: <Link to="/org/$orgId/task-manager" params={params} {...seeAll("working")} />,
+      body:
+        working.length > 0 ? (
+          <ul className="home-list">
+            {working.slice(0, HOME_ROWS).map((w) => (
+              <WorkRow key={w.key} w={w} dir={dir} now={now} />
+            ))}
+          </ul>
+        ) : workingError ? (
+          <ErrorState
+            error={workingError}
+            onRetry={() => {
+              if (runs.error) void runs.refetch();
+              if (active.error) void active.refetch();
+            }}
+          />
+        ) : workingPending ? (
+          <LoadingList count={1} className="home-panel__loading" />
+        ) : (
+          <p className="home-quiet">{t("taskManager.empty.title")}</p>
+        ),
+    },
+    done: {
+      count: done.length,
+      more: done.length > HOME_ROWS && <Link to="/org/$orgId/notifications" params={params} {...seeAll("done")} />,
+      body: (
+        <ul className="home-list">
+          {done.slice(0, HOME_ROWS).map((n) => (
+            <InboxRow key={n.id} n={n} dir={dir} now={now} />
+          ))}
+        </ul>
+      ),
+    },
+    routines: {
+      more: <Link to="/org/$orgId/routines" params={params} {...seeAll("routines")} />,
+      body: (
+        <ul className="home-list">
+          {upcoming.map((r) => (
+            <RoutineRow key={r.id} r={r} dir={dir} now={now} />
+          ))}
+        </ul>
+      ),
+    },
+  };
+
+  /** What waits and who works, each the way to its page, whether Início shows them or not. */
+  const counts = [
+    waitingCount > 0 && (
+      <Link
+        key="waiting"
+        className="home-count"
+        to="/org/$orgId/notifications"
+        params={params}
+        search={{ filter: "waiting" }}
+      >
+        {t("home.summary.waiting", { count: waitingCount })}
+      </Link>
+    ),
+    working.length > 0 && (
+      <Link key="working" className="home-count" to="/org/$orgId/task-manager" params={params}>
+        {t("sky.working", { count: working.length })}
+      </Link>
+    ),
+  ].filter(Boolean);
   const summary =
-    waitingCount === 0 && working.length === 0
-      ? t(showSteps ? modeKey(org, "home.summary.new") : "home.summary.calm")
-      : [
-          waitingCount > 0 ? t("home.summary.waiting", { count: waitingCount }) : "",
-          working.length > 0 ? t("sky.working", { count: working.length }) : "",
-        ]
-          .filter(Boolean)
-          .join(" · ");
+    counts.length > 0
+      ? counts.flatMap((count, i) => (i > 0 ? [" · ", count] : [count]))
+      : // Nothing to say over the panels, which say it themselves.
+        showSteps && t(modeKey(org, "home.summary.ready"));
 
   return (
     <div className="page page--list home">
       <PageHeader
         title={t(`home.greeting.${dayPart(new Date(now).getHours())}`, { name: firstName(me.user.name) })}
-        meta={loaded && summary}
-        actions={<StartChoice />}
-      />
-
-      {showSteps && lodi && (
-        <Link
-          className="home-continue ac-mediarow ac-mediarow--row"
-          to="/org/$orgId/dm/agent/$agentId"
-          params={{ orgId: org.id, agentId: lodi.id }}
-        >
-          <span className="ac-mediarow__face">
-            <AgentAvatar agentId={lodi.id} name={lodi.name} size="sm" />
-          </span>
-          <span className="ac-mediarow__head">
-            {t("home.firstRun", {
-              done: firstRun.steps.filter((s) => firstRun.done.has(s)).length,
-              total: firstRun.steps.length,
-            })}
-          </span>
-          <span className="ac-mediarow__end">
-            <Icon name="chevronRight" size={16} />
-          </span>
-        </Link>
-      )}
-
-      {/* Being deleted, the workspace takes no message: the line on top says why. */}
-      {askable.length > 0 && !org.deletion && <AskAgent agents={askable} composer={composer} />}
-
-      <HomeMural
-        orgId={org.id}
-        waiting={{
-          title: t("home.waiting.title"),
-          count: waitingCount,
-          action:
-            waitingCount > HOME_ROWS ? (
-              <Link className="home-sec__more" to="/org/$orgId/notifications" params={{ orgId: org.id }}>
-                {t("home.seeAll")}
-              </Link>
-            ) : null,
-          body:
-            waitingCount > 0 ? (
-              <ul className="home-list">
-                {[
-                  ...waiting.map((n) =>
-                    widgetNoticeOf(n) ? (
-                      <WidgetNoticeRow key={n.id} n={n} dir={dir} now={now} />
-                    ) : (
-                      <InboxRow key={n.id} n={n} dir={dir} now={now} />
-                    ),
-                  ),
-                  ...failures.map((n) => <WidgetNoticeRow key={n.id} n={n} dir={dir} now={now} />),
-                  ...missions.map((m) => <MissionRow key={m.id} m={m} dir={dir} />),
-                  ...mentions.map((n) => <InboxRow key={n.id} n={n} dir={dir} now={now} />),
-                ].slice(0, HOME_ROWS)}
-              </ul>
-            ) : calm ? (
-              <EmptyState
-                size="panel"
-                agent={lookOf(askable[0] ?? dir.agents[0]) ?? true}
-                mood="deal"
-                title={t("home.calm.title")}
+        meta={
+          showSteps && lodi ? (
+            <>
+              {loaded && summary}{" "}
+              <Link
+                className="home-steps"
+                to="/org/$orgId/dm/agent/$agentId"
+                params={{ orgId: org.id, agentId: lodi.id }}
               >
-                {t("home.calm.text")}
-              </EmptyState>
-            ) : loaded ? (
-              <p className="wg__empty">{t("home.summary.calm")}</p>
-            ) : null,
-          horizon: !(waitingCount === 0 && calm),
-        }}
-        working={{
-          title: t("home.working.title"),
-          count: working.length,
-          action: (
-            <Link className="home-sec__more" to="/org/$orgId/task-manager" params={{ orgId: org.id }}>
-              {t("taskManager.actions.openManager")}
-            </Link>
-          ),
-          body:
-            working.length > 0 ? (
-              <ul className="home-list">
-                {working.slice(0, HOME_ROWS).map((w) => (
-                  <WorkRow key={w.key} w={w} dir={dir} now={now} />
-                ))}
-              </ul>
-            ) : (
-              <p className="wg__empty">{t("home.working.none")}</p>
-            ),
-        }}
-      />
-
-      {done.length > 0 && (
-        <Section title={t("home.done.title")} count={done.length} more={done.length > HOME_ROWS}>
-          {done.slice(0, HOME_ROWS).map((n) => (
-            <InboxRow key={n.id} n={n} dir={dir} now={now} />
-          ))}
-        </Section>
-      )}
-
-      {upcoming.length > 0 && (
-        <Section title={t("home.routines.title")} to="routines">
-          {upcoming.map((r) => (
-            <RoutineRow key={r.id} r={r} dir={dir} now={now} />
-          ))}
-        </Section>
-      )}
-    </div>
-  );
-}
-
-/** "Ao abrir o app": Início, where I left off, or one of my channels (ADR 0108). */
-function StartChoice() {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const channels = useChannels(org.id);
-  const dms = useDms(org.id);
-  const set = useSetStart(org.id);
-  const dmIds = new Set((dms.data ?? []).map((d) => d.channelId));
-  const options = [
-    { value: "home", label: t("home.start.home") },
-    { value: "last", label: t("home.start.last") },
-    ...(channels.data ?? [])
-      .filter((c) => c.isMember && !dmIds.has(c.id))
-      .map((c) => ({ value: `c:${c.id}`, label: `#${c.name}`, group: t("home.start.channels") })),
-  ];
-  const start = org.start;
-  const chosen = start?.page === "channel" ? `c:${start.channelId}` : (start?.page ?? "home");
-  // A channel I'm no longer in opens Início: the choice says so.
-  const value = options.some((o) => o.value === chosen) ? chosen : "home";
-  return (
-    <div className="home-start">
-      <span className="home-start__label" aria-hidden="true">
-        {t("home.start.label")}
-      </span>
-      <Select
-        size="sm"
-        align="end"
-        aria-label={t("home.start.label")}
-        value={value}
-        options={options}
-        onValueChange={(v) =>
-          set.mutate(
-            v.startsWith("c:")
-              ? { page: "channel", channelId: v.slice(2) }
-              : { page: v === "last" ? "last" : "home", channelId: null },
+                {t("home.firstRun", {
+                  done: firstRun.steps.filter((s) => firstRun.done.has(s)).length,
+                  total: firstRun.steps.length,
+                })}
+                <Icon name="chevronRight" size={14} />
+              </Link>
+            </>
+          ) : (
+            loaded && summary
           )
         }
+        actions={
+          <HomeWidgetsActions orgId={org.id} widgets={widgets} shown={showsPart(parts, "widgets")} doneRef={headButton}>
+            {mayChange && (
+              <HomeSetup
+                button={headButton}
+                open={settingUp}
+                onOpenChange={setSettingUp}
+                parts={parts}
+                names={names}
+                empty={empty}
+                onChange={change}
+              />
+            )}
+          </HomeWidgetsActions>
+        }
       />
+
+      {/* Being deleted, the workspace takes no message: the line on top says why. */}
+      {canAsk && <AskAgent agents={askable} />}
+
+      {ownFailed && (
+        // Another dashboard's widgets show, so their place doesn't say it: these are the usual parts, not their choice.
+        <ErrorState
+          message={t("noticePrefs.loadFailed")}
+          onRetry={() => void widgets.home.refetch()}
+          retrying={ownFailed.retrying}
+        />
+      )}
+      {ownPending ? (
+        // Which parts they keep isn't known yet: nothing they put away shows for a moment.
+        <LoadingCards count={2} />
+      ) : (
+        <div ref={slide} className="home-parts">
+          {layout.map((key) => {
+            if (key === "widgets")
+              return (
+                widgets.any && (
+                  <section key={key} className="home-widgets" aria-label={widgets.title} data-part={key} data-wide>
+                    <HomeWidgets orgId={org.id} widgets={widgets} />
+                  </section>
+                )
+              );
+            const { body, ...head } = panels[key];
+            return (
+              <HomePanel
+                key={key}
+                part={key}
+                title={names[key]}
+                wide={wide.has(key)}
+                onHide={mayChange ? () => hide(key) : undefined}
+                onCustomize={mayChange ? customize : undefined}
+                {...head}
+              >
+                {body}
+              </HomePanel>
+            );
+          })}
+        </div>
+      )}
+      <HomeWidgetsLayers orgId={org.id} widgets={widgets} shown={showsPart(parts, "widgets")} />
     </div>
   );
 }
 
 /** "Peça a um agente": the message goes to the agent's DM, which opens with it sent. */
-function AskAgent({ agents, composer }: { agents: Agent[]; composer: RefObject<HTMLTextAreaElement | null> }) {
+function AskAgent({ agents }: { agents: Agent[] }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const navigate = useNavigate();
@@ -284,7 +405,6 @@ function AskAgent({ agents, composer }: { agents: Agent[]; composer: RefObject<H
         label={t("home.ask.label", g)}
         placeholder={t("home.ask.placeholder", g)}
         sendLabel={t("home.ask.send")}
-        textareaRef={composer}
         sendBlocked={ask.isPending}
         onSend={(body) =>
           ask.mutate(
@@ -323,46 +443,44 @@ function AskAgent({ agents, composer }: { agents: Agent[]; composer: RefObject<H
   );
 }
 
-function Section({
-  title,
-  count,
-  more,
-  to,
-  children,
-}: {
-  title: string;
-  count?: number;
-  /** More than the rows shown: "Ver tudo" opens the inbox. */
-  more?: boolean;
-  /** "Ver tudo" opens this page instead; the agents at work, "Abrir no gerenciador" (the task manager, ADR 0128). */
-  to?: "routines" | "taskManager";
-  children: ReactNode;
-}) {
+/** A place I was: its face, its name, its last line, where it is and what I did there; the whole row opens it. */
+function RecentRow({ p, now }: { p: RecentPlace; now: number }) {
   const { t } = useTranslation();
   const { org } = useOrg();
+  const navigate = useNavigate();
+  const actors = useActors();
+  const blocked = useBlockedPeople(org.id);
+  const face = recentFace(p);
+  const last = p.lastMessage;
+  const folds = p.kind !== "dm" && last?.author.type === "person" && blocked.has(last.author.id ?? "");
+  const sub = folds
+    ? t("moderation.block.foldedLine")
+    : last && last.author.type !== "app" && last.author.id
+      ? t("threads.lastLine", {
+          name: actors.name({ type: last.author.type, id: last.author.id }),
+          text: previewBody(t, last.excerpt, last.meta, last.mediaKind),
+        })
+      : last
+        ? previewBody(t, last.excerpt, last.meta, last.mediaKind)
+        : null;
   return (
-    <section className="home-sec" aria-label={title}>
-      <GroupHeading
-        title={title}
-        count={count}
-        aside={
-          to === "taskManager" ? (
-            <Link className="home-sec__more" to="/org/$orgId/task-manager" params={{ orgId: org.id }}>
-              {t("taskManager.actions.openManager")}
-            </Link>
-          ) : to === "routines" ? (
-            <Link className="home-sec__more" to="/org/$orgId/routines" params={{ orgId: org.id }}>
-              {t("home.seeAll")}
-            </Link>
-          ) : more ? (
-            <Link className="home-sec__more" to="/org/$orgId/notifications" params={{ orgId: org.id }}>
-              {t("home.seeAll")}
-            </Link>
-          ) : null
-        }
-      />
-      <ul className="list-card home-list">{children}</ul>
-    </section>
+    <li>
+      <button
+        type="button"
+        className="home-row ac-mediarow ac-mediarow--row"
+        data-unread={p.unread || undefined}
+        onClick={() => goToTarget(navigate, org.id, recentTarget(p))}
+      >
+        <RowBody
+          face={
+            face ? <ActorAvatar actor={face} name={actors.name(face)} /> : <Icon name={RECENT_ICON[p.kind]} size={16} />
+          }
+          title={p.unread ? <b>{recentName(p)}</b> : recentName(p)}
+          sub={sub}
+          meta={[recentWhere(t, p), recentDid(t, p, now)].join(" · ")}
+        />
+      </button>
+    </li>
   );
 }
 
@@ -376,7 +494,7 @@ function RowBody({
 }: {
   face: ReactNode;
   title: ReactNode;
-  sub?: string | null;
+  sub?: ReactNode;
   meta?: string | null;
   action?: string;
 }) {
@@ -410,18 +528,13 @@ function InboxRow({ n, dir, now }: { n: AppNotification; dir: Dir; now: number }
   const opener = useNotificationOpener();
   const ai = useAiStatus(org.id);
   const card = n.waiting ? waitingCardOf(n) : null;
-  const left = card?.expiresAt ? timeLeft(t, card.expiresAt, new Date(now)) : null;
   const sub = card
     ? card.title
     : n.kind === "agent_reply" || n.kind === "mention"
       ? latestText(t, n.latest)
       : (n.source.label ?? n.latest.title ?? n.latest.text);
-  const meta = [
-    left ? t("approvals.left", { time: left }) : "",
-    relativeTime(t, i18n.language, n.updatedAt, new Date(now)),
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  // When it came, never the time left on a request (ADR 0273).
+  const meta = relativeTime(t, i18n.language, n.updatedAt, new Date(now));
   const channelName = (id: string) => channels.data?.find((c) => c.id === id)?.name ?? "";
   const open = () => {
     if (n.readAt === null) read.mutate({ type: "read", item: n, read: true });
@@ -516,9 +629,9 @@ function MissionRow({ m, dir }: { m: Mission; dir: Dir }) {
 }
 
 /**
- * An agent at work, its face in the orbit (as in the sidebar): whom it helps (work another agent handed it, listed where
- * it was handed off), else its line (ADR 0084), else what it is on, where and since when. It opens the conversation, at
- * the reply that handed it off.
+ * An agent at work, its face in its aura (as in the sidebar): who asked for its work (another agent handed it, listed
+ * where it was handed off), else its line (ADR 0084), else what it is on, where and since when. It opens the
+ * conversation, at the reply that handed it off.
  */
 function WorkRow({ w, dir, now }: { w: WorkItem; dir: Dir; now: number }) {
   const { t, i18n } = useTranslation();
@@ -526,7 +639,10 @@ function WorkRow({ w, dir, now }: { w: WorkItem; dir: Dir; now: number }) {
   const agent = dir.agentById.get(w.agentId);
   const shown = useAgentPresence(w.agentId);
   const forName = w.forAgentId ? dir.anyAgent(w.forAgentId)?.name : undefined;
-  const helping = forName ? t("chat.consultPanel.helping", agentGrammar(forName)) : null;
+  const helping =
+    forName && w.forAgentId
+      ? withAgentFace(t("chat.consultPanel.asked", agentGrammar(forName)), forName, w.forAgentId)
+      : null;
   const line = agentLine(t, shown?.line ?? null, i18n.language);
   const name = agent?.name ?? t("channel.unknownAgent");
   const where =
@@ -540,13 +656,19 @@ function WorkRow({ w, dir, now }: { w: WorkItem; dir: Dir; now: number }) {
   const meta = [where, relativeTime(t, i18n.language, w.since, new Date(now))].filter(Boolean).join(" · ");
   const body = (
     <RowBody
-      face={
-        <OrbitGlyph appearance={lookOf(agent)}>
-          <AgentAvatar agentId={w.agentId} name={name} channelId={w.channelId} />
-        </OrbitGlyph>
-      }
+      face={<AgentAvatar agentId={w.agentId} name={name} channelId={w.channelId} running />}
       title={<b>{name}</b>}
-      sub={helping ?? (line ? [line.emoji, line.text].filter(Boolean).join(" ") : w.what)}
+      sub={
+        helping ??
+        (line ? (
+          <>
+            {line.icon && <Icon name={line.icon} size={14} inline className="home-row__sub-icon" />}
+            {line.text}
+          </>
+        ) : (
+          w.what
+        ))
+      }
       meta={meta}
     />
   );
@@ -597,11 +719,13 @@ function RoutineRow({ r, dir, now }: { r: Routine; dir: Dir; now: number }) {
         params={{ orgId: org.id }}
         search={{ open: r.id }}
       >
+        {/* Whose it is and when, on one line under its name. */}
         <RowBody
           face={<AgentAvatar agentId={r.agentId} name={name} />}
           title={<b>{r.name}</b>}
-          sub={name}
-          meta={r.nextRunAt ? upcomingAt(t, i18n.language, r.nextRunAt, new Date(now)) : null}
+          meta={[name, r.nextRunAt && upcomingAt(t, i18n.language, r.nextRunAt, new Date(now), zoneOf(r))]
+            .filter(Boolean)
+            .join(" · ")}
         />
       </Link>
     </li>

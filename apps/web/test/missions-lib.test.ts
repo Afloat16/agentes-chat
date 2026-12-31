@@ -18,6 +18,7 @@ import {
   missionPlanOf,
   missionReportOf,
   missionSetupOf,
+  missionSince,
   missionSuggestionOf,
   missionTasks,
   newLineIndexes,
@@ -33,7 +34,6 @@ import {
   taskPr,
   taskRange,
   taskSeconds,
-  tickFor,
   viaText,
   waitingParts,
   waitingText,
@@ -252,6 +252,13 @@ describe("time and sessions", () => {
     expect(formatSpan(t, 50 * 3600)).toBe("2 dias");
   });
 
+  test("a mission just started reads as now, never a clock stuck at 0 s; from its first minute, how long ago", () => {
+    expect(missionSince(t, 0)).toBe("agora");
+    expect(missionSince(t, 59.4)).toBe("agora");
+    expect(missionSince(t, 60)).toBe("há 1 min");
+    expect(missionSince(t, 85 * 60)).toBe("há 1 h 25");
+  });
+
   test("a running task's time comes from its start; an ended one from its seconds", () => {
     const now = Date.parse("2026-10-16T11:09:05.000Z");
     expect(taskSeconds(task(), now)).toBe(545);
@@ -341,12 +348,8 @@ describe("plan changes and the summary", () => {
 });
 
 describe("composer commands", () => {
-  test("/mission needs a goal; the others take none", () => {
-    expect(parseMissionCommand("/mission construir o app mobile")).toEqual({
-      command: "mission",
-      arg: "construir o app mobile",
-    });
-    expect(parseMissionCommand("/mission")).toBeNull();
+  test("what drives a mission takes no words after it; /mission is plain words since none opens any more", () => {
+    expect(parseMissionCommand("/mission construir o app mobile")).toBeNull();
     expect(parseMissionCommand("/stop")).toEqual({ command: "stop", arg: "" });
     expect(parseMissionCommand(" /Summary ")).toEqual({ command: "summary", arg: "" });
     expect(parseMissionCommand("/stop now please")).toBeNull();
@@ -456,16 +459,6 @@ describe("who programs (ADR 0029, executor agent)", () => {
     const options = executorOptions(t, ["codex", "agent"], "Dev");
     expect(options.map((o) => o.label)).toEqual(["Codex", "Dev (o próprio agente)"]);
     expect(executorOptions(te, ["claude"], "Dev")[0]?.description).toContain("Claude Code plans and codes");
-  });
-});
-
-describe("the elapsed clock", () => {
-  test("ticks every second under a minute, then every 15 s, then every minute", () => {
-    expect(tickFor(0)).toBe(1000);
-    expect(tickFor(58)).toBe(1000);
-    expect(tickFor(60)).toBe(15_000);
-    expect(tickFor(3599)).toBe(15_000);
-    expect(tickFor(7200)).toBe(60_000);
   });
 });
 

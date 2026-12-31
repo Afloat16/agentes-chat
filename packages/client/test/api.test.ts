@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ApiError, createApiClient, createHttpApi, createRequester } from "../src/index";
+import { noAnswer, sendWaits } from "../src/lib/errors";
 
 type Call = { url: string; init: RequestInit };
 
@@ -17,6 +18,22 @@ function fakeFetch(responses: Record<string, { status: number; body?: unknown }>
   };
   return { fetch, calls };
 }
+
+test("the steps picked of a recap never reach the route that makes a task of every one", async () => {
+  // A server from before the choice: it has the POST alone, and reads no list on it.
+  const { fetch, calls } = fakeFetch({
+    "POST /api/app/organizations/o1/calls/c1/recap/tasks": { status: 200, body: {} },
+  });
+  const api = createHttpApi({ fetch });
+  await expect(api.calls.makeTasks("o1", "c1", [{ id: "s1" }])).rejects.toMatchObject({ status: 404 });
+  expect(calls.map(({ init }) => init.method)).toEqual(["PUT"]);
+});
+
+test("an invitation cancelled as the page closes: the request goes on without it", async () => {
+  const { fetch, calls } = fakeFetch({ "DELETE /api/app/organizations/o1/invitations/i1": { status: 204 } });
+  await createHttpApi({ fetch }).orgs.revokeInvitation("o1", "i1");
+  expect(calls.map(({ init }) => init.keepalive)).toEqual([true]);
+});
 
 describe("requester", () => {
   test("GET has no body nor content-type; writes are JSON (CSRF rule)", async () => {
@@ -47,6 +64,16 @@ describe("requester", () => {
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ status: 409, code: "conflict", message: "@ada is already taken" });
     expect(await request("/gone", { method: "DELETE" })).toBeUndefined();
+  });
+
+  test("a page where the server's answer should be is no answer, as with no network", async () => {
+    const request = createRequester({
+      fetch: async () => new Response("<html>Sign in to this Wi-Fi</html>", { status: 200 }),
+    });
+    const error = await request("/a").catch((e) => e);
+    expect(error).toBeInstanceOf(TypeError);
+    expect(noAnswer(error)).toBe(true);
+    expect(sendWaits(error)).toBe(true);
   });
 
   test("deleting: a code is asked for that deletion, the proof rides in a DELETE's body, a restore goes bare", async () => {
@@ -210,7 +237,8 @@ describe("HTTP client: approvals, connectors, scopes (phases 2 and 3)", () => {
     expect((await api.approvals.approve("o1", "a1")).status).toBe("approved");
     const refused = await api.approvals.refuse("o1", "a1", "Precisa de revisão").catch((e) => e);
     expect(refused).toMatchObject({ status: 409, code: "conflict" });
-    expect(calls[1]?.init.body).toBe("{}");
+    // This client's request titles name an email's files.
+    expect(calls[1]?.init.body).toBe('{"files":true}');
     expect(calls[2]?.init.body).toBe('{"reason":"Precisa de revisão"}');
   });
 
@@ -223,7 +251,7 @@ describe("HTTP client: approvals, connectors, scopes (phases 2 and 3)", () => {
     });
     const api = createHttpApi({ fetch });
     await api.approvals.approve("o1", "a1", undefined, true);
-    expect(calls[0]?.init.body).toBe('{"always":true}');
+    expect(calls[0]?.init.body).toBe('{"always":true,"files":true}');
     expect(await api.approvals.rules("o1", "ag")).toEqual([rule] as never);
     expect(await api.approvals.removeRule("o1", "ag", "r1")).toBeUndefined();
     expect(calls[2]?.init.method).toBe("DELETE");
@@ -241,9 +269,9 @@ describe("HTTP client: approvals, connectors, scopes (phases 2 and 3)", () => {
     expect((await api.connectors.catalog()).connectors).toEqual([{ id: "github" }] as never);
     expect(await api.connectors.list("o1")).toEqual([{ id: "c1" }] as never);
     await api.connectors.connectWithKey("o1", { connector: "sentry", apiKey: "sntrys_123456" });
-    expect(await api.connectors.startOAuth("o1", "github", { returnTo: "/org/o1/settings" })).toBe(
-      "https://gh/authorize",
-    );
+    expect(await api.connectors.startOAuth("o1", "github", { returnTo: "/org/o1/settings" })).toEqual({
+      authorizeUrl: "https://gh/authorize",
+    });
     await api.connectors.disconnect("o1", "c1");
     expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual([
       "GET /api/app/connectors/catalog",
@@ -380,7 +408,7 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
       [`POST ${org}/artifacts/files`]: { status: 201, body: detail },
       [`POST ${org}/artifacts/a1/files`]: {
         status: 413,
-        body: { error: { code: "artifact.file_too_large", message: "The file is too large (max 50 MB)" } },
+        body: { error: { code: "artifact.file_too_large", message: "The file is too large (max 256 MB)" } },
       },
       [`GET ${org}/artifacts/a1/file?version=1`]: { status: 200, body: { raw: true } },
     });
@@ -397,6 +425,25 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
     expect(tooLarge).toMatchObject({ status: 413, code: "artifact.file_too_large" });
     expect(((calls[1] as Call).init.body as FormData).get("note")).toBe("v2");
     expect(await (await api.artifacts.fileBlob("o1", "a1", 1)).text()).toBe('{"raw":true}');
+  });
+
+  test("a zip of the Drive is asked about first and comes with its address; past 200 ids in all nothing is asked", async () => {
+    const path = `${org}/drive-zip?files=a1%2Ca2&folders=f1`;
+    const body = { name: "agentes-chat-files.zip", files: 3, bytes: 9 };
+    const { fetch, calls } = fakeFetch({ [`${path}&check=1`]: { status: 200, body } });
+    const api = createHttpApi({ fetch });
+    expect(await api.artifacts.zip("o1", { files: ["a1", "a2"], folders: ["f1"] })).toEqual({ ...body, url: path });
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `a${i}`);
+    const refused = await api.artifacts.zip("o1", { files: ids(101), folders: ids(100) }).catch((e) => e);
+    expect(refused).toMatchObject({ status: 400, code: "drive.zip_too_big" });
+    expect(calls).toHaveLength(1);
+  });
+
+  test("the workspace's zip is asked about first and comes with its address", async () => {
+    const path = `${org}/export/zip`;
+    const body = { name: "agentes-chat-2026-12-25.zip" };
+    const { fetch } = fakeFetch({ [`${path}?check=1`]: { status: 200, body } });
+    expect(await createHttpApi({ fetch }).imports.exportZip("o1")).toEqual({ ...body, url: path });
   });
 
   test("connected computers: the device code, desktop release and access reduce (ADR 0036)", async () => {
@@ -532,6 +579,8 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
     const issue = { id: "i1", number: 131 };
     const { fetch, calls } = fakeFetch({
       [`${org}/issues?q=wa`]: { status: 200, body: { issues: [issue] } },
+      [`${org}/issues?projectId=p1&idle=true`]: { status: 200, body: { issues: [] } },
+      [`${org}/issues/idle?projectId=p1`]: { status: 200, body: { count: 3 } },
       [`${org}/issues/by-number/131`]: { status: 200, body: issue },
       [`PATCH ${org}/issues/i1`]: { status: 200, body: issue },
       [`PUT ${org}/issues/i1/criteria/c1`]: { status: 200, body: issue },
@@ -539,7 +588,6 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
       [`POST ${org}/issues/i1/comments`]: { status: 201, body: { id: "x" } },
       [`POST ${org}/issues/i1/ask-agent`]: { status: 200, body: issue },
       [`${org}/routines`]: { status: 200, body: { routines: [] } },
-      [`POST ${org}/routines/parse-schedule`]: { status: 200, body: { ok: false, error: "?" } },
       [`PATCH ${org}/routines/r1`]: { status: 200, body: { id: "r1" } },
       [`POST ${org}/routines/r1/run`]: { status: 200, body: { id: "r1" } },
       [`POST ${org}/routines/r1/stop`]: { status: 200, body: { id: "r1" } },
@@ -548,6 +596,8 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
     });
     const api = createHttpApi({ fetch });
     expect(await api.issues.list("o1", { q: "wa" })).toEqual([issue] as never);
+    expect(await api.issues.list("o1", { projectId: "p1", idle: true })).toEqual([]);
+    expect(await api.issues.idleCount("o1", "p1")).toBe(3);
     expect((await api.issues.get("o1", 131)).id).toBe("i1");
     await api.issues.update("o1", "i1", { status: "done" });
     await api.issues.setCriterion("o1", "i1", "c1", true);
@@ -555,7 +605,6 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
     await api.issues.comment("o1", "i1", "oi");
     await api.issues.askAgent("o1", "i1", "ag");
     expect(await api.routines.list("o1")).toEqual([]);
-    expect(await api.routines.parseSchedule("o1", "quando der")).toEqual({ ok: false, error: "?" });
     await api.routines.setActive("o1", "r1", false);
     await api.routines.runNow("o1", "r1");
     // ADR 0053: Parar, and "Assumir rotina".
@@ -568,7 +617,6 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
       '{"done":true}',
       '{"text":"oi"}',
       '{"agentId":"ag"}',
-      '{"phrase":"quando der"}',
       '{"active":false}',
       "{}",
       "{}",
@@ -586,6 +634,7 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
       signed: true,
       methods: ["POST" as const],
       groupBy: null,
+      trusted: false,
       calls: [],
     };
     const { fetch, calls } = fakeFetch({
@@ -678,7 +727,6 @@ describe("phone app endpoints", () => {
       [`DELETE ${o}/threads/t1/follow`]: { status: 200, body: { threadId: "t1", channelId: "c1", following: false } },
       [`GET ${o}/active-runs`]: { status: 200, body: { runs: [{ runId: "r" }] } },
       [`POST ${o}/reminders`]: { status: 201, body: reminder },
-      [`GET ${o}/reminders`]: { status: 200, body: { reminders: [reminder] } },
       [`DELETE ${o}/reminders/r1`]: { status: 200, body: { ...reminder, done: true } },
     });
     const api = createHttpApi({ fetch });
@@ -694,7 +742,6 @@ describe("phone app endpoints", () => {
       messageId: "m1",
       at: "2030-01-01T09:00:00Z",
     });
-    expect((await api.reminders?.list("o1"))?.length).toBe(1);
     expect((await api.reminders?.cancel("o1", "r1"))?.done).toBe(true);
     expect(calls.map((c) => c.init.method)).toEqual([
       "GET",
@@ -704,7 +751,6 @@ describe("phone app endpoints", () => {
       "DELETE",
       "GET",
       "POST",
-      "GET",
       "DELETE",
     ]);
   });
@@ -753,5 +799,108 @@ describe("push devices (ADR 0035, ADR 0071)", () => {
     expect(await api.push.stale(["n1", "n2"])).toEqual(["n2"]);
     expect(calls.at(-1)?.init.method).toBe("POST");
     expect(JSON.parse(String(calls.at(-1)?.init.body))).toEqual({ ids: ["n1", "n2"] });
+  });
+});
+
+describe("the first agents my own AI proposed (ADR 0264)", () => {
+  const org = "/api/app/organizations/o1";
+  const proposal = {
+    id: "p 1",
+    about: "Loja online de roupas",
+    source: "paste",
+    options: [],
+    picked: null,
+    agentId: null,
+    createdAt: "2026-11-26T12:00:00.000Z",
+  };
+
+  test("my newest proposal unwrapped, null while none came", async () => {
+    const none = fakeFetch({ [`GET ${org}/first-agents`]: { status: 200, body: { proposal: null } } });
+    expect(await createHttpApi({ fetch: none.fetch }).firstAgents.latest("o1")).toBeNull();
+    const one = fakeFetch({ [`GET ${org}/first-agents`]: { status: 200, body: { proposal } } });
+    expect(await createHttpApi({ fetch: one.fetch }).firstAgents.latest("o1")).toEqual(proposal as never);
+    expect(one.calls.map((c) => `${c.init.method} ${c.url}`)).toEqual([`GET ${org}/first-agents`]);
+  });
+
+  test("an answer pasted goes as JSON and comes back as the proposal; a pick names its option by index", async () => {
+    const picked = { agentId: "a1", handle: "iara", channelId: "c1" };
+    const { fetch, calls } = fakeFetch({
+      [`POST ${org}/first-agents`]: { status: 201, body: { proposal } },
+      [`POST ${org}/first-agents/p%201/pick`]: { status: 200, body: picked },
+    });
+    const api = createHttpApi({ fetch });
+    const input = {
+      about: "Loja online de roupas",
+      options: [{ name: "Iara", role: "Atendimento", why: "Responde clientes", tasks: ["Responder o chat da loja"] }],
+    };
+    expect(await api.firstAgents.paste("o1", input)).toEqual(proposal as never);
+    expect(await api.firstAgents.pick("o1", "p 1", 0)).toEqual(picked);
+    expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual([
+      `POST ${org}/first-agents`,
+      `POST ${org}/first-agents/p%201/pick`,
+    ]);
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual(input);
+    expect(JSON.parse(String(calls[1]?.init.body))).toEqual({ index: 0 });
+  });
+
+  test("a pasted answer the server can't read is refused with its code", async () => {
+    const { fetch } = fakeFetch({
+      [`POST ${org}/first-agents`]: {
+        status: 400,
+        body: { error: { code: "first_agents.invalid", message: "options: Required" } },
+      },
+    });
+    const error = await createHttpApi({ fetch })
+      .firstAgents.paste("o1", { options: [] })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).code).toBe("first_agents.invalid");
+    expect((error as ApiError).status).toBe(400);
+  });
+
+  test("an agent from an area, and my first delivery read and armed as I leave the agent's step", async () => {
+    const made = { agentId: "a1", handle: "iara", channelId: "c1" };
+    const delivery = {
+      agentId: "a1",
+      area: "support",
+      task: "Ler os e-mails",
+      armedAt: null,
+      firedAt: null,
+      runId: null,
+      rest: null,
+    };
+    const { fetch, calls } = fakeFetch({
+      [`POST ${org}/first-agents/start`]: { status: 201, body: made },
+      [`GET ${org}/first-delivery`]: { status: 200, body: { delivery } },
+      [`PUT ${org}/first-delivery`]: {
+        status: 200,
+        body: { delivery: { ...delivery, armedAt: "2026-11-27T12:00:00.000Z" } },
+      },
+    });
+    const api = createHttpApi({ fetch });
+    const input = { area: "support", name: "Iara", role: "Atendimento", task: "Ler os e-mails", apps: ["zendesk"] };
+    expect(await api.firstAgents.start("o1", input)).toEqual(made);
+    expect(await api.firstAgents.delivery("o1")).toEqual(delivery);
+    expect(await api.firstAgents.keepDelivery("o1", "a1")).toEqual({
+      ...delivery,
+      armedAt: "2026-11-27T12:00:00.000Z",
+    });
+    expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual([
+      `POST ${org}/first-agents/start`,
+      `GET ${org}/first-delivery`,
+      `PUT ${org}/first-delivery`,
+    ]);
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual(input);
+    expect(JSON.parse(String(calls[2]?.init.body))).toEqual({ agentId: "a1" });
+    const none = fakeFetch({ [`GET ${org}/first-delivery`]: { status: 200, body: { delivery: null } } });
+    expect(await createHttpApi({ fetch: none.fetch }).firstAgents.delivery("o1")).toBeNull();
+  });
+
+  test("an agent brought from another app as my first agent, in the place of the one made a moment ago", async () => {
+    const adopted = { agentId: "a2", handle: "bruno", channelId: "d1" };
+    const { fetch, calls } = fakeFetch({ [`POST ${org}/first-agents/adopt`]: { status: 200, body: adopted } });
+    expect(await createHttpApi({ fetch }).firstAgents.adopt("o1", { agentId: "a2", replace: "a1" })).toEqual(adopted);
+    expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual([`POST ${org}/first-agents/adopt`]);
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ agentId: "a2", replace: "a1" });
   });
 });

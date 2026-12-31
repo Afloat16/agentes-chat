@@ -4,8 +4,10 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { LOGO_PLATES } from "@agenteschat/ui/org-logo";
+import { applyStyles, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { clampCrop, cropRect, encode, OrgMark, VIEW_PX } from "@/components/ProfilePhoto";
+import { appCss } from "./app-css";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -43,7 +45,8 @@ describe("profile photo", () => {
     const state = seedState();
     await renderApp(`/org/${ORG_ID}/issues`, { api: createFakeApi(state) });
     await settle(6);
-    await click(within(await openAccountMenu()).getByRole("menuitem", { name: "Editar perfil" }));
+    // My own row, the menu's first, opens my profile.
+    await click(within(await openAccountMenu()).getAllByRole("menuitem")[0] as HTMLElement);
     await settle(2);
     const profile = screen().getByRole("dialog", { name: "Seu perfil neste workspace" });
     // Photo and @ need no line; the time zone's use is its ⓘ, which also describes the picker.
@@ -87,24 +90,14 @@ describe("profile photo", () => {
     const call = state.calls.find((c) => c.method === "orgs.setAvatar");
     expect(call?.args[1]).toMatchObject({ contentType: "image/png" });
     expect(state.members.find((m) => m.userId === "u-walter")?.avatarUrl).toStartWith("data:image/png;base64,");
-    expect(document.body.textContent).toContain("Foto atualizada.");
+    // The new photo is the answer: no toast says so.
+    expect(document.body.textContent).not.toContain("Foto atualizada.");
   });
 });
 
 describe("workspace logo", () => {
   test("a logo shows whole, on a plate only where the surface would hide its ink (a wordmark arrives uncropped)", async () => {
-    const css = await Bun.file(new URL("../src/layout.css", import.meta.url).pathname).text();
-    const rule = (selector: string) => {
-      const start = css.indexOf(`\n${selector} {`);
-      return start < 0 ? "" : css.slice(start, css.indexOf("}", start));
-    };
-    expect(rule(".org-mark")).toContain("object-fit: contain;");
-    expect(rule(".org-mark")).not.toContain("background");
-    expect(rule('.org-mark[data-ink="light"]')).toContain(`background: ${LOGO_PLATES.lightInk};`);
-    expect(rule('[data-theme="dark"] .org-mark')).toContain(`background: ${LOGO_PLATES.darkInk};`);
-    expect(rule('[data-theme="dark"] .org-mark[data-ink="light"]')).toContain("background: none;");
-    expect(css).not.toMatch(/\.org-mark[^{]*\{[^}]*object-fit: cover/);
-
+    const unstyle = applyStyles(await appCss());
     const logo = "/api/app/org-logos/o1/0123456789abcdef.png";
     const marks = render(
       <>
@@ -112,7 +105,18 @@ describe("workspace logo", () => {
         <OrgMark logo={`${logo}#ink=light`} />
       </>,
     ).container.querySelectorAll("img.org-mark");
-    expect([...marks].map((m) => m.getAttribute("data-ink"))).toEqual([null, "light"]);
+    const [dark, light] = marks as unknown as [HTMLElement, HTMLElement];
+    for (const mark of [dark, light]) expect(styleOf(mark, "object-fit")).toBe("contain");
+    /** The plate a mark stands on, or none. */
+    const plate = (mark: Element) => {
+      const ground = styleOf(mark, "background-color").toLowerCase();
+      return /^(|none|initial|transparent)$/.test(ground) ? null : ground;
+    };
+    expect([plate(dark), plate(light)]).toEqual([null, LOGO_PLATES.lightInk.toLowerCase()]);
+    document.documentElement.dataset.theme = "dark";
+    expect([plate(dark), plate(light)]).toEqual([LOGO_PLATES.darkInk.toLowerCase(), null]);
+    delete document.documentElement.dataset.theme;
+    unstyle();
   });
 
   test("Configurações → Geral → Enviar logo: crop, save; the sidebar shows the logo", async () => {
@@ -132,7 +136,7 @@ describe("workspace logo", () => {
     await settle(8);
     const call = state.calls.find((c) => c.method === "orgs.setLogo");
     expect(call?.args[0]).toBe(ORG_ID);
-    expect(document.body.textContent).toContain("Logo atualizado.");
+    expect(document.body.textContent).not.toContain("Logo atualizado.");
     const mark = document.querySelector<HTMLImageElement>("img.sidebar__org-mark.org-mark");
     expect(mark?.getAttribute("src")).toStartWith("data:image/png;base64,");
     expect(screen().getByRole("button", { name: "Trocar logo" })).toBeTruthy();

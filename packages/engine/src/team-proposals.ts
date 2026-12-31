@@ -1,14 +1,16 @@
-import { holdEvents, type PubSub } from "@agenteschat/adapters";
-import { and, type Database, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
-import { serverText } from "@agenteschat/i18n";
-import type { AppLocale } from "@agenteschat/i18n/locale";
+import { createMemoryPubSub, holdEvents, type PubSub } from "@agenteschat/adapters";
+import { and, type Database, eq, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
 import { ROUTINE_PROMPT_MAX } from "@agenteschat/tokens/routines";
+import { recordAgentActions } from "./agent-actions";
 import {
   agentsLike,
   agentsLikeText,
+  answersWords,
+  askerAudience,
   checkRoutine,
   type DraftPlace,
-  giveApps,
+  giveSuggestedAi,
+  mayCreateAgents,
   type ProposedRoutine,
   suggestAgentAi,
 } from "./agent-proposals";
@@ -23,9 +25,8 @@ import {
 } from "./agents";
 import type { AiStatusDeps } from "./ai-status";
 import { AGENT_LOOK, type AgentAppearance, setAgentAppearance, validateAppearance } from "./appearance";
-import { managesAgent } from "./audience";
+import { type AudienceInput, managesAgent } from "./audience";
 import { recordAudit } from "./audit";
-import { setAgentBrain } from "./brain-settings";
 import { invalidateOrg } from "./cache";
 import {
   addChannelMember,
@@ -36,30 +37,39 @@ import {
   requireChannelAccess,
   unarchiveChannel,
 } from "./channels";
+import { isForSql } from "./connectors/audience";
 import { cardPlace, NO_PERSON_READS } from "./consultations";
+import { askedFor } from "./context/asked";
 import type { ContextDeps } from "./context/summaries";
 import { publishDelivery } from "./delivery";
-import { openPersonAgentDm } from "./dms";
+import { openPersonAgentDm, personAgentDmKey } from "./dms";
 import { queuePlanWaiting } from "./email";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishAgentsChanged, publishChannelEvent, publishMessageCreated } from "./events";
-import { setAgentComputerTarget } from "./machines";
+import { agentNamed } from "./format";
 import { getMessage, insertMessage, type Message, messageView } from "./messages";
 import type { Notice } from "./notices";
+import { cardAskGroup } from "./notification-producers";
+import { resolveNotifications } from "./notifications";
+import { insertReplyWithOffers, postOffer } from "./offer-cards";
 import { can, getMembership, requirePermission } from "./organizations";
-import { personBehindCall, personLocale } from "./requester";
+import { firstIn, productEvent } from "./product-events";
+import { personBehindCall } from "./requester";
 import { RIGHT_HAND } from "./right-hand";
 import { createRoutine, deleteRoutine } from "./routines";
 import { deliverNoticeToRun } from "./run-resume";
 import { bodyCode } from "./run-tools";
 import { SKILL_NAME } from "./skills";
 import { billingHold } from "./standing";
+import { CREATED_TEAM_ACTION } from "./surfaces/config";
+import { DONE_ON_SURFACE, notSaidOnSurface, surfaceSetup, undoOnSurface, waitsInApp } from "./surfaces/setup-words";
 import { APPROVAL_TTL_MS } from "./tools/gateway";
 import type { JsonSchema } from "./tools/json-schema";
 import type { ToolContext, ToolDefinition, ToolOutput } from "./tools/types";
 import { isPersonalWorkspace } from "./workspace-mode";
 
-const { agentRuns, agentSkills, agents, channelMembers, channels, messages, skills, users } = schema;
+const { agentRuns, agentSkills, agents, channelMembers, channels, connectorConnections, messages, skills, users } =
+  schema;
 
 /**
  * The right hand's team card (ADR 0137 §10): one card proposing several agents at once, each with its channel, its
@@ -67,6 +77,13 @@ const { agentRuns, agentSkills, agents, channelMembers, channels, messages, skil
  * (`createChannel`, `createAgent`, `addChannelMember`, `createRoutine`, skills), all in one transaction: a step that
  * fails creates nothing, and the card says which step it was.
  */
+
+/**
+ * What waits for a person is the agent's approvals level, never its instructions: at "Nunca perguntar" a drafted
+ * "wait for confirmation" would bring the asking back as text nobody tracks.
+ */
+export const NO_DRAFTED_GATES =
+  'Never write a step to wait for a confirmation, an ok or an approval before an action ("show me before sending", "never do it without my ok") unless the person asked for that step in their own words: what waits for a person is set by the agent\'s approvals level, not its instructions. Nor tell them it will check with them first.';
 export const TEAM_PROPOSAL_CARD = "team_proposal";
 export const PROPOSE_TEAM_TOOL = "propose_team";
 /** A question with answers to tap under it (ADR 0137 §10): each tap is the person's own message. */
@@ -77,17 +94,6 @@ export const MAX_ROUTINES_PER_AGENT = 3;
 export const MAX_ANSWER_CHOICES = 8;
 /** "Desfazer" on a created team works this long. */
 export const TEAM_UNDO_MS = 24 * 3600_000;
-/** Lodi's weekly check (concept C) is one of the team's routines: Fridays at 17h in the person's time zone. */
-export const WEEKLY_CHECK_CRON = "0 17 * * 5";
-const WEEKLY_CHECK_PROMPT =
-  "Write this week's check of the team for the person in this conversation, in their language: four numbers (runs, failed runs, approvals waiting, questions nobody answered), what worked, then one fix per problem (an agent stuck or in no channel, a budget near its limit, a request made by hand more than once), each as one of your cards. When there is nothing to say, write one short line.";
-/**
- * The same in a personal workspace (ADR 0159): how the person's own agents did. An agent there may live in its DM
- * with no channel, which is no problem to fix.
- */
-const WEEKLY_CHECK_PROMPT_PERSONAL =
-  "Write this week's look at how their agents did for the person in this conversation, in their language: four numbers (runs, failed runs, approvals waiting, questions nobody answered), what worked, then one fix per problem (an agent stuck, a budget near its limit, something they asked for by hand more than once), each as one of your cards. When there is nothing to say, write one short line.";
-
 export interface TeamAgent {
   name: string;
   handle: string;
@@ -104,6 +110,11 @@ export interface TeamAgent {
   routines: ProposedRoutine[];
   /** What the receipt's "Abrir com a tarefa" types in its DM, never sent. */
   firstTask: string | null;
+  /**
+   * Catalog apps its job needs that the workspace hasn't connected (preset ids): its chat's checklist asks to connect
+   * them once it exists (ADR 0164). Only a first agent picked on the onboarding names them (ADR 0264).
+   */
+  later?: string[];
 }
 
 export interface TeamSkill {
@@ -124,12 +135,16 @@ export interface TeamParams {
   /** Channel names the team creates (the rest exist), as read when proposed. */
   newChannels: string[];
   skills: TeamSkill[];
-  /** The right hand's own weekly check, reporting in this conversation. */
+  /** Always null now: cards from before the weekly card was the one weekly message named Lodi's weekly check. */
   weekly: ProposedRoutine | null;
   /** What waits for the person's approval, one line. */
   approvals: string;
+  /** The connected apps each agent gets as it is made (`createAgent`), their names when proposed; absent on older cards. */
+  apps?: string[];
   /** People named as working there, for "Convidar …" after it is created. */
   invite: string[];
+  /** Who talks to each of its agents, when the card says so; else only whoever creates them, until they choose. */
+  audience?: AudienceInput;
   /** From "Usar este modelo": the template's id. */
   template?: string;
 }
@@ -165,6 +180,8 @@ export interface TeamProposalCard {
    */
   error?: { step: string; reason: string; status?: number; code?: string; params?: TeamFailureParams } | null;
   undoneAt?: string;
+  /** Whoever created it put its first tasks off ("Depois"): the apps don't show them again. */
+  tasksLaterAt?: string;
 }
 
 type TeamFailureParams = Record<string, string | number | boolean | string[] | null>;
@@ -263,14 +280,13 @@ const livesIn = (a: Pick<TeamAgent, "channel"> | undefined) => (a?.channel ? `in
 /**
  * The team as the tool (or a template) wrote it, checked as the create-agent API checks each agent: names, free and
  * distinct handles, looks, a channel name each (existing or new), their routines' schedules read now in the person's
- * time zone, skills by kebab-case name for the team's own agents, and the weekly check. What it can't take is refused
+ * time zone, skills by kebab-case name for the team's own agents. What it can't take is refused
  * with the reason, so the model gets it right the next time.
  */
 export async function checkTeam(
   deps: { db: Database; context?: ContextDeps },
   at: DraftPlace,
   input: Record<string, unknown>,
-  locale: AppLocale,
 ): Promise<TeamParams> {
   const raw = list(input.agents).map(obj);
   if (raw.length === 0 || raw.length > MAX_TEAM_AGENTS) {
@@ -294,7 +310,9 @@ export async function checkTeam(
     // None: it lives in its DM with the person (a personal workspace's template, ADR 0159).
     const channel = str(a.channel).replace(/^#/, "").toLowerCase();
     if (channel && (!CHANNEL_NAME_PATTERN.test(channel) || channel.startsWith("dm-"))) {
-      throw new ValidationError(`#${channel}: a channel name is lower-case letters, digits, - or _.`);
+      throw new ValidationError(
+        `#${channel}: a channel name is lower-case letters (Latin ones without accents), digits, - or _.`,
+      );
     }
     const routinesIn = list(a.routines);
     if (routinesIn.length > MAX_ROUTINES_PER_AGENT) {
@@ -337,24 +355,33 @@ export async function checkTeam(
       agents: named,
     };
   });
-  // A personal workspace's weekly check looks at the person's own agents, named for them (ADR 0159).
-  const personal = input.weekly_check === true && (await isPersonalWorkspace(deps.db, at.orgId));
-  const weekly =
-    input.weekly_check === true
-      ? await checkRoutine(deps, at, {
-          schedule: WEEKLY_CHECK_CRON,
-          prompt: personal ? WEEKLY_CHECK_PROMPT_PERSONAL : WEEKLY_CHECK_PROMPT,
-          title: serverText(locale, personal ? "teamPlan.weekly.namePersonal" : "teamPlan.weekly.name"),
-        })
-      : null;
+  // A member's agents start with none of them (`createAgent`): their card doesn't list them.
+  const admin = !at.personId || can(await getMembership(deps.db, at.personId, at.orgId), "manage_agents");
+  const apps = !admin
+    ? []
+    : await deps.db
+        .select({ label: connectorConnections.label })
+        .from(connectorConnections)
+        .where(
+          and(
+            eq(connectorConnections.orgId, at.orgId),
+            isNull(connectorConnections.revokedAt),
+            isNull(connectorConnections.ownerUserId),
+            isForSql(at.personId ?? null),
+          ),
+        )
+        .orderBy(connectorConnections.createdAt);
   return {
     lead: str(input.lead).slice(0, 300),
     agents: team,
     newChannels: fresh,
     skills: teamSkills,
-    weekly,
+    // The weekly card is the right hand's one weekly message: a card from before it may still name a check, never made.
+    weekly: null,
     approvals: str(input.approvals).slice(0, 300),
     invite: [...new Set(list(input.invite).map(str).filter(Boolean))].slice(0, 10),
+    apps: apps.map((a) => a.label),
+    ...(input.everyone === true ? { audience: { mode: "everyone" as const, userIds: [], roleIds: [] } } : {}),
     ...(str(input.template) ? { template: str(input.template) } : {}),
   };
 }
@@ -363,6 +390,21 @@ export async function checkTeam(
 function teamBody(p: TeamParams) {
   const who = p.agents.map((a) => `${a.name} (@${a.handle}${a.role ? `, ${a.role}` : ""}) ${livesIn(a)}`);
   return `Proposed a team${p.template ? ` from the «${p.template}» template` : ""}: ${who.join("; ")}.`;
+}
+
+/** A new team card's message: open to a decision for `ttlMs`. */
+function teamCardPost(params: TeamParams, forUserId: string | null, ttlMs = APPROVAL_TTL_MS) {
+  const card: TeamProposalCard = {
+    kind: "team_proposal",
+    forUserId,
+    params,
+    state: "pending",
+    decidedByUserId: null,
+    decidedAt: null,
+    expiresAt: new Date(Date.now() + ttlMs).toISOString(),
+  };
+  const names = params.agents.map((a) => a.name).join(", ");
+  return { body: teamBody(params), meta: { ...bodyCode(TEAM_PROPOSAL_CARD, { names }), actionCard: card } };
 }
 
 /** Posts the team card as the right hand (`runId` null: from a template, no run behind it). Older open ones go. */
@@ -381,16 +423,10 @@ export async function postTeamCard(
   ttlMs = APPROVAL_TTL_MS,
   /** False: the caller tells the conversation itself, once the card is in its final state. */
   announce = true,
+  /** More of the message's `meta` (`DONE_ON_SURFACE`). */
+  extra: Record<string, unknown> = {},
 ): Promise<Message> {
-  const card: TeamProposalCard = {
-    kind: "team_proposal",
-    forUserId,
-    params,
-    state: "pending",
-    decidedByUserId: null,
-    decidedAt: null,
-    expiresAt: new Date(Date.now() + ttlMs).toISOString(),
-  };
+  const { body, meta } = teamCardPost(params, forUserId, ttlMs);
   const message = await insertMessage(deps.db, {
     orgId: place.orgId,
     channelId: place.channelId,
@@ -398,31 +434,32 @@ export async function postTeamCard(
     author: place.runId
       ? { type: "agent", agentId: place.agentId, runId: place.runId, hop: place.hop }
       : { type: "agent", agentId: place.agentId, runId: null, hop: 0, stretchId: null },
-    body: teamBody(params),
-    meta: {
-      ...bodyCode(TEAM_PROPOSAL_CARD, { names: params.agents.map((a) => a.name).join(", ") }),
-      actionCard: card,
-    },
+    body,
+    meta: { ...meta, ...extra },
   });
   if (deps.pubsub && announce) await publishMessageCreated(deps.pubsub, messageView(message));
-  // A newer team in the same conversation takes the place of the open ones before it (the person revised it).
+  await supersedeOlderTeams(deps, message);
+  return message;
+}
+
+/** A newer team in the same conversation takes the place of the open ones before it (the person revised it). */
+export async function supersedeOlderTeams(deps: { db: Database; pubsub?: PubSub }, newer: Message) {
   const older = await deps.db
     .select()
     .from(messages)
     .where(
       and(
-        eq(messages.orgId, place.orgId),
-        eq(messages.channelId, place.channelId),
+        eq(messages.orgId, newer.orgId),
+        eq(messages.channelId, newer.channelId),
         sql`${messages.meta}->'actionCard'->>'kind' = ${TEAM_PROPOSAL_CARD}`,
         sql`${messages.meta}->'actionCard'->>'state' = 'pending'`,
-        sql`${messages.id} <> ${message.id}`,
+        lt(messages.id, newer.id),
       ),
     );
   for (const m of older) {
     const before = teamProposalOf(m.meta);
     if (before) await writeCard(deps, m, { ...before, state: "superseded" }, "pending");
   }
-  return message;
 }
 
 /** Writes the card if it is still in state `from` (two clicks at once: one wins), and tells the conversation. */
@@ -444,6 +481,9 @@ async function writeCard(
     )
     .returning({ id: messages.id });
   if (row) {
+    // A create that failed left it open: it still waits.
+    if (card.state !== "pending" && card.state !== "creating")
+      await resolveNotifications(deps, message.orgId, { groupKey: cardAskGroup(message.id) }).catch(() => 0);
     await publishChannelEvent(deps.pubsub, {
       type: "team.proposal.updated",
       channelId: message.channelId,
@@ -535,12 +575,19 @@ const stepped = async <T>(step: string, run: () => Promise<T>) => {
 
 /**
  * "Criar o time" (`POST …/team-proposals/{messageId}/create`): everything on the card, as the person who clicks
- * (`create_agents`), in one transaction. Skills are an admin's (`manage_agents`) and the weekly check is for who may
- * manage the right hand's routines: without that right they are left out, named on the receipt, and the rest is made.
+ * (`create_agents`), in one transaction. Skills are an admin's (`manage_agents`): without that right
+ * they are left out, named on the receipt, and the rest is made.
  * A step that fails undoes the whole team; the card stays open with that step and its reason. Its AI comes after,
- * as for a single proposal (an account of the clicker's that thinks for no agent, else the workspace's model).
+ * as for a single proposal (`suggestAgentAi`: as "Criar agente" starts, for the clicker). `chosen`: who talks to its
+ * agents, as they picked on the card.
  */
-export async function createTeam(deps: TeamDeps, userId: string, orgId: string, messageId: string) {
+export async function createTeam(
+  deps: TeamDeps,
+  userId: string,
+  orgId: string,
+  messageId: string,
+  chosen?: AudienceInput,
+) {
   const found = await teamMessage(deps.db, userId, orgId, messageId);
   const membership = await requirePermission(deps.db, userId, orgId, "create_agents");
   const { message, card } = found;
@@ -548,9 +595,10 @@ export async function createTeam(deps: TeamDeps, userId: string, orgId: string, 
   if (Date.parse(card.expiresAt) <= Date.now()) {
     throw new ConflictError("This team card expired", "team_proposal.expired");
   }
-  const claimed: TeamProposalCard = { ...card, state: "creating", error: null };
+  const audience = chosen ?? card.params.audience ?? askerAudience(card.forUserId, userId);
+  const p: TeamParams = audience ? { ...card.params, audience } : card.params;
+  const claimed: TeamProposalCard = { ...card, params: p, state: "creating", error: null };
   if (!(await writeCard(deps, message, claimed, "pending"))) throw decided();
-  const p = card.params;
   const admin = can(membership, "manage_agents");
   const skipped: TeamCreated["skipped"] = [];
   let made: Omit<TeamCreated, "noAi" | "skipped"> & { agents: Agent[] };
@@ -599,13 +647,21 @@ export async function createTeam(deps: TeamDeps, userId: string, orgId: string, 
             tx,
             userId,
             orgId,
-            { name: a.name, handle: a.handle, role: a.role, instructions: a.instructions },
+            {
+              name: a.name,
+              handle: a.handle,
+              role: a.role,
+              instructions: a.instructions,
+              ...(p.audience ? { audience: p.audience } : {}),
+              // Its chat's checklist asks to connect the apps its job still needs (ADR 0164), read until said more.
+              ...(a.later?.length
+                ? { setup: { role: null, apps: Object.fromEntries(a.later.map((id) => [id, "read"])) } }
+                : {}),
+            },
             NEW_AGENT_DEFAULTS,
             { via: found.proposedBy, pubsub: events.pubsub },
           );
           if (a.appearance) row = await setAgentAppearance(tx, userId, orgId, row.id, a.appearance, events);
-          // An admin's team gets the apps every agent has; anyone else's starts without access (ADR 0085 §5).
-          if (admin) await giveApps(tx, userId, orgId, row.id, []);
           // With no channel it lives in its DM with the person, where its routines report (ADR 0159).
           const channelId = a.channel ? (channelOf.get(a.channel) as string) : null;
           if (channelId) await addChannelMember(tx, userId, orgId, channelId, { agentId: row.id }, events);
@@ -640,66 +696,30 @@ export async function createTeam(deps: TeamDeps, userId: string, orgId: string, 
           }
         }
       }
-      if (p.weekly) {
-        const w = p.weekly;
-        // Who manages the right hand's routines (`managesRoutinesOf`); else it is left out. Its savepoint keeps a
-        // refusal from aborting the rest.
-        const weekly = await raw
-          .transaction(async (sp) =>
-            createRoutine({ db: sp as unknown as Database, pubsub: events.pubsub }, userId, orgId, {
-              name: w.name,
-              agentId: found.proposedBy,
-              prompt: w.prompt,
-              target: { type: "dm" },
-              trigger: w.rule
-                ? { type: "schedule", rule: w.rule }
-                : { type: "schedule", phrase: w.cron, timezone: w.timezone },
-              access: w.access,
-              report: w.report,
-            }),
-          )
-          .catch((error) => {
-            if (error instanceof ForbiddenError) return null;
-            throw new StepError(w.name, error);
-          });
-        if (weekly) out.routineIds.push(weekly.id);
-        else skipped.push("weekly");
-      }
       return out;
     });
   } catch (error) {
     const step = error instanceof StepError ? error.step : p.agents.map((a) => a.name).join(", ");
-    const back: TeamProposalCard = { ...card, error: teamFailure(step, error) };
+    const back: TeamProposalCard = { ...card, params: p, error: teamFailure(step, error) };
     await writeCard(deps, message, back, "creating");
     return { card: back, noAi: [] as string[] };
   }
   // Cleared inside the transaction too: a run reading in between may have cached the team as it was.
   invalidateOrg(orgId);
   await events.flush();
-  // Its AI, one agent after the other: an account of the clicker's thinks for one agent at most.
+  // Its AI, one agent after the other: an account taken by the one before has no room for the next unless shared.
   const noAi: string[] = [];
   let thinking = false;
   for (const agent of made.agents) {
-    const ai = await suggestAgentAi(deps, orgId, userId);
-    if (ai.kind === "none") noAi.push(agent.id);
-    if (ai.kind !== "account") continue;
-    try {
-      await setAgentComputerTarget({ db: deps.db, pubsub: deps.pubsub }, userId, orgId, agent.id, ai.machineId, {
-        wakeWaits: false,
-      });
-      await setAgentBrain({ db: deps.db }, userId, orgId, agent.id, {
-        brain: ai.brain,
-        account: ai.accountId,
-      });
-      thinking = true;
-    } catch {
-      noAi.push(agent.id);
-    }
+    const given = await giveSuggestedAi(deps, userId, orgId, agent.id, await suggestAgentAi(deps, orgId, userId));
+    if (given === "none") noAi.push(agent.id);
+    if (given === "account") thinking = true;
   }
   if (thinking) await publishAgentsChanged(deps.pubsub, orgId);
   const { agents: _agents, ...ids } = made;
   const done: TeamProposalCard = {
     ...card,
+    params: p,
     state: "created",
     error: null,
     decidedByUserId: userId,
@@ -709,11 +729,11 @@ export async function createTeam(deps: TeamDeps, userId: string, orgId: string, 
   await writeCard(deps, message, done, "creating");
   if ((await billingHold(deps.db, orgId)) === "payment") await queuePlanWaiting(deps.db, orgId);
   const [person] = await deps.db.select({ name: users.name }).from(users).where(eq(users.id, userId));
-  const who = made.agents.map((a, i) => `@${a.handle} (${a.name}) ${livesIn(p.agents[i])}`).join(", ");
+  const who = made.agents.map((a, i) => `${agentNamed(a)} ${livesIn(p.agents[i])}`).join(", ");
   await tellProposer(
     deps,
     message,
-    `${person?.name ?? "A person"} created ${(await isPersonalWorkspace(deps.db, orgId)) ? "their agents" : "the team"}: ${who}; ${ids.routineIds.length} routines${ids.skillIds.length ? `, ${ids.skillIds.length} skills` : ""}.${skipped.includes("skills") ? " The skills wait for an admin." : ""}${skipped.includes("weekly") ? " Your weekly check wasn't made: only who manages your routines makes it." : ""} The card already offers a first task per agent${(await isPersonalWorkspace(deps.db, orgId)) ? "" : " and inviting the people"}: say it is ready in one short line, without repeating them.`,
+    `${person?.name ?? "A person"} created ${(await isPersonalWorkspace(deps.db, orgId)) ? "their agents" : "the team"}: ${who}; ${ids.routineIds.length} routines${ids.skillIds.length ? `, ${ids.skillIds.length} skills` : ""}.${skipped.includes("skills") ? " The skills wait for an admin." : ""}${skipped.includes("weekly") ? " Your weekly check wasn't made: only who manages your routines makes it." : ""}${made.agents[0] ? ` ${answersWords(made.agents[0])}` : ""} The card already offers a first task per agent${(await isPersonalWorkspace(deps.db, orgId)) ? "" : " and inviting the people"}: say it is ready in one short line, without repeating them.`,
   );
   return { card: done, noAi };
 }
@@ -740,6 +760,7 @@ async function insertSkill(db: Database, userId: string, orgId: string, s: TeamS
       body: s.body,
       source: "manual",
       createdByUserId: userId,
+      responsibleUserId: userId,
       metadata: { title: s.title },
     })
     .returning({ id: skills.id });
@@ -750,6 +771,14 @@ async function insertSkill(db: Database, userId: string, orgId: string, s: TeamS
     action: "skill.created",
     target: { type: "skill", id: row.id },
     details: { name, via },
+  });
+  // Product analytics, in the card's transaction: it goes if the card's work commits.
+  await productEvent(db, {
+    orgId,
+    userId,
+    event: "skill_added",
+    props: { source: "team_card", personal: false },
+    first: { event: "first_skill_added", is: firstIn.skill(orgId) },
   });
   return row.id;
 }
@@ -833,6 +862,70 @@ export async function undoTeam(deps: TeamDeps, userId: string, orgId: string, me
   return { card: next };
 }
 
+/** "Depois" on the first tasks under the team, by whoever created it: only they see them. */
+export async function putOffTeamTasks(deps: TeamDeps, userId: string, orgId: string, messageId: string) {
+  const { message, card } = await teamMessage(deps.db, userId, orgId, messageId);
+  if (card.decidedByUserId !== userId) throw new ForbiddenError("Only who created the team puts its tasks off");
+  const next: TeamProposalCard = { ...card, tasksLaterAt: new Date().toISOString() };
+  if (card.state !== "created" || !(await writeCard(deps, message, next, "created"))) throw decided();
+  return { card: next };
+}
+
+/**
+ * Settles the card that made one first agent the onboarding just replaced with another (ADR 0264 addendum): the
+ * channels it made are archived while only that agent and the person are in them, and the card reads as undone, so no
+ * "created" with Undo is left for an agent that is gone. The agent itself is archived by the caller first; its routines
+ * stay paused with it, and the card's other routines (the right hand's weekly check, which the next card doesn't make
+ * again) stay. Nothing when the person's DM with the right hand holds no such card.
+ */
+export async function retireTeamCardOf(
+  deps: { db: Database; pubsub?: PubSub },
+  orgId: string,
+  userId: string,
+  agentId: string,
+): Promise<boolean> {
+  const { db } = deps;
+  const [lodi] = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.orgId, orgId), eq(agents.builtin, RIGHT_HAND)));
+  if (!lodi) return false;
+  const dm = db
+    .select({ id: channels.id })
+    .from(channels)
+    .where(and(eq(channels.orgId, orgId), eq(channels.dmKey, personAgentDmKey(userId, lodi.id))));
+  const rows = await db
+    .select()
+    .from(messages)
+    .where(
+      and(
+        eq(messages.orgId, orgId),
+        inArray(messages.channelId, dm),
+        eq(messages.authorType, "agent"),
+        sql`${messages.meta}->'actionCard'->>'kind' = ${TEAM_PROPOSAL_CARD}`,
+        sql`${messages.meta}->'actionCard'->>'state' = 'created'`,
+        sql`${messages.meta}->'actionCard'->'created'->'agentIds' @> ${JSON.stringify([agentId])}::jsonb`,
+      ),
+    );
+  const message = rows[0];
+  const card = message ? teamProposalOf(message.meta) : null;
+  if (!message || !card?.created) return false;
+  for (const channelId of card.created.channelIds) {
+    const members = await db
+      .select({ userId: channelMembers.userId, agentId: channelMembers.agentId })
+      .from(channelMembers)
+      .where(and(eq(channelMembers.orgId, orgId), eq(channelMembers.channelId, channelId)));
+    // Someone else in it now (another person, or the new agent that took its name): it stays.
+    if (!members.every((m) => m.userId === userId || m.agentId === agentId)) continue;
+    await archiveChannel(db, userId, orgId, channelId, { pubsub: deps.pubsub }).catch((error: unknown) => {
+      if (!(error instanceof NotFoundError || error instanceof ForbiddenError)) throw error;
+    });
+  }
+  const next: TeamProposalCard = { ...card, state: "undone", undoneAt: new Date().toISOString() };
+  await writeCard(deps, message, next, "created");
+  return true;
+}
+
 /** "Ajustar" (`PATCH …/team-proposals/{messageId}/agents/{handle}`): one agent's draft edited before the team exists. */
 export async function adjustTeamAgent(
   deps: TeamDeps,
@@ -849,13 +942,16 @@ export async function adjustTeamAgent(
   const current = card.params.agents[at];
   if (!current) throw new NotFoundError("No such agent on this card", "team_proposal.no_agent");
   const name = patch.name !== undefined ? str(patch.name) : current.name;
-  if (!name || name.length > 80) throw new ValidationError("Give it a name of up to 80 characters.");
+  if (!name || name.length > 80) throw new ValidationError("Give the agent a name of up to 80 characters.");
   const line = patch.line !== undefined ? str(patch.line).slice(0, 300) : current.line;
-  if (!line) throw new ValidationError("Say in one line what it does.");
+  if (!line) throw new ValidationError("Say in one line what the agent does.");
   // Empty keeps it in its DM with the person, with no channel (ADR 0159).
   const channel = patch.channel !== undefined ? str(patch.channel).replace(/^#/, "").toLowerCase() : current.channel;
   if (channel && (!CHANNEL_NAME_PATTERN.test(channel) || channel.startsWith("dm-"))) {
-    throw new ValidationError("channel name: lower-case letters, digits, - or _ (max 80)", "channel.invalid_name");
+    throw new ValidationError(
+      "channel name: lower-case letters (Latin ones without accents), digits, - or _ (max 80)",
+      "channel.invalid_name",
+    );
   }
   const role = patch.role !== undefined ? str(patch.role).slice(0, 200) : current.role;
   const next: TeamAgent = {
@@ -917,7 +1013,7 @@ function teamSchema(personal: boolean): JsonSchema {
         maxLength: 300,
         description: personal
           ? "The card's first line, in their language, e.g. '3 agents for your home, your money and your training. You talk to each one in its own chat.'"
-          : "The card's first line, in their language: '3 agentes para a Acme, cada um no seu canal. Você e o Bruno falam com eles por lá.'",
+          : "The card's first line, in their language: '3 agentes para a Acme, cada um no seu canal.'",
       },
       agents: {
         type: "array",
@@ -935,7 +1031,11 @@ function teamSchema(personal: boolean): JsonSchema {
               maxLength: 300,
               description: "What it does, one line in their language.",
             },
-            instructions: { type: "string", maxLength: 50_000, description: "Its standing instructions." },
+            instructions: {
+              type: "string",
+              maxLength: 50_000,
+              description: `Its standing instructions. ${NO_DRAFTED_GATES}`,
+            },
             look: LOOK_SCHEMA,
             channel,
             routines: {
@@ -996,11 +1096,10 @@ function teamSchema(personal: boolean): JsonSchema {
           ? "Only people they asked to bring in (family, someone who helps them), by name or email, to invite once their agents exist."
           : "The people they said work there, by name or email, to invite once the team exists.",
       },
-      weekly_check: {
+      everyone: {
         type: "boolean",
-        description: personal
-          ? "Add your own weekly look at how their agents did (Fridays at 17h, here). Yes for new agents."
-          : "Add your own weekly check of the team (Fridays at 17h, here). Yes for a new team.",
+        description:
+          "Only when they said everyone in the workspace talks to these agents. Else only whoever creates them does, and picks who else on the card.",
       },
       also_new: {
         type: "boolean",
@@ -1070,17 +1169,22 @@ export function teamTools(deps: {
             step: Math.min(of, Math.max(1, Number(input.step) || 1)),
             of,
           };
-          const message = await insertMessage(ctx.db, {
-            orgId: ctx.orgId,
-            ...at,
-            author: { type: "agent", agentId: ctx.agentId, runId: ctx.runId, hop: await deps.hopOf(ctx) },
-            body: str(input.text),
-            meta: { replyChips: chips },
-          });
+          const hop = await deps.hopOf(ctx);
+          const message = await ctx.db.transaction((tx) =>
+            insertReplyWithOffers(tx, {
+              orgId: ctx.orgId,
+              ...at,
+              author: { type: "agent", agentId: ctx.agentId, runId: ctx.runId, hop },
+              body: str(input.text),
+              meta: { replyChips: chips },
+            }),
+          );
           if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
           return {
             content:
               "Posted your question with its answers to tap. Write nothing else now and end your turn: their answer comes as their next message.",
+            // The question is its answer: an empty final reply posts nothing (`ToolSideEffects.mediaSent`).
+            data: { mediaSent: { messageId: message.id, kind: "answers" } },
           };
         } catch (error) {
           return failed(error);
@@ -1090,7 +1194,7 @@ export function teamTools(deps: {
     {
       name: PROPOSE_TEAM_TOOL,
       description:
-        "Propose a whole team with ONE card in this conversation: each agent with its face, name, role, a line on what it does, the channel it lives in (a new channel is created with the team), 1 to 3 routines, plus 1 or 2 skills, a line on what waits for the person's approval and your own weekly check. Whoever may create agents creates it all in one click ('Criar o time'), adjusts an agent first or dismisses it. Use it to start or rebuild a team (2 to 4 agents usually), never one propose_agent card per agent then. Nothing exists until they click: never say it does. A newer team card here replaces the open one.",
+        "Propose a whole team with ONE card in this conversation: each agent with its face, name, role, a line on what it does, the channel it lives in (a new channel is created with the team), 1 to 3 routines, plus 1 or 2 skills and a line on what waits for the person's approval. Whoever may create agents creates it all in one click ('Criar o time'), adjusts an agent first or dismisses it. Use it to start or rebuild a team (2 to 4 agents usually), never one propose_agent card per agent then. Nothing exists until they click: never say it does. A newer team card here replaces the open one.",
       scope: "setup:write",
       inputSchema: teamSchema(false),
       async execute(input, ctx) {
@@ -1103,33 +1207,84 @@ export function teamTools(deps: {
           const drafts = list(input.agents).map(obj);
           const like = input.also_new === true ? [] : await agentsLike(ctx.db, ctx.orgId, drafts, forUserId);
           if (like.length > 0) return { content: agentsLikeText(like, PROPOSE_TEAM_TOOL) };
-          const locale = await personLocale(ctx.db, forUserId);
           const params = await checkTeam(
             { db: ctx.db, context: deps.context },
             { orgId: ctx.orgId, channelId: at.channelId, personId: forUserId },
             input,
-            locale,
           );
-          const message = await postTeamCard(
-            { db: ctx.db, pubsub: deps.pubsub },
-            {
+          const names = params.agents.map((a) => a.name).join(", ");
+          const onSurface = forUserId ? await surfaceSetup(ctx) : null;
+          if (onSurface && !(await mayCreateAgents(ctx.db, ctx.orgId, onSurface.person)))
+            return {
+              content:
+                "Nothing was made: they may not create agents here. They can ask an admin or an owner, who creates it in the agentes.chat app. Nobody was asked yet. Say so in one line.",
+              isError: true,
+            };
+          const asked = onSurface ? await askedFor(deps.context, ctx, onSurface.person, `A team: ${names}`) : null;
+          if (onSurface && asked === "no") return notSaidOnSurface(onSurface.name, "a team");
+          const makeNow = asked === "yes" ? onSurface : null;
+          const routines = params.agents.reduce((n, a) => n + a.routines.length, 0) + (params.weekly ? 1 : 0);
+          const where = params.agents.map((a) => `${a.name} ${livesIn(a)}`).join(", ");
+          const made = `${where}${params.newChannels.length ? ` (new: ${params.newChannels.map((c) => `#${c}`).join(", ")})` : ""}, ${routines} routines, ${params.skills.length} skills.`;
+          // "Criar o time" as the person, at their own words; the receipt's Undo is the card's own.
+          if (makeNow) {
+            const place = {
               orgId: ctx.orgId,
               ...at,
               agentId: ctx.agentId,
               runId: ctx.runId,
               hop: await deps.hopOf(ctx),
+            };
+            const message = await postTeamCard(
+              { db: ctx.db, pubsub: deps.pubsub },
+              place,
+              params,
+              forUserId,
+              APPROVAL_TTL_MS,
+              true,
+              DONE_ON_SURFACE,
+            );
+            const pubsub = deps.pubsub ?? createMemoryPubSub();
+            const { card } = await createTeam({ db: ctx.db, pubsub }, makeNow.person, ctx.orgId, message.id);
+            if (card.state !== "created" || !card.created)
+              return {
+                content: `Nothing was made: ${card.error ? `${card.error.step}: ${card.error.reason}` : "the team card was already decided"}. Tell them in one line.`,
+                isError: true,
+              };
+            await recordAgentActions(ctx.db, ctx, [
+              {
+                kind: "workspace.changed",
+                target: { type: "workspace", id: ctx.orgId, title: names },
+                params: { action: CREATED_TEAM_ACTION, names },
+                after: { messageId: message.id },
+              },
+            ]);
+            const skipped = card.created.skipped.includes("skills")
+              ? " Its skills were left out: only an admin adds skills."
+              : "";
+            return {
+              content: `Made at once, as they asked: ${made}${skipped} ${undoOnSurface()}`,
+              data: { actionCard: { messageId: message.id } },
+            };
+          }
+          const { messageId, where: shown } = await postOffer(deps, ctx, at, {
+            ...teamCardPost(params, forUserId),
+            waits: {
+              what: "card",
+              forUserId,
+              needs: "create_agents",
+              why: params.lead,
+              of: { action: TEAM_PROPOSAL_CARD, agents: params.agents.length },
             },
-            params,
-            forUserId,
-          );
-          const routines = params.agents.reduce((n, a) => n + a.routines.length, 0) + (params.weekly ? 1 : 0);
-          const where = params.agents.map((a) => `${a.name} ${livesIn(a)}`).join(", ");
-          const made = `${where}${params.newChannels.length ? ` (new: ${params.newChannels.map((c) => `#${c}`).join(", ")})` : ""}, ${routines} routines, ${params.skills.length} skills.`;
+          });
           // A personal workspace's card is "Create the agents", for their own agents (ADR 0159).
           const content = (await isPersonalWorkspace(ctx.db, ctx.orgId))
             ? `Posted the card of their agents: ${made} Nothing exists until a person creates them from the card: you'll be told. Say in one short line that it is ready to review.`
             : `Posted the team card: ${made} Nothing exists until a person clicks 'Criar o time': you'll be told. Say in one short line that it is ready to review.`;
-          return { content, data: { actionCard: { messageId: message.id } } };
+          return {
+            content: `${content}${onSurface ? waitsInApp(onSurface.name) : ""} ${shown}`.trim(),
+            data: { actionCard: { messageId } },
+          };
         } catch (error) {
           return failed(error);
         }

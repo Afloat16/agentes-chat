@@ -1,10 +1,10 @@
 import type { TFunction } from "i18next";
-import { ApiError, NetworkError } from "../api/http";
+import { ApiError, NetworkError, noRoute } from "../api/http";
 import type { AuthConfig, OrgStanding } from "../api/types";
 import { widgetWaitOf, widgetWaitText } from "../dashboards/lib";
 import { refusalText } from "./audience";
 import { billingHoldOf } from "./billing";
-import { MAX_UPLOAD_MB } from "./files";
+import { formatBytes, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB } from "./files";
 import { joinNames, lowerFirst } from "./format";
 import { agentGrammar } from "./grammar";
 import { limitRefusalText } from "./limits";
@@ -15,6 +15,41 @@ import { endSentence } from "./text";
 export const REAUTH_SIGN_IN = "reauth.sign_in";
 /** No password, or a wrong one, where it proves it's the person (deleting on a server that sends no email). */
 export const REAUTH_PASSWORD = "reauth.password";
+/** Two-step sign-in waits for the account's address to be confirmed (apps/server two-step.ts). */
+export const TWO_STEP_CONFIRM_EMAIL = "two_step.confirm_email";
+
+// Scheduled wiki runs store only the code. Use the same words as the API without needing request parameters.
+const WIKI_GIT_ERRORS = {
+  "wiki.git_auth_required": "wiki.gitSync.noConnection",
+  "wiki.git_branch_missing": "wiki.gitSync.branchMissing",
+  "wiki.git_conflict_changed": "wiki.gitSync.changed",
+  "wiki.git_conflict_missing": "errors.said.gone",
+  "wiki.git_connection_unavailable": "wiki.gitSync.noConnection",
+  "wiki.git_directory_taken": "wiki.gitSync.directoryTaken",
+  "wiki.git_file_too_large": "wiki.gitSync.sizeError",
+  "wiki.git_folder_limited": "errors.wiki.audienceWiderThanFolder",
+  "wiki.git_invalid_branch": "wiki.gitSync.branchError",
+  "wiki.git_invalid_directory": "wiki.gitSync.folderError",
+  "wiki.git_invalid_interval": "errors.said.input",
+  "wiki.git_invalid_markdown": "wiki.gitSync.invalidMarkdown",
+  "wiki.git_invalid_path": "wiki.gitSync.folderError",
+  "wiki.git_invalid_repository": "wiki.gitSync.invalidRepository",
+  "wiki.git_operation_failed": "wiki.gitSync.syncFailed",
+  "wiki.git_page_changed": "wiki.gitSync.changed",
+  "wiki.git_push_failed": "wiki.gitSync.pushError",
+  "wiki.git_repository_unavailable": "wiki.gitSync.repositoryUnavailable",
+  "wiki.git_sync_failed": "wiki.gitSync.syncFailed",
+  "wiki.git_sync_missing": "errors.said.gone",
+  "wiki.git_sync_reconfigure": "errors.said.changed",
+  "wiki.git_sync_running": "wiki.gitSync.running",
+  "wiki.git_too_large": "wiki.gitSync.sizeError",
+} as const;
+
+export function wikiGitError(t: TFunction, code: string) {
+  return Object.hasOwn(WIKI_GIT_ERRORS, code)
+    ? t(WIKI_GIT_ERRORS[code as keyof typeof WIKI_GIT_ERRORS])
+    : t("wiki.gitSync.syncFailed");
+}
 
 /**
  * Server error codes the app says in the person's language (the server's own message is English). Anything else
@@ -28,23 +63,70 @@ const KNOWN = {
   "plan_move.same": "errors.planMove.same",
   "plan_move.target_has_plan": "errors.planMove.targetHasPlan",
   "plan_move.target_deleting": "errors.planMove.targetDeleting",
+  "ai.sharing": "errors.aiSharing",
+  "dm.unavailable": "errors.dmUnavailable",
+  "dm.agent_archived": "dashboards.errors.agentArchived",
+  // Calls with agents (ADR 0298).
+  "call.ended": "errors.call.ended",
+  "call.unavailable": "errors.call.unavailable",
+  // A phone app too old to join calls (its version, `joinsCalls` on the server).
+  "app.update_required": "errors.call.updateApp",
+  "call.agent_not_here": "errors.call.agentNotHere",
+  "call.agent_not_member": "errors.call.agentNotMember",
+  "call.agent_not_in_call": "errors.said.gone",
+  "call.sharing_held": "errors.call.sharingHeld",
+  "call.remove_forbidden": "errors.call.removeForbidden",
+  "call.remove_self": "errors.call.removeSelf",
+  "call.mute_forbidden": "errors.call.muteForbidden",
+  "call.person_not_here": "errors.call.personNotHere",
+  "call.person_not_member": "errors.call.personNotMember",
+  "call.person_self": "errors.call.personSelf",
+  "call.person_may_not": "errors.call.personMayNot",
+  "call.task_people": "errors.call.taskPeople",
+  "call.guest_invite": "errors.call.guestInvite",
+  "call.not_found": "errors.said.gone",
+  "call.voice_not_found": "errors.said.gone",
+  "call.no_recap": "errors.said.gone",
+  "call.retry": "errors.said.changed",
+  "call.not_in": "errors.call.notIn",
+  // Recording a call: who may, and what the server or the workspace's storage can't take.
+  "recording.forbidden": "errors.call.recording.forbidden",
+  "recording.busy": "errors.call.recording.busy",
+  "recording.storage_unsupported": "errors.call.recording.storageUnsupported",
+  "recording.storage_full": "errors.call.recording.storageFull",
+  "recording.off": "errors.call.recording.off",
+  "recording.guest": "errors.call.recording.guest",
+  // Sending Lodi to an outside meeting, again from its card; `meeting.ended`: someone else stopped it meanwhile.
+  "meeting.forbidden": "errors.meeting.forbidden",
+  "meeting.off": "errors.meeting.off",
+  "meeting.platform_off": "errors.meeting.platformOff",
+  "meeting.already_there": "errors.meeting.alreadyThere",
+  "meeting.other_workspace": "errors.meeting.otherWorkspace",
+  "meeting.not_from_here": "errors.meeting.notFromHere",
+  "meeting.busy": "errors.meeting.busy",
+  "meeting.workspace_full": "errors.meeting.workspaceFull",
+  "meeting.call_live": "errors.meeting.callLive",
+  "meeting.daily_limit": "errors.meeting.dailyLimit",
+  "meeting.voice_capped": "errors.meeting.voiceCapped",
+  "meeting.link_gone": "errors.meeting.linkGone",
+  "meeting.not_sender": "errors.meeting.notSender",
+  "meeting.not_found": "errors.said.gone",
+  "meeting.ended": "errors.said.changed",
+  "meeting.invite_changed": "errors.said.changed",
+  // A plan's sign-in on a page opened from the outside chat, with no computer to sign in on.
+  "view.no_computer": "aiAccounts.connect.noComputer",
   // Linking an outside chat surface (ADR 0187). The lines name no surface: the server's errors carry no name.
   "surface.off": "errors.surface.off",
   "surface.not_allowed": "errors.surface.notAllowed",
   "surface.no_assistant": "errors.surface.noAssistant",
   "surface.no_workspace": "errors.surface.noWorkspace",
   "surface.link_gone": "errors.surface.linkGone",
-  "surface.taken": "errors.surface.taken",
+  "surface.accounts_full": "errors.surface.accountsFull",
   "surface.undo_gone": "errors.surface.undoGone",
-  "surface.page_gone": "errors.surface.pageGone",
-  "surface.page_elsewhere": "errors.surface.pageElsewhere",
-  "surface.pin_wrong": "errors.surface.pinWrong",
-  "surface.pin_locked": "errors.surface.pinLocked",
-  "surface.pin_shape": "errors.surface.pinShape",
-  "surface.pin_unset": "errors.surface.pinUnset",
-  "surface.email_unverified": "errors.surface.emailUnverified",
-  "surface.pin_reset_gone": "errors.surface.pinResetGone",
   "surface.code_gone": "errors.surface.codeGone",
+  "surface.digits_wrong": "errors.surface.digitsWrong",
+  "surface.digits_needed": "errors.surface.digitsNeeded",
+  "surface.digits_shared": "errors.surface.digitsShared",
   // A new-password link an owner can't make (ADR 0158).
   "password_link.email": "errors.passwordLink.email",
   "password_link.server_owner": "errors.passwordLink.serverOwner",
@@ -67,12 +149,14 @@ const KNOWN = {
   "agent.handle_taken": "newAgent.errors.handleTaken",
   "agent.right_hand_permanent": "errors.rightHand.permanent",
   "agent.right_hand_computer": "errors.rightHand.computer",
+  "agent.right_hand_name": "errors.rightHand.name",
   "agent.not_owner": "errors.agent.ownerOrAdmin",
   "usage_queue.cancel_forbidden": "errors.agent.ownerOrAdmin",
   "agent.details_hidden": "errors.agent.detailsHidden",
   // Who answers for an agent (ADR 0085, addendum of 2026-11-21): a person or a role, never both.
   "agent.owner_both": "errors.agent.ownerBoth",
   "agent.owner_role_unknown": "errors.agent.ownerRoleUnknown",
+  "agent.archive_successor": "errors.agent.archiveSuccessor",
   "action.not_allowed": "errors.agent.undoForbidden",
   "action.skills_admins": "errors.agent.undoSkillsAdmins",
   "account.not_owner": "errors.account.notOwner",
@@ -87,6 +171,14 @@ const KNOWN = {
   "team_proposal.decided": "errors.agentProposal.decided",
   "team_proposal.expired": "errors.agentProposal.expired",
   "team_proposal.undo_expired": "errors.teamProposal.undoExpired",
+  // The first agents a person's own AI proposed (ADR 0264).
+  create_agents_required: "errors.firstAgents.needsAdmin",
+  "first_agents.invalid": "errors.firstAgents.invalid",
+  "first_agents.picking": "errors.firstAgents.picking",
+  "first_agents.rate_limited": "errors.firstAgents.rateLimited",
+  // One first agent: another is kept and the request didn't take its place (ADR 0264 addendum).
+  "first_agents.kept": "errors.firstAgents.kept",
+  "first_agents.failed": "errors.firstAgents.failed",
   "agent_proposal.routine_made": "errors.agentProposal.routineMade",
   "agent_proposal.no_routine": "errors.agentProposal.noRoutine",
   "mail.account_not_found": "errors.mail.accountNotFound",
@@ -108,6 +200,13 @@ const KNOWN = {
   "artifact.sharing_too_many": "errors.artifact.sharingTooMany",
   "artifact.not_in_drive": "errors.artifact.notInDrive",
   "drive.folder_into_itself": "errors.drive.folderIntoItself",
+  "drive.zip_too_big": "errors.drive.zipTooBig",
+  "drive.link_changed": "publicLink.review",
+  "drive.link_unavailable": "publicLink.unavailable",
+  "agent_package.changed": "agentPackage.changed",
+  "agent_package.closed": "agentPackage.closed",
+  "agent_package.column": "agentPackage.conflict",
+  "agent_package.skill": "agentPackage.conflict",
   // Who edits (ADR 0202): a change from someone whose access lets them only view the file, an access that doesn't read.
   "artifact.view_only": "errors.artifact.viewOnly",
   "artifact.access_invalid": "errors.artifact.accessInvalid",
@@ -143,14 +242,29 @@ const KNOWN = {
   "device.spill_owner_only": "errors.device.spillOwnerOnly",
   "device.share_owner_only": "errors.device.shareOwnerOnly",
   "device.share_connected_only": "errors.device.shareConnectedOnly",
+  "device.share_off": "errors.device.shareOff",
   "device.tasks_owner_only": "errors.device.tasksOwnerOnly",
   "device.tasks_cloud": "errors.device.tasksCloud",
   "device.not_home": "errors.device.notHome",
   "machine.not_found": "errors.machine.notFound",
   "machine.name_required": "errors.machine.nameRequired",
   "account.method_unsupported": "errors.machine.accountMethodUnsupported",
+  "account.claude_login_starting": "agentPage.work.brain.add.notReady",
+  "account.claude_login_off": "agentPage.work.brain.add.loginOff",
+  "account.cli_missing": "errors.machine.signInCliMissing",
+  "account.cli_no_link": "errors.machine.signInNoLink",
+  "account.cli_offline": "connectAi.cliFetch.failed.offline",
+  "account.cli_hash_mismatch": "connectAi.cliFetch.failed.hash_mismatch",
+  "account.cli_no_build": "connectAi.cliFetch.failed.no_build",
+  "account.cli_disk_full": "connectAi.cliFetch.failed.disk_full",
+  "account.cli_not_fetched": "connectAi.cliFetch.failed.failed",
   "account.windows_one_gemini": "errors.machine.windowsOneGemini",
+  "account.signed_in_as_gone": "errors.machine.signedInAsGone",
   "brain.unavailable": "errors.machine.brainUnavailable",
+  "brain.invalid_model": "errors.brain.invalidModel",
+  "brain.invalid_effort": "errors.brain.invalidEffort",
+  "brain.invalid": "errors.brain.invalid",
+  "brain.workspace_no_ai": "errors.brain.workspaceNoAi",
   "machine.pairing_invalid": "errors.machine.pairingInvalid",
   "machine.pairing_off": "errors.machine.pairingOff",
   "machine.target_offline": "errors.machine.targetOffline",
@@ -159,8 +273,22 @@ const KNOWN = {
   "machine.target_paused": "errors.machine.targetPaused",
   "machine.pause_past": "errors.machine.pausePast",
   "machine.not_owner": "errors.machine.notOwner",
+  // "Usar seus servidores MCP": the computer or the Vault changed since the page showed its rows.
+  "machine.own_mcp_unknown": "errors.machine.ownMcpUnknown",
+  "machine.own_mcp_vault_key": "errors.machine.ownMcpVaultKey",
   "machine.ask_self": "errors.machine.askSelf",
   "admin_ask.self": "errors.machine.adminAskSelf",
+  "talk_ask.decided": "talkAsk.errors.decided",
+  "talk_ask.not_decider": "talkAsk.errors.notDecider",
+  "talk_ask.nobody": "talkAsk.errors.nobody",
+  "talk_ask.not_audience": "talkAsk.errors.notAudience",
+  "talk_ask.kept_out": "talkAsk.errors.keptOut",
+  "talk_ask.talks": "talkAsk.errors.talks",
+  "talk_ask.not_added": "talkAsk.errors.notAdded",
+  "talk_ask.not_here": "talkAsk.errors.notHere",
+  "proxy.invalid": "errors.machine.proxyInvalid",
+  "proxy.forbidden": "errors.machine.proxyForbidden",
+  "proxy.card_source_gone": "errors.machine.proxySourceGone",
   // A computer that can't take the request now (`MachineOfflineError`, `MachinePausedError`: `name`), or its own
   // refusal (`MachineRequestError`, as `machine.<code>`).
   "machine.offline": "errors.machine.offline",
@@ -168,9 +296,19 @@ const KNOWN = {
   "machine.timeout": "errors.machine.timeout",
   "machine.exec_disabled": "errors.mission.execDisabled",
   budget_exceeded: "agentPage.activity.errors.budget_exceeded",
+  captcha_budget_mismatch: "agentPage.activity.errors.captcha_budget_mismatch",
+  captcha_cancellation_unsupported: "agentPage.activity.errors.captcha_cancellation_unsupported",
+  captcha_fallback_not_allowed: "agentPage.activity.errors.captcha_fallback_not_allowed",
+  captcha_no_fallback: "agentPage.activity.errors.captcha_no_fallback",
+  captcha_provider_unavailable: "agentPage.activity.errors.captcha_provider_unavailable",
+  captcha_reconciliation_required: "agentPage.activity.errors.captcha_reconciliation_required",
+  captcha_submission_in_flight: "agentPage.activity.errors.captcha_submission_in_flight",
+  invalid_captcha_charge: "agentPage.activity.errors.invalid_captcha_charge",
   "agent_group.not_found": "errors.agentGroup.notFound",
   "agent_group.ambiguous": "errors.agentGroup.ambiguous",
   "agent_group.too_many": "errors.agentGroup.tooMany",
+  "agent_group.name_taken": "errors.agentGroup.nameTaken",
+  "agent_group.merge_self": "errors.agentGroup.mergeSelf",
   "thread.context_not_visible": "errors.thread.contextNotVisible",
   "thread.archived": "errors.thread.archived",
   "thread.has_replies": "errors.thread.hasReplies",
@@ -204,6 +342,18 @@ const KNOWN = {
   "code_session.file_locked": "errors.codeSession.fileLocked",
   "code_session.suggestion_gone": "errors.codeSession.suggestionGone",
   "code_session.suggestion_not_yours": "errors.codeSession.suggestionNotYours",
+  // The session's phones (ADR 0215 §18): its cap comes as `max`.
+  "code_session.devices_full": "errors.codeSession.devicesFull",
+  "code_session.device_not_allowed": "errors.codeSession.deviceNotAllowed",
+  "code_session.device_gone": "errors.codeSession.deviceGone",
+  // Closing one of its terminals from its list (ADR 0215 §4).
+  "code_session.terminal_not_yours": "errors.codeSession.terminalNotYours",
+  "code_session.terminal_gone": "errors.codeSession.terminalGone",
+  // One more conversation in a session that has as many as it takes (ADR 0215 §16).
+  "code_session.too_many_conversations": "errors.codeSession.tooManyConversations",
+  // Closing one of its conversations: the main one closes with the session; one at work, only stopped first.
+  "code_session.main_conversation": "errors.codeSession.mainConversation",
+  "code_session.conversation_working": "errors.codeSession.conversationWorking",
   "mission.exec_disabled": "errors.mission.execDisabled",
   "mission.runner_outdated": "errors.mission.runnerOutdated",
   "mission.codex_windows": "errors.mission.codexWindows",
@@ -228,11 +378,12 @@ const KNOWN = {
   "mission.unavailable": "errors.mission.unavailable",
   "mission.machine_changed": "errors.mission.machineChanged",
   "run.not_continuable": "errors.run.notContinuable",
+  "work.cannot_move": "work.moveFailed",
   "run.agent_busy": "errors.run.agentBusy",
   "run.continue_forbidden": "errors.run.continueForbidden",
   "run.cancel_forbidden": "errors.run.cancelForbidden",
   "run.answer_forbidden": "errors.run.answerForbidden",
-  "run.stop_reason_forbidden": "errors.run.stopReasonForbidden",
+  "run.retry_may_charge": "errors.run.retryMayCharge",
   "run.not_restartable": "errors.run.notRestartable",
   "run.not_restartable_voice": "errors.run.notRestartableVoice",
   "routine.too_frequent": "errors.routine.tooFrequent",
@@ -240,10 +391,17 @@ const KNOWN = {
   "routine.creator_cannot_post": "errors.routine.creatorCannotPost",
   "routine.take_over_no_access": "errors.routine.takeOverNoAccess",
   "routine.act_take_over": "errors.routine.actTakeOver",
+  "routine.trust_creator_only": "errors.routine.trustCreatorOnly",
   "routine.actions_need_approver": "errors.routine.actionsNeedApprover",
   "routine.editor_only": "errors.routine.editorOnly",
   "routine.widget_fixed": "errors.routine.widgetFixed",
   "routine.agent_not_in_channel": "errors.routine.agentNotInChannel",
+  "routine.github_repo_invalid": "errors.routine.githubRepoInvalid",
+  "routine.github_author_invalid": "errors.routine.githubAuthorInvalid",
+  "routine.github_repo_not_allowed": "errors.routine.githubRepoNotAllowed",
+  "routine.github_path_invalid": "errors.said.tooLong",
+  "routine.github_filter_too_many": "errors.said.tooMany",
+  "routine.github_commenter_not_member": "errors.said.notInWorkspace",
   "routine.webhook_paused": "errors.routine.webhookPaused",
   "routine.group_by_invalid": "errors.routine.groupByInvalid",
   "routine.continue_extra_off": "errors.routine.continueExtraOff",
@@ -251,6 +409,9 @@ const KNOWN = {
   "routine.continue_extra_used_up": "errors.routine.continueExtraUsedUp",
   "run.continue_extra_used_up": "errors.routine.continueExtraUsedUp",
   "wiki.no_access": "errors.wiki.noAccess",
+  "wiki.wider_audience": "wiki.widerText",
+  "wiki.replaced_by_itself": "errors.wiki.replacedByItself",
+  "wiki.replaced_by_limited": "errors.wiki.replacedByLimited",
   "wiki.audience_forbidden": "errors.wiki.audienceForbidden",
   "wiki.audience_excludes_you": "errors.wiki.audienceExcludesYou",
   "wiki.audience_wider_than_folder": "errors.wiki.audienceWiderThanFolder",
@@ -260,6 +421,10 @@ const KNOWN = {
   "wiki.editors_exclude_you": "errors.wiki.editorsExcludeYou",
   "wiki.context_full": "errors.wiki.contextFull",
   "wiki.restore_slug_taken": "errors.wiki.restoreSlugTaken",
+  "wiki.folder_exists": "errors.wiki.folderExists",
+  "wiki.folder_into_itself": "errors.drive.folderIntoItself",
+  "wiki.folder_missing": "errors.said.gone",
+  "wiki.folder_too_long": "errors.said.tooLong",
   "role.name_required": "errors.role.nameRequired",
   "role.name_long": "errors.role.nameLong",
   "role.too_many": "errors.role.tooMany",
@@ -271,6 +436,8 @@ const KNOWN = {
   "role.order_incomplete": "errors.role.orderIncomplete",
   "connector.label_taken": "errors.connector.labelTaken",
   "connector.label_invalid": "errors.connector.labelInvalid",
+  "connector.audience_personal": "errors.connector.audiencePersonal",
+  "connector.not_for_you": "errors.connector.notForYou",
   "connector.other_account": "errors.connector.otherAccount",
   "connector.account_unknown": "errors.connector.accountUnknown",
   "connector.other_server": "errors.connector.otherServer",
@@ -286,10 +453,19 @@ const KNOWN = {
   "connector.headers_too_many": "errors.connector.headersTooMany",
   "connector.headers_with_sign_in": "errors.connector.headersWithSignIn",
   "connector.headers_unreadable": "errors.connector.headersUnreadable",
+  "connector.key_refused": "errors.connector.keyRefused",
+  "connector.busy": "errors.connector.keyUnchecked",
   "connector.no_oauth": "errors.connector.noOAuth",
   "connector.oauth_discovery": "errors.connector.oauthDiscovery",
   "connector.oauth_client_in_use": "errors.connector.ownClientInUse",
   "connector.oauth_client_id": "errors.connector.ownClientId",
+  "connector.closed_to_gateways": "errors.connector.closedToGateways",
+  "connector.wrong_issuer": "errors.connector.wrongIssuer",
+  "connector.missing_issuer": "errors.connector.missingIssuer",
+  "connector.relay_gone": "errors.connector.relayGone",
+  "connector.relay_url": "errors.connector.relayUrl",
+
+  "connector.oauth_only": "errors.connector.oauthOnly",
   // Facts only (the phone shows this one): the web's onboarding says `standing.createUnpaid` beside the way to pay.
   "org.create_unpaid": "standing.createInactive",
   "credentials.plan_hold": "connectAi.key.closed",
@@ -318,6 +494,19 @@ const KNOWN = {
   "reauth.code_tries": "errors.code.tries",
   "reauth.code_limit": "errors.code.limit",
   "reauth.code_wait": "errors.code.wait",
+  // Two-step sign-in (ADR 0352): ours, then Better Auth's at the sign-in's second step.
+  "two_step.code_wrong": "errors.code.wrong",
+  "two_step.code_used": "twoStep.codeUsed",
+  "two_step.link_first": "twoStep.linkFirst",
+  [TWO_STEP_CONFIRM_EMAIL]: "auth.confirm.banner",
+  "two_step.tries": "auth.tooManyTries",
+  "two_step.on": "twoStep.alreadyOn",
+  "two_step.start_again": "twoStep.startAgain",
+  "two_step.yours_first": "twoStep.required.yoursFirst",
+  INVALID_CODE: "errors.code.wrong",
+  INVALID_BACKUP_CODE: "errors.code.wrong",
+  INVALID_TWO_FACTOR_COOKIE: "twoStep.signIn.startOver",
+  TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE: "twoStep.signIn.startOver",
   // A new address for the account (apps/server auth.ts `changeAccountEmail`) and its "This wasn't me".
   "email.same": "shell.email.same",
   "email.held": "shell.email.held",
@@ -329,8 +518,11 @@ const KNOWN = {
   "org.create_invite_only": "errors.org.createInviteOnly",
   "org.create_unconfirmed": "errors.org.createUnconfirmed",
   "org.not_restorable": "errors.org.notRestorable",
+  "org.resetting": "resetOrg.resetting",
   "account.not_restorable": "errors.account.notRestorable",
   "issue.assignee_outside": "errors.issue.assigneeOutside",
+  "issue.person_unknown": "errors.said.personUnknown",
+  "issue.agent_unknown": "errors.vault.agentsInvalid",
   "issue_column.stage_full": "errors.issue.stageFull",
   "issue_project.name_taken": "errors.issue.projectNameTaken",
   "issue_project.archived": "errors.issue.projectArchived",
@@ -377,6 +569,7 @@ const KNOWN = {
   "github.unreachable": "errors.github.unreachable",
   "wiki.github_no_notes": "errors.wiki.githubNoNotes",
   "wiki.github_too_large": "errors.wiki.githubTooLarge",
+  ...WIKI_GIT_ERRORS,
   "skill.no_skill_md": "errors.skill.noSkillMd",
   "skill.too_many_skills": "errors.skill.tooManySkills",
   "skill.zip_too_many_skills": "errors.skill.zipTooManySkills",
@@ -399,10 +592,27 @@ const KNOWN = {
   "skill.no_pending_update": "errors.skill.noPendingUpdate",
   "skill.picked_twice": "errors.skill.pickedTwice",
   "skill.draft_unavailable": "errors.skill.draftUnavailable",
+  "skill.draft_no_ai": "errors.skill.draftNoAi",
+  "skill.draft_plan_failed": "errors.skill.draftPlanFailed",
   "skill.draft_failed": "errors.skill.draftFailed",
   "skill.draft_empty": "errors.skill.draftEmpty",
   "skill.change_empty": "errors.skill.changeEmpty",
+  "skill.changed_meanwhile": "errors.skill.changedMeanwhile",
   "skill.secret": "errors.skill.secret",
+  "skill.not_responsible": "errors.skill.notResponsible",
+  "skill.not_manager": "errors.skill.notManager",
+  "skill.not_decider": "errors.skill.notDecider",
+  "skill.own_change": "errors.skill.ownChange",
+  "skill.not_editor": "errors.skill.notEditor",
+  "skill.not_suggester": "errors.skill.notSuggester",
+  "skill.approver_not_here": "errors.skill.approverNotHere",
+  "skill.too_many_opinions": "errors.skill.tooManyOpinions",
+  "skill.opinion_own": "errors.skill.opinionOwn",
+  "skill.change_decided": "errors.skill.changeDecided",
+  "skill.change_conflict": "errors.skill.changeConflict",
+  "skill.too_many_waiting": "errors.skill.tooManyWaiting",
+  "skill.version_gone": "errors.skill.versionGone",
+  "skill.responsible_not_member": "errors.skill.responsibleNotMember",
   "skill.permissions": "errors.skill.permissions",
   "handle.invalid": "errors.handle.invalid",
   "handle.taken": "errors.handle.taken",
@@ -415,6 +625,14 @@ const KNOWN = {
   // GIFs and stickers (ADR 0091): off in the workspace (or no GIF search on this server), a GIF gone, or the GIF
   // search not answering.
   "message.reply_not_found": "errors.replyGone",
+  // Editing, deleting and bringing back a message (ADR 0336).
+  "message.not_editable": "errors.said.messageFixed",
+  "message.not_deletable": "errors.said.messageFixed",
+  "message.waiting": "errors.said.messageWaiting",
+  "message.erased": "errors.said.tooLateUndo",
+  "message.forward_not_found": "errors.forwardGone",
+  "message.forward_confidential": "errors.forwardConfidential",
+  "message.forward_nothing": "errors.forwardNothing",
   "message.media_off": "errors.media.off",
   "message.media_not_found": "errors.media.notFound",
   "gifs.off": "errors.media.gifsOff",
@@ -440,8 +658,13 @@ const KNOWN = {
   "widget.prompt_required": "dashboards.errors.promptRequired",
   "widget.not_tested": "dashboards.errors.notTested",
   "widget.needs_ai": "dashboards.errors.needsAi",
+  // Looks and a custom widget's presses (ADR 0324).
+  "widget.invalid_look": "dashboards.errors.invalidLook",
+  "widget.press_invalid": "dashboards.errors.pressInvalid",
+  "widget.press_not_ready": "dashboards.errors.pressNotReady",
   // Worded with its wait by `knownErrorText` (`widgetWaitText`); this line only names its family.
   "widget.waiting": "widgets.wait.planUnknown",
+  "widget.allow_changed": "dashboards.errors.allowChanged",
   // The Vault (ADR 0144): what a person typed, who may see or use an item, an import, a card's "Save to the Vault".
   "vault.invalid": "errors.vault.invalid",
   "vault.not_found": "errors.vault.notFound",
@@ -452,6 +675,9 @@ const KNOWN = {
   "vault.key_name_invalid": "errors.vault.keyNameInvalid",
   "vault.key_name_reserved": "errors.vault.keyNameReserved",
   "vault.key_name_taken": "errors.vault.keyNameTaken",
+  "vault.certificate_password_name": "errors.vault.certificatePasswordName",
+  "vault.certificate_type": "errors.vault.certificateType",
+  "vault.certificate_too_large": "errors.vault.certificateTooLarge",
   "vault.contact_empty": "errors.vault.contactEmpty",
   "vault.team_needs_permission": "errors.vault.teamNeedsPermission",
   "vault.external_read_only": "errors.vault.externalReadOnly",
@@ -497,6 +723,9 @@ const KNOWN = {
   "agent_proposal.not_found": "errors.said.gone",
   "approval_cover.not_found": "errors.said.gone",
   "database.not_found": "errors.said.gone",
+  "first_agents.no_option": "errors.said.gone",
+  "first_agents.not_found": "errors.said.gone",
+  "first_delivery.no_agent": "errors.said.gone",
   "follow_up.not_found": "errors.said.gone",
   "message.not_found": "errors.said.gone",
   "mission.command_not_found": "errors.said.gone",
@@ -552,7 +781,11 @@ const KNOWN = {
   // What an invite card names (a role) moved since: the server rewrote the card, so a refresh shows it as it is.
   "action_card.changed": "errors.said.changed",
   "agent.mail_loss_changed": "errors.said.changed",
+  // A card for several items, sent as one by an app that predates them.
+  "secret.several": "errors.said.changed",
   "mission.plan_conflict": "errors.said.changed",
+  // An Undo of this client's own: the list was changed since by someone else.
+  "repositories.changed": "errors.said.changed",
   "run.state_changed": "errors.said.changed",
   "action.changed_since": "errors.said.tooLateUndo",
   "action.expired": "errors.said.tooLateUndo",
@@ -582,6 +815,29 @@ const KNOWN = {
   "mail.invalid_alias": "errors.said.validEmail",
   "mail.invalid_from": "errors.said.validEmail",
   "mail.invalid_rule": "errors.said.validEmail",
+  // Agents' own email (ADR 0333): its settings opened after the server turned it off, and an entry of "who may write".
+  "agent_mail.off": "errors.said.offHere",
+  "agent_mail.rule": "errors.said.validEmail",
+  "agent_mail.thread_not_found": "chat.consultPanel.missing",
+  "agent_mail.still_held": "errors.agentEmail.stillHeld",
+  "agent_mail.release_off": "errors.agentEmail.releaseOff",
+  "agent_mail.held_gone": "errors.agentEmail.heldGone",
+  "agent_mail.file_gone": "errors.agentEmail.fileGone",
+  "agent_mail.file_held": "errors.agentEmail.fileHeld",
+  "agent_mail.file_virus": "errors.agentEmail.fileVirus",
+  "agent_mail.file_too_large": "errors.agentEmail.fileTooLarge",
+  "agent_mail.service_down": "errors.agentEmail.serviceDown",
+  "agent_mail.signature_unchecked": "errors.agentEmail.signatureUnchecked",
+  "agent_mail.signature_locked": "errors.agentEmail.signatureLocked",
+  "agent_mail.signature_picture_gone": "errors.said.gone",
+  // The workspace's own domain for its agents' email (ADR 0333).
+  "agent_mail.no_domain": "errors.said.gone",
+  "agent_mail.domain_invalid": "errors.emailDomain.invalid",
+  "agent_mail.domain_taken": "errors.emailDomain.taken",
+  "agent_mail.domain_has_email": "errors.emailDomain.hasEmail",
+  "agent_mail.domain_exists": "errors.emailDomain.exists",
+  "agent_mail.domain_not_ready": "errors.emailDomain.notReady",
+  "agent_mail.domain_limit": "errors.emailDomain.limit",
   "database.too_many": "errors.said.tooMany",
   // Integration apps (ADR 0251): Settings › Integrations.
   "integration.too_many": "errors.said.tooMany",
@@ -597,7 +853,9 @@ const KNOWN = {
   "pins.limit": "errors.said.tooMany",
   "routine.too_many_actions": "errors.said.tooMany",
   token_limit: "errors.said.tooMany",
-  "voice.limit": "errors.said.tooMany",
+  "voice.limit": "voice.limit",
+  // The voice route answers the engine's `voice.limit` as `voice_limit`.
+  voice_limit: "voice.limit",
   "voice.plan": "voice.plan",
   "wiki.folder_depth": "errors.said.tooMany",
   "wiki.import_too_many": "errors.said.tooMany",
@@ -629,11 +887,20 @@ const KNOWN = {
   "database.port": "errors.said.checkAddress",
   "database.url": "errors.said.checkAddress",
   "url.credentials": "errors.said.checkAddress",
+  "url.http_not_listed": "errors.said.httpNotListed",
   "url.https_required": "errors.said.checkAddress",
   "url.internal": "errors.said.privateNetwork",
   "url.invalid": "errors.said.checkAddress",
-  "url.not_found": "errors.said.checkAddress",
+  "maestri.invalid_code": "coding.maestriInvalidCode",
+  "maestri.untrusted": "coding.maestriUntrusted",
+  "maestri.read_only": "coding.maestriReadOnly",
+  "maestri.unsupported": "coding.maestriUnsupported",
+  "maestri.unavailable": "coding.maestriUnavailable",
+  "maestri.failed": "coding.maestriFailed",
+  "coding.t3_above_access": "coding.t3AboveAccess",
+  "url.not_found": "errors.said.hostNotFound",
   "database.too_long": "errors.said.tooLong",
+  "device.description_too_long": "errors.said.tooLong",
   "right_hand_approvals.guidance": "errors.said.tooLong",
   "status.too_long": "errors.said.tooLong",
   "wiki.body_too_long": "errors.said.tooLong",
@@ -653,11 +920,14 @@ const KNOWN = {
   "mail.imap_disabled": "errors.said.offHere",
   "secret.computer_changed": "errors.said.offHere",
   "voice.unavailable": "errors.said.offHere",
+  "storage.unavailable": "errors.said.storageDown",
   "reminder.agent_not_here": "errors.said.notInConversation",
   "reminder.person_not_here": "errors.said.notInConversation",
   "account.begin_failed": "errors.said.accountStart",
   "account.in_use": "errors.said.accountInUse",
   "ai.still_missing": "errors.said.noAiYet",
+  "summary.no_model": "errors.said.noSummaryAi",
+  "summary.nothing": "errors.said.nothingToSumUp",
   "artifact.purged": "errors.said.filePurged",
   "block.secret": "errors.said.looksSecret",
   "block.spec": "errors.said.blockSpec",
@@ -667,11 +937,20 @@ const KNOWN = {
   "browser_profile.tool_off": "browser.profiles.toolOff",
   "browser_profile.unavailable": "browser.profiles.notOpened",
   "channel.delete_name": "errors.said.deleteName",
+  "channel.dm_fixed": "errors.said.dmFixed",
   "channel.general": "errors.said.generalKept",
+  "channel.general_rename": "errors.said.generalRename",
   "channel.general_stays": "errors.said.generalStays",
   "channel.lead_channel_only": "errors.said.leadChannelOnly",
   "channel.lead_not_member": "errors.said.leadNotMember",
   "channel.name_invalid": "errors.said.groupNameInvalid",
+  "channel.overrides_max": "errors.said.overridesMax",
+  "channel.permission_both": "errors.said.permissionBoth",
+  "channel.person_unknown": "errors.said.personUnknown",
+  "channel.roles_max": "errors.said.rolesMax",
+  "channel.roles_private": "errors.said.rolesPrivate",
+  "channel.roles_unknown": "errors.said.rolesUnknown",
+  "connector.address_unreachable": "errors.said.checkAddress",
   "connector.mcp_status": "errors.said.mcpUnreachable",
   "connector.mcp_unreachable": "errors.said.mcpUnreachable",
   "connector.not_approved": "errors.said.notApproved",
@@ -680,11 +959,13 @@ const KNOWN = {
   "mail.already_connected": "errors.said.mailboxConnected",
   "mail.send_without_asking_needs_recipients": "errors.said.sendNeedsRecipients",
   "mission.executor_unavailable": "errors.mission.executorUnavailable",
+  "mission.retired": "errors.mission.retired",
   "mission.tasks_live": "errors.said.missionLive",
   "org.create_refused": "errors.said.createRefused",
   "reminder.no_agent": "errors.said.noAgentToRemind",
   "routine.connector_agent_cannot_read": "errors.said.agentCantRead",
   "routine.connector_not_yours": "errors.said.connectionNotYours",
+  "routine.connector_not_for_you": "errors.connector.notForYou",
   "routine.mail_agent_cannot_read": "errors.said.agentCantRead",
   "schedule.never": "errors.said.neverHappens",
   sole_owner: "errors.said.soleOwner",
@@ -696,6 +977,12 @@ const KNOWN = {
   "feedback.files_gone": "errors.feedback.filesGone",
   "feedback.files_pending": "errors.feedback.filesPending",
   "upload.sha_mismatch": "errors.said.sendAgain",
+  "upload.closed": "errors.said.sendAgain",
+  "upload.finishing": "errors.said.sendAgain",
+  "upload.incomplete": "errors.said.sendAgain",
+  "upload.no_such_part": "errors.said.sendAgain",
+  "upload.part_size": "errors.said.sendAgain",
+  "upload.too_many": "errors.said.tooManyUploads",
   gif_key_env: "errors.said.serverKey",
   jev_key_env: "errors.said.serverKey",
   "oauth.link_expired": "oauthReturn.expired",
@@ -707,7 +994,37 @@ const KNOWN = {
   "github_app.owner_required": "githubApp.requested",
   "github_app.owner_unknown": "githubApp.ownerUnknown",
   "github_app.misconfigured": "githubApp.misconfigured",
+  "github_link.other_user": "githubApp.linkOtherUser",
+  "github_link.undo_gone": "githubApp.undo.goneLead",
+  "meeting_google.taken": "meetingGoogle.taken",
+  "github_app.callback_missing": "githubApp.callback.missing",
+  "sign_in.last": "signIns.last",
   github_app_env: "githubApp.server.line.env",
+  // Installing a plugin on an agent (ADR 0280).
+  "plugin.not_found": "plugins.error.not_found",
+  "plugin.unknown": "plugins.error.not_found",
+  "plugin.field_missing": "plugins.error.field_missing",
+  "plugin.field_wrong": "plugins.error.field_wrong",
+  "plugin.file_wrong": "plugins.error.file_wrong",
+  "plugin.file_too_large": "plugins.error.file_too_large",
+  "plugin.phone_wrong": "plugins.error.phone_wrong",
+  "plugin.right_hand": "plugins.error.right_hand",
+  "plugin.installed": "plugins.error.installed",
+  "plugin.no_computers": "plugins.error.no_computers",
+  "plugin.no_computer": "plugins.error.no_computer",
+  "plugin.computer_offline": "plugins.error.computer_offline",
+  "plugin.unsupported_os": "plugins.error.unsupported_os",
+  "plugin.commands_off": "plugins.error.commands_off",
+  "plugin.computer_update": "plugins.error.computer_update",
+  "plugin.computer_taken": "plugins.error.computer_taken",
+  "plugin.no_vault": "plugins.error.no_vault",
+  "plugin.no_connectors": "plugins.error.no_connectors",
+  "plugin.no_key_name": "plugins.error.failed",
+  "plugin.telegram_taken": "plugins.error.telegram_taken",
+  "plugin.token_refused": "plugins.error.token_refused",
+  "plugin.configure_refused": "plugins.error.configure_refused",
+  "plugin.keys_gone": "plugins.error.keys_gone",
+  "plugin.not_waiting": "plugins.error.not_waiting",
 } as const;
 
 /** Better Auth's code when a blocked account tries to sign in (the server's `session.create.before` hook). */
@@ -756,10 +1073,10 @@ export interface RestrictionFacts {
 
 /**
  * A restriction in the person's words, the one place the apps pick it: a workspace on hold, suspended or being
- * deleted and a held agent (the API's `org.paused`, `org.suspended`, `org.deleting` and `agent.paused`, or a run's
- * `run.org_paused`…), a refused workspace (`org.create_refused`) and a blocked account (`ACCOUNT_BLOCKED`). On
- * agentes.chat Cloud the line of its kind, with the Terms section and how to contest it. Elsewhere the words it always
- * had. Null for any other code.
+ * deleted, all its agents paused by an admin and a held agent (the API's `org.paused`, `org.suspended`, `org.deleting`,
+ * `org.agents_paused` and `agent.paused`, or a run's `run.org_paused`…), a refused workspace (`org.create_refused`), a
+ * blocked account (`ACCOUNT_BLOCKED`) and a file's ended public link (`drive.link_ended`). On agentes.chat Cloud the line
+ * of its kind, with the Terms section and how to contest it. Elsewhere the words it always had. Null for any other code.
  */
 export function restrictionLine(
   t: TFunction,
@@ -784,6 +1101,9 @@ export function restrictionLine(
         return t("standing.cloud.review", email);
       return reason ? contested(t("standing.onHold", { reason })) : t("standing.paused");
     }
+    // The workspace's own switch, never the operator's: nothing to contest.
+    case "org.agents_paused":
+      return t("standing.agentsPaused");
     case "org.suspended":
       return reason ? contested(t("standing.suspendedFor", { reason })) : t("standing.suspended");
     case "org.deleting":
@@ -792,6 +1112,8 @@ export function restrictionLine(
       if (cloud && kind === "network") return t("standing.cloud.agentNetwork", email);
       if (cloud && kind === "operator") return t("standing.cloud.agentOperator", email);
       return t("standing.agentPaused");
+    case "drive.link_ended":
+      return reason ? contested(t("publicLink.ended", { reason })) : t("publicLink.unavailable");
     case "org.create_refused":
       return cloud ? t("standing.cloud.createRefused", email) : t("standing.createRefused");
     case ACCOUNT_BLOCKED:
@@ -834,6 +1156,9 @@ export const CONTINUE_ERRORS: ReadonlySet<string> = new Set([
   "run.agent_busy",
   "run.continue_forbidden",
 ]);
+
+/** A thrown thing's own words, for an error screen's details: an Error's message, anything else as text. */
+export const errorWords = (error: unknown) => (error instanceof Error ? error.message : String(error ?? ""));
 
 export const errorCode = (error: unknown) => (error instanceof ApiError ? error.code : undefined);
 
@@ -899,6 +1224,58 @@ export const sendNeedsEdit = (failure: SendFailure | undefined) => failure?.code
 export const sendWaits = (error: unknown) => error instanceof TypeError || serverUnreachable(error);
 
 /**
+ * A message, a recording or a file the server failed to take on its side (a 5xx of its own, a timeout, too many at
+ * once): worth sending again by itself in a moment, with the same `clientId`, which the server writes once. A limit or
+ * a refusal (`voice_limit`, `voice.plan`, a 4xx) isn't, nor the proxy's answer while the server restarts: that one
+ * waits for the connection (`sendWaits`). The phone's voice upload reads statuses the same way (`uploadVerdict` in
+ * apps/mobile/src/features/voice/logic.ts).
+ */
+export const sendRetries = (error: unknown) =>
+  error instanceof ApiError &&
+  !serverUnreachable(error) &&
+  (error.status === 408 || error.status >= 500 || error.code === "rate_limited");
+
+/** Tries a send the server failed on its side gets by itself after the first (`withServerTries`). */
+export const SEND_SERVER_TRIES = 3;
+
+/** The wait before each of those tries: a moment, then longer, as the server may need a few seconds to come back. */
+const SEND_RETRY_MS = [1_000, 3_000, 8_000];
+
+/** The longest a send waits for its next try, whatever `Retry-After` asked: past it the person decides. */
+const SEND_RETRY_MAX_MS = 15_000;
+
+/** How long before try `attempt` (from 0) of a send the server failed: the wait it asked for (`Retry-After`), or ours. */
+export const sendRetryDelay = (attempt: number, error: unknown) =>
+  Math.min(
+    (error instanceof ApiError ? error.retryAfterMs : undefined) ??
+      SEND_RETRY_MS[Math.min(attempt, SEND_RETRY_MS.length - 1)] ??
+      SEND_RETRY_MAX_MS,
+    SEND_RETRY_MAX_MS,
+  );
+
+/** Between tries of a send: `attempt` from 0, and the failure that asked for it. */
+export type SendRetryWait = (attempt: number, error: unknown) => Promise<void>;
+
+const sendRetryWait: SendRetryWait = (attempt, error) =>
+  new Promise((done) => setTimeout(done, sendRetryDelay(attempt, error)));
+
+/**
+ * `send`, tried again by itself when the server failed on its side (`sendRetries`): up to `SEND_SERVER_TRIES` more
+ * times, each after `wait` (`sendRetryDelay` unless given). Anything else, and the last of those failures, is thrown as
+ * it came: no answer at all waits for the connection instead (`sendWaits`), a refusal is the person's to see.
+ */
+export async function withServerTries<T>(send: () => Promise<T>, wait: SendRetryWait = sendRetryWait): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await send();
+    } catch (error) {
+      if (attempt >= SEND_SERVER_TRIES || !sendRetries(error)) throw error;
+      await wait(attempt, error);
+    }
+  }
+}
+
+/**
  * `promise`, or a `NetworkError` once `ms` pass with no answer: a request a dead connection holds (after a sleep, a
  * proxy that went quiet) never settles on its own, and what waits on it would wait forever.
  */
@@ -912,6 +1289,28 @@ export function answerWithin<T>(promise: Promise<T>, ms: number): Promise<T> {
 
 /** No answer from the server: none at all (`NetworkError`), or only the proxy's while it restarts or is down. */
 export const noAnswer = (error: unknown) => error instanceof NetworkError || serverUnreachable(error);
+
+/**
+ * A throw that is the network's: `fetch` reached no server (`NetworkError`, React Native's "Network request failed").
+ * The phone's global `fetch` is Expo's, which throws a plain `Error` "fetch failed: …" for any native request failure
+ * (offline, unreachable, TLS, cancelled), not a `TypeError`.
+ */
+export const networkThrow = (error: unknown) =>
+  error instanceof NetworkError ||
+  (error instanceof TypeError && /network|fetch/i.test(error.message)) ||
+  (error instanceof Error && error.message.startsWith("fetch failed: "));
+
+/**
+ * A failure of the device's own, worth its error report: not an answer of the server's (it reports its own failures),
+ * not the network's, and not a request stopped on purpose or by its timer.
+ */
+export const deviceFailure = (error: unknown) =>
+  !(error instanceof ApiError) &&
+  !networkThrow(error) &&
+  !(error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError"));
+
+const isSignatureRefusal = (reason: string): reason is "money" | "poses" | "link" | "unsafe" =>
+  ["money", "poses", "link", "unsafe"].includes(reason);
 
 /**
  * A known server code in the person's language, and any other limit (a 429, or `rate_limited`) as "too many tries",
@@ -959,9 +1358,21 @@ export function knownErrorText(t: TFunction, error: unknown, locale = "en"): str
     const name = typeof error.params?.agentName === "string" ? error.params.agentName : "";
     return wait ? widgetWaitText(t, locale, wait, name) : t("widgets.wait.planUnknown", { name });
   }
+  // What a signature under an agent's emails was refused for; a reason this build doesn't know: it isn't safe.
+  if (error.code === "agent_mail.signature_refused") {
+    const reason = String(error.params?.reason);
+    return t(`errors.agentEmail.signature.${isSignatureRefusal(reason) ? reason : "unsafe"}`);
+  }
+  // The server's limit, in the unit it reads best in ("10 GB").
+  if (error.code === "artifact.file_too_large") {
+    const maxMb = error.params?.maxMb;
+    const max = typeof maxMb === "number" ? maxMb * 1024 * 1024 : MAX_UPLOAD_BYTES;
+    return t("errors.artifact.fileTooLarge", { max: formatBytes(locale, max) });
+  }
   // Own keys only: a code from an address (`/login?error=toString`) names no line of Object's.
   const key = Object.hasOwn(KNOWN, error.code) ? KNOWN[error.code as keyof typeof KNOWN] : undefined;
   if (key) return t(key, { max: MAX_UPLOAD_MB, ...error.params });
+  if (error.code.startsWith("wiki.git_")) return t("wiki.gitSync.syncFailed");
   // The server's validator refused a field: its English is for developers, never shown in any language.
   const issue = error.code === "invalid_request" ? error.params?.issue : undefined;
   if (typeof issue === "string")
@@ -969,6 +1380,15 @@ export function knownErrorText(t: TFunction, error: unknown, locale = "en"): str
       Object.hasOwn(FIELD_ISSUES, issue) ? FIELD_ISSUES[issue as keyof typeof FIELD_ISSUES] : "errors.said.input",
     );
   return error.status === 429 || error.code === "rate_limited" ? t("common.tooMany") : null;
+}
+
+/**
+ * A new sign-in for another device refused for the hourly cap (Open on another device, the phone's Sign in on a
+ * computer): when one can be made again, in whole minutes from `Retry-After`. Null for any other failure.
+ */
+export function deviceSignInLimitText(t: TFunction, error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 429) return null;
+  return t("openOnPhone.tooMany", { count: Math.max(1, Math.ceil((error.retryAfterMs ?? 3600_000) / 60_000)) });
 }
 
 /** The kind of field a validation failure names (`params.issue`, apps/server http/errors.ts), by its words. */
@@ -981,11 +1401,37 @@ const FIELD_ISSUES = {
 /** The app has its own line for this server code. */
 export const hasWordsFor = (code: string) => Object.hasOwn(KNOWN, code);
 
+/** A password (or an emailed code) that was right, on an account with two-step sign-in (ADR 0352): nobody is in yet. */
+export const TWO_STEP_NEEDED = "TWO_STEP_NEEDED";
+
+/** Better Auth's answer to a sign-in that waits for its second step. */
+export const waitsForCode = (data: unknown) =>
+  (data as { twoFactorRedirect?: unknown } | null | undefined)?.twoFactorRedirect === true;
+
 /** The server knows no session for this request (401): only signing in again helps. */
 export const sessionEnded = (error: unknown) => error instanceof ApiError && error.status === 401;
 
+/** Tasks a press continues in several calls, the server refusing one after `done` of its `total` went on: `cause` says why. */
+export class PartlyContinued extends Error {
+  constructor(
+    readonly done: number,
+    readonly total: number,
+    cause: unknown,
+  ) {
+    super(`${done} of ${total} tasks went on`, { cause });
+    this.name = "PartlyContinued";
+  }
+}
+
+/** How many went on, without why the others didn't (`errorText` says both). */
+export const partlyContinuedText = (t: TFunction, { done, total }: PartlyContinued) =>
+  t("errors.partlyContinued", { done, total });
+
 /** What the request named isn't there anymore (deleted, archived, or never this person's to see): trying again won't help. */
 export const isGone = (error: unknown) => error instanceof ApiError && (error.status === 404 || error.status === 410);
+
+/** The person may not see or do it (403): an answer, not a failure, so trying again won't help either. */
+export const isRefused = (error: unknown) => error instanceof ApiError && error.status === 403;
 
 /**
  * `knownErrorText` for the person an invitation is for: a full workspace says whom to tell, never its numbers,
@@ -993,6 +1439,16 @@ export const isGone = (error: unknown) => error instanceof ApiError && (error.st
  */
 export const invitedErrorText = (t: TFunction, error: unknown, locale?: string): string | null =>
   errorCode(error) === "org.members_full" ? t("errors.org.membersFull") : knownErrorText(t, error, locale);
+
+/**
+ * An AI account's sign-in its computer couldn't start: the server's reason when the app has words for it, the
+ * computer's own refusal (`machine.<code>`) by its kind, anything else that the computer didn't answer.
+ */
+export const loginStartErrorText = (t: TFunction, error: unknown, computer: string): string =>
+  knownErrorText(t, error) ??
+  (errorCode(error)?.startsWith("machine.")
+    ? errorText(t, error)
+    : t("agentPage.work.brain.add.startFailed", { computer }));
 
 /**
  * The device says it has no network: a browser's `navigator.onLine`. React Native has none, so the phone says the
@@ -1013,8 +1469,11 @@ const noAnswerText = (t: TFunction) => t(deviceOffline() ? "common.offline" : "c
 function untranslatedText(t: TFunction, error: ApiError): string {
   const told = error.status < 500 || (error.code.startsWith("machine.") && error.code !== "machine.internal");
   if (!told || !error.message) return t("common.ourSide");
+  if (noRoute(error)) return t("errors.said.oldServer");
   if (isGone(error)) return t("errors.said.gone");
   if (readsEnglish(t)) return error.message;
+  // An agent's card (`cardRefusal`): the person filled nothing in there.
+  if (error.code === "card.not_applicable") return t("errors.said.card");
   if (error.status >= 500) return t("errors.said.computer");
   return t(error.status === 409 ? "errors.said.conflict" : "errors.said.input");
 }
@@ -1045,6 +1504,31 @@ export const TOO_MANY_PASSWORD_TRIES = "TOO_MANY_PASSWORD_TRIES";
 export function passwordTriesText(t: TFunction, refusal: { code?: string | null; retryIn?: number }): string | null {
   if (refusal.code !== TOO_MANY_PASSWORD_TRIES) return null;
   return t("auth.passwordTries", { count: Math.max(1, Math.ceil((refusal.retryIn ?? 15 * 60) / 60)) });
+}
+
+/** A typed sign-in code past its tries (apps/server auth.ts `TOO_MANY_CODE_TRIES`). */
+export const TOO_MANY_CODE_TRIES = "TOO_MANY_CODE_TRIES";
+/** A sign-in code that expired, was used or never existed (apps/server auth.ts `SIGN_IN_CODE_INVALID`). */
+export const SIGN_IN_CODE_INVALID = "SIGN_IN_CODE_INVALID";
+
+/** A typed sign-in code refused ("Have a code?"): what happened and the one way on. */
+export function signInCodeErrorText(
+  t: TFunction,
+  refusal: { status: number; code?: string; message: string; retryIn?: number } & RestrictionFacts,
+): string {
+  if (refusal.code === TOO_MANY_CODE_TRIES)
+    return t("auth.code.tries", { count: Math.max(1, Math.ceil((refusal.retryIn ?? 15 * 60) / 60)) });
+  if (refusal.code === SIGN_IN_CODE_INVALID || refusal.status === 401) return t("auth.code.invalid");
+  return authErrorText(t, refusal);
+}
+
+/**
+ * A code emailed for signing in refused (apps/server auth.ts `emailCodeSignIn`): a wrong, expired or spent code, or too
+ * many codes, in their own words rather than the general "too many tries". Null for any other refusal.
+ */
+export function emailCodeRefusalText(t: TFunction, refusal: { status: number; code?: string | null }): string | null {
+  if (!refusal.code?.startsWith("reauth.code")) return null;
+  return knownErrorText(t, new ApiError(refusal.status, refusal.code, ""));
 }
 
 /**
@@ -1119,6 +1603,8 @@ export function signInRefusalText(t: TFunction, code: string, emails: boolean): 
  */
 const OAUTH_RETURNS = {
   cancelled: "oauthReturn.cancelled",
+  // The provider's own word for it (OAuth's `error=access_denied`), as Better Auth and the phone's answer carry it.
+  access_denied: "oauthReturn.cancelled",
   expired: "oauthReturn.expired",
   "oauth.link_expired": "oauthReturn.expired",
   used: "oauthReturn.used",
@@ -1139,7 +1625,20 @@ const OAUTH_RETURNS = {
   "github_app.owner_unknown": "githubApp.ownerUnknown",
   "github_app.misconfigured": "githubApp.misconfigured",
   requested: "githubApp.requested",
+  other_user: "githubApp.linkOtherUser",
+  "github_link.other_user": "githubApp.linkOtherUser",
+  "meeting_google.taken": "meetingGoogle.taken",
+  callback: "githubApp.callback.missing",
+  // Better Auth's own codes, back from linking a provider in Sua conta.
+  account_already_linked_to_different_user: "githubApp.linkOtherUser",
+  email_does_not_match: "signIns.emailMismatch",
 } as const;
+
+/**
+ * A provider's return called off at the provider, by the person or by the provider with nothing changed: our callbacks'
+ * `cancelled`, OAuth's own `access_denied`. News, never an error: the page or sheet comes back as it was.
+ */
+export const cancelledReturn = (code: string | null | undefined) => code === "cancelled" || code === "access_denied";
 
 /**
  * A provider's return that didn't connect, by its code, in the person's words (any other code: it failed). `params`:
@@ -1152,7 +1651,10 @@ export const oauthReturnText = (t: TFunction, code: string, params?: Record<stri
   return t("oauthReturn.failed");
 };
 
-/** A key the provider refused on its test call, as a dialog says it: why, its words, and the page that fixes it. */
+/**
+ * A key the provider refused on its test call, as a dialog says it: why, the provider's words where ours don't name the
+ * cause, and the page that fixes it.
+ */
 export function keyRefusal(t: TFunction, error: unknown): { text: string; href: string; site: string } | null {
   if (!(error instanceof ApiError) || !KEY_REFUSALS.has(error.code ?? "")) return null;
   const { provider = "", said = "" } = (error.params ?? {}) as { provider?: string; said?: string };
@@ -1160,7 +1662,10 @@ export function keyRefusal(t: TFunction, error: unknown): { text: string; href: 
   const site = (error.code === "provider_key_no_credit" ? maker?.credit : undefined) ?? maker?.site;
   const why = errorText(t, error);
   return {
-    text: said ? `${endSentence(why)} ${t("settings.keySaid", { provider, said })}` : why,
+    text:
+      said && error.code !== "provider_key_no_credit"
+        ? `${endSentence(why)} ${t("settings.keySaid", { provider, said })}`
+        : why,
     href: site ? `https://${site}` : "",
     site: site?.split("/")[0] ?? "",
   };
@@ -1184,6 +1689,8 @@ export function vaultConnectRefusal(t: TFunction, kind: string, error: unknown, 
  * `maxMb`: the most the caller's request may carry, said when the server or a proxy before it refuses its size.
  */
 export function errorText(t: TFunction, error: unknown, locale?: string, { maxMb }: { maxMb?: number } = {}): string {
+  if (error instanceof PartlyContinued)
+    return t("common.joinSentences", { a: partlyContinuedText(t, error), b: errorText(t, error.cause, locale) });
   if (error instanceof ApiError) {
     const known = knownErrorText(t, error, locale);
     if (known) return known;
@@ -1193,6 +1700,10 @@ export function errorText(t: TFunction, error: unknown, locale?: string, { maxMb
   if (noAnswer(error)) return noAnswerText(t);
   return error instanceof ApiError ? untranslatedText(t, error) : t("common.unknownError");
 }
+
+/** A failed save: the server's reason when it answered, else "couldn't save, try again" (never "unknown error"). */
+export const saveErrorText = (t: TFunction, error: unknown): string =>
+  error instanceof ApiError ? errorText(t, error) : t("agentPage.work.failed");
 
 const KEY_FAILURES = new Set([
   "run.missing_credential",
@@ -1204,6 +1715,9 @@ const KEY_FAILURES = new Set([
   "run.provider_invalid_key",
   "run.provider_no_access",
 ]);
+
+/** The key the agent thinks with is missing, refused or out of credit. */
+export const isKeyFailure = (code: string) => KEY_FAILURES.has(code);
 
 /**
  * A reply whose agent opened a picture or PDF its AI reads as text only through its connection (`meta.filesTextOnly`):
@@ -1224,16 +1738,33 @@ const CHANGE_MODEL_FAILURES = new Set([
 ]);
 
 /**
+ * A plan sign-in its provider refused (a Gemini, ChatGPT or Claude plan on a computer): the provider's own page and
+ * another account fix it, never an API key.
+ */
+export const PLAN_NO_ACCESS = "run.provider_plan_no_access";
+
+/** The provider's page a refused plan sign-in names (`params.link`, only the provider's own sites), else null. */
+export const planLinkOf = (failure: { code?: string | null; params?: Record<string, unknown> } | undefined) => {
+  const link = failure?.code === PLAN_NO_ACCESS ? failure.params?.link : undefined;
+  return typeof link === "string" && link.startsWith("https://") ? link : null;
+};
+
+/**
  * The one thing to do about a failed run, by its code, for someone who can: another key (`keys`: who manages them),
- * another model or another account (the agent's owner or who manages agents). Null when nothing fixes it or it's
- * someone else's to do.
+ * another model, another account or fewer tools (the agent's owner or who manages agents). Null when nothing fixes it
+ * or it's someone else's to do.
  */
 export function failedRunFix(
   code: string | null | undefined,
   who: { keys: boolean; admin: boolean; owner: boolean },
-): "useKey" | "changeModel" | "changeAccount" | null {
-  if (CHANGE_MODEL_FAILURES.has(code ?? "")) return who.admin || who.owner ? "changeModel" : null;
-  if (code === "run.account_missing") return who.admin || who.owner ? "changeAccount" : null;
+  params?: Record<string, unknown>,
+): "useKey" | "changeModel" | "changeAccount" | "chooseTools" | null {
+  if (CHANGE_MODEL_FAILURES.has(code ?? "") || params?.why === "small_context")
+    return who.admin || who.owner ? "changeModel" : null;
+  // Its AI refused even the tools left after the rest moved behind tool search: fewer connectors or tools fix it.
+  if (code === "run.provider_too_many_tools") return who.admin || who.owner ? "chooseTools" : null;
+  if (code === "run.account_missing" || code === "run.plan_not_shared" || code === PLAN_NO_ACCESS)
+    return who.admin || who.owner ? "changeAccount" : null;
   return code && KEY_FAILURES.has(code) && who.keys ? "useKey" : null;
 }
 
@@ -1248,7 +1779,11 @@ export function runErrorText(t: TFunction, code: string | null | undefined, para
   const key = code?.replace(/^run\./, "");
   if (!key || key === "failed") return null;
   const say = t as unknown as (key: string, options: Record<string, unknown>) => string;
-  return say(`agentPage.activity.errors.${key}`, { ...params, defaultValue: "" }) || null;
+  // `no_ai` with why it had nothing to think with, where that has a line of its own (a guard's stop is no missing AI);
+  // `provider_said` with the cause its words name.
+  const why = typeof params?.why === "string" ? params.why : "";
+  const own = why ? say(`agentPage.activity.errors.${key}_${why}`, { ...params, defaultValue: "" }) : "";
+  return own || say(`agentPage.activity.errors.${key}`, { ...params, defaultValue: "" }) || null;
 }
 
 /**
@@ -1271,6 +1806,36 @@ export function runFailureLine(
   const refusal = restrictionLine(t, failure.code, failure.params);
   if (refusal) return t("channel.runRefused", { agent, reason: refusal });
   if (failure.code === "run.computer_busy") return t("channel.runBusy", { agent });
-  const why = runErrorText(t, failure.code, failure.params);
+  // A refused plan's words carry the provider's link, which goes on its own button: the line says the short reason.
+  const say = t as unknown as (key: string, options: Record<string, unknown>) => string;
+  const short =
+    failure.code === PLAN_NO_ACCESS
+      ? say("receipts.why.provider_plan_no_access", { ...failure.params, defaultValue: "" })
+      : "";
+  const why = short || runErrorText(t, failure.code, failure.params);
   return why ? t("channel.runFailed", { agent, reason: lowerFirst(why.replace(/\.$/, ""), locale) }) : null;
+}
+
+/**
+ * A failed run on the line under the message it answers, in two parts: who couldn't answer (the line says it in the
+ * failure's color) and why, in a few words. The line's actions are the fix ("Change model", "Try again"), so `why`
+ * takes the short reason (`receipts.why`) where there is one, never the long one's "choose another model". `why` is
+ * null when no reason has words.
+ */
+export function runFailureParts(
+  t: TFunction,
+  agent: string,
+  failure: { code?: string | null; params?: Record<string, unknown> } | undefined,
+  locale?: string,
+): { lead: string; why: string | null } {
+  const refusal = failure ? restrictionLine(t, failure.code, failure.params) : null;
+  const key = failure?.code?.replace(/^run\./, "");
+  const say = t as unknown as (key: string, options: Record<string, unknown>) => string;
+  const short = key ? say(`receipts.why.${key}`, { ...failure?.params, defaultValue: "" }) : "";
+  const why = refusal ?? (short || (failure ? runErrorText(t, failure.code, failure.params) : null));
+  if (!why) return { lead: t("receipts.failedWho", { agent }), why: null };
+  return {
+    lead: t(refusal ? "receipts.refusedWhy" : "receipts.failedWhy", { agent }),
+    why: lowerFirst(why.replace(/\.$/, ""), locale),
+  };
 }

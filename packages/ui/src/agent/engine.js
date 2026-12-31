@@ -157,6 +157,17 @@ export function mentionTone(color, dark = false) {
 }
 
 /**
+ * An agent's own fill for its main action on a request card ("Approve", "Share"): the deep tone of its sky's gradient,
+ * pushed toward black in 5% steps until white words on it pass WCAG AA (4.5:1). The same in both themes.
+ */
+export function actionTone(color) {
+  const [, deep] = gradientOf(color);
+  let tone = deep;
+  for (let k = 0.05; k <= 1 && contrastOf(tone, "#ffffff") < 4.5; k += 0.05) tone = mixHex(deep, "#000000", k);
+  return tone;
+}
+
+/**
  * A custom color's [top, bottom], built like the presets: the bottom is the color itself, its lightness held
  * between graphite's and a level where the white eyes and text still read (luminance ≤ 0.28, about 3:1 against
  * white, which also keeps it off a dark theme's background); the top is the same hue 26 points lighter.
@@ -277,6 +288,15 @@ export function toneAt(x, y, n, turn) {
   return Math.min(4, k - lo > BAYER[(x & 3) + (y & 3) * 4] ? lo + 1 : lo);
 }
 
+/** Tone index of the cell (x, y) of a block nx×ny cells (`drawBlock`): a body's light, never down to its deepest tone. */
+export function blockToneAt(x, y, nx, ny) {
+  const u = (x + 0.5) / nx;
+  const v = (y + 0.5) / ny;
+  const k = Math.max(0, Math.min(4, (0.95 - 0.68 * v - 0.12 * u) * 4));
+  const lo = Math.floor(k);
+  return Math.max(1, Math.min(4, k - lo > BAYER[(x & 3) + (y & 3) * 4] ? lo + 1 : lo));
+}
+
 /** The body as an SVG string: n×n cells, one rect per run of a tone in a row (the shape is clipped by whoever shows it). */
 export function bodySvg(color, n, deep = false) {
   const tones = bodyTones(color, deep);
@@ -329,14 +349,16 @@ export function eyeShapes(style = "round", pose = {}) {
   const dx = lx + 0.025 * tx;
   const dy = ly + 0.02 * ty;
   const spread = 1;
+  // Speaking: the eyes swell a little with the voice.
+  const grow = 1 + 0.1 * Math.min(1, Math.max(0, pose.pulse ?? 0));
   return EYE_X.map((cx, side) => {
     const e = side === 1 && base.right ? base.right : base;
     const kind = e.kind ?? "pill";
     const blink = pose.blink && (kind === "pill" || kind === "ring" || kind === "slant");
     // The eye on the side the head turns to is farther away: narrower.
     const far = (side === 1 && tx > 0) || (side === 0 && tx < 0) ? Math.abs(tx) : 0;
-    const w = e.w * (1 - 0.12 * far);
-    const h = blink ? Math.max(0.03, e.h * 0.12) : e.h;
+    const w = e.w * (1 - 0.12 * far) * grow;
+    const h = blink ? Math.max(0.03, e.h * 0.12) : e.h * grow;
     const center = 0.5 + (cx - 0.5) * spread + dx;
     return { x: center - w / 2, y: e.cy - h / 2 + dy, w, h, kind: blink ? "pill" : kind, side };
   });
@@ -502,7 +524,8 @@ const noise = (x, y) => {
  * Draws a whole agent on a 2D canvas at (x, y), side `s` (canvas pixels).
  * Options: `color`, `eyes` (style), `pose` (see eyeShapes; `turn` and
  * `squash` also turn and breathe the body), `cells` (dither grid, default
- * from the size), `deep` tones, `progress` (0..1: the body forming from the
+ * from the size), `overlap` (pixels a cell runs under the next, default 1.5: a turned body is drawn scaled, and under 1
+ * the page shows through between its cells as faint lines), `deep` tones, `progress` (0..1: the body forming from the
  * sky, cells arriving from the bottom-left with noise; eyes show once formed),
  * `withEyes` (default true) and `after(ctx, s, frame)`, called in the body's
  * own space (0..s) to draw on it (accessories).
@@ -511,6 +534,7 @@ export function drawAgent(ctx, x, y, s, opts = {}) {
   const n = opts.cells ?? ditherCells(s);
   const tones = bodyTones(opts.color, opts.deep);
   const progress = opts.progress ?? 1;
+  const over = opts.overlap ?? 1.5;
   const pose = opts.pose ?? {};
   const frame = bodyFrame(pose);
   const p = s / n;
@@ -568,11 +592,47 @@ export function drawAgent(ctx, x, y, s, opts = {}) {
       } else ctx.fillStyle = tone;
       const x0 = Math.round(cx * p);
       const y0 = Math.round(cy * p);
-      ctx.fillRect(x0, y0, Math.round((cx + 1) * p) - x0 + 0.5, Math.round((cy + 1) * p) - y0 + 0.5);
+      ctx.fillRect(x0, y0, Math.round((cx + 1) * p) - x0 + over, Math.round((cy + 1) * p) - y0 + over);
     }
   ctx.restore();
   if (opts.withEyes !== false && progress > 0.92) drawEyes(ctx, 0, 0, s, eyeShapes(opts.eyes, pose));
   if (opts.after && progress > 0.92) opts.after(ctx, s, frame);
+  ctx.restore();
+}
+
+/**
+ * An agent as a block of a group's picture (`groupBlocks`): its body fills the whole of w×h at (x, y), the light from
+ * the top left dithered on cells of whole pixels, and its eyes look out of it, a little above the middle of a tall one.
+ * No outline, sky or accessory: at a quarter of a face's size its colour and its eyes are what tells it apart.
+ * Options: `color`, `eyes` (style) and `corners`, the radii [top left, top right, bottom right, bottom left].
+ */
+export function drawBlock(ctx, x, y, w, h, opts = {}) {
+  const tones = bodyTones(opts.color);
+  const side = Math.min(w, h);
+  // About the grain of a face's own body: finer once a block is as large as a whole face.
+  const cell = Math.max(1, Math.round(side / (side > 128 ? 22 : 16)));
+  const nx = Math.ceil(w / cell);
+  const ny = Math.ceil(h / cell);
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, opts.corners ?? 0);
+  ctx.clip();
+  for (let j = 0; j < ny; j++) {
+    // One rectangle for each run of a tone in a row.
+    let from = 0;
+    let run = blockToneAt(0, j, nx, ny);
+    for (let i = 1; i <= nx; i++) {
+      const tone = i < nx ? blockToneAt(i, j, nx, ny) : -1;
+      if (tone === run) continue;
+      ctx.fillStyle = tones[run];
+      ctx.fillRect(x + from * cell, y + j * cell, (i - from) * cell, cell);
+      from = i;
+      run = tone;
+    }
+  }
+  const s = side * 1.06;
+  const lift = h > w * 1.4 ? h * 0.45 - s * EYE_STYLES.round.cy : side * 0.02;
+  drawEyes(ctx, x + (w - s) / 2, y + lift, s, eyeShapes(opts.eyes));
   ctx.restore();
 }
 
@@ -620,7 +680,17 @@ export const ACCESSORY_PALETTE = {
   O: "#f2c14e",
   M: "#5b6270",
   L: "#3fae6a",
+  H: "#3a3a37",
+  J: "#1d1d1b",
 };
+/**
+ * The letters that change on a dark ground, where near black vanishes. The headset's band and its cup's outer edge, the
+ * parts that run beside the body, go light: the headset is what tells the built-in assistant from an agent with no look.
+ * What the hat, the cap, the headphones and the antenna are made of goes gray, still darker than the lights around it.
+ */
+const ACCESSORY_DARK = { H: "#c9ced6", J: "#c9ced6", K: "#646b78", k: "#949ba8", G: "#5b657a" };
+/** An accessory letter's color, on a light ground or a dark one. */
+export const accessoryInk = (ch, dark = false) => (dark && ACCESSORY_DARK[ch]) || ACCESSORY_PALETTE[ch] || "#000000";
 export const ACCESSORY_CHECK = { c: ["K", "k"], h: ["Y", "y"], s: ["R", "r"], m: ["N", "n"] };
 const CHECK = ACCESSORY_CHECK;
 
@@ -686,19 +756,19 @@ export const ACCESSORIES = {
     ox: -1,
     oy: -3,
     rows: [
-      "     kkkkkkkk     ",
-      "   kk        kk   ",
-      "  k            k  ",
-      " k              k ",
-      " k              k ",
-      "k                k",
-      "k                k",
-      "k                k",
-      "KKK              k",
-      "KgK               ",
-      "KgK               ",
-      "KgK               ",
-      "KKK               ",
+      "     HHHHHHHH     ",
+      "   HH        HH   ",
+      "  H            H  ",
+      " H              H ",
+      " H              H ",
+      "H                H",
+      "H                H",
+      "H                H",
+      "JKK              H",
+      "JgK               ",
+      "JgK               ",
+      "JgK               ",
+      "JKK               ",
       " k                ",
       " k                ",
       "  k               ",
@@ -750,11 +820,25 @@ export const ACCESSORY_NAMES = ["none", ...Object.keys(ACCESSORIES)];
 export const ACCESSORY_REACH = { top: 9 / 16, left: 1 / 16, right: 2 / 16, bottom: 7 / 16 };
 
 /**
+ * How far one accessory reaches above the body, in body fractions, with the row the head's parallax may lift it (as
+ * `ACCESSORY_REACH.top` leaves for the tallest): 0 for none or one that stays on the body. Whatever sits over a drawn
+ * agent (a bubble it says) starts above it, so a cap or a headset is never under it.
+ */
+export function accessoryTop(name) {
+  const a = ACCESSORIES[name];
+  return a && a.oy < 0 ? (1 - a.oy) / 16 : 0;
+}
+
+/**
  * Draws an accessory on a body of side `s` in the body's own space (inside
  * drawAgent's `after`): `frame` adds the head's parallax, `t` and `active`
- * blink the antenna.
+ * blink the antenna; `dark`: the ground behind it is dark. `zz`: a sleeping
+ * agent's zz drawn over it, their cells (`sleepCells`) and ink. A part under
+ * 2:1 against that ink reads as one shape with a z beside it (the headset's
+ * band, a flower's white on a dark ground): it leaves half a cell around each
+ * z. The bow's pink, 2.4:1 and up on any ground, still shows the z on it.
  */
-export function drawAccessory(ctx, s, name, frame, t = 0, active = false) {
+export function drawAccessory(ctx, s, name, frame, t = 0, active = false, dark = false, zz = undefined) {
   const a = ACCESSORIES[name];
   if (!a) return;
   const u = s / 16;
@@ -768,8 +852,10 @@ export function drawAccessory(ctx, s, name, frame, t = 0, active = false) {
       const gx = a.ox + i;
       const gy = a.oy + j;
       if (CHECK[ch]) ch = CHECK[ch][(gx + gy) & 1];
-      ctx.fillStyle =
-        ch === "A" ? (active && Math.floor(t * 3) % 2 ? "#ffd0c9" : "#ff6b5e") : (ACCESSORY_PALETTE[ch] ?? "#000000");
+      const ink = ch === "A" ? (active && Math.floor(t * 3) % 2 ? "#ffd0c9" : "#ff6b5e") : accessoryInk(ch, dark);
+      const byZ = zz?.cells.some(([x, y]) => Math.abs(x - gx) < 1.5 && Math.abs(y - gy) < 1.5);
+      if (byZ && contrastOf(ink, zz.ink) < 2) continue;
+      ctx.fillStyle = ink;
       ctx.fillRect(gx * u + hx, gy * u + hy, u + 0.6, u + 0.6);
     }
   }
@@ -794,18 +880,106 @@ export function drawSleep(ctx, s, frame, color, t) {
   const u = s / 16;
   const hx = (frame?.head?.[0] ?? 0) * s;
   const hy = (frame?.head?.[1] ?? 0) * s;
+  ctx.fillStyle = color;
+  for (const [x, y] of sleepCells(t)) ctx.fillRect(x * u + hx, y * u + hy, u + 0.6, u + 0.6);
+}
+
+/** The cells `drawSleep` fills at `t` (both z's without it), each [x, y] of its top-left corner on the body's grid. */
+export function sleepCells(t) {
   // The high z comes and goes (a third of the time away): both stay readable as "zz", not one "z" alone.
   const rising = t !== undefined && Math.floor(t / 0.8) % 3 === 0;
-  ctx.fillStyle = color;
+  const cells = [];
   SLEEP_SPOTS.forEach(([ox, oy], k) => {
     if (rising && k === 1) return;
     for (let j = 0; j < SLEEP_Z.length; j++)
-      for (let i = 0; i < SLEEP_Z[j].length; i++)
-        if (SLEEP_Z[j][i] === "#") ctx.fillRect((ox + i) * u + hx, (oy + j) * u + hy, u + 0.6, u + 0.6);
+      for (let i = 0; i < SLEEP_Z[j].length; i++) if (SLEEP_Z[j][i] === "#") cells.push([ox + i, oy + j]);
   });
+  return cells;
 }
 
 /** A sleeping agent's pose: eyes closed, the head a little down, breathing slowly (still: no breath). */
 export function sleepPose(t, seed = 0) {
   return { expression: "closed", turn: [0, 0.15], squash: t === undefined ? 0 : Math.sin(t * 1.1 + seed) * 0.3 };
+}
+
+/** How long each call gesture lasts, in seconds. `inhale` is the breath an agent takes right before it speaks. */
+export const GESTURE_SECONDS = { nod: 0.7, shake: 0.9, wave: 1.4, inhale: 0.25 };
+
+/**
+ * A call gesture `e` seconds in, as changes to add to the pose an agent holds: `turn` [dx, dy] and `squash` added to
+ * its own, `hop` a lift in body fractions, `expression` held while it plays. Null once it is over.
+ * - `nod`: the head goes down, comes back past level and settles; `amp` (0.12..0.18, the voice service's) scales it.
+ * - `shake`: two sweeps side to side, fading.
+ * - `wave`: a happy sway with a small hop at the start (a greeting: the body has no arms).
+ * - `inhale`: the body draws up for a breath and the chin lifts, back by the time the voice starts.
+ */
+export function gesturePose(kind, e, amp = 0.15) {
+  const seconds = GESTURE_SECONDS[kind];
+  if (!seconds || e < 0 || e > seconds) return null;
+  const d = e / seconds;
+  const fade = 1 - d;
+  if (kind === "nod") {
+    const k = Math.sin(d * Math.PI * 2) * fade;
+    return { turn: [0, 3 * amp * k], squash: 0.3 * k, hop: 0 };
+  }
+  if (kind === "shake") return { turn: [0.5 * Math.sin(d * Math.PI * 4) * fade, 0], squash: 0, hop: 0 };
+  if (kind === "wave")
+    return {
+      turn: [0.35 * Math.sin(d * Math.PI * 6) * fade, -0.1],
+      squash: 0,
+      hop: d < 0.25 ? Math.sin((d / 0.25) * Math.PI) * 0.05 : 0,
+      expression: "happy",
+    };
+  const k = Math.sin(d * Math.PI);
+  return { turn: [0, -0.1 * k], squash: -0.6 * k, hop: 0 };
+}
+
+/**
+ * A speaking agent's squash for its voice's level (an RMS, 0..1): none under the room's hum, then up to 0.5 at a
+ * full voice, rising fast at first so a quiet voice still shows.
+ */
+export function levelSquash(level) {
+  const k = Math.min(1, Math.max(0, (level - 0.02) / 0.25));
+  return 0.5 * k ** 0.7;
+}
+
+/** Follows a voice's level smoothly: up in about 30 ms, down in about 120 ms (`dtMs` since the last value). */
+export function followLevel(prev, next, dtMs) {
+  const tau = next > prev ? 30 : 120;
+  return prev + (next - prev) * (1 - Math.exp(-Math.max(0, dtMs) / tau));
+}
+
+/**
+ * An agent's pose in a call, from the pose it holds (`base`) and what the call says:
+ * - `gaze` [x, y] in -1..1: where it turns its head (the speaker's tile, [0, 0] the viewer); null: its own idle turn;
+ * - `level`: its voice's level (`followLevel`), as squash and eyes that swell (`levelSquash`);
+ * - `gesture`: a nod, shake, wave or inhale playing (`gesturePose`), added on top.
+ * `still` (reduced motion): eyes and gaze stay, the voice's squash, the swell and the gestures' motion go (a wave keeps its
+ * happy eyes). Returns the pose and a hop in body fractions.
+ */
+export function callPose(base, on = {}) {
+  const pose = { ...base };
+  const clamp = (v) => Math.max(-1, Math.min(1, v));
+  if (on.gaze) {
+    const [gx, gy] = on.gaze;
+    pose.turn = [clamp(gx), clamp(gy)];
+    pose.look = [clamp(gx) * 0.05, clamp(gy) * 0.04];
+  }
+  const g = on.gesture ? gesturePose(on.gesture.kind, on.gesture.elapsed, on.gesture.amp) : null;
+  // Still: `base` is already the one pose the agent holds; only the call's motion is left out.
+  if (on.still) {
+    if (g?.expression) pose.expression = g.expression;
+    return { pose, hop: 0 };
+  }
+  const speaking = levelSquash(on.level ?? 0);
+  if (speaking > 0) {
+    pose.squash = speaking;
+    pose.pulse = speaking * 2;
+  }
+  if (!g) return { pose, hop: 0 };
+  const [tx, ty] = pose.turn ?? [0, 0];
+  pose.turn = [clamp(tx + g.turn[0]), clamp(ty + g.turn[1])];
+  pose.squash = Math.max(-1, Math.min(1, (pose.squash ?? 0) + g.squash));
+  if (g.expression) pose.expression = g.expression;
+  return { pose, hop: g.hop };
 }

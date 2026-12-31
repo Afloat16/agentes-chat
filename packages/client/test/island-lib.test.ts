@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { AppNotification } from "../src/api/types";
-import { createIsland, islandLead, isOnScreen, noticeLine, raisesIsland, settledBy } from "../src/lib/island";
+import {
+  createIsland,
+  islandChannel,
+  islandLead,
+  isOnScreen,
+  noticeLine,
+  raisesIsland,
+  settledBy,
+} from "../src/lib/island";
 
 const now = Date.parse("2026-11-03T12:00:00Z");
 const notice = (over: Partial<AppNotification> = {}): AppNotification => ({
@@ -52,6 +60,24 @@ describe("what raises the island", () => {
     expect(isOnScreen(notice({ kind: "approval", source: { approvalId: "p1" } }), channel)).toBe(false);
   });
 
+  test("nothing for an AI account while IA e uso is on screen, where the account itself says it", () => {
+    const watch = (reason: string) =>
+      notice({
+        kind: "team_watch",
+        waiting: true,
+        source: { accountId: "acc1" },
+        latest: { reason, names: ["ana@example.com"], text: "O login de ana@example.com acabou." },
+      });
+    const hub = [{ aiAccounts: true as const }];
+    for (const reason of ["sign_in", "sign_in_hold", "plan_limit"]) {
+      expect([reason, raisesIsland(upserted(watch(reason)), hub, now)]).toEqual([reason, false]);
+      expect([reason, raisesIsland(upserted(watch(reason)), [], now)]).toEqual([reason, true]);
+      expect([reason, isOnScreen(watch(reason), [{ channelId: "c1", threadId: null }])]).toEqual([reason, false]);
+    }
+    // What the account doesn't say there (its token ends in days), what is about something else, a conversation's.
+    for (const n of [watch("sign_in_soon"), watch("budget_out"), notice()]) expect(isOnScreen(n, hub)).toBe(false);
+  });
+
   test("what takes one off: read, done or snoozed elsewhere, or removed", () => {
     expect(settledBy({ type: "notification.removed", id: "n9" }, now)).toBe("n9");
     expect(settledBy(upserted(notice({ readAt: "2026-11-03T12:00:00Z" })), now)).toBe("n1");
@@ -61,6 +87,16 @@ describe("what raises the island", () => {
 });
 
 describe("the line under the headline", () => {
+  test("a channel gives context to a mention without repeating a channel in the headline or labelling DMs", () => {
+    const channel = { id: "c1", name: "suporte", visibility: "private" } as const;
+    const mention = notice({ kind: "mention" });
+    expect(islandChannel(mention, [channel])).toEqual(channel);
+    expect(islandChannel(mention, undefined)).toBeUndefined();
+    expect(islandChannel(notice(), [channel])).toBeUndefined();
+    expect(islandChannel(notice({ kind: "dm" }), [channel])).toBeUndefined();
+    expect(islandChannel(notice({ source: { channelId: "c1", issueId: "i1" } }), [channel])).toBeUndefined();
+  });
+
   const word = (kind: string) => `[${kind}]`;
   test("the snippet; an approval's action; the word for media without text", () => {
     expect(noticeLine(notice(), word)).toBe("Pronto: o cupom tinha vencido.");
@@ -152,6 +188,20 @@ describe("the island's list", () => {
     expect(ids(island)).toEqual([]);
   });
 
+  test("a place opens: what already shows there leaves, waiting on me or not", () => {
+    const island = createIsland();
+    island.arrive(notice({ id: "reply" }));
+    const signIn = { reason: "sign_in", names: ["ana@example.com"] };
+    island.arrive(notice({ id: "out", kind: "team_watch", waiting: true, source: {}, latest: signIn }));
+    const before = island.get();
+    island.opened({ channelId: "c2", threadId: null });
+    expect(island.get()).toBe(before);
+    island.opened({ aiAccounts: true });
+    expect(ids(island)).toEqual(["reply"]);
+    island.opened({ channelId: "c1", threadId: null });
+    expect(ids(island)).toEqual([]);
+  });
+
   test("past the limit the oldest that isn't waiting leaves first", () => {
     const island = createIsland({ max: 3 });
     island.arrive(notice({ id: "ask", kind: "approval", waiting: true }));
@@ -172,5 +222,9 @@ describe("the island's list", () => {
     lead = islandLead(island.get().items);
     expect([lead.lead?.n.id, lead.small, lead.others]).toEqual(["ask", true, 0]);
     expect(islandLead([]).lead).toBeNull();
+    // Over a call's stage a reminder doesn't rest; what just arrived still shows.
+    expect(islandLead(island.get().items, true).lead).toBeNull();
+    island.arrive(notice({ id: "new" }));
+    expect(islandLead(island.get().items, true).lead?.n.id).toBe("new");
   });
 });

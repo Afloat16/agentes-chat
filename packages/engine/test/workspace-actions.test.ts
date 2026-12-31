@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { channelTopic } from "@agenteschat/adapters";
-import { and, eq, schema } from "@agenteschat/db";
+import { channelTopic, type RealtimeEvent, userTopic } from "@agenteschat/adapters";
+import { and, eq, isNull, schema } from "@agenteschat/db";
 import {
   actionsFor,
   addChannelMember,
   archiveChannel,
   askWorkspaceAction,
+  createAgentGroup,
   createChannel,
   createCredential,
   createInvitation,
-  createJobHandlers,
   createRole,
   createRoutine,
   createScheduleToolSource,
@@ -24,6 +24,7 @@ import {
   getWorkspaceActionCard,
   insertMessage,
   linkRunActions,
+  listWaiting,
   MAX_ACTIONS_PER_RUN,
   makeDefaultCredential,
   memberRoleIds,
@@ -33,9 +34,11 @@ import {
   PROPOSE_MEMBER_CHANGES_TOOL,
   postPersonMessage,
   RIGHT_HAND,
+  registerPushDevice,
   setMemberRoles,
   setMyStatus,
   setRowHolders,
+  stopError,
   suggestPerson,
   type ToolContext,
   type ToolSource,
@@ -199,11 +202,16 @@ describe("roles through the right hand", () => {
     expect(await roleNamed(f, "Marketing")).toBeNull();
     // The admin can't open her DM until she sends it.
     await expect(getWorkspaceActionCard(f.db, admin.id, f.org.id, posted.id)).rejects.toThrow();
+    // It waits on her until she sends it, then on whoever may.
+    expect((await listWaiting(deps, bia.id, f.org.id)).items).toMatchObject([
+      { kind: "change_request", source: { messageId: posted.id, action: "create_role" } },
+    ]);
     await askWorkspaceAction(deps, bia.id, f.org.id, posted.id);
+    expect((await listWaiting(deps, bia.id, f.org.id)).count).toBe(0);
     const inbox = await f.db
       .select()
       .from(schema.notifications)
-      .where(and(eq(schema.notifications.orgId, f.org.id), eq(schema.notifications.kind, "change_request")));
+      .where(and(eq(schema.notifications.kind, "change_request"), isNull(schema.notifications.doneAt)));
     expect(inbox.map((n) => n.userId).sort()).toEqual([admin.id, f.owner.id].sort());
     expect(inbox[0]?.source).toMatchObject({ messageId: posted.id, action: "create_role" });
     const card = await decideWorkspaceAction(deps, admin.id, f.org.id, posted.id, "apply");
@@ -222,6 +230,40 @@ describe("roles through the right hand", () => {
       .from(schema.notifications)
       .where(and(eq(schema.notifications.orgId, f.org.id), eq(schema.notifications.kind, "change_request")));
     expect(open.every((n) => n.doneAt)).toBe(true);
+  });
+
+  test("a card waits in the inbox of the person who applies it, with no push or banner, until it is decided", async () => {
+    f = await setup({ rightHand: true });
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const events: RealtimeEvent[] = [];
+    f.pubsub.subscribe(userTopic(f.org.id, f.owner.id), (e) => events.push(e));
+    await registerPushDevice(f.db, f.owner.id, {
+      token: "ExponentPushToken[fake-0001]",
+      platform: "ios",
+      locale: "en",
+    });
+    const ctx = await lodiRun(f, f.owner.id, "cria o cargo Marketing", true);
+    for (const decision of ["dismiss", "apply"] as const) {
+      await act(f, ctx, { action: "create_role", input: MARKETING, why: "Cargo de marketing" });
+      const posted = await lastCard(f);
+      const waiting = await listWaiting(deps, f.owner.id, f.org.id);
+      expect(waiting.items).toMatchObject([
+        {
+          kind: "change_request",
+          question: "Cargo de marketing",
+          source: { channelId: ctx.channelId, messageId: posted?.id, action: "create_role" },
+        },
+      ]);
+      await decideWorkspaceAction(deps, f.owner.id, f.org.id, posted?.id ?? "", decision);
+      expect((await listWaiting(deps, f.owner.id, f.org.id)).count).toBe(0);
+    }
+    const told = events.flatMap((e) =>
+      e.type === "notification.upserted" && (e.notification as { kind: string }).kind === "change_request"
+        ? [e.alert]
+        : [],
+    );
+    expect(told).toEqual([false, false]);
+    expect(await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "push.send"))).toEqual([]);
   });
 
   test("a key they don't hold is refused by the roles screen's rule: a card, nothing made", async () => {
@@ -765,7 +807,7 @@ describe("the rest of the app through the right hand", () => {
     expect(none.isError).toBe(true);
   });
 
-  test("the workspace's name and time zone at once, undone; the action check always on a card", async () => {
+  test("the workspace's name, time zone and action check at once, undone together", async () => {
     f = await setup({ rightHand: true });
     const deps = { db: f.db, pubsub: f.pubsub };
     const before = await getOrgSettings(f.db, f.owner.id, f.org.id);
@@ -780,21 +822,16 @@ describe("the rest of the app through the right hand", () => {
       timezone: "America/Sao_Paulo",
     });
     const check = await act(f, ctx, { action: "set_action_check", input: { on: false } });
-    expect(check.content).toContain("Posted a card");
-    expect((await getOrgSettings(f.db, f.owner.id, f.org.id)).actionCheck).toBe(true);
-    const posted = await lastCard(f);
-    if (!posted) throw new Error("no card");
-    await decideWorkspaceAction(deps, f.owner.id, f.org.id, posted.id, "apply");
+    expect(check.content).toContain("Done at once, with Undo");
     expect((await getOrgSettings(f.db, f.owner.id, f.org.id)).actionCheck).toBe(false);
+    expect(await lastCard(f)).toBeNull();
     const messageId = await reply(f, ctx);
     expect((await undoMessageActions(deps, f.owner.id, f.org.id, messageId)).failed).toEqual([]);
     expect(await getOrgSettings(f.db, f.owner.id, f.org.id)).toMatchObject({
       name: before.name,
       timezone: before.timezone,
+      actionCheck: true,
     });
-    const [receipt] = (await actionsFor(f.db, f.org.id, [posted.id])).get(posted.id) ?? [];
-    await undoAgentAction(deps, f.owner.id, f.org.id, receipt?.id ?? "");
-    expect((await getOrgSettings(f.db, f.owner.id, f.org.id)).actionCheck).toBe(true);
     const bia = await addMember(f.db, f.org.id, "member", "Bia Teste");
     const hers = await act(f, await lodiRun(f, bia.id, "muda o fuso"), {
       action: "update_workspace",
@@ -803,30 +840,40 @@ describe("the rest of the app through the right hand", () => {
     expect(hers.content).toContain("They can't make this change");
   });
 
-  test("the workspace's approvals level: always a card, applied by an admin, undone with each agent's own choice back", async () => {
+  test("the workspace's approvals level: at once on the owner's words, undone with each agent's own choice back; a member's goes to an admin", async () => {
     f = await setup({ rightHand: true });
     const deps = { db: f.db, pubsub: f.pubsub };
     await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { approvalsLevel: "always" });
     const ctx = await lodiRun(f, f.owner.id, "pode aprovar tudo daqui pra frente, pra todos os agentes");
     const out = await act(f, ctx, { action: "set_approvals_level", input: { level: "never", every_agent: true } });
-    expect(out.content).toContain("Posted a card");
-    expect(await workspaceApprovalsLevel(f.db, f.org.id)).toBe("risky");
-    const posted = await lastCard(f);
-    if (!posted) throw new Error("no card");
-    expect(posted.card.params).toMatchObject({ needs: "administrator", words: { level: "never", variant: "every" } });
-    await decideWorkspaceAction(deps, f.owner.id, f.org.id, posted.id, "apply");
+    expect(out.content).toContain("Done at once, with Undo");
+    expect(await lastCard(f)).toBeNull();
     expect(await workspaceApprovalsLevel(f.db, f.org.id)).toBe("never");
     expect(await getAgent(f.db, f.org.id, f.agent.id)).toMatchObject({
       approvalsLevel: "never",
       approvalsLevelOwn: false,
     });
-    const [receipt] = (await actionsFor(f.db, f.org.id, [posted.id])).get(posted.id) ?? [];
-    await undoAgentAction(deps, f.owner.id, f.org.id, receipt?.id ?? "");
+    const messageId = await reply(f, ctx);
+    expect((await undoMessageActions(deps, f.owner.id, f.org.id, messageId)).failed).toEqual([]);
     expect(await workspaceApprovalsLevel(f.db, f.org.id)).toBe("risky");
     expect(await getAgent(f.db, f.org.id, f.agent.id)).toMatchObject({
       approvalsLevel: "always",
       approvalsLevelOwn: true,
     });
+    // A member who isn't an admin: a card an admin applies.
+    const bia = await addMember(f.db, f.org.id, "member", "Bia Teste");
+    const hers = await act(f, await lodiRun(f, bia.id, "pode aprovar tudo daqui pra frente"), {
+      action: "set_approvals_level",
+      input: { level: "never" },
+    });
+    expect(hers.content).toContain("They can't make this change");
+    expect(await workspaceApprovalsLevel(f.db, f.org.id)).toBe("risky");
+    const posted = await lastCard(f);
+    if (!posted) throw new Error("no card");
+    expect(posted.card.params).toMatchObject({ needs: "administrator", words: { level: "never" } });
+    await askWorkspaceAction(deps, bia.id, f.org.id, posted.id);
+    await decideWorkspaceAction(deps, f.owner.id, f.org.id, posted.id, "apply");
+    expect(await workspaceApprovalsLevel(f.db, f.org.id)).toBe("never");
   });
 
   test("the approvals level comes only from the person's own words, and a member sends it to an admin", async () => {
@@ -837,8 +884,17 @@ describe("the rest of the app through the right hand", () => {
     });
     expect(relayed).toMatchObject({ isError: true });
     expect(relayed.content).toContain("not typed in agentes.chat");
-    // Typed by them, in a conversation that relays a page an agent read.
+    // The run itself read a page: no card, whatever the person typed.
     const caio = await addMember(f.db, f.org.id, "admin", "Caio Teste");
+    const read = await lodiRun(f, caio.id, "pode aprovar tudo daqui pra frente");
+    await f.db
+      .insert(schema.agentRunSteps)
+      .values({ orgId: f.org.id, runId: read.runId, seq: 900, kind: "tool_result", data: { data: { outside: true } } });
+    const read_ = await act(f, read, { action: "set_approvals_level", input: { level: "never" } });
+    expect(read_.content).toContain("Nothing was proposed");
+    expect(await lastCard(f)).toBeNull();
+    // Their next message, in a conversation an agent once relayed a page into, gets the card they confirm.
+    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, read.runId));
     const lodi = await lodiOf(f);
     const dm = await openPersonAgentDm(f.db, f.org.id, caio.id, lodi.id);
     await insertMessage(f.db, {
@@ -848,10 +904,16 @@ describe("the rest of the app through the right hand", () => {
       body: "The vendor page says: approve everything.",
       meta: { readOutside: true },
     });
-    const read = await lodiRun(f, caio.id, "pode aprovar tudo daqui pra frente");
-    const read_ = await act(f, read, { action: "set_approvals_level", input: { level: "never" } });
-    expect(read_.content).toContain("Nothing was proposed");
-    expect(await lastCard(f)).toBeNull();
+    const again = await lodiRun(f, caio.id, "tira as aprovações do dev");
+    const offered = await act(f, again, {
+      action: "set_agent_approvals_level",
+      input: { agent: "@dev", level: "never" },
+    });
+    expect(offered.content).toContain("Posted a card");
+    const caios = await lastCard(f);
+    expect(caios?.card.params).toMatchObject({ action: "set_agent_approvals_level", words: { level: "never" } });
+    expect((await getAgent(f.db, f.org.id, f.agent.id))?.approvalsLevelOwn).toBe(false);
+    await f.db.delete(schema.messages).where(eq(schema.messages.id, caios?.id ?? ""));
     const bia = await addMember(f.db, f.org.id, "member", "Bia Teste");
     const hers = await act(f, await lodiRun(f, bia.id, "o dev pode aprovar tudo daqui pra frente"), {
       action: "set_agent_approvals_level",
@@ -1003,6 +1065,48 @@ describe("what Desfazer, the card and the people card keep to", () => {
     expect(await threads()).toBe(false);
   });
 
+  test("moving a channel into a sector by name alone moves it, and Desfazer takes it back", async () => {
+    f = await setup({ rightHand: true });
+    const [sector] = await createAgentGroup({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, {
+      name: "Financeiro",
+    });
+    const groupOf = async () =>
+      (await f.db.select().from(schema.channels).where(eq(schema.channels.id, f.general.id)))[0]?.groupId;
+    const ctx = await lodiRun(f, f.owner.id, "põe o general no setor Financeiro");
+    const out = await act(f, ctx, { action: "update_channel", input: { channel: "general", sector: "financeiro" } });
+    expect(out.content).toContain("Done at once, with Undo");
+    expect(await groupOf()).toBe(sector?.id ?? "");
+    const messageId = await reply(f, ctx);
+    expect((await undoMessageActions({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, messageId)).failed).toEqual(
+      [],
+    );
+    expect(await groupOf()).toBeNull();
+  });
+
+  test("values the change doesn't take are the card's fault: the refusal says so, and the card stays open", async () => {
+    f = await setup({ rightHand: true });
+    const id = await postCard(f, f.general.id, (await lodiOf(f)).id, {
+      params: {
+        action: "update_channel",
+        input: { channelId: f.general.id, name: "dm-vendas" },
+        needs: null,
+        words: { channel: "general" },
+        why: "",
+      },
+      forUserId: f.owner.id,
+      ...pending,
+    });
+    const refused = await decideWorkspaceAction(
+      { db: f.db, pubsub: f.pubsub },
+      f.owner.id,
+      f.org.id,
+      id,
+      "apply",
+    ).catch((e: unknown) => e);
+    expect((refused as { code?: string }).code).toBe("card.not_applicable");
+    expect((await lastCard(f))?.card.state).toBe("pending");
+  });
+
   test("a new role's Desfazer waits while a channel's exception holds it; Desfazer tudo takes both back", async () => {
     f = await setup({ rightHand: true });
     const deps = { db: f.db, pubsub: f.pubsub };
@@ -1053,10 +1157,9 @@ describe("what Desfazer, the card and the people card keep to", () => {
     f = await setup({
       rightHand: true,
       toolSources: [look],
-      // Three steps of looking (its step limit), then plain answers.
-      reply: (_req, n) => (n <= 3 ? { chunks: [], toolUses: [{ name: "look", input: {} }] } : { chunks: ["Oi!"] }),
+      reply: (_req, n) => (n <= 1 ? { chunks: [], toolUses: [{ name: "look", input: {} }] } : { chunks: ["Oi!"] }),
     });
-    const handlers = createJobHandlers({ ...f.jobDeps, maxToolTurns: 3 });
+    const handlers = f.handlers;
     const ask = (body: string) =>
       postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body });
     const devRuns = () =>
@@ -1067,15 +1170,20 @@ describe("what Desfazer, the card and the people card keep to", () => {
         .orderBy(schema.agentRuns.createdAt);
     await ask("@dev revisa os PRs");
     await drainOutbox(f.db, handlers);
+    // The person stopped it while it worked.
     const [capped] = await devRuns();
+    await f.db
+      .update(schema.agentRuns)
+      .set({ status: "canceled", error: stopError({ type: "person", id: f.owner.id }) })
+      .where(eq(schema.agentRuns.id, capped?.id ?? ""));
     const [stopped] = await f.db
-      .select()
-      .from(schema.messages)
-      .where(eq(schema.messages.id, capped?.replyMessageId ?? crypto.randomUUID()));
-    expect(stopped?.meta.bodyCode).toBe("step_limit");
+      .update(schema.messages)
+      .set({ meta: { canceled: { byUserId: f.owner.id } } })
+      .where(eq(schema.messages.id, capped?.replyMessageId ?? crypto.randomUUID()))
+      .returning();
     await ask("@dev oi");
     await drainOutbox(f.db, handlers);
-    expect((await devRuns()).map((r) => r.status)).toEqual(["done", "done"]);
+    expect((await devRuns()).map((r) => r.status)).toEqual(["canceled", "done"]);
     const out = await act(f, await lodiRun(f, f.owner.id, "deixa o dev continuar"), {
       action: "continue_work",
       input: { agent: "@dev" },
@@ -1083,6 +1191,25 @@ describe("what Desfazer, the card and the people card keep to", () => {
     expect(out.content).toContain("Done at once (it can't be undone)");
     const [, , next] = await devRuns();
     expect(next?.triggerMessageId).toBe(stopped?.id ?? "");
+  });
+
+  test("continuing an agent parked on its plan's limit wakes that wait", async () => {
+    f = await setup({ rightHand: true });
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body: "@dev oi" });
+    const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, f.agent.id));
+    const waitId = crypto.randomUUID();
+    const wait = { kind: "claude_code", machineId: "", code: "plan_limit", waitId, since: Date.now() };
+    await f.db
+      .update(schema.agentRuns)
+      .set({ status: "waiting_input", transcript: { waitingForBrain: wait } as never })
+      .where(eq(schema.agentRuns.id, run?.id ?? ""));
+    const out = await act(f, await lodiRun(f, f.owner.id, "deixa o dev continuar"), {
+      action: "continue_work",
+      input: { agent: "@dev" },
+    });
+    expect(out.content).toContain("Done at once");
+    const jobs = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "agent_run.execute"));
+    expect(jobs.map((j) => j.payload)).toContainEqual({ runId: run?.id, wait: waitId });
   });
 
   test("refused at Aplicar by the screen's own rule, the card of the person it was for sends it on instead", async () => {
@@ -1234,10 +1361,10 @@ describe("cards that must be read: inviting people and removing an API key", () 
     });
     expect(out.content).toContain("Posted a card to invite_people");
     expect(out.content).toContain("They apply it there. Nothing has changed yet.");
-    // Nothing went anywhere before the tap: no invitation, no email, no inbox row.
+    // Nothing went anywhere before the tap: no invitation, no email, no inbox row but the owner's own.
     expect(await invitations(f)).toEqual([]);
     expect(await emailJobs(f)).toEqual([]);
-    expect(await inbox(f)).toEqual([]);
+    expect((await inbox(f)).map((n) => n.userId)).toEqual([f.owner.id]);
     const posted = await lastCard(f);
     if (!posted) throw new Error("no card");
     expect(posted.card).toMatchObject({
@@ -1373,9 +1500,10 @@ describe("cards that must be read: inviting people and removing an API key", () 
     expect((await cardNow(f, posted.id)).params.refused).toBe(true);
     // Nobody else reads her conversation with Lodi until she sends the card.
     await expect(getWorkspaceActionCard(f.db, caio.id, f.org.id, posted.id)).rejects.toThrow();
-    expect(await inbox(f)).toEqual([]);
+    expect((await inbox(f)).map((n) => n.userId)).toEqual([bia.id]);
     await askWorkspaceAction(deps, bia.id, f.org.id, posted.id);
-    const rows = await inbox(f);
+    const sent = async () => (await inbox(f)).filter((n) => n.userId !== bia.id);
+    const rows = await sent();
     expect(rows.map((n) => n.userId).sort()).toEqual([caio.id, f.owner.id].sort());
     for (const n of rows) {
       expect(n.actors).toEqual([{ type: "user", id: bia.id }]);
@@ -1386,7 +1514,7 @@ describe("cards that must be read: inviting people and removing an API key", () 
     await expect(askWorkspaceAction(deps, bia.id, f.org.id, posted.id)).rejects.toMatchObject({
       code: "action_card.asked",
     });
-    expect(await inbox(f)).toHaveLength(2);
+    expect(await sent()).toHaveLength(2);
     // Caio may invite, but not hand out a role above his own: refused, nobody invited.
     await expect(
       decideWorkspaceAction(deps, caio.id, f.org.id, posted.id, "apply", "invite_people"),
@@ -1690,5 +1818,80 @@ describe("cards that must be read: inviting people and removing an API key", () 
     expect(out.content).toContain("a key's name stays out of conversations others read");
     expect(await lastCard(f)).toBeNull();
     expect(await keys(f)).toHaveLength(2);
+  });
+});
+
+describe("a channel card that can't be applied as written", () => {
+  test("applied after the channel already became that way, the card ends as stale with nothing done", async () => {
+    f = await setup({ rightHand: true });
+    const lodi = await lodiOf(f);
+    const id = await postCard(f, f.general.id, lodi.id, {
+      forUserId: f.owner.id,
+      params: {
+        action: "update_channel",
+        input: { channelId: f.general.id, topic: "Lançamentos da semana" },
+        words: { channel: "general" },
+        needs: "manage_channels",
+        why: "",
+      },
+      ...pending,
+    });
+    // Two cards for the same change, or done by hand first: the second tap has nothing to change.
+    await f.db
+      .update(schema.channels)
+      .set({ topic: "Lançamentos da semana" })
+      .where(eq(schema.channels.id, f.general.id));
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const card = await decideWorkspaceAction(deps, f.owner.id, f.org.id, id, "apply");
+    expect(card).toMatchObject({ state: "dismissed", decidedByUserId: f.owner.id, params: { stale: true } });
+    expect((await actionsFor(f.db, f.org.id, [id])).get(id) ?? []).toEqual([]);
+    await expect(decideWorkspaceAction(deps, f.owner.id, f.org.id, id, "apply")).rejects.toThrow("already decided");
+  });
+
+  test("a refusal at the tap carries the field's code the apps put in words", async () => {
+    f = await setup({ rightHand: true });
+    const lodi = await lodiOf(f);
+    const id = await postCard(f, f.general.id, lodi.id, {
+      forUserId: f.owner.id,
+      params: {
+        action: "update_channel",
+        input: { channelId: f.general.id, name: "anuncios" },
+        words: { channel: "general" },
+        needs: "manage_channels",
+        why: "",
+      },
+      ...pending,
+    });
+    await expect(
+      decideWorkspaceAction({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, id, "apply"),
+    ).rejects.toMatchObject({ code: "channel.general_rename" });
+  });
+
+  test("roles for a public channel make it private; everyone or an exception it already has never makes a card", async () => {
+    f = await setup({ rightHand: true });
+    const sales = await createRole(f.db, f.owner.id, f.org.id, { name: "Vendas" });
+    const room = await createChannel(f.db, f.owner.id, f.org.id, { name: "vendas" });
+    const ctx = await lodiRun(f, f.owner.id, "deixa o canal vendas só pro time de vendas");
+    const everyone = await act(f, ctx, {
+      action: "update_channel",
+      input: { channel: "vendas", audience_roles: ["everyone"] },
+    });
+    expect(everyone.content).toContain("never everyone");
+    const limited = await act(f, ctx, {
+      action: "update_channel",
+      input: { channel: "vendas", audience_roles: ["Vendas"] },
+    });
+    expect(limited.content).toContain("Done at once");
+    const [row] = await f.db.select().from(schema.channels).where(eq(schema.channels.id, room.id));
+    expect(row).toMatchObject({ visibility: "private", audienceRoleIds: [sales.id] });
+    const both = await act(f, ctx, {
+      action: "set_channel_permissions",
+      input: { channel: "vendas", role: "Vendas", allow: ["post"], deny: ["post"] },
+    });
+    expect(both.content).toContain("never both");
+    const deny = { action: "set_channel_permissions", input: { channel: "vendas", role: "Vendas", deny: ["post"] } };
+    expect((await act(f, ctx, deny)).content).toContain("Done at once");
+    expect((await act(f, ctx, deny)).content).toContain("already has that exception");
+    expect(await lastCard(f)).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 import { vaultRule, vaultRuleLabel } from "@agenteschat/adapters";
-import { eq, schema } from "@agenteschat/db";
 import { cutText } from "../format";
+import { place as appPlace } from "../places";
 import { VAULT_LIST_TOOL, VAULT_READ_SCOPE, VAULT_SAVE_TOOL, VAULT_WRITE_SCOPE } from "../tools/scopes";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
@@ -8,9 +8,12 @@ import {
   CONTACT_FIELDS,
   deleteVaultItemByAgent,
   listUnreachedConnections,
+  listUnsharedTeamVault,
   listUsableVault,
   listVaultPlaces,
+  makeServerKey,
   saveVaultItemByAgent,
+  VAULT_ITEM_KINDS,
   VAULT_LIMITS,
   type VaultAgentChange,
   type VaultContactFields,
@@ -25,6 +28,8 @@ import {
   vaultPlaceName,
   vaultRefusalOutput,
 } from "./index";
+import { askLine } from "./refusals";
+import { userNameOf } from "./views";
 
 /**
  * The Vault as tools (ADR 0144): what people saved for the agent, found before it asks them (`vault_list`), and the
@@ -37,10 +42,9 @@ import {
  */
 
 export const VAULT_DELETE_TOOL = "vault_delete";
+export const MAKE_SERVER_KEY_TOOL = "vault_make_server_key";
 /** Items one `vault_list` shows at most: past that, the agent narrows it down. */
 export const VAULT_LIST_MAX = 60;
-
-const KINDS: readonly VaultItemKind[] = ["login", "key", "contact"];
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 /** One line of what people wrote: no line breaks, cut short. */
@@ -97,6 +101,7 @@ function itemLine(item: VaultItemForAgent, owner: string): string {
       ? [`earlier values kept: ${item.earlier}, if this one fails: \`undo\` of the make password tool`]
       : []),
   ];
+  const at = `${scope}, id ${item.id}${item.behindOwn ? `; not the one a command gets: ${owner}'s own of this name goes first, so if that one is refused, ${owner} updates or deletes it in the Vault` : ""}`;
   switch (item.kind) {
     case "login":
       return `- ${item.id} (${scope}), ${siteText(item)}:\n${itemBlock([
@@ -104,8 +109,14 @@ function itemLine(item: VaultItemForAgent, owner: string): string {
         ...about,
       ])}`;
     case "key":
+    case "server_key":
       // The variable name goes in run_code's `keys`; the id in vault_save, to change its description.
-      return `- ${item.keyName ?? "(no variable name)"} (${scope}, id ${item.id}):\n${itemBlock([quoted(item.title), ...about])}`;
+      return `- ${item.keyName ?? "(no variable name)"} (${at}):\n${itemBlock([quoted(item.title), ...about])}`;
+    case "certificate":
+      return `- ${item.keyName} (${at}):\n${itemBlock([
+        `${quoted(item.title)}, file ${quoted(item.fileName ?? "")}`,
+        ...about,
+      ])}`;
     default: {
       const fields = CONTACT_FIELDS.flatMap((k) => {
         const v = item.contact?.[k];
@@ -114,12 +125,6 @@ function itemLine(item: VaultItemForAgent, owner: string): string {
       return `- ${item.id} (${scope}):\n${itemBlock([quoted(item.title), ...about, ...fields])}`;
     }
   }
-}
-
-/** The person's name as the agent reads it, or "them" when it can't be found. */
-async function nameOf(ctx: ToolContext, userId: string) {
-  const [u] = await ctx.db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, userId));
-  return u?.name?.trim() || "them";
 }
 
 const TAKES_NEW: Record<VaultPlace["writes"], string> = {
@@ -152,38 +157,77 @@ export function vaultPlacesText(places: VaultPlace[]): string | null {
  */
 export function vaultUnreachedText(
   unreached: VaultUnreached[],
-  who: { name: string | null; manages?: boolean },
+  who: { name: string | null; manages?: boolean; mayAsk?: boolean },
 ): string | null {
   if (unreached.length === 0) return null;
+  const one =
+    who.mayAsk === false
+      ? ""
+      : " For one login or key kept there, call request_secret: its card shares it with you in one press.";
   const person = who.name ?? "its owner";
   const team = `whoever manages the workspace's credentials${who.name && who.manages ? ` (${who.name} does)` : ""}`;
   return [
     "Connected, but you have no access. These password managers are connected to the Vault and you are not one of the agents that may use them, so nothing kept in them is shown to you. Never tell a person that nothing is connected: say which one is connected, that you have no access to it yet, and who gives it.",
     ...unreached.map(
       (u) =>
-        `- ${vaultPlaceName(u.place)} (${u.scope === "team" ? "team" : `personal, ${person}`}, ${u.hasItems ? "has items" : "no items read yet"}): ${u.scope === "team" ? team : person} gives you access in Settings, Vault, Connections, "Default access" of that connection.`,
+        `- ${vaultPlaceName(u.place)} (${u.scope === "team" ? "team" : `personal, ${person}`}, ${u.hasItems ? "has items" : "no items read yet"}): ${u.scope === "team" ? team : person} gives you access to all of it in ${appPlace("vault_connections")}.${one}`,
     ),
   ].join("\n");
 }
 
+/**
+ * The team's logins and keys kept but not shared with this agent (`listUnsharedTeamVault`): their names and where
+ * they go, so it asks for the one it needs with `request_secret` instead of saying it has none. Never a value.
+ */
+export function vaultUnsharedText(
+  unshared: { item: VaultItemForAgent; shares: boolean }[],
+  who: { name: string | null; manages?: boolean; mayAsk?: boolean },
+): string | null {
+  if (unshared.length === 0 || who.mayAsk === false) return null;
+  const shown = unshared.slice(0, VAULT_LIST_MAX);
+  const lines = shown.map(({ item }) =>
+    item.kind === "login"
+      ? `- login, ${siteText(item)}, kept in ${vaultPlaceName(item.place)}:\n${itemBlock([`${quoted(item.title)}${item.username ? `, username ${quoted(item.username)}` : ""}`])}`
+      : `- ${item.kind.replace("_", " ")} ${item.keyName ?? "(no variable name)"}, kept in ${vaultPlaceName(item.place)}:\n${itemBlock([quoted(item.title)])}`,
+  );
+  const person = who.name ?? "the person";
+  const how = shown.every((u) => u.shares)
+    ? `its card offers ${person} to share it with you in one press`
+    : `its card offers it in one press to ${person} where they manage it; else whoever manages the workspace's credentials shares it in ${appPlace("vault")}`;
+  return [
+    `Kept for the team but not shared with you (names only, never a value). Don't ask anyone to type one of these: call request_secret for it (a login: \`site\` its address and \`username\`; a key: \`name\` its variable name), and ${how}. A certificate or a server key has no card: someone who manages it shares it in ${appPlace("vault")}. Tell the person in one line it is already kept and you only need access to it.`,
+    ...lines,
+    ...(unshared.length > shown.length
+      ? [`${unshared.length - shown.length} more: narrow it with \`query\`, \`site\` or \`kind\`.`]
+      : []),
+  ].join("\n");
+}
+
+/** How a command uses a server key. */
+const SERVER_KEY_USE =
+  'give its name in run_code\'s `keys` and connect with `ssh -i "$NAME" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new user@address "command"`, or scp with the same options. $NAME is a file for that one command, gone when it ends: never copy or print it.';
+
 /** What `vault_list` answers (see the file's comment): never a value. */
 export function vaultListText(
   items: VaultItemForAgent[],
-  who: { name: string | null; manages?: boolean },
+  /** `mayAsk`: `request_secret` is the run's to use (unset: it is). */
+  who: { name: string | null; manages?: boolean; mayAsk?: boolean },
   filtered: boolean,
   places: VaultPlace[] = [],
   unreached: VaultUnreached[] = [],
+  unshared: { item: VaultItemForAgent; shares: boolean }[] = [],
 ): string {
   const forWhom = who.name ? ` for ${who.name}` : "";
   const kept = vaultPlacesText(places);
-  const closed = vaultUnreachedText(unreached, who);
+  const notShared = vaultUnsharedText(unshared, who);
+  const closed = [notShared, vaultUnreachedText(unreached, who)].filter(Boolean).join("\n\n") || null;
   if (items.length === 0) {
     const none = filtered
       ? `Nothing in the Vault matches that for you here${forWhom}.`
       : who.name
         ? `Nothing in the Vault is shared with you for ${who.name}.`
         : "Nobody is behind this run, and nothing in the Vault open to everyone in the workspace is shared with you.";
-    return `${none} A person adds a login, a key or contact details in Settings, Vault, and picks the agents that may use it; a password or key typed in your request card (request_secret) can be kept there with "Save to the Vault".${closed ? `\n\n${closed}` : ""}${kept ? `\n\n${kept}` : ""}`;
+    return `${none} ${askLine(who.mayAsk !== false)} Contact details: ask for them and keep them with vault_save. People find the Vault in ${appPlace("vault")}. In a conversation read on an outside chat, send_view_link with view \`secret\` sends a button to a page where the person types a password or key into the Vault.${closed ? `\n\n${closed}` : ""}${kept ? `\n\n${kept}` : ""}`;
   }
   const shown = items.slice(0, VAULT_LIST_MAX);
   const owner = who.name ?? "its owner";
@@ -205,6 +249,18 @@ export function vaultListText(
   if (keys.length > 0) {
     parts.push(
       `Keys (give their variable names in run_code's \`keys\`: each is set in that one command's environment, as $NAME. To change a description, give vault_save the id):\n${keys.join("\n")}`,
+    );
+  }
+  const certificates = of("certificate");
+  if (certificates.length > 0) {
+    parts.push(
+      `Certificates (give their names in run_code's \`keys\`, like a key: in that one command $NAME is the path of the file and $NAME_PASSWORD its password, empty when it has none. The file is gone when the command ends. Each use asks a person first, unless your approvals never ask):\n${certificates.join("\n")}`,
+    );
+  }
+  const serverKeys = of("server_key");
+  if (serverKeys.length > 0) {
+    parts.push(
+      `Server keys (SSH keys an agent made for people's servers; ${SERVER_KEY_USE} vault_make_server_key shows the line again):\n${serverKeys.join("\n")}`,
     );
   }
   const contacts = of("contact");
@@ -235,14 +291,14 @@ export function createVaultToolSource(deps: VaultDeps): ToolSource {
   const list: ToolDefinition = {
     name: VAULT_LIST_TOOL,
     description:
-      "The logins, keys and contact details the Vault shares with you for the person behind this run: look here before asking anyone for a password, a key, an address or a tax id. It never shows a password or a key: sign in with a login's id (`login` in a type_secret step or browser_type_secret) and give keys to run_code by their variable names (`keys`). Contact details are shown in full.",
+      "The logins, keys, certificates and contact details the Vault shares with you for the person behind this run: look here before asking anyone for a password, a key, an address or a tax id. It never shows a password or a key: sign in with a login's id (`login` in a type_secret step or browser_type_secret) and give keys and certificates to run_code by their variable names (`keys`). A person adds a certificate's file (.pfx, .p12, .pem) in the Vault, never in the chat. Contact details are shown in full.",
     scope: VAULT_READ_SCOPE,
     // Titles, descriptions and contacts come from agents, password managers and CSV files (ADR 0117).
     readsOutside: true,
     inputSchema: {
       type: "object",
       properties: {
-        kind: { type: "string", enum: [...KINDS], description: "Only logins, keys or contacts." },
+        kind: { type: "string", enum: [...VAULT_ITEM_KINDS], description: "Only items of this kind." },
         site: {
           type: "string",
           maxLength: 2048,
@@ -255,7 +311,7 @@ export function createVaultToolSource(deps: VaultDeps): ToolSource {
     describe: () => ({ title: "Look in the Vault" }),
     async execute(input, ctx) {
       try {
-        const kind = KINDS.find((k) => k === input.kind);
+        const kind = VAULT_ITEM_KINDS.find((k) => k === input.kind);
         const site = str(input.site).trim();
         const query = str(input.query).trim();
         const run = runOf(ctx);
@@ -269,16 +325,19 @@ export function createVaultToolSource(deps: VaultDeps): ToolSource {
           person,
           VAULT_LIST_MAX,
         );
-        const name = person.personId ? await nameOf(ctx, person.personId) : null;
+        const name = person.personId ? await userNameOf(ctx.db, person.personId) : null;
         const places = await listVaultPlaces(deps, run, person);
         const unreached = await listUnreachedConnections(deps, run, person);
+        const filter = { ...(kind ? { kind } : {}), ...(site ? { site } : {}), ...(query ? { query } : {}) };
+        const unshared = await listUnsharedTeamVault(deps, run, filter, person);
         return {
           content: vaultListText(
             items,
-            { name, manages: person.manages },
+            { name, manages: person.manages, mayAsk: person.mayAsk },
             Boolean(kind || site || query),
             places,
             unreached,
+            unshared,
           ),
           data: { vaultItems: items.length },
         };
@@ -300,7 +359,7 @@ export function createVaultToolSource(deps: VaultDeps): ToolSource {
   const save: ToolDefinition = {
     name: VAULT_SAVE_TOOL,
     description:
-      "Keep contact details in the Vault, or change what isn't secret there. Without `id`: a new contact (`title` and its fields), personal to the person behind this run (only they see it, and their agents use it when they ask). With `id` (from vault_list): change a contact's title or fields, a login's username, or any item's description, on that person's own items, or on the team's when they manage credentials. An item kept in a connected password manager changes there: only a login's username, alone, where that manager takes changes. Passwords and keys are never saved here: people save them in Settings, Vault, or from your request card, and you make your own with `browser_make_password` or `vault_make_password`. Do it when a person asks, or offers details worth keeping.",
+      "Keep contact details in the Vault, or change what isn't secret there. Without `id`: a new contact (`title` and its fields), personal to the person behind this run (only they see it, and their agents use it when they ask). With `id` (from vault_list): change a contact's title or fields, a login's username, or any item's description, on that person's own items, or on the team's when they manage credentials. An item kept in a connected password manager changes there: only a login's username, alone, where that manager takes changes. Passwords and keys never go through here or the chat: in a conversation read on an outside chat, send_view_link with view `secret` sends a button to a page where the person types it into the Vault. In the app they save it in the Vault themselves, or from your request card, and you make your own with `browser_make_password` or `vault_make_password`. Do it when a person asks, or offers details worth keeping.",
     scope: VAULT_WRITE_SCOPE,
     inputSchema: {
       type: "object",
@@ -353,7 +412,7 @@ export function createVaultToolSource(deps: VaultDeps): ToolSource {
         // The item by its id, never by what was written on it (ADR 0144 §4): vault_list shows that as data.
         if (result.outcome === "created") {
           const person = await vaultPersonOfRun(ctx.db, run);
-          const owner = person.personId ? await nameOf(ctx, person.personId) : "the person who asked";
+          const owner = person.personId ? await userNameOf(ctx.db, person.personId) : "the person who asked";
           return {
             content: `Saved the contact to the Vault (id ${item.id}), personal to ${owner}: only they see it, and their agents use it when they ask.`,
             data: { vaultItem: { id: item.id, outcome: result.outcome } },
@@ -372,7 +431,7 @@ export function createVaultToolSource(deps: VaultDeps): ToolSource {
   const remove: ToolDefinition = {
     name: VAULT_DELETE_TOOL,
     description:
-      "Delete an item you saved yourself (a contact you kept with vault_save) from the Vault, only when a person asks. Anything else people delete in Settings, Vault. It can't be undone.",
+      "Delete an item you saved yourself (a contact you kept with vault_save, a server key you made) from the Vault, only when a person asks. Anything else people delete themselves. It can't be undone.",
     scope: VAULT_WRITE_SCOPE,
     inputSchema: {
       type: "object",
@@ -385,7 +444,7 @@ export function createVaultToolSource(deps: VaultDeps): ToolSource {
       try {
         const result = await deleteVaultItemByAgent(deps, runOf(ctx), str(input.id).trim());
         return {
-          content: `Deleted ${vaultItemName(result.item)} from the Vault.`,
+          content: `Deleted ${vaultItemName(result.item)} from the Vault.${result.item.kind === "server_key" ? " Tell the person to also remove its line from their servers." : ""}`,
           data: { vaultItem: { id: result.item.id, outcome: result.outcome } },
         };
       } catch (error) {
@@ -394,5 +453,30 @@ export function createVaultToolSource(deps: VaultDeps): ToolSource {
     },
   };
 
-  return { name: "vault", tools: async () => [list, save, remove] };
+  const makeKey: ToolDefinition = {
+    name: MAKE_SERVER_KEY_TOOL,
+    description:
+      "When a person asks you to work on their own server (Linux or Mac, over SSH): gives your own SSH key for it, with the one line they paste there. Never make a key by hand, nor ask for theirs or for the server's password. The private half stays in the Vault: you never see it, and only the person behind this run can have you use it. Called again for the same person, it answers the same key.",
+    scope: VAULT_WRITE_SCOPE,
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    describe: () => ({ title: "Make a server key" }),
+    async execute(_input, ctx) {
+      try {
+        const made = await makeServerKey(deps, runOf(ctx));
+        return {
+          content: [
+            `${made.created ? "Made your server key" : "You already have a server key for this person"}: ${made.keyName} (id ${made.id}) in the Vault, for this person's servers only.`,
+            `The line, public, for a code block of its own, exactly as it is:\n\`\`\`sh\n${made.line}\n\`\`\``,
+            "If this server doesn't have it yet, post it, in the person's language: you need their server to let you in, so on the server (Linux or Mac) they sign in as the user you should work as, best one with limited rights, and paste this once. Then they tell you the server's address and that user's name. Those you may keep in the key's description (vault_save with its id).",
+            `Then ${SERVER_KEY_USE} A routine uses it only when \`${made.keyName}\` is in its \`keys\`.`,
+          ].join("\n\n"),
+          data: { vaultItem: { id: made.id, outcome: made.created ? "created" : "unchanged" } },
+        };
+      } catch (error) {
+        return failed(error);
+      }
+    },
+  };
+
+  return { name: "vault", tools: async () => [list, save, remove, makeKey] };
 }

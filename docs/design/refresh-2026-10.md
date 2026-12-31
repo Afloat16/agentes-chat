@@ -1,6 +1,6 @@
 # Design system 2026-10: mais viva, mais em camadas
 
-Tokens em `design-system/tokens.css` (cópia em `packages/ui/src/styles/tokens.css`, um teste mantém as duas iguais) e `design-system/tokens.json`.
+Tokens em `packages/ui/src/styles/tokens.css`, a fonte única (`@agenteschat/tokens` é gerado dele).
 
 As regras não mudam: cards neutros (estado em chip com ícone, nunca card tingido nem borda da mesma cor), azul só na identidade dos agentes, âmbar só no que espera um humano, mono só em código, controles sempre próprios, sem exclamações.
 
@@ -10,27 +10,44 @@ As regras não mudam: cards neutros (estado em chip com ícone, nunca card tingi
 
 | Token | Claro | Escuro | Uso |
 | --- | --- | --- | --- |
-| `bg` | `#f4f4f1` | `#0f0f0e` | Fundo do app |
-| `raised` | `#ffffff` | `#1c1c1b` | Cards, composer, botão secundário, diálogos |
-| `raised-2` | `#ffffff` | `#242423` | O que fica dentro de algo elevado (linha ou card num diálogo, card ou lista): um degrau acima. Os contêineres aplicam sozinhos (`--raised` vira `--raised-2` dentro deles) |
-| `sunken` | `#ebebe7` | `#0a0a09` | Trilhos, segmentado, pílulas, esqueletos |
-| `glass` | `rgba(255,255,255,.72)` | `rgba(30,30,28,.66)` | Menus, popovers, select, toasts, ⌘K |
-| `glass-solid` | `#fbfbf9` | `#1e1e1c` | Vidro sem `backdrop-filter` |
-| `line` | `rgba(23,23,22,.08)` | `rgba(255,255,255,.10)` | Hairline |
-| `line2` | `rgba(23,23,22,.14)` | `rgba(255,255,255,.15)` | Separadores fortes, borda de e3 |
-| `line-strong` | `#82827d` | `#71716c` | Borda de controle (3:1) |
-| `ink` | `#151514` | `#efefec` | Texto e ação primária |
-| `ink2` | `#2a2a28` | `#d6d6d2` | Corpo de mensagem |
-| `muted` | `#5c5c58` | `#a3a39e` | Texto secundário |
-| `faint` | `#6f6f6a` | `#8f8f89` | Metadados |
+| `bg` | `#ffffff` | `#000000` | Fundo do app |
+| `side` / `pane` | `#f3f4f7` / `#ffffff` | `#000000` / `#0c0c0d` | Barra lateral / conversa e páginas |
+| `raised` | `#ffffff` | `#161618` | Cards, composer, botão secundário, diálogos |
+| `raised-2` | `#ffffff` | `#1e1e20` | O que fica dentro de algo elevado (linha ou card num diálogo, card ou lista): um degrau acima. Os contêineres aplicam sozinhos (`--raised` vira `--raised-2` dentro deles) |
+| `sunken` | `#f4f4f6` | `#000000` | Trilhos, segmentado, pílulas, esqueletos |
+| `glass` | `rgba(255,255,255,.88)` | `rgba(23,23,26,.86)` | Menus, popovers, select, toasts, ⌘K |
+| `glass-solid` | `#fafafb` | `#17171a` | Vidro sem `backdrop-filter` |
+| `line` | `rgba(13,13,15,.09)` | `rgba(255,255,255,.18)` | Hairline |
+| `line2` | `rgba(13,13,15,.14)` | `rgba(255,255,255,.26)` | Separadores fortes, borda de e3 |
+| `line-strong` | `#7f7f87` | `#7e7e86` | Borda de controle (3:1) |
+| `ink` | `#0d0d0f` | `#f1f1f3` | Texto e ação primária |
+| `ink2` | `#26262b` | `#d8d8de` | Corpo de mensagem |
+| `muted` | `#55555c` | `#adadb4` | Texto secundário |
+| `faint` | `#63636a` | `#a0a0a7` | Metadados |
 | `agent` / `agent2` | `#0063d1` / `#3d8bff` | `#5aa8ff` / `#8cc3ff` | Identidade de agente (degradê do avatar, halo) |
 | `agent-soft` | `#e3eefd` | `#11253f` | Pílula do agente alvo no composer |
 | `ok` | `#1f7a45` | `#5fc48a` | Check de passo concluído, presença |
 | `warn` / `warn-soft` | `#9a5b00` / `#fbeed5` | `#e0a84a` / `#33260e` | O que espera um humano |
 | `danger` | `#b42a20` | `#f08a80` | Erro, destrutivo (sempre com palavra) |
-| `plate` / `plate-soft` | cinza 10% / 6% | 14% / 8% | Placas de hover |
+| `plate` / `plate-soft` | cinza 11% / 7% | 17% / 12% | Placas de hover |
 
 `faint` difere da proposta inicial (`#8b8b86` / `#76766f`) para passar AA (4,5:1) em texto pequeno nos dois temas. Os nomes da v1 (`surface`, `surface-raised`, `surface-sunken`, `ink-muted`, `action`, `on-action`, `attention*`, `success`, `focus-ring`, `overlay`) continuam como aliases.
+
+Todo cinza puxa de leve para o azul, na mesma medida nos dois temas (ADR 0339, emenda de 2026-12-30).
+
+### Tons do tema escuro
+
+O tema escuro tem três tons, escolhidos em Configurações › Aparência e guardados no aparelho. `data-dark` no `<html>` diz qual (sem ele, o padrão), e só os fundos mudam: a barra lateral, as palavras, as linhas e as cores são as mesmas nos três.
+
+| Tom | `pane` | `raised` | `raised-2` | `glass-solid` | `sunken` | `tint-lift` |
+| --- | --- | --- | --- | --- | --- | --- |
+| Grafite | `#121213` | `#1c1c1e` | `#242426` | `#1c1c1f` | `#0a0a0b` | 0,5% |
+| Grafite escuro (padrão) | `#0c0c0d` | `#161618` | `#1e1e20` | `#17171a` | `#000000` | 1,5% |
+| Preto | `#000000` | `#161618` | `#1e1e20` | `#17171a` | `#0e0e10` | 3,5% |
+
+Do Grafite para o Grafite escuro, cards, campos e menus descem junto com a página e ficam à mesma distância dela. No Preto só a página desce.
+
+Um preenchimento feito de uma parte de tinta, direto na página, soma `--tint-lift` a essa parte (`calc(4% + var(--tint-lift))`) e aparece igual nos três tons. Sobre um card não soma nada.
 
 ### Elevação
 
@@ -57,7 +74,7 @@ Onest com `font-feature-settings: "ss01", "tnum"`. Escala: 12 (meta) · 13 (pequ
 
 ## Componentes
 
-- **Botões** (`Button`): altura 40 (sm 32), raio 12, peso 600. `primary` (b1): degradê da própria tinta (82% → 100%), luz em cima, sombra na base, `filter: brightness(1.08)` no hover. `default` (b2): `raised` + e1 + top, e2 no hover. `ghost`: transparente, texto `muted`, placa no hover. Pressionar: `scale(.97) translateY(.5px)` com mola. Foco: anel de 2px em `ink` com 2px de `raised`. `loading`: spinner, mesma largura. Atalhos com `Kbd` dentro do botão. **Split** (`SplitButton`) e **segmentado** (`Segmented`, pílula que desliza com mola).
+- **Botões** (`Button`): altura 40 (sm 32), raio 12, peso 600. Nenhum botão tem sombra, contorno ou fio de luz: cada face é só a sua cor, um pouco mais clara em cima (`--b1-face`, `--b2-face`, `--danger-face` em `components.css`). `primary` (b1): a tinta, de 89% (com branco) em cima a 100% embaixo; no escuro, o osso escurece até 90% na base. `default` (b2): placa cinza de 4% a 7,5% de tinta sobre `raised`. `danger`: placa da própria cor, de 7% a 12%. No hover a face sobe um degrau; pressionar deixa a face chapada, um degrau mais forte, com `scale(.97) translateY(.5px)` com mola. `ghost`: transparente, texto `muted`, placa no hover. Foco: anel de 2px em `ink` com 2px de `raised`. `loading`: spinner, mesma largura. Atalhos com `Kbd` dentro do botão. **Segmentado** (`Segmented`, pílula que desliza com mola).
 - **Kbd**: 18px de altura, raio 5, fundo cinza 14%, peso 600, opacidade .75.
 - **Vidro** (`.ac-glass`): `glass` + `backdrop-filter: blur(18px) saturate(1.6)` + e3, raio 16 (paleta 20); sem suporte, `glass-solid`. Em Menu, Popover, Select, Toast e ⌘K.
 - **Avatar do agente**: o símbolo vivo. Degradê `agent2 → agent`, raio `radius-agent`, dois olhos brancos. Estados: `idle` (pisca a cada ~5 s), `thinking` (olhos olham em volta + halo), `writing` (olhos em traço + halo). Mapeamento do tempo real: run `queued`/`thinking`/`running` sem texto → `thinking`; texto chegando → `writing`; o resto → `idle`. Usado na conversa, barra lateral, perfil, barra de atividade e pílula do composer.

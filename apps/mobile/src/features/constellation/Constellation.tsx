@@ -2,32 +2,29 @@ import { type AgentColorName, gradientOf } from "@agenteschat/ui/agent/engine";
 import { Canvas, Path, Skia } from "@shopify/react-native-skia";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  type LayoutChangeEvent,
-  Pressable,
-  Text as RNText,
-  type StyleProp,
-  StyleSheet,
-  View,
-  type ViewStyle,
-} from "react-native";
+import { type LayoutChangeEvent, Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import { useLivePaused } from "@/agent/live";
 import { Dither } from "@/sky/Dither";
 import { haptics, Icon, Text } from "@/ui";
-import { useReducedMotion } from "@/ui/theme";
+import { useReducedMotion, useTheme } from "@/ui/theme";
 import { Face } from "../shared/Face";
 import { useDirectory } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import {
+  type Box,
   fitStars,
+  LABEL_WIDTH,
   namedStars,
   type Point,
   pixelsAlong,
   placeStars,
   ringAround,
+  STAR_FACE,
   type Star,
+  type StarLabel,
   type StarLink,
   type StarMap,
   spriteOf,
@@ -100,12 +97,11 @@ function StarSpot({
 }: {
   star: Star;
   at: Point;
-  named: boolean;
+  named: StarLabel | undefined;
   selected: boolean;
   onPress: ((id: string) => void) | undefined;
 }) {
   const agent = star.kind === "agent";
-  const body = agent ? 34 : 0;
   return (
     <Pressable
       accessibilityRole="button"
@@ -115,16 +111,24 @@ function StarSpot({
       onPress={() => onPress?.(star.id)}
       style={[styles.spot, { left: at.x - SPOT / 2, top: at.y - SPOT / 2 }]}
     >
-      {agent ? <Face who={{ type: "agent", id: star.id }} size={body} /> : null}
-      {named || selected ? (
-        <View style={[styles.name, { top: SPOT / 2 + (agent ? body / 2 + 3 : 9) }]} pointerEvents="none">
-          <RNText
+      {agent ? <Face who={{ type: "agent", id: star.id }} size={STAR_FACE} /> : null}
+      {named !== undefined ? (
+        <View
+          style={[
+            styles.name,
+            { left: (SPOT - LABEL_WIDTH) / 2 + named.dx },
+            named.offset > 0 ? { top: SPOT / 2 + named.offset } : { bottom: SPOT / 2 - named.offset },
+          ]}
+          pointerEvents="none"
+        >
+          <Text
+            variant="caption"
             numberOfLines={2}
             maxFontSizeMultiplier={1.2}
             style={[styles.nameText, (agent || selected) && styles.nameStrong]}
           >
             {star.title}
-          </RNText>
+          </Text>
         </View>
       ) : null}
     </Pressable>
@@ -169,7 +173,18 @@ export function Constellation({ map, selected, height, onSelect, explore = true,
   const side = worldSide(map.stars.length);
   const worldW = still ? width : side;
   const worldH = still ? height : side;
-  const named = useMemo(() => namedStars(map, at, selected), [map, at, selected]);
+  // Where an explored world rests (its offset and zoom) once a star is brought to the middle or a drag ends: names follow
+  // what the window shows then, none cut by its edge.
+  const [rest, setRest] = useState<{ x: number; y: number; k: number } | null>(null);
+  const named = useMemo(() => {
+    const view: Box | undefined =
+      !still && rest && width
+        ? { x0: -rest.x / rest.k, y0: -rest.y / rest.k, x1: (width - rest.x) / rest.k, y1: (height - rest.y) / rest.k }
+        : width
+          ? { x0: 0, y0: 0, x1: worldW, y1: worldH }
+          : undefined;
+    return namedStars(map, at, selected, view);
+  }, [map, at, selected, still, rest, width, height, worldW, worldH]);
   const recent = useMemo(() => map.links.filter((l) => l.recent), [map]);
   const x = useSharedValue(0);
   const y = useSharedValue(0);
@@ -199,6 +214,7 @@ export function Constellation({ map, selected, height, onSelect, explore = true,
     const toY = height / 2 - p.y * zoom.get();
     x.set(placed.current ? withTiming(toX, FOCUS) : toX);
     y.set(placed.current ? withTiming(toY, FOCUS) : toY);
+    setRest({ x: toX, y: toY, k: zoom.get() });
     placed.current = true;
   }, [selected, at, width, height, side, x, y, zoom, still]);
 
@@ -274,15 +290,18 @@ export function Constellation({ map, selected, height, onSelect, explore = true,
       .onChange((e) => {
         x.set((v) => v + e.changeX);
         y.set((v) => v + e.changeY);
-      });
-    const pinch = Gesture.Pinch().onChange((e) => {
-      const now = zoom.get();
-      const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, now * e.scaleChange));
-      const ratio = next / now;
-      x.set(e.focalX - (e.focalX - x.get()) * ratio);
-      y.set(e.focalY - (e.focalY - y.get()) * ratio);
-      zoom.set(next);
-    });
+      })
+      .onEnd(() => scheduleOnRN(setRest, { x: x.get(), y: y.get(), k: zoom.get() }));
+    const pinch = Gesture.Pinch()
+      .onChange((e) => {
+        const now = zoom.get();
+        const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, now * e.scaleChange));
+        const ratio = next / now;
+        x.set(e.focalX - (e.focalX - x.get()) * ratio);
+        y.set(e.focalY - (e.focalY - y.get()) * ratio);
+        zoom.set(next);
+      })
+      .onEnd(() => scheduleOnRN(setRest, { x: x.get(), y: y.get(), k: zoom.get() }));
     return Gesture.Simultaneous(pan, pinch);
   }, [x, y, zoom]);
 
@@ -314,7 +333,7 @@ export function Constellation({ map, selected, height, onSelect, explore = true,
                   key={s.id}
                   star={s}
                   at={p}
-                  named={named.has(s.id)}
+                  named={named.get(s.id)}
                   selected={s.id === selected}
                   onPress={choose}
                 />
@@ -368,16 +387,10 @@ export function StarCard({
   style?: StyleProp<ViewStyle>;
 }) {
   const { t } = useTranslation();
+  const edge = useNightEdge();
   return (
-    <View style={[styles.card, style]} accessibilityLabel={accessibilityLabel}>
-      <Constellation
-        map={map}
-        selected={selected}
-        height={height}
-        onSelect={onSelect}
-        explore={explore}
-        {...(assemble ? { assemble } : {})}
-      />
+    <View style={[styles.card, edge, style]} accessibilityLabel={accessibilityLabel}>
+      {/* Its name over the sky, never on it: a star dragged or laid out near the top passes under the name's band. */}
       {label ? (
         <View style={styles.cardHead} pointerEvents="none">
           <Icon name="sparkle" size={16} color="#ffffff" />
@@ -391,6 +404,14 @@ export function StarCard({
           ) : null}
         </View>
       ) : null}
+      <Constellation
+        map={map}
+        selected={selected}
+        height={label ? height - HEAD : height}
+        onSelect={onSelect}
+        explore={explore}
+        {...(assemble ? { assemble } : {})}
+      />
       <Pressable
         accessibilityRole="button"
         accessibilityHint={t("mobile.constellation.openHint")}
@@ -413,14 +434,23 @@ export function StarCard({
 
 /** A small sky to look at, over a page or a memory. */
 export function StarStrip({ map, selected }: { map: StarMap; selected: string }) {
+  const edge = useNightEdge();
   return (
-    <View style={styles.strip}>
+    <View style={[styles.strip, edge]}>
       <Constellation map={map} selected={selected} height={170} />
     </View>
   );
 }
 
 const SPOT = 44;
+/** The card's name band over its sky. */
+const HEAD = 44;
+
+/** In dark the night is nearly the page's own color: its edge drawn, so the card keeps its shape. */
+function useNightEdge() {
+  const { colors, scheme } = useTheme();
+  return scheme === "dark" ? { borderWidth: 1, borderColor: colors.line2 } : null;
+}
 
 const styles = StyleSheet.create({
   window: { overflow: "hidden", backgroundColor: NIGHT },
@@ -428,14 +458,11 @@ const styles = StyleSheet.create({
   spot: { position: "absolute", width: SPOT, height: SPOT, alignItems: "center", justifyContent: "center" },
   name: {
     position: "absolute",
-    width: 112,
-    left: (SPOT - 112) / 2,
+    width: LABEL_WIDTH,
     alignItems: "center",
   },
   nameText: {
     color: "rgba(255,255,255,0.84)",
-    fontSize: 12,
-    lineHeight: 15,
     fontWeight: "500",
     textAlign: "center",
     backgroundColor: "rgba(7,11,20,0.62)",
@@ -448,16 +475,12 @@ const styles = StyleSheet.create({
   pulse: { position: "absolute", left: 0, top: 0, width: 4, height: 4, backgroundColor: "#cfe0ff" },
   card: { marginHorizontal: 16, marginTop: 12, borderRadius: 20, overflow: "hidden", backgroundColor: NIGHT },
   cardHead: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
+    minHeight: HEAD,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     paddingHorizontal: 16,
-    paddingTop: 13,
-    paddingBottom: 18,
+    paddingVertical: 8,
   },
   cardTitle: { flex: 1, color: "#ffffff", fontWeight: "600" },
   cardCount: { color: "rgba(255,255,255,0.62)" },

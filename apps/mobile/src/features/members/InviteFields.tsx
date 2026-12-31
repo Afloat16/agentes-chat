@@ -7,10 +7,11 @@ import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { GroupedField, Icon, Text, Token, TokenWrap } from "@/ui";
+import { GroupedField, Icon, RowBones, Text, Token, TokenWrap } from "@/ui";
 import { router } from "@/ui/navigation";
 import { CargoMark } from "../roles/parts";
 import { AgentFace } from "../shared/Face";
+import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useMeId } from "../shared/hooks";
 import { EMPTY_INVITE, type InviteDraft } from "./draft";
 import { agentLines, cargoWords, startOf } from "./logic";
@@ -21,13 +22,15 @@ export interface StartFields {
   fields: ReactElement[];
   /** The lines under the list: a person who won't talk to agents, an Administrador, restricted agents opening. */
   lines: string[];
+  /** Whether the roles, channels and agents to choose from are here: nothing goes out before, it would go out empty. */
+  loaded: boolean;
   /** What goes out, past #general and the right hand (everyone joins and has them). */
   send: InviteLists;
 }
 
 /** The choices pushed over a form (`app/(app)/invite-pick.tsx`), writing to the form's draft. */
-export type InvitePick = "cargo" | "channels" | "agents" | "ttl" | "max" | "note";
-export const openPick = (draft: string, what: InvitePick) =>
+export type InvitePick = "cargo" | "channels" | "agents";
+const openPick = (draft: string, what: InvitePick) =>
   router.push({ pathname: "/invite-pick", params: { draft, what } });
 
 /** A field's words cut to two lines of tokens, the ones left out counted at the end. */
@@ -49,8 +52,12 @@ export function useStartFields(
   const c = useColors();
   const meId = useMeId();
   const dir = useDirectory();
-  const roles = useRoles(orgId).data?.roles ?? [];
-  const channels = useChannels(orgId).data ?? [];
+  const rolesQ = useRoles(orgId);
+  const channelsQ = useChannels(orgId);
+  const loaded = Boolean(rolesQ.data && channelsQ.data) && !dir.loading;
+  const failed = [rolesQ, channelsQ].filter((q) => q.isError && !q.data);
+  const roles = rolesQ.data?.roles ?? [];
+  const channels = channelsQ.data ?? [];
   const personal = isPersonal(org);
   const everyone = everyoneOf(roles);
   const d: Pick<InviteDraft, "roleIds" | "added" | "removed"> = draft ?? EMPTY_INVITE;
@@ -80,13 +87,7 @@ export function useStartFields(
   // A personal workspace with no group conversation besides #general has nothing to pick (ADR 0159).
   const noChannels = personal && !channels.some((ch) => ch.id !== general?.id);
   const fields: ReactElement[] = [
-    <GroupedField
-      key="cargo"
-      stacked
-      label={roleLabel}
-      hint={{ name: t("common.about", { label: roleLabel }), text: t("invites.roleHint") }}
-      {...(open("cargo") ? { onPress: open("cargo") } : {})}
-    >
+    <GroupedField key="cargo" stacked label={roleLabel} {...(open("cargo") ? { onPress: open("cargo") } : {})}>
       <View style={styles.cargos}>
         {personal ? (
           <Text variant="callout">{cargoWords(t, roles, d.roleIds, true)}</Text>
@@ -114,7 +115,6 @@ export function useStartFields(
             key="channels"
             stacked
             label={channelLabel}
-            hint={{ name: t("common.about", { label: channelLabel }), text: t("invites.channelsHint") }}
             {...(open("channels") ? { onPress: open("channels") } : {})}
           >
             <TokenWrap lines={2} more={more}>
@@ -137,7 +137,6 @@ export function useStartFields(
       key="agents"
       stacked
       label={agentLabel}
-      hint={{ name: t("common.about", { label: agentLabel }), text: t("invites.agentsHint") }}
       {...(open("agents") && !talk.off ? { onPress: open("agents") } : {})}
     >
       <TokenWrap lines={2} more={more}>
@@ -156,8 +155,20 @@ export function useStartFields(
       </TokenWrap>
     </GroupedField>,
   ];
+  const waiting = failed.length ? (
+    <LoadFailed
+      key="failed"
+      error={failed[0]?.error}
+      onRetry={() => {
+        for (const q of failed) void q.refetch();
+      }}
+    />
+  ) : (
+    <RowBones key="bones" />
+  );
   return {
-    fields,
+    fields: loaded ? fields : [waiting],
+    loaded,
     lines: talk.lines,
     send: {
       roleIds: d.roleIds,

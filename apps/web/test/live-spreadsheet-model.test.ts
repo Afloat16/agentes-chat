@@ -13,13 +13,9 @@ import * as Y from "yjs";
 import {
   alignOf,
   drawGrid,
-  fillOf,
+  forgetMeasures,
   type GridTheme,
-  luminance,
-  mix,
   panesOf,
-  parseColor,
-  textColorOf,
   withAlpha,
   wrapLines,
 } from "@/components/live/spreadsheet/draw";
@@ -255,23 +251,9 @@ describe("formula help", () => {
 });
 
 describe("colors", () => {
-  test("hex and rgb read; luminance, mixes and alphas", () => {
-    expect(parseColor("#fff")).toEqual([255, 255, 255, 1]);
-    expect(parseColor("rgba(10, 20, 30, 0.5)")).toEqual([10, 20, 30, 0.5]);
-    expect(parseColor("nope")).toBeNull();
-    expect(luminance("#000000")).toBe(0);
-    expect(luminance("#ffffff")).toBeCloseTo(1);
-    expect(mix("#000000", "#ffffff", 0.5)).toBe("rgb(128, 128, 128)");
+  test("a color takes an alpha, over the one it has", () => {
     expect(withAlpha("#102030", 0.25)).toBe("rgba(16, 32, 48, 0.25)");
-  });
-
-  test("text stays readable: black on the dark theme, ink on a dark fill turns light", () => {
-    const dark = theme(true);
-    expect(textColorOf({ text: "x", kind: "text", style: { fc: "#000000" } }, dark)).toBe(dark.ink);
-    expect(textColorOf({ text: "x", kind: "text", style: { bg: "#202020" } }, theme(false))).toBe("#f4f4f1");
-    expect(textColorOf({ text: "#DIV/0!", kind: "error" }, dark)).toBe(dark.danger);
-    expect(fillOf("#ff0000", theme(false))).toBe("#ff0000");
-    expect(fillOf("#ff0000", dark)).not.toBe("#ff0000");
+    expect(withAlpha("rgba(16, 32, 48, 0.5)", 0.5)).toBe("rgba(16, 32, 48, 0.25)");
   });
 
   test("numbers right, text left, booleans and errors centered, unless the cell says", () => {
@@ -303,16 +285,23 @@ function theme(dark: boolean): GridTheme {
 /** A 2D context that remembers what was drawn, with every character 7 px wide. */
 function recorder() {
   const calls: { op: string; args: unknown[]; fill: string }[] = [];
-  const ctx: Record<string, unknown> = { fillStyle: "", strokeStyle: "", font: "", lineWidth: 1 };
+  const ctx: Record<string, unknown> = {
+    fillStyle: "",
+    strokeStyle: "",
+    font: "",
+    lineWidth: 1,
+    textBaseline: "alphabetic",
+  };
   for (const op of ["fillRect", "strokeRect", "fillText", "save", "restore", "beginPath", "rect", "clip"]) {
     ctx[op] = (...args: unknown[]) => calls.push({ op, args, fill: String(ctx.fillStyle) });
   }
   ctx.setTransform = () => {};
   ctx.setLineDash = () => {};
+  // As a browser does, the box is measured from the current baseline.
   ctx.measureText = (text: string) => ({
     width: text.length * 7,
-    actualBoundingBoxAscent: 10,
-    actualBoundingBoxDescent: 3,
+    actualBoundingBoxAscent: ctx.textBaseline === "middle" ? 6 : 10,
+    actualBoundingBoxDescent: ctx.textBaseline === "middle" ? 7 : 3,
   });
   const texts = () =>
     calls.filter((c) => c.op === "fillText").map((c) => ({ text: c.args[0], x: c.args[1], fill: c.fill }));
@@ -415,6 +404,30 @@ describe("drawing the visible window", () => {
     const strong = calls.filter((c) => c.op === "fillRect" && c.fill === theme(false).lineStrong);
     expect(strong.some((c) => c.args[1] === 24 + 24 - 1 && c.args[3] === 2)).toBe(true);
     expect(strong.some((c) => c.args[0] === 48 + 100 - 1 && c.args[2] === 2)).toBe(true);
+  });
+
+  test("a cell's text keeps its place when the measures are taken again after a frame (a font loaded)", () => {
+    const { source } = sheetDoc([["Item"]]);
+    const { ctx, calls } = recorder();
+    const frame = {
+      source: source(),
+      view: view(),
+      dpr: 1,
+      theme: theme(false),
+      selection: null,
+      fillHandle: false,
+      fillTo: null,
+      marks: [],
+      editing: null,
+    };
+    const itemY = () => calls.filter((c) => c.op === "fillText" && c.args[0] === "Item").map((c) => c.args[2]);
+    forgetMeasures();
+    drawGrid(ctx, frame);
+    forgetMeasures();
+    drawGrid(ctx, frame);
+    const [first, second] = itemY();
+    expect(first).toBeDefined();
+    expect(second).toBe(first);
   });
 
   test("wrapped text breaks between words to fit", () => {

@@ -7,9 +7,9 @@
 - Code: client `packages/client/src/lib/connect-routines.ts` (`CONNECT_ROUTINES`, `connectRoutineOf`,
   `connectRoutineAgents`, `suggestedAgent`, `connectRoutineRules`, `connectRoutineInput`, `connectRoutineMade`),
   `lib/routine-templates.ts` (templates `inbox` and `openPrs`, `mailbox`); web `components/ConnectRoutine.tsx`
-  (`useRoutineOffer`, `RoutineOfferRow`, `useStartRoutine`), `ConnectFlow.tsx` (`DoneStep`), `MailConnect.tsx`
-  (`WhoStep`), `layout.css` (`.cflow-routine`); phone `features/connectors/RoutineOffer.tsx`, `ConnectSheet.tsx`
-  (`DoneStep`); engine `context.ts` (a routine's first run asked for now speaks); i18n `connectFlow.routine`
+  (`useRoutineOffer`, `RoutineOfferRow`, `useStartRoutine`), `ConnectFlow.tsx` (`Connected`), `ConnectorDialog.tsx`
+  (`RoutineRow`), `MailConnect.tsx` (`WhoStep`), `layout.css` (`.cflow-routine`); phone `features/connectors/connect.tsx`
+  (`useStartConnectRoutine`), `RoutineRow.tsx`; engine `context.ts` (a routine's first run asked for now speaks); i18n `connectFlow.routine`
 
 ## Context
 
@@ -30,6 +30,13 @@ the rest.
    When as choices). Done makes it; switched off, Done only closes. A mailbox's flow shows it in "Who can use it",
    where its readers are chosen: it follows that choice, and with nobody reading the mailbox yet its switch is off and
    it says to give an agent access. A server whose tools still wait for a level shows none.
+   *Amended 2026-12-29:* a mailbox connects on one question, which agent uses it (ADR 0038). Its routine shows there as
+   one line, with its switch and the agent's name, for the agents checked. Who does it and when are changed in Routines.
+   Done waits while the routines are read. Switched off there, "Adjust" offers it again switched off.
+   *Amended 2026-12-29:* the offer says what the person gets, not the routine's name: its title is what they will be told
+   ("Tell me which emails need a reply"), and its line when, by the rule's own sentence, and what is in the direct message
+   (`connectRoutineOffer`, `connectFlow.routine.offer`). With no agent picked yet the line speaks of "the agent you pick".
+   The routine made keeps its template's name in Routines.
 3. **It starts at once.** Made, its first run is asked for right away and a toast says so with Undo, which deletes it.
    A routine's first run asked for by a person speaks even without news (`context.ts`), so the first summary reaches
    them; later runs keep the template's report (only with news, by default).
@@ -50,7 +57,7 @@ the rest.
 - A workspace with no agent for me to make routines for sees no line.
 - Mailboxes connect only on the web (the phone manages them), so the phone shows the line for catalog apps only.
 - A renamed routine no longer counts as made: connecting again offers it.
-- "Run now" on a routine that never ran also speaks on that run.
+- "Run now" on a routine that never ran also speaks on that run. *Amended 2026-12-25:* every run started by hand does (ADR 0053, addendum of the same day).
 
 ## Alternatives considered
 

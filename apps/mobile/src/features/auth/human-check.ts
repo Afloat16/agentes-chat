@@ -1,11 +1,15 @@
 import { ApiError, type SignInOptions, type SignInProvider } from "@agenteschat/client";
 import {
+  cancelledReturn,
   EARLY_ACCESS_OTHER_EMAIL,
   knownErrorText,
   passwordTriesText,
   providerRefusalText,
   type RestrictionFacts,
   restrictionLine,
+  signInRefusalText,
+  TWO_STEP_NEEDED,
+  waitsForCode,
 } from "@agenteschat/client/lib/errors";
 import { earlyAccessHeaders, earlyAccessState } from "@agenteschat/client/lib/guards";
 import {
@@ -16,6 +20,7 @@ import {
 } from "@agenteschat/client/lib/human-check";
 import { originOf } from "@agenteschat/client/lib/server";
 import type { TFunction } from "i18next";
+import type { SignInStep } from "./sign-in-flow";
 
 /** Where Turnstile's script and its frame come from. */
 export const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
@@ -184,19 +189,24 @@ export const lookUpFailureText = (t: TFunction, error: unknown) =>
 
 /** Better Auth's answer as a refusal `withHumanCheck` reads (its status and code on top), or null when it passed. */
 export const refusalOf = ({
+  data,
   error,
 }: {
+  /** A right password on an account with two-step sign-in is no sign-in yet: read as refused with `TWO_STEP_NEEDED`. */
+  data?: unknown;
   error: ({ status: number; code?: string; retryIn?: unknown } & RestrictionFacts) | null;
-}) =>
-  error
-    ? {
-        status: error.status,
-        code: error.code,
-        kind: error.kind,
-        cloud: error.cloud,
-        ...(typeof error.retryIn === "number" ? { retryIn: error.retryIn } : {}),
-      }
-    : null;
+}): ({ status: number; code?: string; retryIn?: number } & RestrictionFacts) | null =>
+  waitsForCode(data)
+    ? { status: 403, code: TWO_STEP_NEEDED }
+    : error
+      ? {
+          status: error.status,
+          code: error.code,
+          kind: error.kind,
+          cloud: error.cloud,
+          ...(typeof error.retryIn === "number" ? { retryIn: error.retryIn } : {}),
+        }
+      : null;
 
 /**
  * A social sign-in Better Auth refused, as Apple's native sign-in gets the server's answer itself: a blocked account's
@@ -218,25 +228,40 @@ export function socialRefusalText(
 }
 
 /**
- * A browser sign-in that came back: its refusal, or that it didn't finish (no session: the sheet was closed, or the
- * browser refused it, which comes back to the app too). Null once signed in.
+ * A browser sign-in that came back: its refusal, in the web's sign-in's words when it came back as a code (`refused`),
+ * else that it didn't finish. Null once signed in, and for a cancel, which is news to nobody: the browser closed with
+ * nothing back (`refused: null`), or the person said no at the provider.
  */
-export const socialReturnText = (
+export function socialReturnText(
   t: TFunction,
-  res: { error?: ({ code?: string; message?: string } & RestrictionFacts) | null },
+  res: { error?: ({ code?: string; message?: string } & RestrictionFacts) | null; refused?: string | null },
   signedIn: boolean,
   emails: boolean,
-) => (res.error ? socialRefusalText(t, res.error, emails) : signedIn ? null : t("mobile.auth.social.unfinished"));
+): string | null {
+  if (res.error) return socialRefusalText(t, res.error, emails);
+  if (signedIn || res.refused === null || cancelledReturn(res.refused)) return null;
+  return res.refused ? signInRefusalText(t, res.refused, emails) : t("mobile.auth.social.unfinished");
+}
 
 /**
  * The step after the e-mail lookup, as the web's sign-in takes it: the account's way in, else a name for a new
  * account, an early-access link that expired, or sign-up closed. `usable`: the account signs in with a provider
- * this server has. `signUp`: this phone makes accounts on this server (`signUpInApp`); where it doesn't, a new e-mail
- * reads as sign-up closed.
+ * this server has.
  */
-export function lookUpStep(found: SignInOptions, usable: boolean, signUp = true) {
+export function lookUpStep(found: SignInOptions, usable: boolean): SignInStep {
   if (found.account) return found.password ? "password" : usable ? "social" : "noPassword";
-  return found.canSignUp && signUp ? "name" : found.accessExpired ? "expired" : "closed";
+  return found.canSignUp ? "name" : found.accessExpired ? "expired" : "closed";
+}
+
+/** An account linked to a provider this phone can't offer can still use a signed-in computer. */
+export function passwordlessWay(
+  linked: readonly SignInProvider[],
+  usable: readonly SignInProvider[],
+  canEmail: boolean,
+) {
+  if (usable.length) return "provider";
+  if (canEmail) return "email";
+  return linked.length ? "scan" : "desktop";
 }
 
 /**

@@ -1,15 +1,25 @@
 import { type CodeSession, useCodeSessions } from "@agenteschat/client";
+import { capitalize } from "@agenteschat/client/lib/format";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Animated, { FadeIn, LayoutAnimationConfig } from "react-native-reanimated";
-import { GroupedHeader, GroupedList, GroupedRow, MEDIA_ROW, SCREEN_X, SkeletonList, useReducedMotion } from "@/ui";
+import {
+  GROUPED_ROW,
+  GroupedHeader,
+  GroupedList,
+  GroupedRow,
+  SCREEN_X,
+  SkeletonList,
+  Text,
+  useReducedMotion,
+} from "@/ui";
 import { router } from "@/ui/navigation";
+import { useOpenDm } from "../new/useOpenDm";
 import { AgentFace } from "../shared/Face";
 import { FirstUse, LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useOrgId, usePullRefresh } from "../shared/hooks";
-import { agentLook } from "../shared/logic";
-import { PushedLargeTitle } from "../shared/PushedLargeTitle";
+import { PaperScreen } from "../shared/PaperScreen";
 import { RowWorkingLine } from "../shared/RowWorkingLine";
 import { usePresenceOf } from "../status/hooks";
 import { CODING_NEW_HREF, sessionChatHref, sessionStateKey, sessionsByRepo, statWords } from "./logic";
@@ -31,6 +41,10 @@ export function CodingScreen() {
   const { t } = useTranslation();
   const orgId = useOrgId();
   const sessions = useCodeSessions(orgId);
+  const openDm = useOpenDm();
+  const { agents } = useDirectory();
+  // The chat that takes Code's place: the agent of the newest session, else the first agent.
+  const agentId = sessions.data?.[0]?.agentId ?? agents[0]?.id;
   const presence = usePresenceOf();
   const pull = usePullRefresh(sessions.refetch);
   const reduced = useReducedMotion();
@@ -44,17 +58,27 @@ export function CodingScreen() {
   const openNew = () => router.push(CODING_NEW_HREF as never);
   let row = 0;
   return (
-    <PushedLargeTitle
+    <PaperScreen
       title={t("codeSessions.title")}
-      grouped
       actions={[{ icon: "plus", sf: "plus", label: t("codeSessions.list.new"), onPress: openNew }]}
-      refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
+      pull={pull}
     >
+      <Text variant="footnote" tone="muted" style={styles.notice}>
+        {t("coding.retiring")}{" "}
+        <Text
+          variant="footnote"
+          accessibilityRole="link"
+          style={{ textDecorationLine: "underline" }}
+          onPress={agentId ? () => void openDm({ agentId }, { push: true }) : undefined}
+        >
+          {t("coding.chat")}
+        </Text>
+      </Text>
       {sessions.isLoading ? (
         // Loading: the rows' own shape, never a spinner.
         <SkeletonList rows={4} />
       ) : sessions.isError && !sessions.data ? (
-        <LoadFailed onRetry={() => void sessions.refetch()} />
+        <LoadFailed error={sessions.error} onRetry={() => void sessions.refetch()} size="page" />
       ) : waiting.length + groups.length === 0 ? (
         <FirstUse place="coding" acts label={t("codeSessions.list.new")} onPress={openNew} />
       ) : (
@@ -85,7 +109,7 @@ export function CodingScreen() {
           </LayoutAnimationConfig>
         </Animated.View>
       )}
-    </PushedLargeTitle>
+    </PaperScreen>
   );
 }
 
@@ -104,8 +128,7 @@ function SessionRow({
   presence: Presence;
   withProject?: boolean;
 }) {
-  const { t } = useTranslation();
-  const dir = useDirectory();
+  const { t, i18n } = useTranslation();
   const state = sessionStateKey(session);
   const stat = statWords(session);
   const working = session.work === "working" || session.work === "preparing";
@@ -117,16 +140,16 @@ function SessionRow({
   return (
     <GroupedRow
       leading={
-        <AgentFace agentId={session.agentId} size={MEDIA_ROW.row.face} live={live} mode={working ? "run" : "idle"} />
+        <AgentFace agentId={session.agentId} size={GROUPED_ROW.lead} live={live} mode={working ? "run" : "idle"} />
       }
       label={session.title}
-      labelLines={2}
       {...(doing
-        ? { below: <RowWorkingLine color={agentLook(dir.agentById.get(session.agentId)).color} text={doing} /> }
+        ? { below: <RowWorkingLine text={doing} /> }
         : withProject
           ? { sub: project }
           : {
-              sub: state.pr !== null ? t(state.key, { number: state.pr }) : t(state.key),
+              // A line of its own: its words as a sentence's start ("Ready"), lower case only after a "·" on the web.
+              sub: capitalize(state.pr !== null ? t(state.key, { number: state.pr }) : t(state.key), i18n.language),
               ...(state.waiting ? { subTone: "amber" as const } : {}),
             })}
       {...(stat ? { value: stat } : {})}
@@ -137,6 +160,7 @@ function SessionRow({
 }
 
 const styles = StyleSheet.create({
+  notice: { marginHorizontal: SCREEN_X, marginTop: 8 },
   // The groups in the grouped list's column, at the screen's sides (as Rotinas').
   in: { paddingHorizontal: SCREEN_X, paddingTop: 8, paddingBottom: 24 },
 });

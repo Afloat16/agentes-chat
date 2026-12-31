@@ -1,9 +1,10 @@
 import type { DesktopStart } from "@agenteschat/adapters";
-import { and, asc, type Database, type Executor, eq, lt, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
+import { and, asc, type Database, type Executor, eq, lt, ne, or, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
 import { z } from "zod";
 import { decodeCursor, encodeCursor } from "./cursor";
 import { ValidationError } from "./errors";
 import type { WakeWhy } from "./machine-wake";
+import { productEvent, productEventsOn } from "./product-events";
 
 /**
  * The operator API's events feed (ADR 0056 §5): what happened on this instance, for the operator's own
@@ -35,11 +36,14 @@ export type OperatorEventType =
   | "agent.created"
   | "agent.deleted"
   | "mail.sent"
+  | "mail.bounced"
+  | "mail.complained"
   | "run.finished"
   | "run.hop_limit"
   | "task.finished"
   | "desktop_control.ended"
   | "content.viewed"
+  | "access_records.viewed"
   | "support.requested"
   | "support.replied"
   | "platform_ai.threshold"
@@ -88,6 +92,15 @@ export async function recordContentViewed(
   await insertEvents(db, [{ type: "content.viewed", orgId, data }]);
 }
 
+/** `access_records.viewed`, whether events are on or not: an account's access records never leave without it (ADR 0353). */
+export async function recordAccessViewed(
+  db: Executor,
+  view: { userId: string; reason: string; operator: string; from: string; to: string },
+) {
+  const { userId, ...data } = view;
+  await insertEvents(db, [{ type: "access_records.viewed", userId, data }]);
+}
+
 /**
  * `support.replied`, whether events are on or not: the replies a request and a day may have are counted from these.
  * Which sentence was sent or the word `text`, and how long the operator's own words were, never the words.
@@ -109,19 +122,30 @@ export async function recordSupportReplied(
   await insertEvents(db, [{ type: "support.replied", orgId, userId, data }]);
 }
 
-/** `user.signed_up`, from a new sign-in method: the account's first one is its sign-up, later ones are links. */
+/**
+ * `user.signed_up`, from a new sign-in method: the account's first one is its sign-up, later ones are links. Product
+ * analytics hears of it too (`signed_up`, with the method alone).
+ */
 export async function recordSignUp(db: Database, account: { userId: string; providerId: string }) {
-  if (!enabled) return;
+  if (!enabled && !productEventsOn()) return;
   const methods = sql`(select count(*) from ${accounts} where ${accounts.userId} = ${account.userId})`;
   const [user] = await db
     .select({ email: users.email, methods: methods.mapWith(Number) })
     .from(users)
     .where(eq(users.id, account.userId));
   if (user?.methods !== 1) return;
+  const method = account.providerId === "credential" ? "email" : account.providerId;
   await recordOperatorEvent(db, {
     type: "user.signed_up",
     userId: account.userId,
-    data: { email: user.email, method: account.providerId === "credential" ? "email" : account.providerId },
+    data: { email: user.email, method },
+  });
+  await productEvent(db, {
+    orgId: null,
+    userId: account.userId,
+    event: "signed_up",
+    props: { method },
+    once: account.userId,
   });
 }
 
@@ -223,10 +247,12 @@ export async function recordWakeWanted(
   now = Date.now(),
 ) {
   if (!enabled) return;
-  const last = wakeWantedAt.get(wake.machineId);
+  // A guess's ask has its own count: it never takes the place of a run's, which control wakes harder for.
+  const key = wake.why === "intent" ? `${wake.machineId}:intent` : wake.machineId;
+  const last = wakeWantedAt.get(key);
   if (last !== undefined && now - last < WAKE_WANTED_EVERY_MS) return;
   if (wakeWantedAt.size >= 10_000) wakeWantedAt.clear();
-  wakeWantedAt.set(wake.machineId, now);
+  wakeWantedAt.set(key, now);
   const { orgId, ...data } = wake;
   await recordOperatorEvent(db, { type: "machine.wake_wanted", orgId, data });
 }
@@ -323,11 +349,19 @@ export async function adoptRestoredOperatorEvents(db: Executor): Promise<number>
   return moved.length;
 }
 
-/** Deletes events older than `days`; returns how many. */
-export async function pruneOperatorEvents(db: Executor, days = OPERATOR_EVENTS_KEEP_DAYS): Promise<number> {
+/**
+ * Deletes events older than `days`; returns how many. Who read an account's access records stays at least as long as
+ * the records do (`accessRecordsDays`, ADR 0353).
+ */
+export async function pruneOperatorEvents(
+  db: Executor,
+  days = OPERATOR_EVENTS_KEEP_DAYS,
+  accessRecordsDays = 0,
+): Promise<number> {
+  const before = (n: number) => lt(operatorEvents.createdAt, new Date(Date.now() - n * 86_400_000));
   const deleted = await db
     .delete(operatorEvents)
-    .where(lt(operatorEvents.createdAt, new Date(Date.now() - days * 86_400_000)))
+    .where(and(before(days), or(ne(operatorEvents.type, "access_records.viewed"), before(accessRecordsDays))))
     .returning({ id: operatorEvents.id });
   return deleted.length;
 }

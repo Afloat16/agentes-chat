@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { eq, schema } from "@agenteschat/db";
+import { eq, schema, sql } from "@agenteschat/db";
 import { type ModelRequest, systemText } from "@agenteschat/providers";
 import {
   ASK_CHOICES_LINE,
@@ -7,11 +7,14 @@ import {
   buildRunContext,
   ConflictError,
   choiceReplyText,
+  choicesText,
   createAgent,
   createBlockToolSource,
   drainOutbox,
   getArtifact,
   getChoices,
+  HOW_YOU_WORK,
+  insertMessage,
   listArtifacts,
   listMessages,
   MAX_MESSAGE_LENGTH,
@@ -23,6 +26,7 @@ import {
   ValidationError,
   validateContent,
 } from "../src";
+import { runReadOutsideById } from "../src/outside";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -82,7 +86,11 @@ test("a pick goes to the agent as the person's own message, once; the card then 
   const { message, choices } = await answerChoices(deps(), f.owner.id, f.org.id, row.id, { picks: [1] });
   expect(message.body).toBe("@dev Como sigo com o deploy? Deixar para amanhã");
   expect(message.author).toMatchObject({ type: "person", id: f.owner.id });
-  expect(message.meta.choiceReply).toEqual({ id: row.id, title: "Deploy" });
+  expect(message.meta.choiceReply).toEqual({
+    id: row.id,
+    title: "Deploy",
+    answers: [{ question: "Como sigo com o deploy?", answer: "Deixar para amanhã" }],
+  });
   expect(choices.answer).toMatchObject({ userId: f.owner.id, picks: [1], messageId: message.id });
   const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, message.id));
   expect(run?.agentId).toBe(f.agent.id);
@@ -141,13 +149,37 @@ test("Outra resposta: what the person wrote reaches the agent in place of an opt
     others: ["  Só depois da reunião de sexta  "],
   });
   expect(message.body).toBe("@dev Como sigo com o deploy? Só depois da reunião de sexta");
-  expect(message.meta.choiceReply).toEqual({ id: row.id, title: "Deploy", others: ["Só depois da reunião de sexta"] });
+  expect(message.meta.choiceReply).toEqual({
+    id: row.id,
+    title: "Deploy",
+    answers: [{ question: "Como sigo com o deploy?", answer: "Só depois da reunião de sexta" }],
+    others: ["Só depois da reunião de sexta"],
+  });
   expect(choices.answer).toMatchObject({ picks: [2], others: ["Só depois da reunião de sexta"] });
   // Anyone opening the card later reads it too.
   const later = await getChoices(f.artifactDeps, f.owner.id, f.org.id, row.id);
   expect(later.answer?.others).toEqual(["Só depois da reunião de sexta"]);
   const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, message.id));
   expect(run?.agentId).toBe(f.agent.id);
+});
+
+test("the answer carries that its card was written after reading outside, whatever is still in the conversation", async () => {
+  f = await setup({ blockTools: true, reply: agent });
+  await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "agent", agentId: f.agent.id, runId: null, hop: 0, stretchId: null },
+    body: "From the inbox.",
+    meta: { readOutside: true },
+  });
+  const row = await asked();
+  const { message } = await answerChoices(deps(), f.owner.id, f.org.id, row.id, { picks: [2], others: ["Não"] });
+  await f.db.delete(schema.messages).where(sql`${schema.messages.meta} ? 'readOutside'`);
+  expect(message.meta).toMatchObject({ choiceReply: { outside: true } });
+  // Theirs all the same: only the question isn't.
+  expect(message.meta.readOutside).toBeUndefined();
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, message.id));
+  expect(await runReadOutsideById(f.db, f.org.id, run?.id ?? "")).toBe(true);
 });
 
 test("a long written answer reaches the agent whole: it holds what a chat message holds", async () => {
@@ -232,4 +264,148 @@ test("the prompt says when to use a card only where the tool is", async () => {
   expect(await system(true)).toContain(ASK_CHOICES_LINE);
   expect(await system(false)).not.toContain("ask_choices");
   expect(ASK_CHOICES_LINE).toContain("Never for an open question");
+});
+
+const CONCEPTS = [
+  {
+    question: "Qual visual para a capa?",
+    options: [{ label: "Clara", recommended: true as const }, { label: "Escura" }, { label: "Colorida" }],
+  },
+];
+
+test("a card may mark the option the agent recommends, at most one per question; going on needs one in each", () => {
+  expect(validateContent({ kind: "choices", questions: CONCEPTS })).toEqual({ kind: "choices", questions: CONCEPTS });
+  expect(validateContent({ kind: "choices", questions: CONCEPTS, goOn: true })).toEqual({
+    kind: "choices",
+    questions: CONCEPTS,
+    goOn: true,
+  });
+  expect(choicesText(CONCEPTS)).toContain("1) Clara [recommended]");
+  const two = [
+    {
+      question: "X",
+      options: [
+        { label: "a", recommended: true },
+        { label: "b", recommended: true },
+      ],
+    },
+  ];
+  expect(() => validateContent({ kind: "choices", questions: two })).toThrow(ValidationError);
+  expect(() => validateContent({ kind: "choices", questions: QUESTIONS, goOn: true })).toThrow(ValidationError);
+});
+
+test("asking with a choice card after a nudge doesn't also turn the reply into a question", async () => {
+  f = await setup({
+    blockTools: true,
+    judge: (kind) => (kind === "follow_through" ? "ask" : undefined),
+    reply: (_req, call) => {
+      if (call === 1) return { chunks: ["Preciso da sua decisão sobre o horário do deploy."] };
+      if (call === 2)
+        return { chunks: [], toolUses: [{ name: "ask_choices", input: { title: "Deploy", questions: QUESTIONS } }] };
+      return { chunks: ["Qual horário você prefere?"] };
+    },
+  });
+  const row = await asked();
+  const main = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
+  expect(main.at(-1)?.meta.artifacts).toEqual([{ id: row.id, title: "Deploy", version: 1 }]);
+  expect(await f.db.select().from(schema.agentQuestions)).toEqual([]);
+  expect((await f.db.select().from(schema.agentRuns))[0]?.status).toBe("done");
+});
+
+for (const goOn of [false, true]) {
+  test(`a promised next step waits for a pick only when the card asks for one (go_on: ${goOn})`, async () => {
+    const promise = "Vou preparar a capa.";
+    f = await setup({
+      blockTools: true,
+      judge: (kind, _id, state) => (kind === "follow_through" && state.reply === promise ? "continue" : undefined),
+      reply: (_req, call) =>
+        call === 1
+          ? {
+              chunks: [],
+              toolUses: [{ name: "ask_choices", input: { title: "Capa", questions: CONCEPTS, go_on: goOn } }],
+            }
+          : { chunks: [call === 2 ? promise : "Preparei a capa clara."] },
+    });
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev faz a capa",
+    });
+    await drainOutbox(f.db, f.handlers);
+    const main = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
+    expect(main.filter((m) => m.meta.artifacts)).toHaveLength(1);
+    expect(main.at(-1)?.body).toBe(goOn ? "Preparei a capa clara." : promise);
+    expect(f.provider.calls).toHaveLength(goOn ? 3 : 2);
+  });
+}
+
+test("go_on: the card keeps the recommendation and the agent is told to build it now, not to wait", async () => {
+  const results: string[] = [];
+  f = await setup({
+    blockTools: true,
+    reply: (req: ModelRequest) => {
+      const text = JSON.stringify(req.messages.at(-1)?.content);
+      if (text.includes("tool_result")) {
+        results.push(text);
+        return { chunks: ["Fui com a clara; escolha outra e refaço."] };
+      }
+      return {
+        chunks: [],
+        toolUses: [{ name: "ask_choices", input: { title: "Capa", questions: CONCEPTS, go_on: true } }],
+      };
+    },
+  });
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+    body: "@dev faz a capa",
+  });
+  await drainOutbox(f.db, f.handlers);
+  const [row] = await f.db.select().from(schema.artifacts);
+  if (!row) throw new Error("no card");
+  const shown = await getArtifact(f.artifactDeps, person(f.owner.id), f.org.id, row.id);
+  expect(shown.content).toEqual({ kind: "choices", questions: CONCEPTS, goOn: true });
+  expect(results.join()).toContain("Go on with it now, in this turn");
+  expect(results.join()).not.toContain("end your turn");
+});
+
+const runsFor = (messageId: string) =>
+  f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, messageId));
+
+test("go_on: picking what the agent went with is on record and wakes nobody; another pick wakes it to redo", async () => {
+  const goOnCard = async () => {
+    f = await setup({
+      blockTools: true,
+      reply: (req: ModelRequest) =>
+        JSON.stringify(req.messages.at(-1)?.content).includes("tool_result")
+          ? { chunks: ["Fui com a clara."] }
+          : {
+              chunks: [],
+              toolUses: [{ name: "ask_choices", input: { title: "Capa", questions: CONCEPTS, go_on: true } }],
+            },
+    });
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev faz a capa",
+    });
+    await drainOutbox(f.db, f.handlers);
+    const [row] = await f.db.select().from(schema.artifacts);
+    if (!row) throw new Error("no card");
+    return row;
+  };
+  let row = await goOnCard();
+  const same = await answerChoices(deps(), f.owner.id, f.org.id, row.id, { picks: [0] });
+  expect(same.choices.answer?.picks).toEqual([0]);
+  expect(await runsFor(same.message.id)).toEqual([]);
+  await f.close();
+  row = await goOnCard();
+  const other = await answerChoices(deps(), f.owner.id, f.org.id, row.id, { picks: [1] });
+  expect((await runsFor(other.message.id)).map((r) => r.agentId)).toEqual([f.agent.id]);
+  // Written instead of picked: it may ask anything, so it wakes the agent too.
+  await f.close();
+  row = await goOnCard();
+  const wrote = await answerChoices(deps(), f.owner.id, f.org.id, row.id, { picks: [3], others: ["Clara, mas azul"] });
+  expect(await runsFor(wrote.message.id)).toHaveLength(1);
+});
+
+test("the rules: what was made goes as itself; taste work gets concepts and goes on unless the person asked first", () => {
+  expect(HOW_YOU_WORK).toContain("never a link to the conversation about it");
+  expect(ASK_CHOICES_LINE).toContain("`go_on`");
+  expect(ASK_CHOICES_LINE).toContain("asked to choose first (save that as their rule)");
+  expect(ASK_CHOICES_LINE).toContain("spends money or sends something outside");
 });

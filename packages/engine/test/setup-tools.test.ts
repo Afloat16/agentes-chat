@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { eq, schema } from "@agenteschat/db";
+import { eq, schema, sql } from "@agenteschat/db";
 import {
   type ActionCard,
   ADD_MCP_CARD,
@@ -14,6 +14,7 @@ import {
   createSetupToolSource,
   createToolGateway,
   DEFAULT_AGENT_SCOPES,
+  decideWorkspaceAction,
   deferrableGroups,
   INVITE_CARD,
   type InviteCard,
@@ -27,9 +28,12 @@ import {
   redoAgentAction,
   replyThreadOf,
   SETUP_SCOPE,
+  setAgentAccess,
   type ToolContext,
   undoAgentAction,
 } from "../src";
+import { insertReplyWithOffers } from "../src/offer-cards";
+import { cardsLeft } from "../src/setup-tools";
 import { toolKind } from "../src/tools/run-policy";
 import { addMember, type Fixture, setup } from "./fixtures";
 
@@ -56,7 +60,7 @@ async function runFor(fx: Fixture, userId: string, body: string, channelId = fx.
       triggerMessageId: trigger.id,
       trigger: "mention",
       hop: 1,
-      status: "running",
+      status: "queued",
     })
     .returning();
   if (!run) throw new Error("no run");
@@ -114,15 +118,18 @@ describe("the setup group", () => {
       "offer_connect_ai",
       "offer_connect_app",
       "offer_invites",
+      "offer_proxy",
       "propose_agent",
       "propose_remove_agents",
       "propose_settings_change",
       "request_settings_change",
+      "workspace_action",
     ]);
-    // An agent's own settings go with the conversation's rarer tools, whatever its setup grant (ADR 0137).
+    // An agent's own settings and making a department go with the conversation's rarer tools, whatever its setup grant
+    // (ADR 0137).
     expect(deferrableGroups(granted).map((g) => [g.key, g.tools.length])).toEqual([
-      ["setup", 7],
-      ["more", 1],
+      ["setup", 8],
+      ["more", 2],
     ]);
     expect(deferrableGroups(granted)[0]?.label).toBe(
       "Workspace setup (connect an AI, an app or an MCP server, invite people, create channels, propose agents, archive or delete agents; the right hand: approvals, people, any screen)",
@@ -134,6 +141,7 @@ describe("the setup group", () => {
       "offer_connect_ai",
       "offer_connect_app",
       "offer_invites",
+      "offer_proxy",
       "propose_agent",
       "propose_remove_agents",
       "propose_settings_change",
@@ -149,6 +157,130 @@ describe("the setup group", () => {
     // An agent's own settings, as its permissions: no routine asks for them.
     expect(kind("request_settings_change")).toBe("elsewhere");
     expect(kind("create_channel")).toBe("elsewhere");
+  });
+});
+
+describe("workspace_action, as every agent has it", () => {
+  const departments = (fx: Fixture) =>
+    fx.db.select().from(schema.agentGroups).where(eq(schema.agentGroups.orgId, fx.org.id));
+  const support = { action: "department", input: { op: "create", name: "Support" }, why: "You asked for it." };
+
+  test("a department for who manages agents, at once with Undo, and the agent moves itself into it; no setup grant needed", async () => {
+    f = await setup();
+    await setAgentAccess(f.db, f.owner.id, f.org.id, f.agent.id, {
+      all: false,
+      connectors: {},
+      scopes: [],
+      tools: { allow: [], deny: [] },
+    });
+    const ctx = await runFor(f, f.owner.id, "create the Support department and move into it");
+    expect((await gatewayOf(f).granted(ctx)).map((t) => t.name)).toEqual([
+      "request_settings_change",
+      "workspace_action",
+    ]);
+    const made = await call(f, ctx, "workspace_action", support);
+    expect(made.content).toContain("Done at once, with Undo");
+    const [group] = await departments(f);
+    expect(group?.name).toBe("Support");
+    const [receipt] = await f.db.select().from(schema.agentActions).where(eq(schema.agentActions.runId, ctx.runId));
+    expect(receipt).toMatchObject({ kind: "workspace.changed", agentId: f.agent.id, requestedByUserId: f.owner.id });
+
+    const again = await call(f, ctx, "workspace_action", support);
+    expect(again.content).toContain("There is already a department called Support: use it.");
+    await call(f, ctx, "request_settings_change", { group: "Support", reason: "You asked me to move there." });
+    const [dev] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id));
+    expect(dev?.groupId).toBe(group?.id ?? "");
+  });
+
+  test("Undo takes the department away", async () => {
+    f = await setup();
+    const ctx = await runFor(f, f.owner.id, "create the Support department");
+    await call(f, ctx, "workspace_action", support);
+    const [receipt] = await f.db.select().from(schema.agentActions).where(eq(schema.agentActions.runId, ctx.runId));
+    await undoAgentAction({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, receipt?.id ?? "");
+    expect(await departments(f)).toEqual([]);
+  });
+
+  test("a member who may not manage agents makes none: a card for whoever may", async () => {
+    f = await setup();
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const out = await call(f, await runFor(f, bia.id, "create the Support department"), "workspace_action", support);
+    expect(out.content).toContain("They can't make this change");
+    expect(await departments(f)).toEqual([]);
+    expect((await cards(f)).map((m) => m.meta.actionCard)).toMatchObject([
+      { kind: "workspace_action", forUserId: bia.id, params: { action: "department" }, state: "pending" },
+    ]);
+  });
+
+  test("another department made at the same moment is never taken for this one: not by its lead, its receipt or Undo", async () => {
+    f = await setup();
+    // Another replica's insert, landing between this call's own reads.
+    await f.db.execute(sql`create function other_department() returns trigger language plpgsql as $$ begin
+      insert into agent_groups (org_id, name, position) values (new.org_id, 'Sales', 0); return new; end $$`);
+    await f.db.execute(sql`create trigger other_department before insert on agent_groups for each row
+      when (new.name = 'Support') execute function other_department()`);
+    const ctx = await runFor(f, f.owner.id, "create the Support department, I lead it");
+    const owner = (await f.db.select().from(schema.users).where(eq(schema.users.id, f.owner.id)))[0]?.name ?? "";
+    const made = await call(f, ctx, "workspace_action", { ...support, input: { ...support.input, lead: owner } });
+    expect(made.content).toContain(`name: Support, variant: create, lead: ${owner}`);
+    const leads = Object.fromEntries((await departments(f)).map((g) => [g.name, g.leadUserId]));
+    expect(leads).toEqual({ Sales: null, Support: f.owner.id });
+    const [receipt] = await f.db.select().from(schema.agentActions).where(eq(schema.agentActions.runId, ctx.runId));
+    expect(receipt?.target).toMatchObject({ title: "Support" });
+    await undoAgentAction({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, receipt?.id ?? "");
+    expect((await departments(f)).map((g) => g.name)).toEqual(["Sales"]);
+  });
+
+  test("the card keeps the lead, the substitute and the mark it will set, by name", async () => {
+    f = await setup();
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const input = { ...support.input, lead: "bia", color: "rose" };
+    await call(f, await runFor(f, bia.id, "create Support, I lead it"), "workspace_action", { ...support, input });
+    const [card] = await cards(f);
+    expect(card?.meta.actionCard).toMatchObject({
+      params: {
+        input: { leadUserId: bia.id, color: "rose" },
+        words: { name: "Support", variant: "create", lead: bia.name, color: "rose", icon: "person" },
+      },
+    });
+    expect(card?.body).toContain(`lead: ${bia.name}`);
+  });
+
+  test("an agent that always asks: its card is the one question, for who may and who may not", async () => {
+    f = await setup();
+    await f.db.update(schema.agents).set({ approvalsLevel: "always" }).where(eq(schema.agents.id, f.agent.id));
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    for (const [person, says] of [
+      [f.owner.id, "They apply it there."],
+      [bia.id, "They can't make this change"],
+    ] as const) {
+      const out = await call(f, await runFor(f, person, "create Support"), "workspace_action", support);
+      expect(out.content).toContain(says);
+    }
+    expect(await departments(f)).toEqual([]);
+    expect(await f.db.select().from(schema.approvals)).toEqual([]);
+    const [card] = await cards(f);
+    await decideWorkspaceAction({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, card?.id ?? "", "apply");
+    expect((await departments(f)).map((g) => g.name)).toEqual(["Support"]);
+  });
+
+  test("nothing else of the catalog runs, even for the owner", async () => {
+    f = await setup();
+    const ctx = await runFor(f, f.owner.id, "rename the workspace and delete Support");
+    await f.db.insert(schema.agentGroups).values({ orgId: f.org.id, name: "Support", position: 0 });
+    for (const input of [
+      { find: "rename the workspace" },
+      { action: "update_workspace", input: { name: "Other" } },
+      { action: "delete_channel", input: { op: "create", name: "Sales" } },
+      { action: "department", input: { op: "delete", department: "Support" } },
+      { action: "department", input: { op: "update", department: "Support", name: "Sales" } },
+    ]) {
+      const out = await call(f, ctx, "workspace_action", input);
+      expect(out.isError).toBe(true);
+      expect(out.content).toStartWith("Invalid input:");
+    }
+    expect((await departments(f)).map((g) => g.name)).toEqual(["Support"]);
+    expect(await cards(f)).toEqual([]);
   });
 });
 
@@ -221,7 +353,7 @@ describe("offer_connect_app", () => {
     expect((await cards(f)).length).toBe(2);
   });
 
-  test("a catalog MCP server by name, however it's said; a brand with variants or a typo gets the closest names", async () => {
+  test("a catalog MCP server by name, however it's said; a brand's variant it doesn't have or a typo gets the closest names", async () => {
     f = await setup();
     const ctx = await runFor(f, f.owner.id, "adiciona o MCP do Vercel");
     const out = await call(f, ctx, "offer_connect_app", { app: "MCP do Vercel", why: "Para ver os deploys." });
@@ -237,13 +369,15 @@ describe("offer_connect_app", () => {
     expect(catalogConnector("Intercom")?.id).toBe("intercom");
     expect(catalogConnector("GitLab")?.id).toBe("gitlab");
 
-    const brand = await call(f, ctx, "offer_connect_app", { app: "Cloudflare MCP", why: "x" });
+    // The brand alone is its whole-account server, not one of its variants.
+    expect(catalogConnector("Cloudflare MCP")?.id).toBe("cloudflare");
+    const brand = await call(f, ctx, "offer_connect_app", { app: "Datadog US", why: "x" });
     expect(brand.isError).toBe(true);
-    expect(brand.content).toContain("Closest: Cloudflare (Workers), Cloudflare (logs).");
+    expect(brand.content).toContain("Closest: Datadog, Datadog (US3), Datadog (US5), Datadog (EU), Datadog (AP1).");
     const typo = await call(f, ctx, "offer_connect_app", { app: "Supabse", why: "x" });
     expect(typo.content).toContain("Closest: Supabase, Supabase (read-only).");
     expect((await call(f, ctx, "offer_connect_app", { app: "Gmail MCP", why: "x" })).content).toContain(
-      "Browse connectors › Email",
+      "[Loja de apps](/org/",
     );
     const none = await call(f, ctx, "offer_connect_app", { app: "Acme Interno", why: "x" });
     expect(none.content).not.toContain("Closest");
@@ -262,6 +396,7 @@ describe("offer_connect_app", () => {
     expect(out.isError).toBeUndefined();
     expect(out.content).toContain("connects it as their own");
     const hers = await createChannel(f.db, bia.id, f.org.id, { name: "bia-notes", visibility: "private" });
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: hers.id, agentId: f.agent.id });
     const alone = await runFor(f, bia.id, "conecta", hers.id);
     const own = await call(f, alone, "offer_connect_app", { url: "https://mcp.acme.example.com/mcp", why: "x" });
     expect(own.isError).toBeUndefined();
@@ -271,6 +406,62 @@ describe("offer_connect_app", () => {
     expect(github.content).toContain("offer to ask one");
     expect((await cards(f)).length).toBe(2);
   });
+});
+
+test("offer_connect_app: an app already connected and working posts no card and says the way out", async () => {
+  f = await setup();
+  const bia = await addMember(f.db, f.org.id, "member", "bia");
+  const connect = async (values: { connector: string; serverUrl: string; ownerUserId?: string }) => {
+    const [c] = await f.db
+      .insert(schema.connectorConnections)
+      .values({
+        orgId: f.org.id,
+        toolPrefix: values.connector.replace(":", "_"),
+        label: values.connector,
+        authType: "none",
+        ...values,
+      })
+      .returning();
+    if (!c) throw new Error("no connection");
+    return c;
+  };
+  const why = "Para ler as issues.";
+  await f.db.delete(schema.agentScopes).where(eq(schema.agentScopes.scope, "*"));
+  const linear = await connect({ connector: "linear", serverUrl: "https://linear.example.com/mcp" });
+  const ctx = await runFor(f, f.owner.id, "conecta o linear");
+  const off = await call(f, ctx, "offer_connect_app", { app: "Linear", why });
+  expect(off.isError).toBe(true);
+  expect(off.content).toContain(`Linear is already connected. It isn't on for you`);
+  expect(off.content).toContain(`request_permission (connector:${linear.id})`);
+  expect(off.content).toContain("Another account");
+  await f.db
+    .insert(schema.agentScopes)
+    .values({ orgId: f.org.id, agentId: f.agent.id, connectionId: linear.id, scope: "*" });
+  expect((await call(f, ctx, "offer_connect_app", { app: "Linear", why })).content).toContain("use its tools");
+
+  // A server by its address, the slash and case aside.
+  await connect({ connector: "custom:crm", serverUrl: "https://mcp.acme.example.com/mcp" });
+  const crm = await call(f, ctx, "offer_connect_app", { url: "https://mcp.acme.example.com/MCP/", why });
+  expect(crm.content).toContain("mcp.acme.example.com is already connected.");
+  expect(await cards(f)).toEqual([]);
+
+  // Someone's own connection is theirs alone: they hear it, anyone else gets the card.
+  await connect({ connector: "sentry", serverUrl: "https://sentry.example.com/mcp", ownerUserId: bia.id });
+  const hers = await runFor(f, bia.id, "conecta o sentry");
+  expect((await call(f, hers, "offer_connect_app", { app: "Sentry", why })).content).toContain(
+    "as the person's own. It isn't on for you: the person gives it to you",
+  );
+  const other = await call(f, ctx, "offer_connect_app", { app: "Sentry", why });
+  expect(other.isError).toBeUndefined();
+  expect(other.content).not.toContain("already");
+
+  // Its sign-in stopped working: the card signs it in again.
+  await f.db
+    .update(schema.connectorConnections)
+    .set({ status: "needs_reconnect" })
+    .where(eq(schema.connectorConnections.id, linear.id));
+  expect((await call(f, ctx, "offer_connect_app", { app: "Linear", why })).isError).toBeUndefined();
+  expect((await cards(f)).length).toBe(2);
 });
 
 test("offer_connect_app: a mailbox or a database says where it's connected; a service this server can't connect posts nothing", async () => {
@@ -285,9 +476,10 @@ test("offer_connect_app: a mailbox or a database says where it's connected; a se
   };
   const gmail = await run({ app: "Gmail", why: "x" });
   expect(gmail).toMatchObject({ isError: true });
-  expect(gmail.content).toContain("Browse connectors › Email");
+  expect(gmail.content).toContain("[Loja de apps](/org/");
+  expect(gmail.content).toContain("under Email.");
   expect(gmail.content).not.toContain("https address");
-  expect((await run({ app: "Postgres", why: "x" })).content).toContain("Browse connectors › Database");
+  expect((await run({ app: "Postgres", why: "x" })).content).toContain("under Database.");
   const listing = connectorListing(server);
   const soon = listing.find((e) => e.soon);
   const off = listing.find((e) => !e.available && !e.soon);
@@ -466,6 +658,22 @@ describe("create_channel", () => {
     expect(await archived()).toBeNull();
   });
 
+  test("private and with its responsible agent from the start, never made public and closed after", async () => {
+    f = await setup();
+    const lia = await addLia(f, f.owner.id);
+    await addMember(f.db, f.org.id, "member", "bia");
+    const ctx = await runFor(f, f.owner.id, "cria um canal privado #diretoria com a bia, a lia cuida dele");
+    const out = await call(f, ctx, "create_channel", {
+      name: "diretoria",
+      private: true,
+      people: ["bia"],
+      responsible: "@lia",
+    });
+    expect(out.content).toBe(`Created the private channel #diretoria with bia, @lia, ${lia.name} responsible for it.`);
+    const channel = await channelNamed(f, "diretoria");
+    expect(channel).toMatchObject({ visibility: "private", leadAgentId: lia.id });
+  });
+
   test("with the rights of the person who asked: a member can't bring an agent they don't own, and nothing is created", async () => {
     f = await setup();
     const bia = await addMember(f.db, f.org.id, "member", "bia");
@@ -473,7 +681,7 @@ describe("create_channel", () => {
     const refused = await call(f, ctx, "create_channel", { name: "pesquisa", agents: ["@dev"] });
     expect(refused).toMatchObject({
       isError: true,
-      content: "Failed: Only an admin or the agent's owner can change where it works",
+      content: "Failed: Only an admin or the agent's owner can change where the agent works",
     });
     expect(await channelNamed(f, "pesquisa")).toBeUndefined();
     expect(await f.db.select().from(schema.agentActions)).toEqual([]);
@@ -489,7 +697,7 @@ describe("create_channel", () => {
     const ctx = await runFor(f, f.owner.id, "cria canais");
     expect(await call(f, ctx, "create_channel", { name: "Lançamento Q4" })).toMatchObject({
       isError: true,
-      content: "Failed: channel name: lower-case letters, digits, - or _ (max 80)",
+      content: "Failed: channel name: lower-case letters (Latin ones without accents), digits, - or _ (max 80)",
     });
     expect(await call(f, ctx, "create_channel", { name: "general" })).toMatchObject({
       isError: true,
@@ -574,8 +782,10 @@ describe("a consulted agent's cards", () => {
       threadRootId: note.id,
       triggerMessageId: note.id,
     };
+    const consultationId = crypto.randomUUID();
     const ask = () =>
       fx.db.insert(schema.agentConsultations).values({
+        id: consultationId,
         orgId: fx.org.id,
         askerRunId: askerRun.id,
         askerAgentId: lia.id,
@@ -589,12 +799,35 @@ describe("a consulted agent's cards", () => {
         chain: [lia.id],
         expiresAt: new Date(Date.now() + 15 * 60_000),
       });
-    return { ctx, dm, ask };
+    /** @lia passes @dev's answer on to the person: the cards held for it go under it. */
+    const answer = () =>
+      fx.db.transaction((tx) =>
+        insertReplyWithOffers(
+          tx,
+          {
+            orgId: fx.org.id,
+            channelId: fx.general.id,
+            author: { type: "agent", agentId: lia.id, runId: askerRun.id, hop: 1 },
+            body: "Aqui está.",
+          },
+          [consultationId],
+        ),
+      );
+    /** @lia's own turn, where the person asked. */
+    const askerCtx: ToolContext = {
+      ...ctx,
+      agentId: lia.id,
+      runId: askerRun.id,
+      channelId: fx.general.id,
+      threadRootId: asked.id,
+      triggerMessageId: asked.id,
+    };
+    return { ctx, askerCtx, dm, ask, answer };
   }
 
   test("go where the person asked, never into the agents' DM; with nobody behind it, nothing is posted", async () => {
     f = await setup();
-    const { ctx, dm, ask } = await consulted(f, f.owner.id);
+    const { ctx, dm, ask, answer } = await consulted(f, f.owner.id);
     // A note that isn't a row (nobody to trace it to): the card would reach nobody.
     const lost = await call(f, ctx, "offer_connect_app", { app: "linear", why: "Para ler as tarefas." });
     expect(lost).toMatchObject({
@@ -610,8 +843,11 @@ describe("a consulted agent's cards", () => {
     ] as const) {
       expect((await call(f, ctx, name, input)).isError).toBeUndefined();
     }
+    expect(await cards(f)).toEqual([]);
+    const answered = await answer();
     const posted = await cards(f);
     expect(posted).toHaveLength(3);
+    expect(posted.every((m) => m.meta.mediaAfter === answered.id)).toBe(true);
     for (const card of posted)
       expect({ channelId: card.channelId, threadId: card.threadId }).toEqual({
         channelId: f.general.id,
@@ -623,13 +859,29 @@ describe("a consulted agent's cards", () => {
   test("who may act is read where the card goes: a member's request in a public channel reaches an admin there", async () => {
     f = await setup();
     const bia = await addMember(f.db, f.org.id, "member", "bia");
-    const { ctx, ask } = await consulted(f, bia.id);
+    const { ctx, ask, answer } = await consulted(f, bia.id);
     await ask();
     const out = await call(f, ctx, "offer_connect_app", { app: "linear", why: "Para ler as tarefas." });
     expect(out.isError).toBeUndefined();
     // She may connect her own; the team's is an admin's, from the same card.
     expect(out.content).toContain("connects it as their own");
     expect(out.content).toContain("Connecting it for the whole team is an admin's");
+    await answer();
     expect((await cards(f)).map((m) => m.channelId)).toEqual([f.general.id]);
+  });
+
+  test("count in its own turn's share, never in the share of the agent that asked it", async () => {
+    f = await setup();
+    const { ctx, askerCtx, ask, answer } = await consulted(f, f.owner.id);
+    await ask();
+    const offer = (app: string) => call(f, ctx, "offer_connect_app", { app, why: "Para ler as tarefas." });
+    for (const app of ["linear", "notion", "sentry"]) expect((await offer(app)).isError).toBeUndefined();
+    expect(await offer("stripe")).toMatchObject({
+      isError: true,
+      content: "You already offered 3 cards in this turn.",
+    });
+    expect(await cardsLeft(askerCtx)).toBeNull();
+    await answer();
+    expect(await cards(f)).toHaveLength(3);
   });
 });

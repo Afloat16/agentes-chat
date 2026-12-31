@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import type { StreamSocket } from "../../runner/browser";
-import { type CrashedPage, countChromeTraffic, emulationCommands } from "../../runner/browser-traffic";
+import {
+  type CrashedPage,
+  chromeBrands,
+  countChromeTraffic,
+  emulationCommands,
+  headlessIdentity,
+} from "../../runner/browser-traffic";
+import { waitFor } from "./helpers";
 
 /** Chrome's end of the counter's DevTools socket: what the counter sent, and events pushed to it. */
 class FakeCdp implements StreamSocket {
@@ -378,30 +385,217 @@ test("the GET guard is ready only once Chrome answered Fetch.enable on every ses
   c.close();
 });
 
-test("a guard Chrome doesn't confirm isn't ready (after a while, or once the socket closes); the next one asks again", async () => {
+test("a guard Chrome doesn't confirm in time isn't ready; the next one asks again", async () => {
   const { c, cdp } = counter();
   cdp.onopen?.();
   cdp.reply(1);
   await c.attached;
   cdp.attach("page-1");
   const enables = () => cdp.sent.filter((m) => m.method === "Fetch.enable");
-  expect(await c.guard(["hunter2-slow chrome"], 60_000, () => {}, 20).ready).toBe(false);
+  const slow = c.guard(["hunter2-slow chrome"], 60_000, () => {}, 20);
+  expect(await slow.ready).toBe(false);
+  expect(slow.failure()).toEqual({ why: "slow" });
   const again = c.guard(["hunter2-slow chrome"], 60_000, () => {}, 1_000);
   expect(enables()).toHaveLength(2);
   cdp.reply(enables()[1]?.id ?? 0);
   expect(await again.ready).toBe(true);
   c.close();
+});
 
-  const other = counter();
-  other.cdp.onopen?.();
-  other.cdp.reply(1);
-  await other.c.attached;
-  other.cdp.attach("page-1");
-  const waiting = other.c.guard(["hunter2-closing chrome"], 60_000, () => {}, 60_000);
-  other.cdp.close();
-  expect(await waiting.ready).toBe(false);
-  // Closed: never ready again.
-  expect(await other.c.guard(["hunter2-after close"], 60_000, () => {}).ready).toBe(false);
+/** A counter whose every connection is kept: Chrome's end of each, in order. */
+function reconnecting(opts: { refuse?: () => boolean } = {}) {
+  const sockets: FakeCdp[] = [];
+  const reconnects: (number | null)[] = [];
+  const pages: string[] = [];
+  const closedPages: string[] = [];
+  const c = countChromeTraffic(
+    "ws://127.0.0.1:9222/devtools/browser/abc",
+    (url) => {
+      if (opts.refuse?.()) throw new Error("connection refused");
+      const s = new FakeCdp(url);
+      sockets.push(s);
+      return s;
+    },
+    undefined,
+    (targetId) => pages.push(targetId),
+    (targetId) => closedPages.push(targetId),
+    undefined,
+    (code) => reconnects.push(code),
+  );
+  /**
+   * The newest connection opens and Chrome tells of `tabs` (session `<tab>`, target `t-<tab>`) as it does: each
+   * target, the answer to the discovery, then each attached and its answer; then the frames under the first tab.
+   */
+  const open = (tabs: string[], frames: string[] = []) => {
+    const cdp = sockets.at(-1) as FakeCdp;
+    cdp.onopen?.();
+    for (const tab of tabs) {
+      cdp.event("Target.targetCreated", { targetInfo: { targetId: `t-${tab}`, type: "page", url: "" } });
+    }
+    cdp.reply(cdp.sent[0]?.id ?? 0);
+    const asked = cdp.sent.filter((m) => m.method === "Target.attachToTarget");
+    for (const [i, tab] of tabs.entries()) {
+      cdp.attach(tab);
+      cdp.reply(asked[i]?.id ?? 0);
+    }
+    for (const frame of frames) {
+      cdp.event("Target.attachedToTarget", { sessionId: frame, targetInfo: { type: "iframe" } }, tabs[0]);
+    }
+    return cdp;
+  };
+  /** Chrome acknowledges every `Fetch.enable` asked on `cdp` so far. */
+  const acknowledge = (cdp: FakeCdp) => {
+    for (const m of cdp.sent.filter((x) => x.method === "Fetch.enable")) cdp.reply(m.id);
+  };
+  return { c, sockets, reconnects, pages, closedPages, open, acknowledge };
+}
+
+test("a connection that closed while Chrome runs is made again for a guard, which waits for every tab there", async () => {
+  const r = reconnecting();
+  const first = r.open(["page-1", "page-2"], ["frame-1"]);
+  r.c.emulate([{ method: "Emulation.setDeviceMetricsOverride", params: { width: 390 } }]);
+  // Chrome closed the socket (a sleep, a socket error) but still runs.
+  first.close();
+  expect(r.sockets).toHaveLength(1);
+  const guard = r.c.guard(["hunter2-after a drop"], 60_000, () => {}, 2_000);
+  // Made again at once: never refused just because the last one was gone.
+  expect(r.sockets).toHaveLength(2);
+  const second = r.open(["page-1", "page-2"], ["frame-1"]);
+  await Bun.sleep(5);
+  const enables = () => second.sent.filter((m) => m.method === "Fetch.enable").map((m) => m.sessionId);
+  expect(enables()).toEqual(["page-1", "page-2", "frame-1"]);
+  r.acknowledge(second);
+  expect(await guard.ready).toBe(true);
+  expect(guard.failure()).toBeNull();
+  // The new one is what the old one was: the page size and the passkey refusal on every tab, the tabs told once.
+  for (const tab of ["page-1", "page-2"]) {
+    const on = second.sent.filter((m) => m.sessionId === tab).map((m) => m.method);
+    expect(on).toContain("Emulation.setDeviceMetricsOverride");
+    expect(on).toContain("WebAuthn.addVirtualAuthenticator");
+  }
+  expect(r.pages).toEqual(["t-page-1", "t-page-2"]);
+  // Said once, with the close code (none from a fake).
+  expect(r.reconnects).toEqual([null]);
+  // Still counted.
+  second.event("Network.loadingFinished", { requestId: "r", encodedDataLength: 10 }, "page-1");
+  expect(r.c.take()).toEqual({ up: 0, down: 10 });
+  r.c.close();
+  expect(r.sockets).toHaveLength(2);
+});
+
+test("a guard armed when the connection drops stays armed on the next one, and a tab closed meanwhile is said", async () => {
+  const r = reconnecting();
+  const first = r.open(["page-1", "page-2"]);
+  const guard = r.c.guard(["hunter2-armed across a drop"], 60_000, () => {});
+  r.acknowledge(first);
+  expect(await guard.ready).toBe(true);
+  first.close();
+  await Bun.sleep(150);
+  expect(r.sockets).toHaveLength(2);
+  const second = r.open(["page-1"]);
+  // Paused again without being asked: a request carrying it still fails.
+  expect(second.sent.filter((m) => m.method === "Fetch.enable").map((m) => m.sessionId)).toEqual(["page-1"]);
+  second.event(
+    "Fetch.requestPaused",
+    { requestId: "a", request: { url: `https://x.example/?p=${encodeURIComponent("hunter2-armed across a drop")}` } },
+    "page-1",
+  );
+  expect(second.sent.filter((m) => m.method === "Fetch.failRequest")).toHaveLength(1);
+  expect(r.closedPages).toEqual(["t-page-2"]);
+  guard.release();
+  expect(second.sent.filter((m) => m.method === "Fetch.disable").map((m) => m.sessionId)).toEqual(["page-1"]);
+  r.c.close();
+});
+
+test("two guards at once over a connection that closed: one new connection, both ready together", async () => {
+  const r = reconnecting();
+  r.open(["page-1"]).close();
+  const a = r.c.guard(["hunter2-first at once"], 60_000, () => {}, 2_000);
+  const b = r.c.guard(["hunter2-second at once"], 60_000, () => {}, 2_000);
+  expect(r.sockets).toHaveLength(2);
+  const second = r.open(["page-1"]);
+  await Bun.sleep(5);
+  r.acknowledge(second);
+  expect(await Promise.all([a.ready, b.ready])).toEqual([true, true]);
+  expect(second.sent.filter((m) => m.method === "Fetch.enable")).toHaveLength(1);
+  r.c.close();
+});
+
+test("a Chrome that can't be reached again: the guard isn't ready and says why; a closed counter never connects", async () => {
+  let refuse = false;
+  const r = reconnecting({ refuse: () => refuse });
+  r.open(["page-1"]);
+  refuse = true;
+  (r.sockets[0] as FakeCdp).close();
+  const guard = r.c.guard(["hunter2-chrome gone"], 60_000, () => {}, 300);
+  expect(await guard.ready).toBe(false);
+  expect(guard.failure()).toEqual({ why: "down" });
+  r.c.close();
+  refuse = false;
+  expect(await r.c.guard(["hunter2-after close"], 60_000, () => {}, 300).ready).toBe(false);
+  expect(r.sockets).toHaveLength(1);
+});
+
+test("a connection that opened where Chrome is slow to tell of its tabs is slow, not down: Chrome isn't restarted for it", async () => {
+  const r = reconnecting();
+  const cdp = r.sockets[0] as FakeCdp;
+  cdp.onopen?.();
+  const unanswered = r.c.guard(["hunter2-busy chrome"], 60_000, () => {}, 100);
+  expect(await unanswered.ready).toBe(false);
+  expect(unanswered.failure()).toEqual({ why: "slow" });
+  // Told of a tab, whose attach Chrome doesn't answer in time: the same.
+  cdp.event("Target.targetCreated", { targetInfo: { targetId: "t-page-1", type: "page", url: "" } });
+  cdp.reply(cdp.sent[0]?.id ?? 0);
+  const attaching = r.c.guard(["hunter2-busy chrome"], 60_000, () => {}, 100);
+  expect(await attaching.ready).toBe(false);
+  expect(attaching.failure()).toEqual({ why: "slow" });
+  r.c.close();
+});
+
+test("a socket that opens but where Chrome tells of no tab isn't a guard: nothing would be paused", async () => {
+  const r = reconnecting();
+  r.open([]);
+  const guard = r.c.guard(["hunter2-no tab"], 60_000, () => {}, 300);
+  expect(await guard.ready).toBe(false);
+  expect(guard.failure()).toEqual({ why: "down" });
+  r.c.close();
+});
+
+test("an audio or paint worklet has no Fetch of its own: it isn't asked and doesn't hold the guard back", async () => {
+  const { c, cdp } = counter();
+  cdp.onopen?.();
+  cdp.reply(1);
+  await c.attached;
+  cdp.attach("page-1");
+  cdp.event("Target.attachedToTarget", { sessionId: "worklet-1", targetInfo: { type: "worklet" } }, "page-1");
+  const guard = c.guard(["hunter2-page with a worklet"], 60_000, () => {}, 300);
+  const enables = cdp.sent.filter((m) => m.method === "Fetch.enable");
+  expect(enables.map((m) => m.sessionId)).toEqual(["page-1"]);
+  cdp.reply(enables[0]?.id ?? 0);
+  expect(await guard.ready).toBe(true);
+  c.close();
+});
+
+test("a tab Chrome forgot without a detach is attached again; the guard waits for it", async () => {
+  const r = reconnecting();
+  const cdp = r.open(["page-1"]);
+  cdp.event("Target.attachedToTarget", { sessionId: "page-2", targetInfo: { targetId: "t-2", type: "page" } });
+  const guard = r.c.guard(["hunter2-forgotten tab"], 60_000, () => {}, 1_000);
+  const [one, two] = cdp.sent.filter((m) => m.method === "Fetch.enable");
+  cdp.reply(one?.id ?? 0);
+  cdp.onmessage?.({
+    data: JSON.stringify({ id: two?.id, error: { code: -32001, message: "Session with given id not found." } }),
+  });
+  const again = cdp.sent.filter((m) => m.method === "Target.attachToTarget").at(-1);
+  expect(again?.params).toEqual({ targetId: "t-2", flatten: true });
+  cdp.event("Target.attachedToTarget", { sessionId: "page-3", targetInfo: { targetId: "t-2", type: "page" } });
+  cdp.reply(again?.id ?? 0);
+  await Bun.sleep(5);
+  cdp.reply(cdp.sent.filter((m) => m.method === "Fetch.enable").at(-1)?.id ?? 0);
+  expect(await guard.ready).toBe(true);
+  // Told once: it is the same tab.
+  expect(r.pages).toEqual(["t-page-1", "t-2"]);
+  r.c.close();
 });
 
 test("a session that answers Fetch.enable with an error isn't paused: the guard isn't ready, and the next one asks it again", async () => {
@@ -418,11 +612,39 @@ test("a session that answers Fetch.enable with an error isn't paused: the guard 
   // Still attached, so its requests would leave unchecked: nothing may be typed (the runner says `unguarded`).
   cdp.onmessage?.({ data: JSON.stringify({ id: frame?.id, error: { code: -32000, message: "Fetch unavailable" } }) });
   expect(await first.ready).toBe(false);
+  // For the log: the target's type and Chrome's words.
+  expect(first.failure()).toEqual({ why: "refused", detail: "iframe: Fetch unavailable" });
   // The next guard asks that session again (the page stays paused, not asked twice).
   const again = c.guard(["hunter2-refused fetch"], 60_000, () => {});
   expect(enables().map((m) => m.sessionId)).toEqual(["page-1", "frame-1", "frame-1"]);
   cdp.reply(enables()[2]?.id ?? 0);
   expect(await again.ready).toBe(true);
+  c.close();
+});
+
+test("a session Chrome dropped without a detach (frames of a reloaded page) doesn't hold the guard back", async () => {
+  const { c, cdp } = counter();
+  cdp.onopen?.();
+  cdp.reply(1);
+  await c.attached;
+  cdp.attach("page-1");
+  // reCAPTCHA's frame, which runs its own workers: after a reload Chrome forgets it but never says so.
+  cdp.event("Target.attachedToTarget", { sessionId: "frame-gone", targetInfo: { type: "iframe" } }, "page-1");
+  const enables = () => cdp.sent.filter((m) => m.method === "Fetch.enable");
+  const guard = c.guard(["hunter2-reloaded sign-in"], 60_000, () => {});
+  for (const m of enables()) {
+    cdp.onmessage?.({
+      data: JSON.stringify(
+        m.sessionId === "frame-gone"
+          ? { id: m.id, error: { code: -32001, message: "Session with given id not found." } }
+          : { id: m.id, result: {} },
+      ),
+    });
+  }
+  expect(await guard.ready).toBe(true);
+  // Forgotten: the next guard doesn't ask it again.
+  c.guard(["hunter2-reloaded sign-in"], 60_000, () => {});
+  expect(enables().map((m) => m.sessionId)).toEqual(["page-1", "frame-gone"]);
   c.close();
 });
 
@@ -520,6 +742,109 @@ test("a page size holds on every tab, new ones too, on the counter's own session
   expect(on("page-3", laterAt)).toEqual([]);
 });
 
+test("full screen: each window with tabs once, those that open later too, never a sign-in window; off, each is as it was", async () => {
+  const { c, cdp } = counter();
+  cdp.onopen?.();
+  cdp.reply(1);
+  await c.attached;
+  /** Chrome's windows: which one a tab is in, and how each shows. */
+  const windowOf: Record<string, number> = { "t-a": 1, "t-b": 1 };
+  const state: Record<number, string> = { 1: "maximized" };
+  let read = cdp.sent.length;
+  const chrome = () => {
+    const set: string[] = [];
+    for (; read < cdp.sent.length; read++) {
+      const m = cdp.sent[read] as (typeof cdp.sent)[number];
+      if (m.method === "Browser.getWindowForTarget") {
+        const windowId = windowOf[String(m.params.targetId)] as number;
+        cdp.reply(m.id, { windowId, bounds: { windowState: state[windowId] } });
+      } else if (m.method === "Browser.setWindowBounds") {
+        const { windowId, bounds } = m.params as { windowId: number; bounds: { windowState: string } };
+        state[windowId] = bounds.windowState;
+        set.push(`${windowId} ${bounds.windowState}`);
+        cdp.reply(m.id);
+      }
+    }
+    return set;
+  };
+  cdp.attach("a");
+  cdp.attach("b");
+  expect(chrome()).toEqual([]);
+  c.fullScreen(true);
+  expect(chrome()).toEqual(["1 fullscreen"]);
+  c.fullScreen(true);
+  expect(chrome()).toEqual([]);
+
+  // A window opened later, and one a page opened to sign in (no tabs in it).
+  windowOf["t-c"] = 2;
+  state[2] = "normal";
+  cdp.attach("c");
+  windowOf["t-d"] = 3;
+  state[3] = "normal";
+  cdp.event("Target.attachedToTarget", {
+    sessionId: "d",
+    targetInfo: { targetId: "t-d", type: "page", url: "", openerId: "t-a", canAccessOpener: true },
+    waitingForDebugger: false,
+  });
+  expect(chrome()).toEqual(["2 fullscreen"]);
+  // One that opened at its own size after it was asked is asked once more.
+  state[2] = "normal";
+  await waitFor(() => chrome().includes("2 fullscreen"));
+
+  c.fullScreen(false);
+  expect(chrome()).toEqual(["1 normal", "2 normal", "1 maximized"]);
+  expect(state).toEqual({ 1: "maximized", 2: "normal", 3: "normal" });
+  await waitFor(() => cdp.sent.slice(read).filter((m) => m.method === "Browser.getWindowForTarget").length >= 4);
+  expect(chrome()).toEqual([]);
+  cdp.attach("e");
+  expect(chrome()).toEqual([]);
+});
+
+test("full screen that ended while Chrome was slow to change, or while the connection was down, still ends", async () => {
+  const cdps: FakeCdp[] = [];
+  const c = countChromeTraffic("ws://127.0.0.1:9222/devtools/browser/abc", () => {
+    const cdp = new FakeCdp("");
+    cdps.push(cdp);
+    return cdp;
+  });
+  const open = () => {
+    const cdp = cdps.at(-1) as FakeCdp;
+    cdp.onopen?.();
+    cdp.reply(1);
+    cdp.attach("a");
+    return cdp;
+  };
+  /** Answers what was asked of the window with `state`; the states it was given. */
+  const answer = (cdp: FakeCdp, state: string) => {
+    const set: unknown[] = [];
+    for (const m of cdp.sent.splice(0)) {
+      if (m.method === "Browser.getWindowForTarget") cdp.reply(m.id, { windowId: 1, bounds: { windowState: state } });
+      if (m.method === "Browser.setWindowBounds") set.push((m.params.bounds as { windowState: unknown }).windowState);
+    }
+    return set;
+  };
+  const first = open();
+  c.fullScreen(true);
+  answer(first, "maximized");
+  c.fullScreen(false);
+  // It still says how it was before the window manager changed it: looked at again.
+  answer(first, "maximized");
+  expect(answer(first, "maximized")).toEqual([]);
+  await waitFor(() => first.sent.some((m) => m.method === "Browser.getWindowForTarget"));
+  answer(first, "fullscreen");
+  expect(answer(first, "fullscreen")).toContain("normal");
+
+  c.fullScreen(true);
+  answer(first, "maximized");
+  first.onclose?.();
+  c.fullScreen(false);
+  await waitFor(() => cdps.length === 2);
+  const second = open();
+  answer(second, "fullscreen");
+  expect(answer(second, "fullscreen")).toEqual(["normal"]);
+  c.close();
+});
+
 test("a phone is mobile with touch and Chrome on Android of the same version; a desktop size changes the size alone", () => {
   const [metrics, touch, agent] = emulationCommands({ device: "phone", width: 390, height: 844 }, "156.0.8078.79");
   expect(metrics).toEqual({
@@ -548,6 +873,92 @@ test("a phone is mobile with touch and Chrome on Android of the same version; a 
   // Chrome's version unknown: the size and touch, never a made-up version.
   const unknown = emulationCommands({ device: "phone", width: 390, height: 844 }, null);
   expect(unknown[2]).toEqual({ method: "Emulation.setUserAgentOverride", params: { userAgent: "" } });
+});
+
+test("client hint brands as Google Chrome makes them: its GREASE brand and order for each major version", () => {
+  // As Chrome 120, 124 and 131 send them (Sec-CH-UA).
+  expect(chromeBrands("120.0.6099.71")).toEqual([
+    { brand: "Not_A Brand", version: "8" },
+    { brand: "Chromium", version: "120" },
+    { brand: "Google Chrome", version: "120" },
+  ]);
+  expect(chromeBrands("124.0.6367.60").map((b) => b.brand)).toEqual(["Chromium", "Google Chrome", "Not-A.Brand"]);
+  expect(chromeBrands("131.0.6778.85")).toEqual([
+    { brand: "Google Chrome", version: "131" },
+    { brand: "Chromium", version: "131" },
+    { brand: "Not_A Brand", version: "24" },
+  ]);
+  expect(chromeBrands("131.0.6778.85", true)[2]).toEqual({ brand: "Not_A Brand", version: "24.0.0.0" });
+  // A phone's emulation names the same brands, never "HeadlessChrome".
+  const phone = emulationCommands({ device: "phone", width: 390, height: 844 }, "131.0.6778.85");
+  expect(phone[2]?.params.userAgentMetadata).toMatchObject({ brands: chromeBrands("131.0.6778.85") });
+});
+
+test("a headless Chrome's client hints match the user agent it starts with, on every tab, frame and worker", () => {
+  const ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
+  const identity = headlessIdentity(ua, "159.0.8154.113", "linux", "x64", "6.12.48-1-amd64", "America/New_York");
+  expect(identity?.map((c) => c.method)).toEqual([
+    "Emulation.setUserAgentOverride",
+    "Emulation.setTimezoneOverride",
+    "Network.setUserAgentOverride",
+  ]);
+  expect(identity?.[0]?.params).toMatchObject({
+    userAgent: ua,
+    platform: "Linux x86_64",
+    userAgentMetadata: {
+      brands: chromeBrands("159.0.8154.113"),
+      fullVersion: "159.0.8154.113",
+      platform: "Linux",
+      platformVersion: "6.12.48",
+      architecture: "x86",
+      mobile: false,
+    },
+  });
+  expect(identity?.[1]?.params).toEqual({ timezoneId: "America/New_York" });
+  const mac = headlessIdentity(ua, "159.0.8154.113", "darwin", "arm64", "25.6.0", "UTC");
+  expect(mac?.[0]?.params).toMatchObject({
+    platform: "MacIntel",
+    userAgentMetadata: { platform: "macOS", platformVersion: "26.6.0", architecture: "arm" },
+  });
+  expect(headlessIdentity(ua, "159.0.8154.113", "darwin", "x64", "24.6.0", "UTC")?.[0]?.params).toMatchObject({
+    userAgentMetadata: { platformVersion: "15.6.0" },
+  });
+  expect(headlessIdentity(null, "159.0.8154.113")).toBeNull();
+  expect(headlessIdentity(ua, null)).toBeNull();
+
+  let cdp: FakeCdp | undefined;
+  const c = countChromeTraffic(
+    "ws://127.0.0.1:9222/devtools/browser/abc",
+    (url) => {
+      cdp = new FakeCdp(url);
+      return cdp;
+    },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    identity,
+  );
+  if (!cdp) throw new Error("no socket");
+  const fake = cdp;
+  fake.onopen?.();
+  const on = (sessionId: string) =>
+    fake.sent.filter((m) => m.sessionId === sessionId && /UserAgent|Timezone/.test(m.method)).map((m) => m.method);
+  fake.attach("page-1");
+  // First on a tab, before anything else of ours.
+  expect(fake.sent.find((m) => m.sessionId === "page-1")?.method).toBe("Emulation.setUserAgentOverride");
+  expect(on("page-1")).toEqual(["Emulation.setUserAgentOverride", "Emulation.setTimezoneOverride"]);
+  fake.event("Target.attachedToTarget", { sessionId: "frame-1", targetInfo: { type: "iframe" } }, "page-1");
+  fake.attach("worker-1", "service_worker");
+  expect(on("frame-1")).toEqual(["Network.setUserAgentOverride"]);
+  expect(on("worker-1")).toEqual(["Network.setUserAgentOverride"]);
+  // A desktop size, or the end of a phone's, goes back to this identity, not to what headless Chrome says.
+  const at = fake.sent.length;
+  c.emulate(null);
+  const back = fake.sent.slice(at).find((m) => m.method === "Emulation.setUserAgentOverride");
+  expect(back?.params).toEqual(identity?.[0]?.params);
 });
 
 test("every tab refuses passkeys at once: a virtual authenticator that never consents, before anything else; frames and workers get none", () => {
@@ -580,4 +991,167 @@ test("every tab refuses passkeys at once: a virtual authenticator that never con
   cdp.attach("worker-1", "service_worker");
   expect(webAuthn("frame-1")).toEqual([]);
   expect(webAuthn("worker-1")).toEqual([]);
+});
+
+test("each frame of each tab runs an expression in an isolated world: a tab's frames on its session, another site's on its own", async () => {
+  const { c, cdp } = counter();
+  cdp.onopen?.();
+  cdp.attach("page-1");
+  cdp.attach("frame-x", "iframe");
+  cdp.attach("worker-1", "worker");
+  const asked = c.eachFrame("probe()", 1_000);
+  const trees: string[] = [];
+  const answer = async () => {
+    for (let i = 0; i < 20; i++) {
+      await Bun.sleep(1);
+      for (const m of cdp.sent.splice(0)) {
+        if (m.method === "Page.getFrameTree") {
+          trees.push(String(m.sessionId));
+          const frameTree =
+            m.sessionId === "page-1"
+              ? { frame: { id: "top" }, childFrames: [{ frame: { id: "same-site" } }] }
+              : { frame: { id: "other-site" } };
+          cdp.reply(m.id, { frameTree });
+        } else if (m.method === "Page.createIsolatedWorld") {
+          const ids: Record<string, number> = { top: 1, "same-site": 2, "other-site": 3 };
+          expect(m.params.worldName).toBe("agentes-frames");
+          cdp.reply(m.id, { executionContextId: ids[String(m.params.frameId)] ?? 0 });
+        } else if (m.method === "Runtime.evaluate") {
+          expect(m.params).toMatchObject({ expression: "probe()", returnByValue: true });
+          // Only the other site's frame holds a field; one that throws says nothing (its details may quote the value).
+          if (m.params.contextId === 2) {
+            cdp.onmessage?.({
+              data: JSON.stringify({ id: m.id, result: { result: {}, exceptionDetails: { text: "x" } } }),
+            });
+          } else cdp.reply(m.id, { result: { value: m.params.contextId === 3 ? { focus: true } : null } });
+        }
+      }
+    }
+  };
+  await answer();
+  const found = await asked;
+  expect(found).toEqual([{ at: { sessionId: "frame-x", contextId: 3 }, value: { focus: true } }]);
+  // A worker has no frames: never asked.
+  expect(trees.sort()).toEqual(["frame-x", "page-1"]);
+  const typed = c.inFrame({ sessionId: "frame-x", contextId: 3 }, "fill()", 1_000);
+  await Bun.sleep(1);
+  const call = cdp.sent.find((m) => m.method === "Runtime.evaluate");
+  expect(call).toMatchObject({ sessionId: "frame-x", params: { contextId: 3, expression: "fill()" } });
+  cdp.reply(call?.id ?? 0, { result: { value: { typed: true } } });
+  expect(await typed).toEqual({ typed: true });
+  // An error or no answer: null.
+  const failed = c.inFrame({ sessionId: "frame-x", contextId: 9 }, "fill()", 20);
+  expect(await failed).toBeNull();
+});
+
+const START = "writes the start page";
+
+/** A counter whose blank tabs get `START` (null: no start page), connected, Chrome's targets then told of. */
+function startPageCounter(before: () => void = () => {}, startPage: string | null = START) {
+  let cdp: FakeCdp | undefined;
+  countChromeTraffic(
+    "ws://127.0.0.1:9222/devtools/browser/abc",
+    (url) => {
+      cdp = new FakeCdp(url);
+      return cdp;
+    },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    () => startPage,
+  );
+  if (!cdp) throw new Error("no socket");
+  const chrome = cdp;
+  chrome.onopen?.();
+  before.call(chrome);
+  chrome.reply(1);
+  const opened = (targetId: string, url: string) =>
+    chrome.event("Target.targetCreated", { targetInfo: { targetId, type: "page", url } });
+  const attached = (targetId: string, url: string) =>
+    chrome.event("Target.attachedToTarget", {
+      sessionId: `s-${targetId}`,
+      targetInfo: { targetId, type: "page", url },
+      waitingForDebugger: false,
+    });
+  const moved = (targetId: string, url: string) =>
+    chrome.event("Target.targetInfoChanged", { targetInfo: { targetId, type: "page", url } });
+  const page = (targetId: string) =>
+    chrome.sent.filter((m) => m.sessionId === `s-${targetId}` && /^(Page|Runtime)\./.test(m.method));
+  const history = (targetId: string, url: string) => {
+    const asked = page(targetId).find((m) => m.method === "Page.getNavigationHistory");
+    if (!asked) throw new Error("history not asked");
+    chrome.reply(asked.id, { currentIndex: 0, entries: [{ id: 1, url, title: "" }] });
+    const went = page(targetId).at(-1);
+    if (went?.method === "Page.navigate") chrome.reply(went.id, { frameId: "main" });
+  };
+  /** The last two things asked of it: a blank page, then the start page written there. */
+  const written = (targetId: string) =>
+    page(targetId)
+      .slice(-2)
+      .map((m) => m.params);
+  return { cdp: chrome, opened, attached, moved, page, history, written };
+}
+
+test("a new tab a person opens goes to the agent's start page, once, on its own session", () => {
+  const t = startPageCounter();
+  t.opened("plus", "chrome://newtab/");
+  // Asked only once attached.
+  expect(t.page("plus")).toEqual([]);
+  t.attached("plus", "chrome://newtab/");
+  expect(t.page("plus").map((m) => m.method)).toEqual(["Page.getNavigationHistory"]);
+  t.history("plus", "chrome://new-tab-page/");
+  expect(t.written("plus")).toEqual([{ url: "about:blank", transitionType: "auto_toplevel" }, { expression: START }]);
+  // Its address changing after isn't a new tab again.
+  t.moved("plus", "chrome://newtab/");
+  expect(t.page("plus")).toHaveLength(3);
+
+  // A tab Chrome names only once attached (blank first, then the new tab page).
+  t.opened("later", "");
+  t.attached("later", "about:blank");
+  t.moved("later", "chrome://new-tab-page/");
+  t.history("later", "about:blank");
+  expect(t.written("later").at(-1)).toEqual({ expression: START });
+});
+
+test("the blank tab Chrome starts on gets the start page once, and no other blank tab does", () => {
+  const t = startPageCounter();
+  t.attached("first", "about:blank");
+  expect(t.page("first").map((m) => [m.method, m.params])).toEqual([["Runtime.evaluate", { expression: START }]]);
+  t.opened("popup", "about:blank");
+  t.attached("popup", "about:blank");
+  expect(t.page("popup")).toEqual([]);
+  // Chrome started on a page to open again.
+  const site = startPageCounter();
+  site.attached("first", "https://shop.example/");
+  expect(site.page("first")).toEqual([]);
+});
+
+test("a tab is left alone when it is already on a site, opened on one, open before the connection, or without a start page", () => {
+  // Open before the counter connected: Chrome tells of it before it answers.
+  const t = startPageCounter(function (this: FakeCdp) {
+    this.event("Target.targetCreated", { targetInfo: { targetId: "old", type: "page", url: "chrome://newtab/" } });
+  });
+  t.attached("old", "chrome://newtab/");
+  expect(t.page("old")).toEqual([]);
+
+  // The person already moved on (typed an address) by the time Chrome answers.
+  t.opened("typed", "chrome://newtab/");
+  t.attached("typed", "chrome://newtab/");
+  t.history("typed", "https://shop.example/");
+  expect(t.page("typed").map((m) => m.method)).toEqual(["Page.getNavigationHistory"]);
+
+  // Its first address is a site (a link's tab, the agent's own): never touched, even on Chrome's new tab later.
+  t.opened("site", "about:blank");
+  t.attached("site", "about:blank");
+  t.moved("site", "https://shop.example/");
+  t.moved("site", "chrome://newtab/");
+  expect(t.page("site")).toEqual([]);
+
+  // A Chrome that started without a start page keeps Chrome's new tab.
+  const none = startPageCounter(undefined, null);
+  none.opened("plus", "chrome://newtab/");
+  none.attached("plus", "chrome://newtab/");
+  expect(none.page("plus")).toEqual([]);
 });

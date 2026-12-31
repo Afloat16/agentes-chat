@@ -25,7 +25,7 @@
   border-top: 0;
 }
 .roles-row:has(> .roles-row__open):hover {
-  background: color-mix(in srgb, var(--ink) 3%, transparent);
+  background: color-mix(in srgb, var(--ink) calc(3% + var(--tint-lift)), transparent);
 }
 .roles-row__slot {
   flex: none;
@@ -110,7 +110,7 @@ html:not([data-pointer]) .roles-row__grip:focus-visible {
   column-gap: var(--space-3);
   row-gap: 2px;
   padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
-  font-size: 14.5px;
+  font-size: var(--text-md);
   line-height: 20px;
   cursor: pointer;
 }
@@ -153,7 +153,7 @@ html:not([data-pointer]) .roles-row__open:focus-visible {
   justify-content: flex-end;
   gap: var(--space-2);
   min-width: 64px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -163,19 +163,9 @@ html:not([data-pointer]) .roles-row__open:focus-visible {
 /* "Nenhum cargo ainda.": a line of the list, as tall as a row with one line. */
 .roles-row--note {
   padding: var(--space-3) var(--space-4);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 20px;
   color: var(--muted);
-}
-.roles-stack {
-  display: flex;
-}
-.roles-stack > .ac-avatar {
-  /* The card's own face (the kit's `--stack-ring`): inside the card `--raised` is a step up, a lighter ring in dark. */
-  box-shadow: 0 0 0 2px var(--stack-ring, var(--raised));
-}
-.roles-stack > .ac-avatar + .ac-avatar {
-  margin-left: -6px;
 }
 /* Beside the faces the count is a bare number, its words only for a screen reader. */
 .roles-row__words {
@@ -250,24 +240,30 @@ html:not([data-pointer]) .roles-row__open:focus-visible {
 }
 
 /* What a cargo adds ("+3 permissões · +2 canais · +1 agente"), each item with its names under a tip. */
+/* Each item's dot leads it, centred in a 16px slot: the line is drawn that far past its start and the dot's part of the
+   strip is clipped (a focus ring keeps its 4px), so a line that wraps never ends on a dot, nor starts with one (a dot
+   after the item ended German's first line). */
 .roles-reach,
 .roles-glance {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  column-gap: 6px;
   min-width: 0;
-  font-size: 13px;
+  margin-inline-start: -16px;
+  clip-path: inset(-4px -4px -4px 12px);
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
-.roles-reach__item:not(:last-child)::after {
+.roles-reach__item::before {
   content: "·";
-  margin-left: 6px;
+  display: inline-block;
+  width: 16px;
+  text-align: center;
   color: var(--faint);
 }
 .roles-glance {
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
 }
 .roles-glance button {
@@ -295,7 +291,7 @@ html:not([data-pointer]) .roles-glance button:focus-visible {
   padding: 0 var(--space-2) 0 var(--space-1);
   margin-left: calc(-1 * var(--space-1));
   border-radius: var(--space-2);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--muted);
   cursor: pointer;
@@ -340,7 +336,7 @@ html:not([data-pointer]) .roles-back:focus-visible {
   min-width: 0;
   margin-inline: 0;
   margin-block-end: 0;
-  font-size: 28px;
+  font-size: var(--text-h1);
   line-height: 36px;
   font-weight: 650;
   letter-spacing: -0.02em;
@@ -402,7 +398,7 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
   border-radius: 12px 12px 12px 3px;
   background: var(--card-well);
   box-shadow: var(--card-well-shadow);
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .roles-note .ac-icon {
@@ -424,13 +420,13 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
 }
 .roles-tabline {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--ink2);
 }
 .roles-empty {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 20px;
   color: var(--muted);
 }
@@ -445,7 +441,7 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
   border-radius: 14px 14px 14px 4px;
   background: var(--card-well);
   box-shadow: var(--card-well-shadow);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--ink2);
 }
@@ -454,7 +450,7 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
 }
 .roles-agentnote {
   margin: 0 var(--space-1);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
@@ -475,8 +471,15 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
 
 /* Who has something: "Todos", or marks and faces before "Só Suporte e Ana". */
 .roles-who {
-  flex: none;
+  flex: 0 1 auto;
   max-width: 100%;
+}
+/* 18px each, centred on the words' first line (16px), however many lines they take. */
+.ac-chip.roles-who > :is(.ac-rolemark, .ac-avatar) {
+  align-self: flex-start;
+  width: 18px;
+  height: 18px;
+  margin-block: -1px;
 }
 /* Its marks and faces overlap by 4 (the chip's 6 of gap undone, and 4 more), each ringed in the chip's plate. */
 .roles-who > :is(.ac-rolemark, .ac-avatar) + :is(.ac-rolemark, .ac-avatar) {
@@ -489,7 +492,7 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
 }
 
 /* Canais and Agentes: a checklist row each, its box, icon or face, name and who has it now at the end; when the name
-   and the chip don't fit on one line, the chip goes under them at the row's end (`.ac-actrow`). */
+   and the chip don't fit on one line, the chip goes under them from their edge (`.ac-actrow`). */
 .roles-checkrow {
   row-gap: var(--space-2);
   padding-block: var(--space-3);
@@ -520,14 +523,14 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
   align-items: baseline;
   column-gap: var(--space-2);
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   font-weight: 600;
   color: var(--ink);
   overflow-wrap: anywhere;
 }
 .roles-check__name small {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 400;
   color: var(--muted);
 }
@@ -559,7 +562,7 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
   .roles-person > .ac-mediarow__head > b {
     grid-area: 1 / 2;
     align-self: center;
-    font-size: 14px;
+    font-size: var(--text-md);
     line-height: 20px;
     overflow-wrap: anywhere;
   }
@@ -577,7 +580,7 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
   flex-wrap: wrap;
   align-items: baseline;
   column-gap: var(--space-2);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
 }
 .roles-person__who b {
@@ -585,28 +588,22 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
   overflow-wrap: anywhere;
 }
 .roles-person__who span {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
   overflow-wrap: anywhere;
 }
 
-/* The "Quem…" dialogs: the checklist of cargos (a search past 8, scrolling at 320) and the lines under the choice. */
+/* The "Quem…" dialogs: the checklist of cargos (a search past 8) and the lines under the choice. */
 .roles-ticks {
   display: grid;
   gap: var(--space-2);
 }
-.roles-ticks__list {
-  display: grid;
-  gap: 2px;
-  max-height: 320px;
-  overflow: auto;
-}
-.roles-tick[data-off] {
+.roles-ticks .scope-row[data-off] {
   color: var(--muted);
 }
 .roles-tick__note {
   margin-left: auto;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
   white-space: nowrap;
@@ -617,7 +614,7 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
 }
 .roles-line {
   margin: 0;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 20px;
   color: var(--muted);
 }
@@ -633,7 +630,9 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
   font-weight: 650;
   color: var(--ink);
 }
+/* "1 more" stays whole: wrapped between its number and its word it read as two loose pieces. */
 .roles-names__more {
+  white-space: nowrap;
   border-radius: var(--radius-xs);
   text-decoration: underline dotted;
   text-underline-offset: 3px;
@@ -672,7 +671,7 @@ html:not([data-pointer]) .roles-names__more:focus-visible {
 .roles-mail__text {
   display: grid;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
 }
 .roles-mail__text b {
@@ -680,7 +679,7 @@ html:not([data-pointer]) .roles-names__more:focus-visible {
   overflow-wrap: anywhere;
 }
 .roles-mail__text span {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
@@ -692,7 +691,7 @@ html:not([data-pointer]) .roles-names__more:focus-visible {
   padding: var(--space-3);
   border-radius: 12px;
   background: var(--surface-sunken);
-  font-size: 14.5px;
+  font-size: var(--text-md);
   /* Its words' own line fits inside the 32px mark's, so the name's line is the mark's height and the box keeps 12 above
      and below both; a long name's next lines are 28. */
   line-height: 28px;
@@ -719,24 +718,25 @@ html:not([data-pointer]) .roles-names__more:focus-visible {
   color: color-mix(in oklab, var(--msg-name-dark, var(--ink)) 85%, white);
 }
 .roles-preview__where {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .roles-look__status {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
+/* A color is the mark's own circle; the chosen one's ring (2 of gap, 2 of ink) stays inside the 8 between them. */
 .roles-colors {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-2);
 }
 .roles-color {
   all: unset;
   width: 28px;
   height: 28px;
-  border-radius: var(--radius-agent);
+  border-radius: 50%;
   background: center / 100% 100% no-repeat;
   image-rendering: pixelated;
   cursor: pointer;
@@ -754,6 +754,7 @@ html:not([data-pointer]) .roles-color:focus-visible {
   cursor: not-allowed;
   opacity: 0.5;
 }
+/* The server's sixteen icons, two even rows of eight. */
 .roles-icons {
   display: grid;
   grid-template-columns: repeat(8, 32px);
@@ -772,9 +773,10 @@ html:not([data-pointer]) .roles-color:focus-visible {
 .roles-iconpick:hover {
   background: var(--plate);
 }
+/* Chosen, pressed in like every chosen tile: a raised face on the dialog's white showed nothing in light. */
 .roles-iconpick[aria-checked="true"] {
-  background: linear-gradient(180deg, var(--card-face-top), var(--raised));
-  box-shadow: var(--card-key);
+  background: var(--chosen-bg);
+  box-shadow: var(--chosen-shadow);
   color: var(--ink);
 }
 html:not([data-pointer]) .roles-iconpick:focus-visible {
@@ -801,7 +803,7 @@ html:not([data-pointer]) .roles-iconpick:focus-visible {
 
 @media (max-width: 640px) {
   .roles-icons {
-    grid-template-columns: repeat(6, 32px);
+    gap: 4px;
   }
   .roles-perm__end {
     flex-wrap: wrap;
@@ -815,6 +817,10 @@ html:not([data-pointer]) .roles-iconpick:focus-visible {
   width: 100%;
   min-width: 0;
   font-weight: 500;
+}
+/* Its heading names the person and never widens a menu: the short role names under it leave it room for a full name. */
+.roles-picker__menu {
+  min-width: max(200px, var(--radix-dropdown-menu-trigger-width));
 }
 .roles-picker__value {
   flex: 1;

@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { and, asc, eq, schema } from "@agenteschat/db";
+import { and, asc, eq, schema, sql } from "@agenteschat/db";
 import {
   AUTO_MODEL,
   customModelId,
+  MODEL_CATALOG,
   MODEL_TIERS,
   modelForTier,
   parseOpenRouterModels,
@@ -34,6 +35,8 @@ import {
   NEW_AGENT_DEFAULTS,
   needsAutoChoice,
   normalizeBrainModel,
+  operatorRunTrace,
+  playsFirst,
   postPersonMessage,
   QUICK_TURN_NOTE,
   updateAgent,
@@ -41,7 +44,7 @@ import {
   ValidationError,
   withAuto,
 } from "../src";
-import { type Fixture, setup } from "./fixtures";
+import { type Fixture, SECRET, setup } from "./fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -97,6 +100,27 @@ describe("chooseAutoModel", () => {
     expect(tier?.criteria.medium).toContain(acting);
   });
 
+  test("doubting an earlier answer is never the small tier: it means checking the work again", async () => {
+    const judge = createFakeJudge(() => "medium");
+    await chooseAutoModel(judge, { ...input, message: "tem certeza?" });
+    const tier = judge.calls[0]?.questions.tier as { criteria: Record<string, string> } | undefined;
+    expect(tier?.criteria.small).toContain("Never doubting or questioning an earlier answer or result");
+    expect(QUICK_TURN_NOTE).toContain("when it questions an earlier answer, check before you reply");
+  });
+
+  test("the judge waits until the run's context is built when that takes longer than its floor", async () => {
+    const answer = { tier: { choice: "large" }, effort: { choice: "high", probabilities: { high: 0.7 } } };
+    const late: Judge = { name: "late", ask: () => Bun.sleep(40).then(() => answer) };
+    expect(await chooseAutoModel(late, { ...input, timeoutMs: 5, until: Bun.sleep(80) })).toMatchObject({
+      tier: "large",
+      source: "judge",
+      effortP: 0.7,
+    });
+    expect(await chooseAutoModel(late, { ...input, timeoutMs: 5, until: Promise.resolve() })).toMatchObject({
+      source: "timeout",
+    });
+  });
+
   test("a go-ahead, a next step or setup work is never the small tier, however short the message", async () => {
     const judge = createFakeJudge(() => "medium");
     await chooseAutoModel(judge, { ...input, message: "pode seguir" });
@@ -105,6 +129,26 @@ describe("chooseAutoModel", () => {
       expect(tier?.criteria.small).toContain(words);
       expect(tier?.criteria.medium).toContain(words);
     }
+  });
+
+  test("content for publication and redoing rejected work are the large tier, never the medium one", async () => {
+    const judge = createFakeJudge((_kind, id) => (id === "tier" ? "large" : "high"));
+    await chooseAutoModel(judge, { ...input, mission: false, message: "não gostei, refaz o roteiro do vídeo" });
+    const questions = judge.calls[0]?.questions as Record<
+      string,
+      { instructions: string; criteria: Record<string, string> }
+    >;
+    const tier = questions.tier?.criteria;
+    for (const words of [
+      "writing or revising content for publication or for a client",
+      "redoing work the person rejected",
+    ]) {
+      expect(tier?.large).toContain(words);
+      expect(tier?.medium).toContain(`Never ${words}`);
+      expect(tier?.small).not.toContain(words);
+    }
+    expect(questions.tier?.instructions).toContain("redoing rejected work usually need more");
+    expect(questions.effort?.criteria.high).toContain("the person rejected an earlier result");
   });
 
   test("the small tier only when the judge is sure, and never in a mission: else medium", async () => {
@@ -128,7 +172,11 @@ describe("chooseAutoModel", () => {
     // A floored small in a conversation that ran bigger keeps that bigger tier for the hour.
     const now = Date.now();
     expect(
-      keptAutoChoice(floored, { updatedAt: new Date(now - 60_000), autoModel: { tier: "large", effort: "high" } }, now),
+      keptAutoChoice(
+        floored,
+        { updatedAt: new Date(now - 60_000), autoModel: { tier: "large", effort: "high", source: "judge" } },
+        now,
+      ),
     ).toMatchObject({ tier: "large", source: "conversation" });
   });
 
@@ -151,6 +199,51 @@ describe("chooseAutoModel", () => {
     expect(await chooseAutoModel(judged("large", 0.4), asked)).toMatchObject({ tier: "large", effort: "high" });
     expect(await chooseAutoModel(judged("medium", 0.4), { ...asked, routine: true })).toMatchObject({ effort: "high" });
     expect(await chooseAutoModel(judged("medium", 0.4), { ...asked, mission: true })).toMatchObject({ effort: "high" });
+  });
+
+  test("beside a page it is asked whether the agent can act at once, and does only when the judge is sure", async () => {
+    const page = (choice: string, probabilities?: Record<string, number>) =>
+      createFakeJudge((kind, id) => {
+        if (kind !== "auto_model") return undefined;
+        return id === "tier" ? "large" : id === "effort" ? "high" : { choice, probabilities };
+      });
+    const beside = { ...input, mission: false, page: true };
+    const sure = await chooseAutoModel(page("act", { act: 0.9, answer: 0.1 }), beside);
+    expect(sure).toMatchObject({ tier: "large", effort: "high", acts: true });
+    expect((await chooseAutoModel(page("act", { act: 0.5, answer: 0.4 }), beside)).acts).toBeUndefined();
+    expect((await chooseAutoModel(page("work_out", { act: 0.1, work_out: 0.9 }), beside)).acts).toBeUndefined();
+    // One of several who got the message: what a colleague has to work out is no reason for it to wait.
+    const byPiece: Judge = {
+      name: "by piece",
+      ask: async ({ questions }) => {
+        const owes = JSON.stringify(questions.page?.instructions).includes("what each person owes");
+        const page = owes ? "work_out" : "act";
+        return {
+          tier: { choice: "medium" },
+          effort: { choice: "medium" },
+          page: { choice: page, probabilities: { [page]: 0.99 } },
+        };
+      },
+    };
+    const shared = { ...beside, message: "Work out what each person owes and paint the paid rows green." };
+    expect((await chooseAutoModel(byPiece, { ...shared, piece: "paint the paid rows green" })).acts).toBe(true);
+    expect(
+      (await chooseAutoModel(byPiece, { ...shared, piece: "work out what each person owes" })).acts,
+    ).toBeUndefined();
+    // Not sent from beside a page: not asked.
+    const judge = page("act", { act: 1 });
+    expect((await chooseAutoModel(judge, input)).acts).toBeUndefined();
+    expect(Object.keys(judge.calls[0]?.questions ?? {})).not.toContain("page");
+  });
+
+  test("with no judge to ask, it acts first on a page that is an instrument and thinks as usual on any other", () => {
+    const piano = 'Controls:\ne1 button "Save"\n\nInstrument: a keyboard of 84 keys, C1 to B7.';
+    for (const source of ["none", "error", "timeout"] as const) {
+      expect(playsFirst(fallbackChoice(source), piano)).toMatchObject({ tier: "medium", effort: "low", acts: true });
+      expect(playsFirst(fallbackChoice(source), "Text:\nInstruments: how to choose one").acts).toBeUndefined();
+    }
+    // A judge that answered is believed: "what is this page for?" is asked beside a piano too.
+    expect(playsFirst({ ...fallbackChoice("none"), source: "judge" }, piano).acts).toBeUndefined();
   });
 
   test("never blocks the run: a timeout, a failure or an answer off the list is medium/medium, and says why", async () => {
@@ -176,45 +269,75 @@ describe("chooseAutoModel", () => {
   });
 });
 
-test("keptAutoChoice: a conversation keeps its tier and effort for the hour; a sure, bigger tier or a small one replaces them", () => {
+test("keptAutoChoice: a conversation keeps a judged tier and effort for the hour from when it was chosen", () => {
   const now = Date.parse("2026-11-21T12:00:00Z");
-  const prev = (tier: string, effort: string, minutesAgo = 10) => ({
+  const prev = (tier: string, effort: string, minutesAgo = 10, more: Record<string, unknown> = {}) => ({
     updatedAt: new Date(now - minutesAgo * 60_000),
-    autoModel: { tier, effort },
+    autoModel: { tier, effort, source: "judge", ...more },
   });
-  const judged = (tier: "small" | "medium" | "large", effort: "low" | "medium" | "high", tierP?: number) => ({
+  const judged = (
+    tier: "small" | "medium" | "large",
+    effort: "low" | "medium" | "high",
+    tierP?: number,
+    effortP?: number,
+  ) => ({
     tier,
     effort,
     reason: "r",
     source: "judge" as const,
     ...(tierP === undefined ? {} : { tierP }),
+    ...(effortP === undefined ? {} : { effortP }),
   });
-  // A downgrade to medium, or the same tier at another effort, waits for the hour.
+  const stamped = (c: ReturnType<typeof judged>) => ({ ...c, chosenAt: now });
+  // A downgrade to medium, or less effort on the same tier, waits for the hour.
   expect(keptAutoChoice(judged("medium", "low"), prev("large", "high"), now)).toMatchObject({
     tier: "large",
     effort: "high",
     source: "conversation",
+    chosenAt: now - 10 * 60_000,
   });
+  expect(keptAutoChoice(judged("medium", "low"), prev("medium", "high"), now).source).toBe("conversation");
   // A judged small tier goes through: cheaper than the big tier even with its cache.
-  expect(keptAutoChoice(judged("small", "low"), prev("large", "high"), now)).toEqual(judged("small", "low"));
-  expect(keptAutoChoice(judged("medium", "high"), prev("medium", "low"), now)).toMatchObject({
+  expect(keptAutoChoice(judged("small", "low"), prev("large", "high"), now)).toEqual(stamped(judged("small", "low")));
+  // More effort on the same tier: taken when the judge is sure, kept otherwise.
+  expect(keptAutoChoice(judged("medium", "high", 0.9, 0.7), prev("medium", "low"), now)).toEqual(
+    stamped(judged("medium", "high", 0.9, 0.7)),
+  );
+  expect(keptAutoChoice(judged("medium", "high", 0.9, 0.5), prev("medium", "low"), now)).toMatchObject({
     effort: "low",
     source: "conversation",
   });
-  // A judge that didn't answer doesn't move it either.
-  expect(keptAutoChoice(fallbackChoice("timeout"), prev("small", "low"), now)).toMatchObject({
-    tier: "small",
+  // A small tier is never kept, whatever comes next.
+  expect(keptAutoChoice(fallbackChoice("timeout"), prev("small", "low"), now)).toEqual(fallbackChoice("timeout"));
+  expect(keptAutoChoice(judged("medium", "low", 0.3), prev("small", "low"), now).tier).toBe("medium");
+  // A judge that didn't answer doesn't move a medium or large one.
+  expect(keptAutoChoice(fallbackChoice("timeout"), prev("large", "high"), now)).toMatchObject({
+    tier: "large",
     source: "conversation",
   });
   // A bigger tier the judge is sure of is an upgrade; one it isn't sure of is not.
   expect(keptAutoChoice(judged("large", "high", 0.9), prev("medium", "medium"), now)).toEqual(
-    judged("large", "high", 0.9),
+    stamped(judged("large", "high", 0.9)),
   );
   expect(keptAutoChoice(judged("large", "high", 0.4), prev("medium", "medium"), now).tier).toBe("medium");
+  // The hour runs from when the judge chose, not from the last run that kept it: no sliding.
+  const keptOnce = prev("large", "high", 1, { source: "conversation", chosenAt: now - 61 * 60_000 });
+  expect(keptAutoChoice(judged("medium", "low"), keptOnce, now)).toEqual(stamped(judged("medium", "low")));
+  const keptRecently = prev("large", "high", 1, { source: "conversation", chosenAt: now - 30 * 60_000 });
+  expect(keptAutoChoice(judged("medium", "low"), keptRecently, now)).toMatchObject({
+    source: "conversation",
+    chosenAt: now - 30 * 60_000,
+  });
+  // A fallback is no choice the judge made: nothing to keep.
+  expect(keptAutoChoice(judged("medium", "low"), prev("large", "high", 1, { source: "timeout" }), now)).toEqual(
+    stamped(judged("medium", "low")),
+  );
   // Past the hour, nothing before it, or the same choice: the new one as it is.
-  expect(keptAutoChoice(judged("small", "low"), prev("large", "high", 61), now)).toEqual(judged("small", "low"));
-  expect(keptAutoChoice(judged("small", "low"), null, now)).toEqual(judged("small", "low"));
-  expect(keptAutoChoice(judged("small", "low"), prev("small", "low"), now).source).toBe("judge");
+  expect(keptAutoChoice(judged("small", "low"), prev("large", "high", 61), now)).toEqual(
+    stamped(judged("small", "low")),
+  );
+  expect(keptAutoChoice(judged("small", "low"), null, now)).toEqual(stamped(judged("small", "low")));
+  expect(keptAutoChoice(judged("large", "high"), prev("large", "high"), now).source).toBe("judge");
   expect(keptAutoChoice(judged("small", "low"), { updatedAt: new Date(now), autoModel: null }, now).tier).toBe("small");
 });
 
@@ -228,6 +351,8 @@ describe("one decision, mapped per brain", () => {
     expect(modelForTier("anthropic", "large")).toBe("claude-opus-5-5");
     expect(modelForTier("openai", "small")).toBe("gpt-6-luna");
     expect(modelForTier("openai", "large")).toBe("gpt-6.2-sol");
+    // Argon refuses a Google project made since 2026-12-15.
+    expect(modelForTier("gemini", "large")).toBe("gemini-4-carbon");
     expect(modelForTier("nobody", "large")).toBeNull();
   });
 
@@ -240,13 +365,32 @@ describe("one decision, mapped per brain", () => {
     expect(brainModelForTier("model", "large")).toBeUndefined();
   });
 
+  test("Claude Code: a tier's model no alias runs yet goes by its full id, never another tier's alias", () => {
+    const opus = MODEL_CATALOG["claude-opus-5-5"];
+    if (!opus) throw new Error("no Opus row");
+    const { tier, ...untiered } = opus;
+    MODEL_CATALOG["claude-opus-5-5"] = untiered;
+    MODEL_CATALOG["claude-opus-9"] = { ...opus, label: "Claude Opus 9" };
+    try {
+      expect(tier).toBe("large");
+      expect(brainModelForTier("claude_code", "large")).toBe("claude-opus-9");
+      expect(brainModelForTier("claude_code", "medium")).toBe("sonnet");
+      // On a coding plan that full id is no model of the plan's: it runs the plan's sonnet, as before.
+      for (const plan of Object.values(CODING_PLANS))
+        expect(planModel(plan, brainModelForTier("claude_code", "large"))).toEqual(planModel(plan, "sonnet"));
+    } finally {
+      MODEL_CATALOG["claude-opus-5-5"] = opus;
+      delete MODEL_CATALOG["claude-opus-9"];
+    }
+  });
+
   test("on a coding plan the tier's alias runs the plan's model for it, whatever else the plan has", () => {
     const tiers = (plan: keyof typeof CODING_PLANS) =>
       MODEL_TIERS.map((tier) => planModel(CODING_PLANS[plan], brainModelForTier("claude_code", tier)).label);
     // Small, medium, large.
     expect(tiers("zai")).toEqual(["GLM-5.3 Flash", "GLM-5.3", "GLM-5.3"]);
     expect(tiers("kimi")).toEqual(["Kimi for Coding", "Kimi for Coding", "K3.1 Pro"]);
-    expect(tiers("minimax")).toEqual(["MiniMax M3.1 Flash", "MiniMax M3.1 Flash", "MiniMax M3.1 Flash"]);
+    expect(tiers("minimax")).toEqual(["MiniMax M3.1 Flash", "MiniMax M3.1 Flash", "MiniMax M4"]);
     expect(tiers("opencode")).toEqual(["Claude Haiku 5.5", "MiniMax M3", "MiniMax M3"]);
   });
 
@@ -266,6 +410,37 @@ describe("one decision, mapped per brain", () => {
     expect(autoApplied(agent, plan, { ...choice, apiModel: "claude-opus-5-5" }, "openai").apiModel).toBe(
       "claude-opus-5-5",
     );
+  });
+
+  test("acting first: only Claude Code on Automático, on the model that can, and a pinned model stays", () => {
+    const auto = { model: "auto", brain: "claude_code", brainModel: "auto", brainEffort: "auto" } as const;
+    const acts = { tier: "large", effort: "high", acts: true } as const;
+    const on = (agent: Parameters<typeof autoApplied>[0], plan: Parameters<typeof autoApplied>[1]) =>
+      autoApplied(agent, plan, acts, "anthropic");
+    expect(on(auto, { kind: "claude_code", model: "auto" })).toEqual({
+      brainModel: "claude-sonnet-5-5",
+      effort: "high",
+      thinking: "between_tools",
+    });
+    expect(on({ ...auto, brainModel: "sonnet" }, { kind: "claude_code", model: "sonnet" })).toEqual({
+      effort: "high",
+      thinking: "between_tools",
+    });
+    // A model the person chose always thinks, an effort they chose is how hard, and another provider's has neither.
+    expect(on({ ...auto, brainModel: "opus" }, { kind: "claude_code", model: "opus" })).toEqual({ effort: "high" });
+    expect(on({ ...auto, brainEffort: "medium" }, { kind: "claude_code", model: "auto" })).toEqual({
+      brainModel: "opus",
+    });
+    expect(on(auto, { kind: "claude_code", model: "auto", account: { id: "x", provider: "zai" } as never })).toEqual({
+      brainModel: "opus",
+      effort: "high",
+    });
+    expect(on({ ...auto, brain: "codex" }, { kind: "codex", model: "auto" }).thinking).toBeUndefined();
+    // The next message that asks for words goes back to the conversation's own choice.
+    const before = { updatedAt: new Date(), autoModel: { ...acts, source: "judge", chosenAt: Date.now() } };
+    const next = keptAutoChoice({ tier: "medium", effort: "low", reason: "", source: "judge" }, before as never);
+    expect(next).toMatchObject({ tier: "large", effort: "high", source: "conversation" });
+    expect(next.acts).toBeUndefined();
   });
 
   test("a computer brain: its model and effort when they are auto; never another brain", () => {
@@ -520,6 +695,16 @@ describe("a run of an agent on Automático", () => {
       model: "claude-opus-5-5",
       source: "judge",
     });
+    // The operator's trace of the run says how the judge came out, never more.
+    const trace = await operatorRunTrace(f.db, contexts[0]?.runId ?? "", { limit: 200, secret: SECRET });
+    expect(trace?.steps.find((s) => s.autoModel)?.autoModel).toEqual({
+      source: "judge",
+      tier: "large",
+      effort: "high",
+    });
+    expect(trace?.steps.filter((s) => s.kind !== "context").every((s) => !s.autoModel && !s.toolGroupsSource)).toBe(
+      true,
+    );
     // The usage is the chosen model's (priced and reserved at it), as for any agent.
     const usage = await f.db
       .select()
@@ -569,8 +754,11 @@ describe("a run of an agent on Automático", () => {
     expect(kept).toEqual([expect.objectContaining({ tier: "large", model: "claude-opus-5-5" })]);
     tier.current = "large";
     expect(await ask("@dev refatora o resto")).toBe("claude-opus-5-5");
-    const hoursAgo = new Date(Date.now() - 2 * 3600_000);
-    await f.db.update(schema.agentRuns).set({ finishedAt: hoursAgo, updatedAt: hoursAgo });
+    // The hour runs from when the judge chose, however recent the run that kept it.
+    const hoursAgo = Date.now() - 2 * 3600_000;
+    await f.db.update(schema.agentRuns).set({
+      transcript: sql`jsonb_set(${schema.agentRuns.transcript}, '{autoModel,chosenAt}', to_jsonb(${hoursAgo}::bigint))`,
+    });
     tier.current = "medium";
     expect(await ask("@dev oi de novo")).toBe("claude-sonnet-5-5");
   });

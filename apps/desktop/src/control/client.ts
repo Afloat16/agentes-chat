@@ -3,8 +3,8 @@
  * every runner home. Requests get an id and wait for the `reply` with the same id (or a timeout);
  * `hello` lines and events go to subscribers, tagged with the home they came from.
  *
- * Every window has its own client. The Rust side broadcasts each stdout line to all windows, so
- * ids carry a per-window prefix and a reply nobody here asked for is ignored.
+ * Every window has its own client. Its id prefix lets Rust send large replies just to that window.
+ * We still match the full id and home, including when running against an older shell.
  *
  * Pure TypeScript (no Tauri, no DOM): the transport is injected, so tests and the fake runner use it too.
  */
@@ -156,7 +156,7 @@ export class ControlClient {
       if (p.homeId !== homeId) continue;
       this.pending.delete(id);
       this.clearTimer(p.timer);
-      p.reject(new ControlError("closed", "runner stopped"));
+      p.reject(new ControlError("closed", "agentes.chat stopped on this computer"));
     }
   }
 

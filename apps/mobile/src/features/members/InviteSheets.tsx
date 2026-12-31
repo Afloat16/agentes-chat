@@ -8,11 +8,10 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { formatShortDate } from "@agenteschat/client/lib/format";
 import { sendsEmail } from "@agenteschat/client/lib/join-requests";
 import { useTranslation } from "react-i18next";
-import { Alert, Share } from "react-native";
+import { Share } from "react-native";
 import { useOrg } from "@/providers/org";
-import { Text, useToast } from "@/ui";
+import { confirmAction, SheetTitle, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
-import { SheetTitle } from "../shared/PromptForm";
 import { type ActionItem, ActionList, copyText, successHaptic } from "../shared/parts";
 import { useSheet } from "../shared/SheetHost";
 import { invitationExpired, sentWords } from "./logic";
@@ -53,12 +52,18 @@ export function InvitationSheet({
   // sheet would never run.
   const copy = async () => {
     if (!url) return;
-    const ok = await copyText(url);
+    // The app's word that it copied is said only where the system says nothing (`copyText`), once the sheet has gone.
+    let said = false;
+    const ok = await copyText(url, {
+      confirm: () => {
+        said = true;
+      },
+    });
     sheet.close();
     // A copy the system refused says so: a button that does nothing leaves the person guessing.
     if (!ok) return toast({ title: t("mobile.app.failed"), icon: "x" });
     successHaptic();
-    toast({ title: t(`members.invitations.${words.copied}`, { email }) });
+    if (said) toast({ title: t(`members.invitations.${words.copied}`, { email }) });
   };
   const sendAgain = async () => {
     sheet.close();
@@ -86,10 +91,12 @@ export function InvitationSheet({
     }
   };
   const confirmCancel = () =>
-    Alert.alert(t("mobile.invitePeople.cancelTitle", { email }), t("mobile.invitePeople.cancelText"), [
-      { text: t("mobile.common.back"), style: "cancel" },
-      { text: t("members.invitations.cancel"), style: "destructive", onPress: () => void cancelIt() },
-    ]);
+    confirmAction({
+      title: t("mobile.invitePeople.cancelTitle", { email }),
+      text: t("mobile.invitePeople.cancelText"),
+      action: t("members.invitations.cancel"),
+      onConfirm: () => void cancelIt(),
+    });
 
   if (expired)
     return (

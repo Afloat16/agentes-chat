@@ -58,6 +58,22 @@ describe("web app serving", () => {
     rmSync(join(dir, "assets", "app.js.gz"));
   });
 
+  test("the extension link downloads this build's ZIP and never serves the app in its place", async () => {
+    const path = "/downloads/agentes-chat-chromium.zip";
+    const missing = await app.request(path);
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get("cache-control")).toBe("no-store");
+    mkdirSync(join(dir, "downloads"));
+    const bytes = new Uint8Array([80, 75, 3, 4, 1, 2, 3]);
+    writeFileSync(join(dir, path), bytes);
+    const res = await app.request(path);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("application/zip");
+    expect(res.headers.get("content-disposition")).toBe('attachment; filename="agentes-chat-chromium.zip"');
+    expect(res.headers.get("cache-control")).toBe("no-cache");
+    expect(await res.bytes()).toEqual(bytes);
+  });
+
   test("hashed assets open from disk; index.html is always revalidated", async () => {
     const asset = await app.request("/assets/app.js");
     expect(asset.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
@@ -207,7 +223,18 @@ describe("web app serving", () => {
       const res = await app.request(path);
       expect(res.headers.get("x-frame-options")).toBe("DENY");
       expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+      expect(res.headers.get("content-security-policy")).toContain("object-src 'none'");
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     }
+  });
+
+  test("what the API answers with runs nothing when a browser opens it, and our pages still run", async () => {
+    const policy = async (path: string) => (await app.request(path)).headers.get("content-security-policy") ?? "";
+    for (const path of ["/api/health", "/api/app/x.png"]) {
+      expect(await policy(path)).toContain("script-src 'none'");
+      expect(await policy(path)).toContain("frame-ancestors 'none'");
+    }
+    expect(await policy("/login")).not.toContain("script-src");
   });
 
   test("a frame on our pages can't navigate to another site", async () => {

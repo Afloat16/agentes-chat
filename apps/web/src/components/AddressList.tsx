@@ -118,6 +118,7 @@ export function AddressList({
           {values.map((v) => (
             <li key={v}>
               <Token
+                whole
                 removeLabel={t("common.removeName", { name: v })}
                 onRemove={() => !disabled && onChange(values.filter((x) => x !== v))}
               >
@@ -148,7 +149,7 @@ export function AddressList({
       <span className="mail-list__status" role="status">
         {cleared && values.length === 0 && (
           <span className="mail-list__clear small muted">
-            {t("mail.list.cleared", { count: cleared.length })}
+            <span>{t("mail.list.cleared", { count: cleared.length })}</span>
             <Button
               type="button"
               size="sm"

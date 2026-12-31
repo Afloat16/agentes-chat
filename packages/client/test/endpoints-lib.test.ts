@@ -55,7 +55,7 @@ describe("the endpoint form", () => {
       ["a", false],
       ["b", false],
     ]);
-    expect(endpointReady(d)).toBe(false);
+    expect(endpointReady(d, "pt-BR")).toBe(false);
     expect(withTypedModel(d, "bad id")).toBeNull();
     d = withTypedModel(d, " b ") ?? d;
     d = withTypedModel(d, "c:7b") ?? d;
@@ -63,40 +63,99 @@ describe("the endpoint form", () => {
     // Listing again keeps what was chosen.
     d = withListedModels(d, [{ id: "b" }, { id: "d" }]);
     expect(d.models.map((m) => m.id)).toEqual(["a", "b", "c:7b", "d"]);
-    expect(endpointReady(d)).toBe(true);
+    expect(endpointReady(d, "pt-BR")).toBe(true);
+  });
+
+  test("Reads images starts as the list says, and a model already there keeps its own", () => {
+    let d = withListedModels(emptyEndpointDraft(), [
+      { id: "eyes", images: true },
+      { id: "text", images: false },
+      { id: "quiet" },
+    ]);
+    expect(d.models.map((m) => [m.id, m.images])).toEqual([
+      ["eyes", true],
+      ["text", false],
+      ["quiet", false],
+    ]);
+    d = { ...d, models: d.models.map((m) => (m.id === "eyes" ? { ...m, images: false } : m)) };
+    d = withListedModels(d, [{ id: "eyes", images: true }]);
+    expect(d.models.find((m) => m.id === "eyes")?.images).toBe(false);
+  });
+
+  test("on an Anthropic-compatible endpoint a Claude model the list says nothing of starts reading images, and stays so when saved", () => {
+    const anthropic = { ...emptyEndpointDraft(), style: "anthropic" as const };
+    const typed = withTypedModel(anthropic, "global.anthropic.claude-opus-5-5");
+    const d =
+      typed &&
+      withListedModels(typed, [
+        { id: "claude-haiku-5-5" },
+        { id: "claude-sonnet-5-5", images: false },
+        { id: "kimi-k2.5" },
+      ]);
+    expect(d?.models.map((m) => [m.id, m.images])).toEqual([
+      ["global.anthropic.claude-opus-5-5", true],
+      ["claude-haiku-5-5", true],
+      ["claude-sonnet-5-5", false],
+      ["kimi-k2.5", false],
+    ]);
+    // An OpenAI-compatible one is never assumed to.
+    expect(withTypedModel(emptyEndpointDraft(), "claude-opus-5-5")?.models[0]?.images).toBe(false);
+    // A row saved before the switch existed, edited for its price: still on. The admin's off stays off.
+    const saved = draftOfEndpoint(
+      "Bedrock",
+      {
+        style: "anthropic",
+        baseURL: "https://gw.example/anthropic",
+        models: [{ id: "global.anthropic.claude-sonnet-5-5" }, { id: "claude-haiku-5-5", images: false }],
+      },
+      "pt-BR",
+    );
+    expect(endpointModelsOf(saved, "pt-BR")?.map((m) => [m.id, m.images])).toEqual([
+      ["global.anthropic.claude-sonnet-5-5", true],
+      ["claude-haiku-5-5", false],
+    ]);
   });
 
   test("prices: both or neither, a comma reads as a point, junk is refused", () => {
-    expect(parsePrice("")).toBeUndefined();
-    expect(parsePrice("0,5")).toBe(0.5);
-    expect(parsePrice("1.25")).toBe(1.25);
-    expect(parsePrice("-1")).toBeNull();
-    expect(parsePrice("abc")).toBeNull();
-    expect(pricesProblem({ input: "1", output: "" })).toBe("both");
-    expect(pricesProblem({ input: "x", output: "1" })).toBe("invalid");
+    expect(parsePrice("", "pt-BR")).toBeUndefined();
+    expect(parsePrice("0,5", "pt-BR")).toBe(0.5);
+    expect(parsePrice("1.25", "pt-BR")).toBe(1.25);
+    expect(parsePrice("-1", "pt-BR")).toBeNull();
+    expect(parsePrice("abc", "pt-BR")).toBeNull();
+    expect(pricesProblem({ input: "1", output: "" }, "pt-BR")).toBe("both");
+    expect(pricesProblem({ input: "x", output: "1" }, "pt-BR")).toBe("invalid");
     const d = {
       models: [
-        { id: "a", on: true, input: "1", output: "2" },
-        { id: "b", on: true, input: "", output: "" },
-        { id: "c", on: false, input: "x", output: "" },
+        { id: "a", on: true, input: "1", output: "2", images: true },
+        { id: "b", on: true, input: "", output: "", images: false },
+        { id: "c", on: false, input: "x", output: "", images: false },
       ],
     };
-    expect(endpointModelsOf(d)).toEqual([{ id: "a", prices: { input: 1, output: 2 } }, { id: "b" }]);
-    expect(endpointModelsOf({ models: [{ id: "a", on: true, input: "1", output: "" }] })).toBeNull();
-    expect(endpointModelsOf({ models: [] })).toBeNull();
+    expect(endpointModelsOf(d, "pt-BR")).toEqual([
+      { id: "a", prices: { input: 1, output: 2 }, images: true },
+      { id: "b", images: false },
+    ]);
+    expect(
+      endpointModelsOf({ models: [{ id: "a", on: true, input: "1", output: "", images: false }] }, "pt-BR"),
+    ).toBeNull();
+    expect(endpointModelsOf({ models: [] }, "pt-BR")).toBeNull();
   });
 
   test("an address worth sending; a saved endpoint back in the form; results in the form's order", () => {
     expect(endpointAddressLooksValid("http://localhost:11434/v1")).toBe(true);
     expect(endpointAddressLooksValid("gw.example")).toBe(false);
-    const d = draftOfEndpoint("GW", {
-      style: "anthropic",
-      baseURL: "https://gw.example/anthropic",
-      models: [{ id: "x", prices: { input: 1, output: 3 } }, { id: "y" }],
-    });
+    const d = draftOfEndpoint(
+      "GW",
+      {
+        style: "anthropic",
+        baseURL: "https://gw.example/anthropic",
+        models: [{ id: "x", prices: { input: 1, output: 3 }, images: true }, { id: "y" }],
+      },
+      "pt-BR",
+    );
     expect(d.models).toEqual([
-      { id: "x", on: true, input: "1", output: "3" },
-      { id: "y", on: true, input: "", output: "" },
+      { id: "x", on: true, input: "1", output: "3", images: true },
+      { id: "y", on: true, input: "", output: "", images: false },
     ]);
     expect(
       checksInOrder(d, [
@@ -150,6 +209,22 @@ describe("endpoint models in the pickers", () => {
     expect(modelChoices(models, [{ ...cred("c1"), revokedAt: "2026-11-04T00:00:00Z" }], false).map(([g]) => g)).toEqual(
       ["anthropic"],
     );
+  });
+
+  test("a model a key lists before the catalog has it shows only in a workspace with that key", () => {
+    const listed = {
+      id: "claude-zephyr-6",
+      label: "claude-zephyr-6",
+      provider: "anthropic",
+      inputUsdPerMTok: 10,
+      outputUsdPerMTok: 50,
+      estimated: true,
+      listedBy: ["k"],
+    };
+    const ids = (keys: Parameters<typeof modelChoices>[1]) =>
+      modelChoices([listed], keys, true).flatMap(([, list]) => list.map((c) => c.model.id));
+    expect(ids([cred("k", "anthropic")])).toEqual(["claude-zephyr-6"]);
+    expect(ids([cred("other", "anthropic")])).toEqual([]);
   });
 
   test("an endpoint's model runs on its own key only; the budget's note for an unpriced one", () => {

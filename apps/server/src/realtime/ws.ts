@@ -9,6 +9,7 @@ import {
   orgTopic,
   type Presence,
   type PubSub,
+  personTopic,
   type RateLimiter,
   STREAM_LIMITS,
   type Unsubscribe,
@@ -29,6 +30,8 @@ import {
   ForbiddenError,
   fileConversationReaderSql,
   getMembership,
+  type IntentSignal,
+  type IntentWhere,
   isConnected,
   type LiveWatch,
   NotFoundError,
@@ -43,9 +46,10 @@ import {
   touchLastSeen,
 } from "@agenteschat/engine";
 import type { Auth, SessionUser } from "../auth";
+import { isContentHost } from "../http/content-host";
 import { busyResponse, MAX_SOCKETS_PER_PERSON, retryAfterSeconds } from "../load-shed";
 import type { Logger } from "../logger";
-import { allowedOrigins, requestOriginAllowed } from "../routes/app/context";
+import { allowedOrigins, requestOriginAllowed, sessionJoinsCalls } from "../routes/app/context";
 import {
   BROWSER_FRAMES_PATH,
   BROWSER_INPUT_PER_SECOND,
@@ -63,6 +67,7 @@ import {
 } from "./browser";
 import type { LiveSocketData, LiveSockets } from "./live";
 import type { MachineSocketData, MachineSockets } from "./machines";
+import { createNoticeStreams, NOTICES_PATH } from "./notices";
 import type { StreamSocketData, StreamSockets } from "./streams";
 
 /**
@@ -70,6 +75,10 @@ import type { StreamSocketData, StreamSockets } from "./streams";
  * couldn't answer (its session, its membership, a channel): a saturated pool isn't hit again by every tab at once.
  */
 const DB_RETRY_AFTER_S = 5;
+/** A stopping process ends the apps' sockets this far apart (`leaveOneByOne`), or closer to fit its time. */
+const APP_LEAVES_EVERY_MS = 100;
+/** An app asked to move (`move`) closes its socket here itself; one still open this long after is closed. */
+const APP_MOVE_MS = 5_000;
 
 /**
  * WebSocket endpoint `GET /api/ws?orgId=<uuid>` (docs/adr/0010-realtime.md).
@@ -84,12 +93,20 @@ const DB_RETRY_AFTER_S = 5;
  *   client; the server keeps at most two every 2 s) fans out `user.typing` to
  *   the channel, valid for `ttlMs` (5 s); `kind: "voice"` while recording a
  *   voice message ("gravando áudio…"), absent while typing.
+ * - `{"type":"open","channelId","threadId"?}`: a conversation open on screen;
+ *   `{"type":"intent","channelId","threadId"?,"signal","agentId"?}`: the
+ *   composer focused (`focus`) or an agent picked after `@` (`mention`). Both
+ *   only in a subscribed channel, both rate-limited; with typing they are the
+ *   signs that wake the agents' computer on a guess (`noteWakeIntent`).
+ * - `&moves=1` on the upgrade: the app knows `{"type":"move"}`, which a stopping process sends when another one takes
+ *   new sockets. It opens its next socket before it closes this one, so it misses nothing and reads nothing again.
  * - Server → client frames: `ready`, `subscribed`, `unsubscribed` (with a
  *   `reason` when the server dropped it: `revoked`, `archived`), `error`, and
  *   channel events (`message.created`, `agent.run`, `agent.typing`,
  *   `approval.*`) wrapped as `{"type":"event","channelId":…,"event":{…}}`.
  *   Events for this person only (approvals waiting for them, DMs) arrive as
- *   `{"type":"event","scope":"user","event":{…}}`.
+ *   `{"type":"event","scope":"user","event":{…}}`. Each has the `id` its publisher gave it, the same from every
+ *   process: an app that moves hears an event twice and handles it once.
  * - Membership changes normally take effect through pub/sub at once. A
  *   periodic database check also drops subscriptions or closes the socket if
  *   that notification was lost.
@@ -115,11 +132,17 @@ export interface RealtimeDeps {
   sessionRecheckMs?: number;
   /** Why this process is overloaded now (`watchLoad`), or null: new sockets are turned away with a 503 meanwhile. */
   overloaded?: () => string | null;
+  /** How often the desktop apps' streams (`/api/notices`) beat and are checked again (tests go faster). */
+  noticesBeatMs?: number;
+  noticesCheckMs?: number;
+  noticesCatchUpMs?: number;
   /**
    * A person's typing frame got through, or they opened a DM or a thread (`open`): the agent that will answer gets
    * ready (`warmWhileTyping`). Never awaited, its failure is nobody's.
    */
   onTyping?: (where: { orgId: string; channelId: string; threadId: string | null; userId: string }) => Promise<void>;
+  /** A sign that a message to an agent comes soon (`noteWakeIntent`). Never awaited, its failure is nobody's. */
+  onIntent?: (signal: IntentSignal, where: IntentWhere) => Promise<unknown>;
 }
 
 /** A browser tab of the web app. */
@@ -137,6 +160,8 @@ export interface BrowserSocketData {
    * half-open until the idle timeout. Absent from older apps.
    */
   tab: string | null;
+  /** It can be asked to move (`?moves=1`); older apps can't. */
+  moves: boolean;
   subscriptions: Map<string, Unsubscribe>;
   /** Org and user topic listeners. */
   system: Unsubscribe[];
@@ -152,6 +177,8 @@ export interface BrowserSocketData {
   browserOrder: number;
   /** Each agent's newest `browser.fps` and its number: a watch still in its checks when it came takes that rate. */
   browserFps: Map<string, { maxFps: number; order: number }>;
+  /** Agents whose computer this person opened (`browser.watch` with `open`): their closed browsers open. */
+  browserOpens: Set<string>;
 }
 
 /**
@@ -192,6 +219,7 @@ export type ClientFrame =
   | { type: "subscribe" | "unsubscribe"; channelId: string }
   | { type: "typing"; channelId: string; threadId: string | null; kind?: "voice" }
   | { type: "open"; channelId: string; threadId: string | null }
+  | { type: "intent"; channelId: string; threadId: string | null; signal: "focus" | "mention"; agentId: string | null }
   | { type: "ping" };
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -250,6 +278,8 @@ export function parseClientFrame(raw: string | Buffer): ClientFrame | null {
       channelId?: unknown;
       threadId?: unknown;
       kind?: unknown;
+      signal?: unknown;
+      agentId?: unknown;
     };
     if (frame.type === "ping") return { type: "ping" };
     if (frame.type === "typing" && typeof frame.channelId === "string" && UUID.test(frame.channelId)) {
@@ -265,6 +295,16 @@ export function parseClientFrame(raw: string | Buffer): ClientFrame | null {
     if (frame.type === "open" && typeof frame.channelId === "string" && UUID.test(frame.channelId)) {
       const threadId = typeof frame.threadId === "string" && UUID.test(frame.threadId) ? frame.threadId : null;
       return { type: "open", channelId: frame.channelId, threadId };
+    }
+    if (
+      frame.type === "intent" &&
+      typeof frame.channelId === "string" &&
+      UUID.test(frame.channelId) &&
+      (frame.signal === "focus" || frame.signal === "mention")
+    ) {
+      const threadId = typeof frame.threadId === "string" && UUID.test(frame.threadId) ? frame.threadId : null;
+      const agentId = typeof frame.agentId === "string" && UUID.test(frame.agentId) ? frame.agentId : null;
+      return { type: "intent", channelId: frame.channelId, threadId, signal: frame.signal, agentId };
     }
     if (
       (frame.type === "subscribe" || frame.type === "unsubscribe") &&
@@ -341,6 +381,7 @@ export async function currentSubscriptions(
 
 export function createRealtime(deps: RealtimeDeps) {
   const origins = allowedOrigins(deps.config);
+  const notices = createNoticeStreams(deps);
   const sendText = (ws: BrowserSocket, text: string): void => {
     // 0: Bun dropped it, past its backpressure limit (a frozen tab that stopped reading). The app would never learn
     // what it missed; closed, it reconnects and reads it.
@@ -349,11 +390,16 @@ export function createRealtime(deps: RealtimeDeps) {
   const send = (ws: BrowserSocket, frame: unknown) => sendText(ws, JSON.stringify(frame));
   /** Each event's frame as text, made once for all the sockets it goes to (a broadcast reaches every one). */
   const eventTexts = new WeakMap<object, Map<string, string>>();
-  const sendEvent = (ws: BrowserSocket, event: object, at: { scope: "org" | "user" } | { channelId: string }) => {
+  const sendEvent = (
+    ws: BrowserSocket,
+    event: object,
+    id: string | undefined,
+    at: { scope: "org" | "user" } | { channelId: string },
+  ) => {
     const key = "scope" in at ? at.scope : at.channelId;
     const texts = eventTexts.get(event) ?? new Map<string, string>();
     eventTexts.set(event, texts);
-    const text = texts.get(key) ?? JSON.stringify({ type: "event", ...at, event });
+    const text = texts.get(key) ?? JSON.stringify({ type: "event", id, ...at, event });
     texts.set(key, text);
     sendText(ws, text);
   };
@@ -366,7 +412,7 @@ export function createRealtime(deps: RealtimeDeps) {
   const perPerson = new Map<string, number>();
   const tabs = new Map<string, BrowserSocket>();
   const tabKey = (data: BrowserSocketData) => (data.tab ? `${data.user.id}:${data.orgId}:${data.tab}` : null);
-  deps.pubsub.subscribe(chatActivityTopic, (raw) => {
+  deps.pubsub.subscribe(chatActivityTopic, (raw, id) => {
     if (browsers.size === 0) return;
     const { channelId, threadId, authorUserId, mentionedUserIds, line } = raw as {
       channelId?: unknown;
@@ -380,13 +426,23 @@ export function createRealtime(deps: RealtimeDeps) {
     const mentioned = Array.isArray(mentionedUserIds)
       ? mentionedUserIds.filter((id): id is string => typeof id === "string")
       : [];
-    const message = line && typeof line === "object" && typeof (line as { id?: unknown }).id === "string" ? line : null;
+    const { quietFor, ...sent } = (line && typeof line === "object" ? line : {}) as {
+      id?: unknown;
+      quietFor?: unknown;
+    };
+    const message = typeof sent.id === "string" ? sent : null;
     void activityAudience(deps.db, channelId, thread, mentioned)
       .then(({ orgId, dm, userIds }) => {
         const event = { type: "channel.activity", channelId, threadId: thread, dm };
-        // Two frames at most, each stringified once: with the line, a socket's person is mentioned in it or not.
-        const plain = message ? { ...event, message, mentioned: false } : event;
-        const ofMentioned = message ? { ...event, message, mentioned: true } : event;
+        // Agents talking to each other in a DM count, never show as its last line.
+        const talk = dm && (message as { agentsTalk?: unknown } | null)?.agentsTalk === true;
+        const shown = talk ? { ...message, last: undefined } : message;
+        // Three frames at most, each stringified once: with the line, a socket's person is mentioned in it or not, or
+        // it doesn't count for them (`ActivityLine.quietFor`), and their row only takes the line.
+        const plain = shown ? { ...event, message: shown, mentioned: false } : event;
+        const ofMentioned = shown ? { ...event, message: shown, mentioned: true } : event;
+        const uncounted = shown ? { ...event, message: { ...shown, counts: false }, mentioned: false } : event;
+        const frameFor = (id: string) => (mentioned.includes(id) ? ofMentioned : id === quietFor ? uncounted : plain);
         for (const ws of browsers)
           if (
             ws.readyState === 1 &&
@@ -394,7 +450,7 @@ export function createRealtime(deps: RealtimeDeps) {
             ws.data.user.id !== authorUserId &&
             userIds.has(ws.data.user.id)
           )
-            sendEvent(ws, mentioned.includes(ws.data.user.id) ? ofMentioned : plain, { scope: "user" });
+            sendEvent(ws, frameFor(ws.data.user.id), id, { scope: "user" });
       })
       .catch(() => {});
   });
@@ -531,6 +587,7 @@ export function createRealtime(deps: RealtimeDeps) {
       if (!step) return;
       try {
         const sent = await step.sent;
+        if (sent.copied !== undefined) send(ws, { type: "browser.copied", agentId, text: sent.copied });
         if (sent.refused) send(ws, { type: "error", code: "not_in_control", agentId });
         else if (sent.failed) send(ws, { type: "error", code: "input_failed", agentId });
         else if (sent.nowhere) send(ws, { type: "error", code: "no_field", agentId });
@@ -667,6 +724,7 @@ export function createRealtime(deps: RealtimeDeps) {
     if (frame.type === "browser.unwatch") {
       ws.data.browsers.get(agentId)?.();
       ws.data.browsers.delete(agentId);
+      ws.data.browserOpens.delete(agentId);
       // Its rate goes too, unless one came after the unwatch (for a watch again behind it).
       if ((ws.data.browserFps.get(agentId)?.order ?? order) < order) ws.data.browserFps.delete(agentId);
       // Unwatched for good: its frame socket goes too (a watch again keeps it).
@@ -676,6 +734,9 @@ export function createRealtime(deps: RealtimeDeps) {
     if (frame.type !== "browser.watch") return;
     const limit = await deps.rateLimiter.consume(`ws:${ws.data.connectionId}`, { limit: 60, windowMs: 10_000 });
     if (!limit.allowed) return send(ws, { type: "error", code: "rate_limited", agentId });
+    // The newest watch says it, also to one still starting.
+    if (frame.open) ws.data.browserOpens.add(agentId);
+    else ws.data.browserOpens.delete(agentId);
     const previous = ws.data.browsers.get(agentId);
     // Still starting: a second `browser.watch` meanwhile only changes the rate (the client sends no `browser.fps`
     // for it: a card opened while a thumbnail's watch starts asks the top rate this way).
@@ -772,6 +833,7 @@ export function createRealtime(deps: RealtimeDeps) {
           userId: user.id,
           // Backed up (a slow phone link): the pacer holds the newest frame until it drains (`deliver`), never skips.
           send: (message) => pacer.send(message),
+          open: () => ws.data.browserOpens.has(agentId),
           // The computer sends the next frame only while some viewer has room for it (ADR 0040 §7.1); a backed-up
           // socket has none, it would only wait. Nothing tells when it drains: the owed ack goes within
           // `BROWSER_VIEW.ackOwedMs` anyway.
@@ -815,15 +877,19 @@ export function createRealtime(deps: RealtimeDeps) {
     /** Called from `Bun.serve`'s fetch for `/api/ws`. Returns a Response on refusal, undefined once upgraded. */
     /**
      * `Bun.serve`'s fetch: upgrades `/api/ws` and `/api/machines/connect`,
-     * and hands everything else to `next` (the HTTP app).
+     * and hands everything else to `next` (the HTTP app). The content origin has no socket: the app answers there.
      */
     fetch(
       req: Request,
       server: Bun.Server<SocketData>,
       next: (req: Request) => Response | Promise<Response>,
     ): Response | Promise<Response | undefined> | undefined {
+      if (isContentHost(deps.config, req)) return next(req);
       const path = new URL(req.url).pathname;
       if (path === realtime.path) return realtime.upgrade(req, server);
+      if (path === NOTICES_PATH && req.method === "GET") {
+        return deps.overloaded?.() ? busyResponse() : notices.open(req);
+      }
       if (path === BROWSER_FRAMES_PATH && deps.browserLive) return upgradeFrames(req, server);
       if (deps.machines && path === deps.machines.path) {
         return deps.machines.upgrade(req, server as unknown as Bun.Server<MachineSocketData>);
@@ -861,6 +927,7 @@ export function createRealtime(deps: RealtimeDeps) {
         sessionTimer: null,
         orgId,
         tab: tab && /^[\w-]{1,32}$/.test(tab) ? tab : null,
+        moves: params.get("moves") === "1",
         subscriptions: new Map(),
         system: [],
         pending: new Map(),
@@ -869,6 +936,7 @@ export function createRealtime(deps: RealtimeDeps) {
         frameSockets: new Map(),
         browserOrder: 0,
         browserFps: new Map(),
+        browserOpens: new Set(),
       };
       return server.upgrade(req, { data }) ? undefined : new Response("WebSocket upgrade failed", { status: 400 });
     },
@@ -947,11 +1015,11 @@ export function createRealtime(deps: RealtimeDeps) {
           })();
         }, period);
         ws.data.system.push(
-          deps.pubsub.subscribe(orgTopic(orgId), (raw) => {
+          deps.pubsub.subscribe(orgTopic(orgId), (raw, id) => {
             const event = raw as unknown as OrgEvent;
             if (event.type === "channel.archived") return drop(event.channelId, "archived");
             if (event.type === "org.broadcast") {
-              if (ws.readyState === 1) sendEvent(ws, event.event, { scope: "org" });
+              if (ws.readyState === 1) sendEvent(ws, event.event, id, { scope: "org" });
               if (closesWorkspace(event.event) && ws.readyState === 1) ws.close(4403, "organization closed");
               return;
             }
@@ -965,8 +1033,14 @@ export function createRealtime(deps: RealtimeDeps) {
               ws.close(4403, "membership revoked");
             }
           }),
-          deps.pubsub.subscribe(userTopic(orgId, user.id), (event) => {
-            if (ws.readyState === 1) sendEvent(ws, event, { scope: "user" });
+          deps.pubsub.subscribe(userTopic(orgId, user.id), (event, id) => {
+            // A phone app too old to join calls would open a ring it can't answer: the person's other devices ring.
+            if (event.type === "call.ringing" && !sessionJoinsCalls(ws.data.sessionToken)) return;
+            if (ws.readyState === 1) sendEvent(ws, event, id, { scope: "user" });
+          }),
+          // The person's own, whichever workspace this socket is for (a connector sign-in's relay, ADR 0299).
+          deps.pubsub.subscribe(personTopic(user.id), (event, id) => {
+            if (ws.readyState === 1) sendEvent(ws, event, id, { scope: "user" });
           }),
         );
         const wasConnected = await isConnected(deps.presence, orgId, user.id);
@@ -974,6 +1048,7 @@ export function createRealtime(deps: RealtimeDeps) {
         // Closed while it connected: `close` found nothing to disconnect, so nobody stays online for this socket.
         if (ws.readyState !== 1) return void (await deps.presence.disconnect(orgId, user.id, ws.data.connectionId));
         await touchLastSeen(deps.db, orgId, user.id).catch(() => {});
+        deps.onIntent?.("app", { orgId, userId: user.id }).catch(() => {});
         if (!wasConnected) await announcePresence(deps, orgId, user.id).catch(() => {});
         send(ws, { type: "ready", orgId: ws.data.orgId, userId: ws.data.user.id });
       },
@@ -1026,6 +1101,7 @@ export function createRealtime(deps: RealtimeDeps) {
           });
           const where = { orgId: ws.data.orgId, channelId, threadId: frame.threadId, userId: ws.data.user.id };
           deps.onTyping?.(where).catch(() => {});
+          deps.onIntent?.(frame.kind === "voice" ? "voice" : "typing", where).catch(() => {});
           return;
         }
         if (frame.type === "open") {
@@ -1036,6 +1112,16 @@ export function createRealtime(deps: RealtimeDeps) {
           if (!t.allowed) return;
           const where = { orgId: ws.data.orgId, channelId, threadId: frame.threadId, userId: ws.data.user.id };
           deps.onTyping?.(where).catch(() => {});
+          deps.onIntent?.("open", where).catch(() => {});
+          return;
+        }
+        if (frame.type === "intent") {
+          if (!ws.data.subscriptions.has(channelId)) return;
+          const t = await deps.rateLimiter.consume(`intent:${ws.data.connectionId}`, { limit: 5, windowMs: 10_000 });
+          if (!t.allowed) return;
+          const { threadId, signal, agentId } = frame;
+          const where = { orgId: ws.data.orgId, userId: ws.data.user.id, channelId, threadId, agentId };
+          deps.onIntent?.(signal, where).catch(() => {});
           return;
         }
         if (frame.type === "unsubscribe") {
@@ -1071,8 +1157,8 @@ export function createRealtime(deps: RealtimeDeps) {
         // socket and its listener for the life of the process.
         if (ws.readyState !== 1) return;
         if (ws.data.subscriptions.has(channelId)) return send(ws, { type: "subscribed", channelId });
-        const off = deps.pubsub.subscribe(channelTopic(channelId), (event) => {
-          if (ws.readyState === 1) sendEvent(ws, event, { channelId });
+        const off = deps.pubsub.subscribe(channelTopic(channelId), (event, id) => {
+          if (ws.readyState === 1) sendEvent(ws, event, id, { channelId });
         });
         ws.data.subscriptions.set(channelId, off);
         send(ws, { type: "subscribed", channelId });
@@ -1129,10 +1215,56 @@ export function createRealtime(deps: RealtimeDeps) {
       }
     };
   const { open, message, close } = realtime.websocket;
+  const asked = new WeakSet<object>();
+  /** An app leaves this stopping process: asked to move once, and closed after `grace` if still here; or closed now. */
+  const leave = (ws: BrowserSocket, grace = APP_MOVE_MS) => {
+    const end = () => ws.close(1001, "server restarting");
+    if (!ws.data.moves) return end();
+    if (ws.readyState !== 1 || asked.has(ws)) return;
+    asked.add(ws);
+    send(ws, { type: "move" });
+    setTimeout(end, grace);
+  };
   return {
     ...realtime,
-    /** The apps' open sockets in this process (`LOAD_SHED_MAX_SOCKETS`). */
-    sockets: () => browsers.size,
+    /** The apps' open connections in this process (`LOAD_SHED_MAX_SOCKETS`). */
+    sockets: () => browsers.size + notices.size(),
+    /**
+     * Shutdown: every app's socket closes as going away and waits 1 to 3 seconds of its own first (`retry-after=`,
+     * which the app spreads further), not all into the next process at once. 1001, not 1012: the app marks 1012 as
+     * events missed and reads everything again, where a brief gap (`BRIEF_GAP_MS`) only needs what is on screen.
+     * Returns how many it closed.
+     */
+    closeForRestart(random = Math.random) {
+      void notices.leave(0);
+      const closing = [...browsers];
+      for (const ws of closing) ws.close(1001, retryAfterReason(1 + Math.floor(random() * 3), "server restarting"));
+      return closing.length;
+    },
+    /** Shutdown: an app that shows an agent's browser follows its computer at once (`handOverLinks` moves those last). */
+    closeWatching() {
+      for (const ws of [...browsers]) if (ws.data.browsers.size > 0) leave(ws);
+    },
+    /**
+     * Shutdown with another process ready: the apps go one by one over `ms` at most, each to dial the next process at
+     * once. Until its turn an app hears everything here. One that can move (`moves`) is asked to and has a few seconds
+     * for it, still hearing everything; the others' sockets just close.
+     */
+    async leaveOneByOne(ms: number) {
+      const leaving = [...browsers];
+      const grace = leaving.some((ws) => ws.data.moves) ? Math.min(APP_MOVE_MS, ms / 2) : 0;
+      const apart = Math.min(APP_LEAVES_EVERY_MS, (ms - grace) / leaving.length);
+      const from = Date.now();
+      const noticesGone = notices.leave(ms);
+      for (const [i, ws] of leaving.entries()) {
+        const wait = from + i * apart - Date.now();
+        if (wait > 0) await Bun.sleep(wait);
+        leave(ws, grace);
+      }
+      for (const until = Date.now() + grace; Date.now() < until && leaving.some((ws) => ws.readyState === 1); )
+        await Bun.sleep(50);
+      await noticesGone;
+    },
     websocket: {
       ...realtime.websocket,
       open: guarded("open", open),

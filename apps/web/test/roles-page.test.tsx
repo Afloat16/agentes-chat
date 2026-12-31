@@ -128,7 +128,7 @@ const grip = (name: string) => row(name).querySelector<HTMLButtonElement>(".role
 const reach = (name: string) => [...row(name).querySelectorAll(".roles-reach__item")].map((i) => i.textContent?.trim());
 const permRow = (title: string) =>
   [...document.querySelectorAll<HTMLElement>(".roles-perm")].find(
-    (r) => r.querySelector(".settings-row__label")?.textContent === title,
+    (r) => r.querySelector(".ac-setrow__title")?.textContent === title,
   ) as HTMLElement;
 
 /**
@@ -251,7 +251,7 @@ describe("the worst case, as the geometry check measures it", () => {
     await open("roles/role-w0?tab=channels", state);
     expect(
       screen()
-        .getByRole("checkbox", { name: /#atendimento-clientes-corporativos-regiao-sudeste$/ })
+        .getByRole("checkbox", { name: "atendimento-clientes-corporativos-regiao-sudeste" })
         .getAttribute("aria-checked"),
     ).toBe("true");
     cleanup();
@@ -274,13 +274,13 @@ describe("the worst case, as the geometry check measures it", () => {
     ).toBeTruthy();
   });
 
-  test("Dono's page: two owners, one with the longest name and address, each with Tirar", async () => {
+  test("Dono's page: two owners, one with the longest name and address, each with its menu", async () => {
     const state = worst(seedState());
     const ola = state.members.find((m) => m.userId === "u-ola");
     if (ola) ola.role = "owner";
     await open("roles/owner", state);
     expect(screen().getByRole("heading", { level: 2, name: "Dono" })).toBeTruthy();
-    expect(screen().getByRole("button", { name: `Tirar ${ALEKSANDRA} de Dono` })).toBeTruthy();
+    expect(screen().getByRole("button", { name: `Mais de ${ALEKSANDRA}` })).toBeTruthy();
     expect(
       screen().getByText("aleksandra.wisniewska-kowalczyk@northwind-industries-holdings.example.com"),
     ).toBeTruthy();
@@ -310,11 +310,11 @@ describe("Settings › Cargos, the list (W1)", () => {
       "Financeiro",
     ]);
     // Todos says what everyone has; a cargo what it adds, its channels and agents counted.
-    expect(reach("Todos")).toEqual(["9 permissões", "2 canais", "1 agente"]);
+    expect(reach("Todos")).toEqual(["10 permissões", "2 canais", "1 agente"]);
     expect(reach("Dono")).toEqual(["Pode tudo, sempre"]);
     expect(reach("Admin")).toEqual(["Pode tudo"]);
-    expect(reach("Suporte")).toEqual(["+2 permissões", "+1 canal"]);
-    expect(reach("Financeiro")).toEqual(["+1 permissão"]);
+    expect(reach("Suporte")).toEqual(["2 permissões", "1 canal além de Todos"]);
+    expect(reach("Financeiro")).toEqual(["1 permissão além de Todos"]);
     // The mark is 18 on the name's line, the owner's row has no grip.
     expect(row("Suporte").querySelector(".ac-rolemark")?.getAttribute("style")).toContain("width: 18px");
     expect(row("Dono").querySelector(".roles-row__grip")).toBeNull();
@@ -414,20 +414,20 @@ describe("Settings › Cargos, the list (W1)", () => {
     await act(async () => fireEvent.change(search, { target: { value: "financ" } }));
     expect([...document.querySelectorAll(".roles-row__name")].map((n) => n.textContent)).toEqual(["Financeiro"]);
     await act(async () => fireEvent.change(search, { target: { value: "zzz" } }));
-    expect(screen().getByText("Nenhum cargo com “zzz”.")).toBeTruthy();
+    expect(screen().getByText("Nada encontrado com “zzz”.")).toBeTruthy();
   });
 });
 
 describe("a cargo's page (W2, W3, W4)", () => {
-  test("its head and tabs; a row everyone has carries the Todos chip and stays live", async () => {
+  test("its head and tabs; a row everyone has carries no chip, its button opens who may, and it stays live", async () => {
     await open(`roles/${SUPORTE}`);
     expect(
       screen().getByRole("heading", { level: 2, name: "Suporte" }).querySelector("button[aria-haspopup]"),
     ).toBeTruthy();
     expect([...document.querySelectorAll(".roles-glance .roles-reach__item")].map((i) => i.textContent)).toEqual([
       "2 pessoas",
-      "+2 permissões",
-      "+1 canal",
+      "2 permissões",
+      "1 canal além de Todos",
     ]);
     expect(
       screen()
@@ -435,7 +435,7 @@ describe("a cargo's page (W2, W3, W4)", () => {
         .map((t) => t.textContent),
     ).toEqual(["Permissões", "Canais", "Agentes", "Pessoas 2"]);
     const create = permRow("Criar canais");
-    expect(within(create).getByRole("button", { name: "Todos" })).toBeTruthy();
+    expect(within(create).getByRole("button", { name: /Quem pode criar canais/ }).textContent).toBe("Todos");
     const toggle = within(create).getByRole("switch");
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect((toggle as HTMLButtonElement).disabled).toBe(false);
@@ -459,8 +459,10 @@ describe("a cargo's page (W2, W3, W4)", () => {
     ]);
     expect(box("Suporte").getAttribute("aria-checked")).toBe("false");
     expect(box("Financeiro").getAttribute("aria-checked")).toBe("true");
-    expect(dialog.textContent).toContain("Donos sempre podem.");
-    expect(dialog.querySelector(".roles-line--live")?.textContent).toBe("Deixam de poder: Carla e Diego.");
+    expect(dialog.textContent).not.toContain("Donos sempre podem.");
+    expect(dialog.querySelector(".ac-dialog__foot .roles-line--live")?.textContent).toBe(
+      "Deixam de poder: Carla e Diego.",
+    );
     await click(within(dialog).getByRole("button", { name: "Salvar" }));
     expect(last(state, "roles.setRow")?.slice(1)).toEqual([
       "create_channels",
@@ -561,7 +563,9 @@ describe("a cargo's page (W2, W3, W4)", () => {
     await click(chip());
     const who = screen().getByRole("dialog", { name: "Quem pode aprovar ações" });
     await click(within(who).getByRole("checkbox", { name: /^Suporte/ }));
-    expect(who.querySelector(".roles-line--live")?.textContent).toBe("Deixam de poder: Carla e Diego.");
+    expect(who.querySelector(".ac-dialog__foot .roles-line--live")?.textContent).toBe(
+      "Deixam de poder: Carla e Diego.",
+    );
     await click(within(who).getByRole("button", { name: "Salvar" }));
     expect(last(again, "roles.setRow")?.slice(1)).toEqual([
       "approve_actions",
@@ -579,7 +583,7 @@ describe("a cargo's page (W2, W3, W4)", () => {
 describe("a cargo's Canais and Agentes (W5–W8)", () => {
   test("its channels as a checklist with who sees each; #general fixed; opening an invite-only one asks", async () => {
     const state = await open(`roles/${SUPORTE}?tab=channels`);
-    const box = (name: string) => screen().getByRole("checkbox", { name: new RegExp(`#${name}$`) });
+    const box = (name: string) => screen().getByRole("checkbox", { name });
     expect((box("general") as HTMLButtonElement).disabled).toBe(true);
     expect(box("suporte").getAttribute("aria-checked")).toBe("true");
     expect(box("diretoria").getAttribute("aria-checked")).toBe("false");
@@ -594,7 +598,7 @@ describe("a cargo's Canais and Agentes (W5–W8)", () => {
 
   test("unticking a public channel asks who sees it, the three words", async () => {
     await open(`roles/${SUPORTE}?tab=channels`);
-    await click(screen().getByRole("checkbox", { name: /#eng$/ }));
+    await click(screen().getByRole("checkbox", { name: /^eng/ }));
     const dialog = screen().getByRole("dialog", { name: "Quem vê #eng" });
     expect(
       within(dialog)
@@ -610,17 +614,30 @@ describe("a cargo's Canais and Agentes (W5–W8)", () => {
       if (fin) fin.editable = false;
     });
     await open(`roles/${SUPORTE}?tab=channels`, state);
-    await click(screen().getByRole("checkbox", { name: /#eng$/ }));
+    await click(screen().getByRole("checkbox", { name: /^eng/ }));
     const dialog = screen().getByRole("dialog", { name: "Quem vê #eng" });
     const box = (name: string) =>
       within(dialog).getByRole("checkbox", { name: new RegExp(`^${name}`) }) as HTMLButtonElement;
     expect([box("Financeiro").getAttribute("aria-checked"), box("Financeiro").disabled]).toEqual(["true", false]);
     expect(box("Suporte").getAttribute("aria-checked")).toBe("false");
-    expect(dialog.querySelector(".roles-line--live")?.textContent).toBe(
+    expect(dialog.querySelector(".ac-dialog__foot .roles-line--live")?.textContent).toBe(
       "Quem já está continua. Deixam de ver: Carla e Diego.",
     );
     await click(within(dialog).getByRole("button", { name: "Salvar" }));
     expect(last(state, "chat.update")?.slice(1)).toEqual([ENG_ID, { visibility: "private", audienceRoleIds: [FIN] }]);
+  });
+
+  test("with no agent yet, Create agent opens its dialog over the role", async () => {
+    const state = acme();
+    state.agents = [];
+    const { router } = await renderApp(`/org/${ORG_ID}/settings/roles/${SUPORTE}?tab=agents`, {
+      api: createFakeApi(state),
+    });
+    await settle(8);
+    const panel = screen().getByText("Ainda não há agentes.").closest("p") as HTMLElement;
+    await click(within(panel).getByRole("button", { name: "Criar agente" }));
+    expect(await screen().findByRole("dialog", { name: "Criar agente" })).toBeTruthy();
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/roles/${SUPORTE}`);
   });
 
   test("unticking an agent everyone talks to asks who talks to it: every other cargo ticked, Administrador's too", async () => {
@@ -628,7 +645,7 @@ describe("a cargo's Canais and Agentes (W5–W8)", () => {
     for (const page of [SUPORTE, "everyone"]) {
       await open(`roles/${page}?tab=agents`);
       await click(screen().getByRole("checkbox", { name: /^Ada/ }));
-      const dialog = screen().getByRole("dialog", { name: "Quem fala com Ada" });
+      const dialog = screen().getByRole("dialog", { name: "Quem pode falar com a Ada" });
       const ticked = (name: string) =>
         within(dialog)
           .getByRole("checkbox", { name: new RegExp(`^${name}`) })
@@ -638,6 +655,8 @@ describe("a cargo's Canais and Agentes (W5–W8)", () => {
         page === SUPORTE ? "false" : "true",
         "true",
       ]);
+      // Who stops talking to it is said beside Save, never under a list that scrolls.
+      expect(dialog.querySelector(".ac-dialog__foot .roles-line--live")?.textContent).toBeTruthy();
       cleanup();
     }
   });
@@ -648,7 +667,7 @@ describe("a cargo's Canais and Agentes (W5–W8)", () => {
     expect(box("Ada").getAttribute("aria-checked")).toBe("true");
     expect(box("Atlas").getAttribute("aria-checked")).toBe("false");
     await click(box("Atlas"));
-    const dialog = screen().getByRole("dialog", { name: "Quem fala com Atlas" });
+    const dialog = screen().getByRole("dialog", { name: "Quem pode falar com o Atlas" });
     expect(
       within(dialog)
         .getByRole("radio", { name: /Só alguns cargos e pessoas/ })
@@ -786,7 +805,7 @@ describe("REVIEW P1 P2", () => {
         .getByRole("checkbox", { name: /^Suporte/ })
         .getAttribute("aria-checked"),
     ).toBe("true");
-    expect(dialog.querySelector(".roles-line--live")?.textContent).toBe("Ninguém perde.");
+    expect(dialog.querySelector(".ac-dialog__foot .roles-line--live")?.textContent).toBe("Ninguém perde.");
     await click(within(dialog).getByRole("button", { name: "Salvar" }));
     expect(last(state, "roles.setRow")?.slice(1)).toEqual([
       "create_channels",

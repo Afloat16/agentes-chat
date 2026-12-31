@@ -20,6 +20,7 @@ export type AuthResult =
 
 /** `humanCheck` on the email forms: the bot check's token, when the server has one (ADR 0075). */
 export interface AuthClient {
+  /** Refused with `TWO_STEP_NEEDED` when the password is right and the account asks for its second step (`twoStep`). */
   signIn(input: { email: string; password: string }, humanCheck?: string): Promise<AuthResult>;
   /**
    * Creates the account, signed in; a server that sends e-mail sends the address a link that confirms it. `access`:
@@ -52,8 +53,31 @@ export interface AuthClient {
     earlyAccess?: string,
     errorCallbackURL?: string,
   ): Promise<AuthResult>;
+  /**
+   * Links a provider to the signed-in account (Sua conta): redirects to it, back to `callbackURL`, or to
+   * `errorCallbackURL` with Better Auth's `?error=` (another email: `email_does_not_match`).
+   */
+  linkSocial(
+    provider: "google" | "github" | "apple",
+    callbackURL: string,
+    errorCallbackURL: string,
+  ): Promise<AuthResult>;
   /** E-mails a link to `redirectTo?token=…` (only when the server can send e-mail: `passwordReset`). */
   requestPasswordReset(input: { email: string; redirectTo: string }, humanCheck?: string): Promise<AuthResult>;
+  /** Emails an account with no password a code to sign in with (only when the server can send e-mail: `passwordReset`). */
+  sendEmailCode(email: string, humanCheck?: string): Promise<AuthResult>;
+  /** Signs in with the code `sendEmailCode` emailed. `TWO_STEP_NEEDED` as `signIn`. */
+  signInEmailCode(input: { email: string; code: string }): Promise<AuthResult>;
+  /**
+   * The second step of the sign-in that answered `TWO_STEP_NEEDED` (ADR 0352): the authenticator app's code, or a
+   * recovery code (`recovery`). `remember`: this browser isn't asked again for 30 days.
+   */
+  twoStep(input: { code: string; recovery: boolean; remember: boolean }): Promise<AuthResult>;
+  /**
+   * In that same sign-in, the app and every recovery code are lost: emails the account a code; with it, two-step
+   * sign-in goes off at `offAt`, answered at once when it was asked before.
+   */
+  twoStepLost(code?: string): Promise<{ ok: true; offAt: string | null } | Extract<AuthResult, { ok: false }>>;
   /** The new password for the link's token; signs out every other session. */
   resetPassword(input: { token: string; newPassword: string }): Promise<AuthResult>;
   signOut(): Promise<void>;
@@ -67,6 +91,8 @@ export interface AuthClient {
   desktopRedeem(verifier: string): Promise<boolean>;
   /** In the app's window: a one-time sign-in from another device's link, traded once for a session of its own. */
   signInOneTime(token: string): Promise<AuthResult>;
+  /** "Have a code?": the same one-time sign-in, typed as `ABCD-EFGH` from the other device's screen. */
+  signInCode(code: string): Promise<AuthResult>;
   /** The installation's owner, from the installer's link (`/owner#claim=`): made once, then signed in. */
   ownerClaim(input: { token: string; name: string; email: string; password: string }): Promise<AuthResult>;
 }

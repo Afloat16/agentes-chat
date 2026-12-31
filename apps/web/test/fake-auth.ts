@@ -13,6 +13,14 @@ export function createFakeAuth(
     open?: { requestId: string; code: string } | null;
     requestCode?: string | null;
     oneTime?: AuthResult;
+    /** What `signInCode` answers ("Have a code?"). */
+    code?: AuthResult;
+    /** What `sendEmailCode` and `signInEmailCode` answer (an account with no password). */
+    sendEmailCode?: AuthResult;
+    emailCode?: AuthResult;
+    /** What the second step answers (`signIn` answering `TWO_STEP_NEEDED` leads to it), and saying all is lost. */
+    twoStep?: AuthResult;
+    twoStepLost?: (code?: string) => Awaited<ReturnType<AuthClient["twoStepLost"]>>;
     claim?: AuthResult;
     verification?: AuthResult;
     updateName?: AuthResult;
@@ -41,6 +49,10 @@ export function createFakeAuth(
       calls.push({ method: "sendVerificationEmail", args: [email] });
       return options.verification ?? { ok: true };
     },
+    linkSocial: async (provider, callbackURL, errorCallbackURL) => {
+      calls.push({ method: "linkSocial", args: [provider, callbackURL, errorCallbackURL] });
+      return { ok: true };
+    },
     signInSocial: async (provider, callbackURL, earlyAccess, errorCallbackURL) => {
       calls.push({
         method: "signInSocial",
@@ -55,6 +67,26 @@ export function createFakeAuth(
     requestPasswordReset: async (input, humanCheck) => {
       calls.push({ method: "requestPasswordReset", args: withToken(input, humanCheck) });
       return { ok: true };
+    },
+    sendEmailCode: async (email, humanCheck) => {
+      calls.push({ method: "sendEmailCode", args: withToken(email, humanCheck) });
+      return options.sendEmailCode ?? { ok: true };
+    },
+    signInEmailCode: async (input) => {
+      calls.push({ method: "signInEmailCode", args: [input] });
+      const result = options.emailCode ?? { ok: true };
+      if (result.ok) options.onSignIn?.();
+      return result;
+    },
+    twoStep: async (input) => {
+      calls.push({ method: "twoStep", args: [input] });
+      const result = options.twoStep ?? { ok: true };
+      if (result.ok) options.onSignIn?.();
+      return result;
+    },
+    twoStepLost: async (code) => {
+      calls.push({ method: "twoStepLost", args: code ? [code] : [] });
+      return options.twoStepLost?.(code) ?? { ok: true, offAt: code ? "2027-01-05T18:00:00.000Z" : null };
     },
     resetPassword: async (input) => {
       calls.push({ method: "resetPassword", args: [input] });
@@ -83,6 +115,10 @@ export function createFakeAuth(
     signInOneTime: async (token) => {
       calls.push({ method: "signInOneTime", args: [token] });
       return options.oneTime ?? { ok: true };
+    },
+    signInCode: async (code) => {
+      calls.push({ method: "signInCode", args: [code] });
+      return options.code ?? { ok: true };
     },
     ownerClaim: async (input) => {
       calls.push({ method: "ownerClaim", args: [input] });

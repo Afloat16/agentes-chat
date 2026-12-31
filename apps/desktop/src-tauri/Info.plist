@@ -27,9 +27,11 @@
   <true/>
   <!-- The usage descriptions below are English; every other language's are in locales/<lang>.lproj/InfoPlist.strings,
        copied into the bundle by tauri.macos.conf.json. A change here goes there too. -->
-  <!-- Voice messages: what the Mac says when the site first asks for the microphone. -->
+  <!-- Calls and voice messages: what the Mac says when the site first asks for the microphone or the camera. -->
   <key>NSMicrophoneUsageDescription</key>
-  <string>agentes.chat uses the microphone to record voice messages.</string>
+  <string>agentes.chat uses the microphone for calls and voice messages.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>agentes.chat uses the camera when you turn it on in a call.</string>
   <!-- What the Mac says if something the app runs opens one of these folders while Full Disk Access is off
        (ADR 0165): the agents on this Mac, the app's children, ask in the app's name. -->
   <key>NSDesktopFolderUsageDescription</key>
@@ -48,6 +50,10 @@
     <string>_adb-tls-connect._tcp</string>
     <string>_adb._tcp</string>
   </array>
+  <!-- The Dock tile of the app while it isn't running shows the icon picked on this computer (ADR 0179): a plug-in
+       in Contents/PlugIns (dock-tile/, built by scripts/dock-tile.sh). A build without it keeps the bundle's icon. -->
+  <key>NSDockTilePlugIn</key>
+  <string>DockTile.plugin</string>
   <!-- No LSFileQuarantineEnabled: it marks every file made by the app's child processes too (the runner and
        the agents' commands), so each binary an agent builds and runs (a Swift package's manifest, a compiled
        tool) was stopped by Gatekeeper with a dialog. Downloads from the site get the mark one by one instead

@@ -6,6 +6,7 @@ import {
   createAgent,
   createArtifactToolSource,
   createContextToolSource,
+  createFileArtifact,
   createRoutine,
   createScheduleToolSource,
   indexSource,
@@ -170,6 +171,9 @@ describe("the agents' DM reads only what was made for the same person (consultat
           query: "payroll bonus",
         })
       ).content;
+    // A public channel is read by the whole workspace (ADR 0017): Bob may open #general, so her DM stays out.
+    expect(await search()).not.toContain("stays between us");
+    await f.db.update(schema.channels).set({ visibility: "private" }).where(eq(schema.channels.id, f.general.id));
     expect(await search()).toContain("stays between us");
     await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bob.id });
     expect(await search()).not.toContain("stays between us");
@@ -204,7 +208,7 @@ describe("the agents' DM reads only what was made for the same person (consultat
     const expand = async (ctx: ToolContext) =>
       (await toolsOf(createContextToolSource(f.context), ctx))("expand", { item_id: item.id });
     expect((await expand(forAna.infra)).isError).toBeFalsy();
-    expect(await expand(forBob.infra)).toMatchObject({ isError: true, content: "Not found." });
+    expect((await expand(forBob.infra))?.content).toStartWith("Nothing you can open here has that id");
 
     const memory = (personId: string) =>
       retrieveForRun(f.context, {
@@ -247,6 +251,23 @@ describe("the agents' DM reads only what was made for the same person (consultat
     const bobTools = await toolsOf(createArtifactToolSource(f.artifactDeps), forBob.infra);
     expect((await bobTools("list_artifacts", {})).content).not.toContain("Payroll export");
     expect(await bobTools("read_artifact", { artifact_id: id })).toMatchObject({ isError: true });
+  });
+
+  test("the same file brought back for two people is one file each", async () => {
+    const { forAna, forBob } = await twoConsultations();
+    const bring = async ({ agentId, channelId, runId }: ToolContext) =>
+      (
+        await createFileArtifact(f.artifactDeps, { type: "agent", agentId, channelId, runId }, f.org.id, {
+          title: "plan.txt",
+          name: "plan.txt",
+          bytes: new TextEncoder().encode("the plan"),
+          byProduct: true,
+        })
+      ).id;
+    const ana = await bring(forAna.infra);
+    const bob = await bring(forBob.infra);
+    expect(bob).not.toBe(ana);
+    expect([await bring(forAna.infra), await bring(forBob.infra)]).toEqual([ana, bob]);
   });
 });
 
@@ -326,7 +347,7 @@ describe("the agents' DM: routines of different people read apart", () => {
 });
 
 describe("read_artifact allows what list_artifacts offers", () => {
-  test("a file made in the person's DM with the agent reads from #general for that person only", async () => {
+  test("a file made in the person's DM with the agent: from #general it is listed private for that person, never opened", async () => {
     f = await setup();
     const bob = await addMember(f.db, f.org.id, "member", "bob");
     const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
@@ -350,8 +371,12 @@ describe("read_artifact allows what list_artifacts offers", () => {
       return toolsOf(createArtifactToolSource(f.artifactDeps), await runOn(f.agent.id, f.general.id, m.id));
     };
     const ana = await inGeneral(f.owner.id);
-    expect((await ana("list_artifacts", {})).content).toContain("My report");
-    expect((await ana("read_artifact", { artifact_id: id })).content).toContain("private numbers");
+    expect((await ana("list_artifacts", {})).content).toContain('"My report"');
+    expect((await ana("list_artifacts", {})).content).toContain("; private: not everyone here sees it");
+    const refused = await ana("read_artifact", { artifact_id: id });
+    expect(refused).toMatchObject({ isError: true });
+    expect(refused.content).toContain('"My report" (from: DM with ana and @dev) is private');
+    expect(refused.content).not.toContain("private numbers");
     const other = await inGeneral(bob.id);
     expect((await other("list_artifacts", {})).content).not.toContain("My report");
     expect(await other("read_artifact", { artifact_id: id })).toMatchObject({ isError: true });
@@ -359,7 +384,7 @@ describe("read_artifact allows what list_artifacts offers", () => {
 });
 
 describe("list_routines shows a person what Settings › Rotinas shows them", () => {
-  test("a routine made in someone's DM keeps its instructions from another person's run", async () => {
+  test("a routine made in someone's DM is unknown to another person's run", async () => {
     f = await setup();
     const bob = await addMember(f.db, f.org.id, "member", "bob");
     await createRoutine({ db: f.db, pubsub: f.pubsub, context: f.context }, f.owner.id, f.org.id, {
@@ -384,9 +409,8 @@ describe("list_routines shows a person what Settings › Rotinas shows them", ()
     };
     expect(await list(f.owner.id)).toContain("query the payroll table");
     const forBob = await list(bob.id);
-    expect(forBob).toContain("Payroll total");
+    expect(forBob).not.toContain("Payroll total");
     expect(forBob).not.toContain("query the payroll table");
-    expect(forBob).toContain("(instructions private");
     // Nobody behind the run: the agent's own view.
     expect(await list(null)).toContain("query the payroll table");
   });

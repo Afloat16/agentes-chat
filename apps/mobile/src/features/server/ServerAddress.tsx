@@ -1,9 +1,10 @@
 import { checkServer, normalizeServer, serverHost } from "@agenteschat/client/lib/server";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { View } from "react-native";
 import { API_URL } from "@/config";
-import { Quiet } from "@/features/auth/AuthFlow";
-import { connectToServer, problemText } from "@/features/server";
+import { Quiet } from "@/features/auth/sign-in-parts";
+import { addressProblem, connectToServer, problemText } from "@/features/server";
 import { ALLOW_HTTP, serverUrl } from "@/lib/server";
 import { AuthField } from "@/ui/auth/AuthField";
 import { AuthLink } from "@/ui/auth/AuthLink";
@@ -49,14 +50,17 @@ export function ServerAddress({
   const submit = async () => {
     if (busy || !address.trim()) return;
     const server = normalizeServer(address, { allowHttp: ALLOW_HTTP });
-    if (!server) return setError(t("mobile.auth.server.invalid"));
+    if (!server) {
+      const refused = addressProblem(address);
+      return setError(t(refused.text, { host: refused.host }));
+    }
     setBusy(true);
     setError(null);
     const check = await checkServer(server);
     if (check.ok) return switchTo(check.server);
     haptics.warning();
     const host = serverHost(check.server);
-    setError(t(problemText(check.problem, check.server), { host }));
+    setError(t(problemText(check.problem, check.server, true), { host }));
     setBusy(false);
   };
 
@@ -98,23 +102,26 @@ export function ServerAddress({
           {error}
         </Text>
       ) : null}
-      <Button
-        variant="primary"
-        wide
-        label={busy ? t("mobile.auth.server.checking") : t("mobile.auth.server.use")}
-        loading={busy}
-        disabled={!address.trim()}
-        onPress={() => void submit()}
-      />
-      {scan ? (
+      {/* The two buttons 8 apart, as the kit's plated buttons are; the form's 16 is above them. */}
+      <View style={{ gap: 8 }}>
         <Button
-          variant="secondary"
+          variant="primary"
           wide
-          label={t("mobile.auth.server.scan")}
-          disabled={busy}
-          onPress={() => router.push("/scan")}
+          label={busy ? t("mobile.auth.server.checking") : t("mobile.auth.server.use")}
+          loading={busy}
+          disabled={!address.trim()}
+          onPress={() => void submit()}
         />
-      ) : null}
+        {scan ? (
+          <Button
+            variant="secondary"
+            wide
+            label={t("mobile.auth.server.scan")}
+            disabled={busy}
+            onPress={() => router.push("/scan")}
+          />
+        ) : null}
+      </View>
       {onCancel && !busy ? <Quiet label={t("mobile.common.cancel")} onPress={onCancel} /> : null}
     </AuthScaffold>
   );

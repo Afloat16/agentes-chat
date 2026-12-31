@@ -2,7 +2,7 @@ import type { Issue, IssueActivity } from "@agenteschat/client";
 import { useArtifact, useIssueAction } from "@agenteschat/client";
 import { formatBytes } from "@agenteschat/client/lib/files";
 import { whenAt } from "@agenteschat/client/lib/format";
-import { Button, EmptyState, Icon, pastedFiles, Segmented, Spinner } from "@agenteschat/ui";
+import { Button, CloseButton, EmptyState, Icon, pastedFiles, Segmented, Spinner } from "@agenteschat/ui";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useActors } from "@/components/actors";
@@ -10,8 +10,9 @@ import { useArtifactDownload } from "@/components/artifacts/ArtifactActions";
 import { useArtifactViewer } from "@/components/artifacts/viewer-context";
 import { DrivePreview } from "@/components/drive/DrivePreview";
 import { useOrg } from "@/components/org-context";
-import { type PendingFile, useComposerFiles } from "@/hooks/useComposerFiles";
+import { useComposerFiles } from "@/hooks/useComposerFiles";
 import { useFileDrop } from "@/hooks/useFileDrop";
+import type { PendingFile } from "@/lib/composer-files";
 import { useToast } from "@/lib/toast";
 
 /** A file of the task and where it came from ("Na criação · ontem às 17:40", "Comentário de Ana · …"). */
@@ -97,23 +98,24 @@ export function useIssueFileAdd(issue: Issue, onSent?: (count: number) => void) 
 
 /**
  * A file pasted anywhere in the task (its description being edited, the Anexos tab, a click on the page) joins its
- * attachments, as in the chat. `root` is the task's details: a paste in something beside them (the conversation
- * panel, a dialog over them) isn't theirs, one on the page around them (nothing focused) is. A field that takes
- * files itself (a comment's box) takes them first.
+ * attachments, as in the chat. `root` is the task's details: a paste in something beside them (a dialog over them)
+ * isn't theirs, one on the page around them (nothing focused) is. A field that takes files itself (a message's box)
+ * takes them first. No `onFiles`: none are taken now.
  */
-export function useIssueFilePaste(root: RefObject<HTMLElement | null>, onFiles: (files: File[]) => void) {
+export function useIssueFilePaste(root: RefObject<HTMLElement | null>, onFiles?: (files: File[]) => void) {
   const filesNow = useRef(onFiles);
   filesNow.current = onFiles;
   useEffect(() => {
     const paste = (e: globalThis.ClipboardEvent) => {
       const target = e.target;
       const box = root.current;
-      if (e.defaultPrevented || !box || !(target instanceof Node)) return;
+      const take = filesNow.current;
+      if (e.defaultPrevented || !take || !box || !(target instanceof Node)) return;
       if (!box.contains(target) && !target.contains(box)) return;
       const pasted = pastedFiles(e.clipboardData);
       if (pasted.length === 0) return;
       e.preventDefault();
-      filesNow.current(pasted);
+      take(pasted);
     };
     document.addEventListener("paste", paste);
     return () => document.removeEventListener("paste", paste);
@@ -317,12 +319,8 @@ function IssueFileRow({ entry, onRemove }: { entry: IssueFileEntry; onRemove: ()
         disabled={!a}
         onClick={() => a && void download.save(a, undefined, a.shownVersion, a.content)}
       />
-      <Button
-        size="sm"
-        variant="ghost"
-        iconOnly
-        icon="close"
-        aria-label={t("issues.files.remove", { name: entry.title })}
+      <CloseButton
+        label={t("issues.files.remove", { name: entry.title })}
         title={t("issues.files.removeShort")}
         onClick={onRemove}
       />

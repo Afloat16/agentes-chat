@@ -31,6 +31,7 @@ import { openSecret, sealSecret, sha256 } from "../crypto";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { publicHostAddress, type ResolveHost, resolveHostDns } from "../net-guard";
 import { can, requirePermission } from "../organizations";
+import { firstIn, productEvent } from "../product-events";
 import { closedRefusal, orgStanding } from "../standing";
 import { isEmailAddress, normalizeAddress } from "./text";
 import { restartMailWatches } from "./watches";
@@ -104,9 +105,21 @@ export const composioUserId = (orgId: string, personId?: string | null) =>
 const COMPOSIO_USER = /^org_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:_u_[A-Za-z0-9_-]+)?$/;
 /** The organization of one of our Composio user ids (`composioUserId`), or null for anything else. */
 export const orgOfComposioUser = (userId: string) => COMPOSIO_USER.exec(userId)?.[1] ?? null;
-/** `from=desktop`: started in the desktop app's window, so the callback hands the return back to the app. */
-export const composioCallbackUrl = (publicUrl: string, accountId: string, desktop = false) =>
-  `${publicUrl.replace(/\/$/, "")}/api/app/mail/composio/callback?account=${encodeURIComponent(accountId)}${desktop ? "&from=desktop" : ""}`;
+/**
+ * Where a mailbox connected on the way in goes back to (ADR 0264 addendum): the onboarding, or a member's welcome, or
+ * the phone app's first run (`app`, its sign-in session's deep link). Or `view`: a connect page of the outside chat
+ * (ADR 0187 §12), whose tab says how it went.
+ */
+export type MailConnectBack = "onboarding" | "welcome" | "view" | "app";
+
+/**
+ * `from=desktop`: started in the desktop app's window, so the callback hands the return back to the app. Otherwise
+ * `from=onboarding|welcome` (`back`): started on the onboarding's or a member's welcome page, which it returns to.
+ */
+export const composioCallbackUrl = (publicUrl: string, accountId: string, desktop = false, back?: MailConnectBack) =>
+  `${publicUrl.replace(/\/$/, "")}/api/app/mail/composio/callback?account=${encodeURIComponent(accountId)}${
+    desktop ? "&from=desktop" : back ? `&from=${back}` : ""
+  }`;
 
 /** The mail scopes an agent can hold on one mailbox (`agent_scopes.connection_id` = the account). */
 export const MAIL_SCOPES = {
@@ -300,7 +313,8 @@ async function assertAddressFree(db: Database, orgId: string, address: string, e
  */
 export function mailSlugs(accounts: { id: string; address: string }[]) {
   const out = new Map<string, string>();
-  const used = new Set<string>();
+  // `mail_own_…` are the tools of the agent's own address.
+  const used = new Set(["own"]);
   for (const a of accounts) {
     const local = a.address.split("@")[0] ?? "";
     const base =
@@ -457,6 +471,13 @@ export async function createImapAccount(
     target: { type: "mail_account", id },
     details: { via: "imap", preset: settings.preset, address },
   });
+  await productEvent(deps.db, {
+    orgId,
+    userId: actorId,
+    event: "connector_connected",
+    props: { app: "imap", auth: "imap", ...(settings.preset ? { preset: settings.preset } : {}), personal: true },
+    first: { event: "first_connector_connected", is: firstIn.connector(orgId) },
+  });
   return { ok: true, account: mailAccountView(row) };
 }
 
@@ -468,7 +489,8 @@ const composioOf = (deps: MailDeps) => deps.mail?.composio ?? null;
  * Starts connecting Gmail or Outlook through Composio (admins): a pending
  * row and Composio's link; the person signs in there and comes back to
  * `/api/app/mail/composio/callback?account=<id>`. `desktop`: started in the
- * desktop app's window, whose links open in the person's browser. With
+ * desktop app's window, whose links open in the person's browser. `back`: started
+ * on the onboarding or a member's welcome page, which the callback returns to. With
  * `accountId`, a mailbox that needs reconnecting signs in again: the new
  * Composio account takes the refused one's place, and the mailbox keeps its
  * agents, rules and routines.
@@ -477,7 +499,13 @@ export async function startComposioConnect(
   deps: MailDeps,
   actorId: string,
   orgId: string,
-  input: { provider: "gmail" | "outlook"; label?: string; accountId?: string; desktop?: boolean },
+  input: {
+    provider: "gmail" | "outlook";
+    label?: string;
+    accountId?: string;
+    desktop?: boolean;
+    back?: MailConnectBack;
+  },
 ): Promise<{ accountId: string; redirectUrl: string }> {
   // A mailbox is its person's (ADR 0038): any member connects their own.
   await requirePermission(deps.db, actorId, orgId, "read");
@@ -503,7 +531,7 @@ export async function startComposioConnect(
     const link = await composio.client.createConnectLink({
       toolkit: input.provider,
       userId: composioUserId(orgId),
-      callbackUrl: composioCallbackUrl(deps.publicUrl, id, input.desktop === true),
+      callbackUrl: composioCallbackUrl(deps.publicUrl, id, input.desktop === true, input.back),
     });
     await deps.db
       .update(mailAccounts)
@@ -583,6 +611,16 @@ export async function applyComposioStateFor(
         target: { type: "mail_account", id: row.id },
         details: { via: "composio", provider: row.provider, address },
       });
+      // A new mailbox (not one signed in again): the callback and the reconcile may both get here, it goes once.
+      if (row.status === "pending")
+        await productEvent(deps.db, {
+          orgId: row.orgId,
+          userId: actorId ?? row.createdByUserId,
+          event: "connector_connected",
+          props: { app: row.provider, auth: "composio", personal: true },
+          once: `mail:${row.id}`,
+          first: { event: "first_connector_connected", is: firstIn.connector(row.orgId) },
+        });
     }
     if (row.status === "needs_reconnect") await restartMailWatches(deps, row.id);
     return "active";
@@ -644,7 +682,8 @@ export async function completeComposioConnect(
  * Renames, turns actions on or off, sets the mailbox's other addresses and
  * the one new mail goes out from, or replaces the IMAP app password after
  * testing it. An agent pinned to an address the mailbox no longer has goes
- * back to the default.
+ * back to the default. With `aliasesWere`, nothing changes once the saved list
+ * is another: someone edited it since that list was read.
  */
 export async function updateMailAccount(
   deps: MailDeps,
@@ -657,6 +696,7 @@ export async function updateMailAccount(
     offActions?: string[];
     askActions?: string[];
     aliases?: string[];
+    aliasesWere?: string[];
     defaultFrom?: string | null;
   },
 ): Promise<{ ok: true; account: MailAccountView } | { ok: false; error: MailTestError }> {
@@ -718,10 +758,14 @@ export async function updateMailAccount(
     });
   }
   if (Object.keys(set).length > 0) {
-    await deps.db
+    const [saved] = await deps.db
       .update(mailAccounts)
       .set({ ...set, updatedAt: new Date() })
-      .where(eq(mailAccounts.id, row.id));
+      .where(
+        and(eq(mailAccounts.id, row.id), input.aliasesWere ? eq(mailAccounts.aliases, input.aliasesWere) : undefined),
+      )
+      .returning({ id: mailAccounts.id });
+    if (!saved) return { ok: true, account: await getMailAccountView(deps.db, orgId, row.id, actorId) };
     if (input.aliases !== undefined || input.defaultFrom !== undefined) {
       await deps.db
         .update(mailAgentPolicies)
@@ -973,10 +1017,12 @@ export async function suggestMailAddresses(deps: MailDeps, actorId: string, orgI
 
 /** Which paths this server offers (`GET …/mail/providers`). */
 export function mailProviders(mail: MailAdapters | null | undefined) {
+  const presets = mail?.imap?.presets ?? [];
   return {
     composio: !!mail?.composio,
     imap: !!mail?.imap,
-    presets: mail?.imap?.presets ?? [],
+    // Gmail by OAuth is the Composio path (ADR 0038); its IMAP preset is the fallback for a server without it.
+    presets: mail?.composio ? presets.filter((preset) => preset.id !== "gmail") : presets,
   };
 }
 

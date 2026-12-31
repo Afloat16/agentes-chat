@@ -4,7 +4,8 @@ import { isConfidentialRun } from "./confidential";
 import { sha256 } from "./crypto";
 import { cutText } from "./format";
 import type { ModelGateway } from "./gateway";
-import { callJev, type JevKeySource } from "./jev-key";
+import { callJev, DEFAULT_JEV_MEMORY_MODEL, DEFAULT_JEV_MODEL, type JevKeySource } from "./jev-key";
+import { firstWord, fold, namesIn } from "./names-in";
 import { jevCostOf } from "./router-jev";
 
 /**
@@ -21,7 +22,8 @@ import { jevCostOf } from "./router-jev";
  * TypeSafe Jev answers when the installation has its key (fast, cheap, calibrated);
  * otherwise, or when it fails, the org's small model answers through the
  * Model Gateway with structured output. Images and `box` need Jev (its vision
- * model): the small model refuses them. Never used to grant anything.
+ * model): the small model refuses them. It grants nothing, but for one thing: it may confirm that a person's own typed
+ * words asked for an action that person may approve (`context/asked-to-do.ts`, ADR 0338).
  */
 export type JudgeQuestion =
   | { type: "noul"; instructions: string | Record<string, unknown>; criteria: { true: string; false: string } }
@@ -76,11 +78,18 @@ export interface JudgeRequest {
    * LLM archiving items it shouldn't).
    */
   calibrated?: boolean;
+  /** Fails when a question got no answer, which otherwise reads as the lowest one: for a caller that lets pass on a 0. */
+  whole?: true;
   /**
    * Images the questions look at, by placeholder: the placeholder string stands in `state`
    * (or an instruction) where the image belongs, and every one must be used. Jev only.
    */
   images?: Record<string, JudgeImage>;
+  /**
+   * Asked for whoever runs the server, not for the workspace (`context/asked-measure.ts`): only Jev answers, and its cost
+   * is the server's (`recordExternalUsage`).
+   */
+  forServer?: true;
   /** Its own wait for Jev (ms), when the caller can wait longer or must wait less than the judge's default. */
   timeoutMs?: number;
   /** Told the tokens the call read and wrote, cached ones included, once the judge has them. */
@@ -116,9 +125,21 @@ export const judgeCallOf = (error: unknown): Partial<JudgeCallTags> =>
  * no other, and a judgment's `state` is made of the run's words. It fails like a judge that is off, before anything
  * leaves: every caller already does without an answer.
  */
-function refuseConfidential(request: Pick<JudgeRequest, "runId" | "kind">) {
+export function refuseConfidential(request: Pick<JudgeRequest, "runId" | "kind">) {
   if (isConfidentialRun(request.runId)) throw new Error(`judge: ${request.kind} is not asked in a confidential thread`);
 }
+
+const probability = (n: unknown) => typeof n === "number" && n >= 0 && n <= 1;
+/** `of`: where an answer keeps its probability. Anything else there would read as 0, a no nobody gave. */
+const answersAll = (
+  request: Pick<JudgeRequest, "questions">,
+  answers: Record<string, unknown> | null | undefined,
+  of: (answer: unknown) => unknown = (answer) => answer,
+) =>
+  Object.entries(request.questions).every(([id, q]) =>
+    q.type === "noul" ? probability(of(answers?.[id])) : answers?.[id] != null,
+  );
+const unanswered = () => new Error("judge: a question got no answer");
 
 const clamp = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0);
 
@@ -144,15 +165,23 @@ export function createJevJudge(options: {
   gateway: Pick<ModelGateway, "recordExternalUsage">;
   baseURL?: string;
   model?: string;
+  /** For memory relations (`memory_relation`), pinned apart from `model` (`DEFAULT_JEV_MEMORY_MODEL`). */
+  memoryModel?: string;
   timeoutMs?: number;
-  /** For images and `box` (`jev-preview` by default: images are a preview feature there). */
+  /** For images and `box`; the header below turns them on for each request. */
   visionModel?: string;
   /** Images make a request bigger and slower: its own timeout (default 6 s). */
   visionTimeoutMs?: number;
   fetch?: typeof fetch;
 }): Judge {
+  const modelFor = (request: JudgeRequest, vision: boolean) =>
+    vision
+      ? (options.visionModel ?? DEFAULT_JEV_MODEL)
+      : request.kind === "memory_relation"
+        ? (options.memoryModel ?? DEFAULT_JEV_MEMORY_MODEL)
+        : (options.model ?? DEFAULT_JEV_MODEL);
   const call = async (request: JudgeRequest, vision: boolean): Promise<Record<string, JudgeAnswer>> => {
-    const model = vision ? (options.visionModel ?? "jev-preview") : (options.model ?? "jev-latest");
+    const model = modelFor(request, vision);
     const assets = Object.fromEntries(
       Object.entries(request.images ?? {}).map(([key, image]) => [
         key,
@@ -194,8 +223,11 @@ export function createJevJudge(options: {
         inputTokens,
         outputTokens: body.usage?.output_tokens ?? 0,
         costNanoUsd: jevCostOf(body.usage),
+        forServer: request.forServer,
       })
       .catch(() => {});
+    if (request.whole && !answersAll(request, body.answers, (a) => (a as JudgeAnswer | null)?.noul))
+      throw withJudgeCall(unanswered(), model, "typesafe");
     const out: Record<string, JudgeAnswer> = {};
     for (const [id, q] of Object.entries(request.questions)) {
       const a = body.answers?.[id];
@@ -220,7 +252,7 @@ export function createJevJudge(options: {
   };
   const textCall = (request: JudgeRequest) =>
     caches.jevAnswers.getOrLoad(
-      `${request.orgId}:${sha256(JSON.stringify([options.model ?? "", request.state, request.questions]))}`,
+      `${request.orgId}:${sha256(JSON.stringify([modelFor(request, false), request.state, request.questions]))}`,
       () => call(request, false),
     ) as Promise<Record<string, JudgeAnswer>>;
   return {
@@ -367,8 +399,8 @@ export const LLM_JUDGE_TIMEOUT_MS = 12_000;
 
 /**
  * The org's small model through the Model Gateway (usage kind `router`), with structured output and the least
- * thinking it allows, so it answers within its callers' short waits. No plan ever answers: the questions come
- * from the system, not from one person.
+ * thinking it allows, so it answers within its callers' short waits. No plan answers here: the questions come from
+ * the system, not from one person (only a turn's end may go to a person's own plan, `createPlanJudge`).
  */
 export function createLlmJudge(deps: {
   gateway: Pick<ModelGateway, "complete">;
@@ -380,24 +412,11 @@ export function createLlmJudge(deps: {
     name: "llm",
     async ask(request) {
       refuseConfidential(request);
-      if (request.calibrated) throw new Error("judge: a calibrated judge is required (no Jev)");
+      if (request.calibrated || request.forServer) throw new Error("judge: a calibrated judge is required (no Jev)");
       if (judgeSeesImages(request)) throw new Error("judge: images and boxes need Jev");
       const model = await deps.resolveModel(request.orgId);
       if (!model) throw new Error("judge: no small model on this workspace's keys");
-      const ids = Object.keys(request.questions);
-      const properties: Record<string, unknown> = {};
-      for (const [id, q] of Object.entries(request.questions)) {
-        properties[id] =
-          q.type === "choice"
-            ? { type: "string", enum: Object.keys(q.criteria) }
-            : q.type === "score"
-              ? {
-                  type: "integer",
-                  description: `The level that fits, 0 to ${q.criteria.length - 1} (criteria in order).`,
-                }
-              : { type: "number", description: "Probability that the `true` criterion holds, 0 to 1." };
-      }
-      const outputSchema = { type: "object", properties, required: ids, additionalProperties: false };
+      const outputSchema = judgeOutputSchema(request.questions);
       const provider = modelInfo(model)?.provider ?? "unknown";
       const result = await deps.gateway
         .complete({
@@ -406,10 +425,8 @@ export function createLlmJudge(deps: {
           runId: request.runId,
           kind: "router",
           model,
-          // The questions are the same for every judgment of a kind: ahead of the state, they are a prefix the
-          // provider's prompt cache keeps.
-          system: `${LLM_SYSTEM}\n\nThe questions:\n${JSON.stringify(request.questions)}`,
-          messages: [{ role: "user", content: JSON.stringify({ state: request.state }) }],
+          system: judgeSystem(request),
+          messages: [{ role: "user", content: judgePrompt(request) }],
           signal: AbortSignal.timeout(Math.max(request.timeoutMs ?? 0, deps.timeoutMs ?? LLM_JUDGE_TIMEOUT_MS)),
           // Thinking counts toward the cap: a model that can't turn it off needs room for it.
           maxTokens: modelInfo(model)?.leastThinking === "off" ? 512 : 2048,
@@ -431,21 +448,47 @@ export function createLlmJudge(deps: {
       } catch {
         throw withJudgeCall(new Error("judge: the model didn't answer with JSON"), model, provider);
       }
-      const out: Record<string, JudgeAnswer> = {};
-      for (const [id, q] of Object.entries(request.questions)) {
-        if (q.type === "choice") {
-          const choice =
-            typeof parsed[id] === "string" && parsed[id] in q.criteria ? (parsed[id] as string) : undefined;
-          out[id] = { choice, probabilities: choice ? { [choice]: 1 } : {} };
-        } else if (q.type === "score") {
-          const level = typeof parsed[id] === "number" ? Math.round(parsed[id] as number) : 0;
-          const score = Math.min(q.criteria.length - 1, Math.max(0, level));
-          out[id] = { score, probabilities: { [String(score)]: 1 } };
-        } else out[id] = { noul: clamp(parsed[id]) };
-      }
-      return out;
+      if (request.whole && !answersAll(request, parsed)) throw withJudgeCall(unanswered(), model, provider);
+      return judgeAnswersOf(request.questions, parsed);
     },
   };
+}
+
+/** The JSON Schema a model answers `questions` in (a small model, or a plan through `brain.route`). */
+export function judgeOutputSchema(questions: JudgeRequest["questions"]) {
+  const properties: Record<string, unknown> = {};
+  for (const [id, q] of Object.entries(questions)) {
+    properties[id] =
+      q.type === "choice"
+        ? { type: "string", enum: Object.keys(q.criteria) }
+        : q.type === "score"
+          ? { type: "integer", description: `The level that fits, 0 to ${q.criteria.length - 1} (criteria in order).` }
+          : { type: "number", description: "Probability that the `true` criterion holds, 0 to 1." };
+  }
+  return { type: "object", properties, required: Object.keys(questions), additionalProperties: false };
+}
+
+// The questions are the same for every judgment of a kind: ahead of the state, they are a prefix the provider's prompt
+// cache keeps.
+export const judgeSystem = (request: Pick<JudgeRequest, "questions">) =>
+  `${LLM_SYSTEM}\n\nThe questions:\n${JSON.stringify(request.questions)}`;
+
+export const judgePrompt = (request: Pick<JudgeRequest, "state">) => JSON.stringify({ state: request.state });
+
+/** A model's JSON answer read as `questions`' answers; one it gave no valid answer to reads as the lowest. */
+export function judgeAnswersOf(questions: JudgeRequest["questions"], parsed: Record<string, unknown>) {
+  const out: Record<string, JudgeAnswer> = {};
+  for (const [id, q] of Object.entries(questions)) {
+    if (q.type === "choice") {
+      const choice = typeof parsed[id] === "string" && parsed[id] in q.criteria ? (parsed[id] as string) : undefined;
+      out[id] = { choice, probabilities: choice ? { [choice]: 1 } : {} };
+    } else if (q.type === "score") {
+      const level = typeof parsed[id] === "number" ? Math.round(parsed[id] as number) : 0;
+      const score = Math.min(q.criteria.length - 1, Math.max(0, level));
+      out[id] = { score, probabilities: { [String(score)]: 1 } };
+    } else out[id] = { noul: clamp(parsed[id]) };
+  }
+  return out;
 }
 
 /**
@@ -507,7 +550,7 @@ export function withJudgeFallback(primary: Judge, fallback: Judge, primaryOn: ()
       try {
         return await primary.ask(request);
       } catch (error) {
-        if (request.calibrated) throw error;
+        if (request.calibrated || request.forServer) throw error;
         return fallback.ask(request).catch((second: unknown) => {
           throw judgeCallOf(second).judge_model ? second : error;
         });
@@ -543,13 +586,19 @@ const STEER_CRITERIA: Record<Exclude<SteerHandling, "elsewhere">, string> = {
  * 0112 addendum of 2026-11-19): the person who asked turns to a colleague, or people talk among themselves.
  */
 const ELSEWHERE_CRITERION =
-  "Not for the agent: it talks to someone else in the channel (another person or another agent, by name or @), or people are just talking among themselves; it asks the agent nothing and adds nothing to its task.";
+  "Not for the agent: it talks to someone else in the channel (another person or another agent, by name or @: it asks them to do something or tells them something), or people are just talking among themselves; it asks the agent nothing and adds nothing to its task. A message that names a colleague only as someone for the agent to ask, involve or hand work to is for the agent.";
 
 /**
  * How sure the judge must be that a message isn't for the agent: below, the agent reads it (`add`), as before. Above
- * `STEER_SURE`: a follow-up of theirs the agent never reads costs more than a line it reads and leaves.
+ * `STEER_SURE`: a follow-up of theirs the agent never reads costs more than a line it reads and leaves. A message that
+ * opens with another agent of the channel's name, and never names this one, needs only `STEER_SURE` (ADR 0112 addendum
+ * of 2026-12-13): let go, it goes to that agent (`forSomeoneElse`), which reads it, so nothing is lost; kept, the agent
+ * at work answers a request its colleague never got.
  */
 export const ELSEWHERE_SURE = 0.75;
+
+/** At most this many others in the channel are named to the triage (`others_in_channel`). */
+export const STEER_OTHERS_MAX = 30;
 
 /**
  * A message a person sent an agent while it works on a task for them (ADR 0112 addendum): how the agent takes it.
@@ -574,9 +623,18 @@ export interface SteerInput {
   runId?: string;
   /**
    * Written in a channel others share, without @mentioning the agent: it may be for someone else (`elsewhere`).
-   * `fromAsker`: its writer is the person who asked for the task.
+   * `fromAsker`: its writer is the person who asked for the task. `others`: who else is in the channel (its other
+   * agents and people, the agent and the writer left out), so the judge knows a name in the message for a colleague's
+   * (ADR 0112 addendum of 2026-12-13).
    */
-  shared?: { fromAsker: boolean };
+  shared?: { fromAsker: boolean; others?: readonly SteerOther[] };
+}
+
+/** Someone else in the channel, as the triage names them. */
+export interface SteerOther {
+  name: string;
+  handle?: string | null;
+  agent: boolean;
 }
 
 /**
@@ -595,6 +653,25 @@ export async function steerJudgment(
     ? { ...STEER_CRITERIA, elsewhere: ELSEWHERE_CRITERION }
     : { ...STEER_CRITERIA };
   const task = input.task ? "`task_in_progress`, which a person asked for" : "a task a person asked for";
+  // Who else is there, and whom the message names among them, as the router reads names (`namesIn`): "sofia faz a
+  // capa" is a request to Sofia only for a judge that knows Sofia works here.
+  const others = (shared?.others ?? []).slice(0, STEER_OTHERS_MAX);
+  const nameable = others.map((o, i) => ({
+    id: String(i),
+    label: o.name,
+    agent: o.agent,
+    keys: [firstWord(o.name), o.handle ?? ""],
+  }));
+  const named = namesIn(text, nameable, null).flatMap((n) => others[Number(n.id)] ?? []);
+  const who = (o: SteerOther) => `${o.name} (${o.agent ? "AI agent" : "person"})`;
+  // Opening with another agent's name ("sofia faz a capa", "@sofia"), and never naming this one: let go, that agent
+  // reads it (`ELSEWHERE_SURE`). Named further on, it may be someone to ask ("pergunta pra Sofia"): the usual bar.
+  const self = { id: "self", label: input.agentName, agent: true, keys: [firstWord(input.agentName)] };
+  const opener = firstWord(text);
+  const callsColleague =
+    !!opener &&
+    nameable.some((n) => n.agent && n.keys.some((k) => k && fold(k) === opener)) &&
+    namesIn(text, [self], null).length === 0;
   const answers = await judge.ask({
     orgId: input.orgId,
     agentId: input.agentId,
@@ -606,13 +683,15 @@ export async function steerJudgment(
       ...(shared
         ? { written_by: shared.fromAsker ? "the person who asked for the task" : "someone else in the channel" }
         : {}),
+      ...(others.length > 0 ? { others_in_channel: others.map(who).join(", ") } : {}),
+      ...(named.length > 0 ? { message_names: named.map(who).join(", ") } : {}),
       message: cutText(text, 2000),
     },
     questions: {
       handling: {
         type: "choice",
         instructions: shared
-          ? `\`agent\` is an AI teammate in a team chat channel that other people and agents share. It is in the middle of ${task}, and \`message\` was just written in the channel (\`written_by\`) while it works. How should the agent handle \`message\`?`
+          ? `\`agent\` is an AI teammate in a team chat channel that other people and agents share${others.length > 0 ? " (`others_in_channel`)" : ""}. It is in the middle of ${task}, and \`message\` was just written in the channel (\`written_by\`) while it works${named.length > 0 ? "; `message_names` says whom of them it names" : ""}. How should the agent handle \`message\`?`
           : input.task
             ? "`agent` is an AI teammate in a team chat. It is in the middle of `task_in_progress`, which the person asked for, and that person just sent `message` while it works. How should the agent handle `message`?"
             : "`agent` is an AI teammate in a team chat, in the middle of a task the person asked for, and that person just sent `message` while it works. How should the agent handle `message`?",
@@ -623,7 +702,7 @@ export async function steerJudgment(
   const answer = answers.handling;
   const choice = Object.keys(criteria).find((k) => k === answer?.choice) as SteerHandling | undefined;
   if (!choice) return unsure;
-  const sure = choice === "elsewhere" ? ELSEWHERE_SURE : STEER_SURE;
+  const sure = choice === "elsewhere" && !callsColleague ? ELSEWHERE_SURE : STEER_SURE;
   return (answer?.probabilities?.[choice] ?? 1) >= sure ? { handling: choice, sure: true } : unsure;
 }
 

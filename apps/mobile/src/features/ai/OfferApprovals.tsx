@@ -1,29 +1,32 @@
 import { useApprovals, useDecideApprovals } from "@agenteschat/client";
 import type { ApprovalsCard } from "@agenteschat/client/lib/action-cards";
 import { digestCounts, digestGroups, digestRows } from "@agenteschat/client/lib/approval-card";
-import { approvalDetail, digestLine } from "@agenteschat/client/lib/approval-words";
+import { approvalDetail } from "@agenteschat/client/lib/approval-review";
+import { digestLine } from "@agenteschat/client/lib/approval-words";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { EventPillAction, EventPillText, Text, useToast } from "@/ui";
+import { EventPillAction, EventPillText, Pressable, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
-import { approvalTitleText } from "../approvals/parts";
+import { approvalTitleText, useApprovalSources } from "../approvals/parts";
 import { WhenAsksLink } from "../approvals/when-asks";
 import { AskWaiting } from "../chat/asks";
-import { parseInline } from "../chat/logic";
+import { parseAfter, parseInline } from "../chat/logic";
 import { Spans } from "../chat/MessageSpans";
 import { useDirectory } from "../shared/hooks";
 import { successHaptic } from "../shared/parts";
+import { onlyKept } from "../shared/queries";
 import { OfferShell } from "./OfferShell";
 
 /**
  * The right hand's approvals card (ADR 0137 §4) as a waiting pill that opens the next one still waiting. Its digest
  * (ADR 0177 §4), while the server calls two or more of them routine, is one summary: the line that counts what waits,
- * the routine ones by name with the agent that asked and what they hold under it as on the web (the ones of one agent
- * that read the same on one row with how many, the first rows only until "Ver os outros"), one action that approves
- * them all as whoever taps (the server decides only the ones it still calls routine), and the way to read each.
+ * the routine ones by name with the agent that asked and where they act under it as on the web (the ones of one agent
+ * that read the same on one row with how many, the first rows only until "See the other N"), one action that approves
+ * them all as whoever taps (the server decides only the ones it still calls routine), and the way to read each. When
+ * one agent asked them all, when it asks closes the digest in the words of the request's screen (`WhenAsksLink`).
  */
 export function OfferApprovals({ card }: { card: ApprovalsCard }) {
   const { t, i18n } = useTranslation();
@@ -36,17 +39,23 @@ export function OfferApprovals({ card }: { card: ApprovalsCard }) {
   const rows = card.approvalIds.map((id) => approvals.data?.find((a) => a.id === id));
   const listed = rows.flatMap((a) => a ?? []);
   const routine = card.digest ? digestGroups(listed).routine : [];
-  const next = rows.find((a) => a?.status === "pending");
-  const open = () => router.push(`/approval/${next?.id ?? ""}` as never);
+  const sourceOf = useApprovalSources(routine);
+  // The next one still waiting, or else one the phone didn't keep: until the server answers, nothing says how it ended.
+  const unsure = onlyKept(orgId, approvals) ? card.approvalIds.find((_, i) => !rows[i]) : undefined;
+  const next = rows.find((a) => a?.status === "pending")?.id ?? unsure;
+  const open = () => router.push(`/approval/${next ?? ""}` as never);
   if (routine.length > 0) {
     const count = routine.length;
+    // Under each row, where its requests act in words: a connector's place, else its service's name (the pill draws no
+    // mark); never the values they run with, which each request's screen lists.
     const group = digestRows(
       routine,
       (a) => approvalTitleText(t, a),
-      (a) => approvalDetail(a, i18n.language),
+      (a) => approvalDetail(a, { t, title: approvalTitleText(t, a), service: sourceOf(a).name }),
       all,
     );
-    // "Mudar quando perguntar" names one agent: several agents' requests leave it to each one's sheet.
+    // When to ask is one agent's choice ("Ask before acting: Only what is risky", as on the request's screen): several
+    // agents' requests leave it to each request's screen.
     const decider = routine.find((a) => a.canDecide);
     const oneAgent = decider && routine.every((a) => a.agentId === decider.agentId) ? decider : undefined;
     return (
@@ -87,7 +96,12 @@ export function OfferApprovals({ card }: { card: ApprovalsCard }) {
                     <Text variant="footnote">{row.count > 1 ? `${row.title} × ${row.count}` : row.title}</Text>
                     {under ? (
                       <Text variant="footnote" tone="muted">
-                        <Spans inline={parseInline(under)} />
+                        <Spans inline={parseInline(under)} line="footnote" />
+                      </Text>
+                    ) : null}
+                    {row.why ? (
+                      <Text variant="footnote" tone="muted">
+                        <Spans inline={parseAfter(row.written, row.why)} line="footnote" />
                       </Text>
                     ) : null}
                   </View>
@@ -126,8 +140,8 @@ export function OfferApprovals({ card }: { card: ApprovalsCard }) {
       title={t("rightHand.approvals.title")}
       why={card.why}
       detail={titles}
-      done={approvals.isSuccess && !next ? `${t("rightHand.approvals.done")}: ${titles}` : null}
-      action={next ? t("rightHand.open.open") : null}
+      done={approvals.isSuccess && !next && t("rightHand.approvals.done")}
+      action={t("rightHand.open.open")}
       onAction={open}
       blocked=""
     />

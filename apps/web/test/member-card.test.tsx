@@ -5,7 +5,17 @@ setupDom();
 
 import type { OrgRole } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { ADA_ID, ADMIN_ROLE_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedRoles, seedState } from "./fake-api";
+import {
+  ADA_ID,
+  ADMIN_ROLE_ID,
+  ATLAS_ID,
+  createFakeApi,
+  ENG_ID,
+  fakeMachinesOf,
+  ORG_ID,
+  seedRoles,
+  seedState,
+} from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -98,6 +108,9 @@ describe("a person's card", () => {
       ["Admin", "true"],
       ["Comercial", "false"],
     ]);
+    // Only what the list leaves out (Diretoria, above the owner's reach here), never Everyone, which it never lists.
+    expect(picker.textContent).not.toContain("Todos vale para toda pessoa do workspace.");
+    expect(picker.textContent).toContain("Cargos acima do seu não aparecem.");
     await click(options[1] as HTMLElement);
     await settle(4);
     expect(state.calls.filter((x) => x.method === "roles.setFor").at(-1)?.args).toEqual([
@@ -171,7 +184,7 @@ describe("a person's card", () => {
       .map((i) => i.textContent);
     expect(items).toEqual([
       "Mensagem direta",
-      "Fixar no topo",
+      "Adicionar aos favoritos",
       "Mencionar",
       "Copiar @joao",
       "Remover do workspace",
@@ -238,23 +251,59 @@ describe("an agent's card", () => {
   });
 
   test("⋯ lists the right click's entries, Copiar ID last", async () => {
+    const items = async () => {
+      const c = await openCard("Ada");
+      await press(within(c).getByRole("button", { name: "Mais" }));
+      return within(screen().getByRole("menu", { name: "Mais" }))
+        .getAllByRole("menuitem")
+        .map((i) => i.textContent);
+    };
+    // A self-hosted agent with no computer has none to open: its page offers to pick one.
     await go(seedState());
-    const c = await openCard("Ada");
-    await press(within(c).getByRole("button", { name: "Mais" }));
-    const items = within(screen().getByRole("menu", { name: "Mais" }))
-      .getAllByRole("menuitem")
-      .map((i) => i.textContent);
-    expect(items).toEqual([
+    expect(await items()).not.toContain("Abrir o computador");
+    cleanup();
+    const api = createFakeApi(seedState());
+    const computer = fakeMachinesOf.get(api)?.pair({ name: "Mac mini", os: "darwin" });
+    if (computer) await api.sandbox.setTarget(ORG_ID, ADA_ID, computer.id);
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(8);
+    expect(await items()).toEqual([
       "Mensagem direta",
       "Ver perfil",
       "Abrir o computador",
-      "Fixar no topo",
+      "Adicionar aos favoritos",
       "Mencionar",
       "Copiar @ada",
       "Editar agente",
+      "Duplicar Ada",
       "Copiar link",
+      "Arquivar agente",
+      "Apagar agente",
       "Copiar ID",
     ]);
+  });
+
+  test("Duplicar from ⋯ opens the copy once the server answers, the card long closed, and says what it goes without", async () => {
+    const state = seedState();
+    state.copyLeft = ["mailbox", "ai"];
+    const api = createFakeApi(state);
+    const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+    const duplicate = api.agents.duplicate;
+    api.agents.duplicate = async (...args) => {
+      await answered;
+      return duplicate(...args);
+    };
+    const { router } = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(8);
+    await press(within(await openCard("Ada")).getByRole("button", { name: "Mais" }));
+    await click(screen().getByRole("menuitem", { name: "Duplicar Ada" }));
+    await settle(4);
+    expect(screen().queryByRole("dialog", { name: "Perfil" })).toBeNull();
+    await act(async () => answer());
+    await settle(8);
+    const copy = state.agents.find((a) => a.name === "Ada (cópia)");
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/agents/${copy?.id}`);
+    expect(screen().getByText("Ficou de fora da cópia: Caixa de e-mail e Conta de IA.")).toBeTruthy();
   });
 
   test("Sem IA is a row of its own under the names, the card's gap above it", async () => {

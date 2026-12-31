@@ -1,12 +1,17 @@
 import { instanceQuery, useApi } from "@agenteschat/client";
 import { LICENSE_URL, PUBLIC_SOURCE_URL } from "@agenteschat/client/lib/about";
+import { errorText } from "@agenteschat/client/lib/errors";
+import { can } from "@agenteschat/client/lib/permissions";
+import { serverReleaseQuery, serverUpdate } from "@agenteschat/client/lib/server-release";
 import { shownAddress } from "@agenteschat/client/lib/sites";
 import { DOCS_SITE } from "@agenteschat/i18n/docs";
 import { useQuery } from "@tanstack/react-query";
 import { Trans, useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
+import { useOrgMaybe } from "@/providers/org";
 import { GroupedFooter, GroupedList, GroupedRow, Text } from "@/ui";
 import { openPage } from "../ai/parts";
+import { Gap } from "../settings/parts";
 import { Page } from "./parts";
 
 const link = (href: string) => (
@@ -19,13 +24,32 @@ const link = (href: string) => (
  */
 export function AboutPage() {
   const { t } = useTranslation();
-  const instance = useQuery(instanceQuery(useApi()));
+  const api = useApi();
+  const instance = useQuery(instanceQuery(api));
   const source = instance.data?.sourceUrl ?? PUBLIC_SOURCE_URL;
+  // A newer release, for who configures the workspace (the web's Settings › About has the commands): the phone asks
+  // GitHub, never the server.
+  const admin = can(useOrgMaybe()?.org, "configure");
+  const release = useQuery({ ...serverReleaseQuery(api), enabled: admin });
+  const update = admin ? serverUpdate(instance.data?.version, release.data) : null;
   return (
     <Page title={t("settings.section.about")}>
-      <View style={styles.gap} />
+      <Gap />
       <GroupedList>
-        <GroupedRow label={t("settings.about.version")} value={instance.data?.version ?? "…"} />
+        <GroupedRow
+          label={t("settings.about.version")}
+          value={instance.data?.version ?? (instance.isError ? t("mobile.common.retry") : "…")}
+          {...(instance.isError && !instance.data
+            ? { sub: errorText(t, instance.error), onPress: () => void instance.refetch() }
+            : {})}
+          {...(update
+            ? {
+                sub: t("settings.about.newer", { version: update.version }),
+                subTone: "amber" as const,
+                onPress: () => openPage(update.url),
+              }
+            : {})}
+        />
         <GroupedRow
           label={t("settings.about.source")}
           value={shownAddress(source)}
@@ -45,6 +69,5 @@ export function AboutPage() {
 }
 
 const styles = StyleSheet.create({
-  gap: { height: 14 },
   link: { textDecorationLine: "underline" },
 });

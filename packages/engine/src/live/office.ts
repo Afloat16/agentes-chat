@@ -3,6 +3,7 @@ import {
   canvasBackground,
   type DeckData,
   readDeck as deckOfDoc,
+  fontAssetOf,
   LiveEditError,
   readShapes,
   SheetEngine,
@@ -10,6 +11,7 @@ import {
   SYSTEM,
   setDocumentSource,
   slidesFromData,
+  slidesToData,
   spreadsheetFromData,
   spreadsheetToData,
   type WorkbookData,
@@ -32,6 +34,7 @@ import {
   storedFileOfArtifact,
 } from "../artifacts";
 import { NotFoundError, ValidationError } from "../errors";
+import { smallerPicture } from "../file-reader";
 import { imageSize } from "../image-size";
 import {
   docxToDocument,
@@ -54,12 +57,13 @@ import {
 } from "../office";
 import { imageTypeOf } from "../office/package";
 import { lineLocale, personLocale } from "../requester";
-import { LIVE_ASSET_BYTES } from "./assets";
-import { createLiveFile } from "./create";
+import { assetFile, LIVE_ASSET_BYTES } from "./assets";
+import { createLiveFile, createTableSpreadsheet } from "./create";
 import type { LiveDocs } from "./docs";
 import { documentExport, liveAssetBytes, liveFontBytes } from "./document-export";
 import { fileFonts } from "./file-fonts";
-import { loadHeadDoc } from "./store";
+import { isReadFile, readFileHtml } from "./read-file";
+import { docOf, loadHeadDoc } from "./store";
 
 /**
  * Office files and live files meeting (ADR 0198): an uploaded workbook, deck or Word document as the apps draw it
@@ -69,7 +73,7 @@ import { loadHeadDoc } from "./store";
  * `officeLiveExporter`).
  */
 
-/** An uploaded Office file as the apps draw it: a workbook or a deck in their views, a document as clean HTML. */
+/** An uploaded file as the apps draw it: a workbook or a deck in their views, anything else read as clean HTML. */
 export type OfficePreview =
   | { kind: "workbook"; workbook: WorkbookData }
   | { kind: "deck"; deck: DeckData }
@@ -130,9 +134,22 @@ function previewBytes(preview: OfficePreview): number {
   return preview.workbook.sheets.reduce((n, s) => n + s.cells.length * 160, 0);
 }
 
+/** A preview from the cache, else read: kept while it is read (two asks at once read once), then at its size. */
+function kept(key: string, bytes: number, read: () => Promise<OfficePreview>): Promise<OfficePreview> {
+  const cached = previews.get(key);
+  if (cached) return cached;
+  const reading = read();
+  previews.set(key, reading, bytes);
+  // A failure isn't kept.
+  reading.then(
+    (preview) => previews.get(key) === reading && previews.set(key, reading, previewBytes(preview)),
+    () => previews.delete(key),
+  );
+  return reading;
+}
+
 /** The Office file behind an artifact at a version: what it is and where its bytes are. */
-async function officeSource(deps: ArtifactDeps, actor: ArtifactActor, orgId: string, fileId: string, version?: number) {
-  const detail = await getArtifact(deps, actor, orgId, fileId, version);
+function officeSourceOf(detail: Awaited<ReturnType<typeof getArtifact>>) {
   const content = detail.content;
   if (content.kind !== "file") throw officeUnsupported(detail.title);
   const format = officeFormatOf(content.name, content.contentType);
@@ -155,8 +172,12 @@ function asOfficeError(error: unknown): Error {
   return officeUnreadable();
 }
 
-async function readPreview(bytes: Uint8Array, kind: OfficeFileKind, name: string, type: string) {
+/** `null`: a file the apps show as the page the server reads it into (`isReadFile`). */
+async function readPreview(bytes: Uint8Array, kind: OfficeFileKind | null, name: string, type: string) {
   try {
+    if (kind === null) {
+      return { kind: "document", html: await readFileHtml({ name, contentType: type, bytes }) } as const;
+    }
     if (kind === "workbook") return { kind, workbook: await readWorkbook(bytes, name, type) } as const;
     if (kind === "deck") return { kind, deck: readPptx(bytes) } as const;
     return { kind, html: await docxToHtml(bytes) } as const;
@@ -165,7 +186,7 @@ async function readPreview(bytes: Uint8Array, kind: OfficeFileKind, name: string
   }
 }
 
-/** An uploaded Office file (at a version, else its latest) as the apps draw it, for whoever reads the file. */
+/** An uploaded Office file, or another the server reads (at a version, else its latest), as the apps draw it, for whoever reads the file. */
 export async function officePreview(
   deps: ArtifactDeps,
   actor: ArtifactActor,
@@ -173,21 +194,86 @@ export async function officePreview(
   fileId: string,
   version?: number,
 ): Promise<OfficePreview> {
-  const source = await officeSource(deps, actor, orgId, fileId, version);
-  const key = `${orgId}:${fileId}:${source.version}:${source.content.sha256}`;
-  const cached = previews.get(key);
-  if (cached) return cached;
-  const reading = (async () => {
+  const detail = await getArtifact(deps, actor, orgId, fileId, version);
+  const { content } = detail;
+  const page =
+    content.kind === "file" &&
+    !officeFormatOf(content.name, content.contentType) &&
+    isReadFile(content.name, content.contentType);
+  if (page && content.size > OFFICE_LIMITS.inputBytes) throw officeTooLarge("size");
+  const source = page ? { content, kind: null, version: detail.shownVersion } : officeSourceOf(detail);
+  return kept(`${orgId}:${fileId}:${source.version}:${source.content.sha256}`, source.content.size, async () => {
     const bytes = await sourceBytes(deps, actor, orgId, fileId, source.version);
     return readPreview(bytes, source.kind, source.content.name, source.content.contentType);
-  })();
-  // Kept while it is read (two asks at once read once), then at its size; a failure isn't kept.
-  previews.set(key, reading, source.content.size);
-  reading.then(
-    (preview) => previews.get(key) === reading && previews.set(key, reading, previewBytes(preview)),
-    () => previews.delete(key),
+  });
+}
+
+/** A picture lighter than this goes into a deck's preview as it is. */
+const LIGHT_PICTURE_BYTES = 300 * 1024;
+/** Formats a smaller copy keeps whole: a GIF or a WebP would lose its movement, an SVG its lines. */
+const SHRINKS = new Set(["image/png", "image/jpeg"]);
+
+/**
+ * A deck as a stranger may have it (ADR 0302): the slides its author hid are gone, with the pictures only they draw,
+ * and so are the speaker notes. The whole preview goes to the browser, so what the page doesn't draw can be read too.
+ */
+export function deckForVisitors(deck: DeckData): DeckData {
+  const slides = deck.slides.filter((slide) => !slide.hidden).map(({ notes: _, ...slide }) => slide);
+  const drawn = new Set(
+    slides.flatMap((slide) => [
+      ...(typeof slide.bg === "object" ? [slide.bg.media] : []),
+      ...slide.elements.flatMap((el) => el.media ?? []),
+    ]),
   );
-  return reading;
+  return { ...deck, slides, media: Object.fromEntries(Object.entries(deck.media).filter(([name]) => drawn.has(name))) };
+}
+
+/** The fonts of the file its deck draws with: the deck's own, its boxes' and their words'. */
+function deckFontAssets(deck: DeckData): string[] {
+  const refs = [deck.fonts?.heading, deck.fonts?.body];
+  for (const el of deck.slides.flatMap((slide) => slide.elements)) {
+    refs.push(el.style?.font, ...(el.text ?? []).flatMap((p) => p.runs.map((run) => run.font)));
+  }
+  return [...new Set(refs.flatMap((ref) => fontAssetOf(ref) ?? []))];
+}
+
+/**
+ * A presentation's saved version as an uploaded deck's preview is (ADR 0302), for the anonymous viewer, which has no
+ * way to ask for a live file's pictures and fonts: they come inside, heavy pictures as smaller copies, up to
+ * `OFFICE_LIMITS.unpackedBytes` in all, and nothing `deckForVisitors` leaves out. No access check: the caller's.
+ */
+export function savedDeckPreview(deps: ArtifactDeps, orgId: string, fileId: string, version: number) {
+  return kept(`${orgId}:${fileId}:${version}`, 0, async () => {
+    const doc = docOf(await liveSnapshotOf(deps, orgId, fileId, version), []);
+    const deck = deckForVisitors(slidesToData(doc));
+    doc.destroy();
+    const pictures = Object.keys(deck.media);
+    const media: DeckData["media"] = {};
+    let room = OFFICE_LIMITS.unpackedBytes;
+    const add = async (id: string, kind: "image/" | "font/") => {
+      const file = await assetFile(deps, orgId, fileId, id);
+      if (!file) return;
+      let type = file.contentType;
+      let bytes = "bytes" in file ? file.bytes : new Uint8Array(await new Response(file.stream).arrayBuffer());
+      if (!type.startsWith(kind)) return;
+      if (bytes.byteLength > LIGHT_PICTURE_BYTES && SHRINKS.has(type)) {
+        const small = await smallerPicture(bytes);
+        if (small && small.byteLength < bytes.byteLength) [type, bytes] = ["image/webp", small];
+      }
+      if (bytes.byteLength > room) return;
+      room -= bytes.byteLength;
+      media[id] = { type, bytes };
+    };
+    const fonts = deckFontAssets(deck);
+    if (fonts.length) {
+      // As in a PDF: none whose license forbids embedding it (`fsType`, ADR 0220 §2).
+      const { list } = await fileFonts(deps, orgId, fileId);
+      const free = new Set(list.filter((f) => f.embedding !== "restricted").map((f) => f.id));
+      for (const id of fonts) if (free.has(id)) await add(id, "font/");
+    }
+    for (const id of pictures) await add(id, "image/");
+    return { kind: "deck", deck: { ...deck, media } };
+  });
 }
 
 /** A file's name without its extension, as a title. */
@@ -222,7 +308,8 @@ function deckPictures(deck: DeckData): LivePicture[] {
  * Makes an uploaded Office file editable beside it (ADR 0198): a workbook becomes a spreadsheet, a deck a
  * presentation and a Word document a live document (their pictures stored with them, ADR 0200); in the same
  * conversation and thread, shared as the upload is, with a note saying which file it came from (a document also keeps
- * the upload's name, "Importado de X.docx"). The upload stays as it was.
+ * the upload's name, "Importado de X.docx"). An old table becomes a spreadsheet the same way. The original stays as
+ * it was.
  */
 export async function openAsLive(
   deps: ArtifactDeps,
@@ -230,10 +317,11 @@ export async function openAsLive(
   orgId: string,
   fileId: string,
 ): Promise<ArtifactView> {
-  const source = await officeSource(deps, actor, orgId, fileId);
-  const bytes = await sourceBytes(deps, actor, orgId, fileId, source.version);
-  const name = source.content.name;
-  const title = titleOf(name);
+  const detail = await getArtifact(deps, actor, orgId, fileId);
+  const table = detail.content.kind === "table" ? detail.content : null;
+  const source = table ? null : officeSourceOf(detail);
+  const name = source?.content.name ?? detail.title;
+  const title = source ? titleOf(name) : detail.title;
   const locale =
     actor.type === "person"
       ? await personLocale(deps.db, actor.userId)
@@ -242,13 +330,24 @@ export async function openAsLive(
   // A Drive upload's sharing comes along from the start: a file of the Drive itself is the workspace's by default
   // (ADR 0157, amendment 2026-11-17), which the upload may not be.
   const place = {
-    channelId: source.detail.channelId,
-    threadId: source.detail.threadId,
-    sharing: source.detail.channelId ? undefined : source.detail.sharing,
+    channelId: detail.channelId,
+    threadId: detail.threadId,
+    sharing: detail.channelId ? undefined : detail.sharing,
   };
   let made: ArtifactView;
   try {
-    if (source.kind === "workbook") {
+    if (table) {
+      made = await createTableSpreadsheet(deps, actor, orgId, {
+        title,
+        columns: table.columns,
+        rows: table.rows,
+        ...place,
+        note,
+      });
+    } else if (!source) {
+      throw officeUnsupported(detail.title);
+    } else if (source.kind === "workbook") {
+      const bytes = await sourceBytes(deps, actor, orgId, fileId, source.version);
       const workbook = await readWorkbook(bytes, name, source.content.contentType);
       made = await createLiveFile(deps, actor, orgId, {
         kind: "spreadsheet",
@@ -258,6 +357,7 @@ export async function openAsLive(
         init: (doc) => spreadsheetFromData(doc, workbook, SYSTEM),
       });
     } else if (source.kind === "deck") {
+      const bytes = await sourceBytes(deps, actor, orgId, fileId, source.version);
       const deck = readPptx(bytes);
       const pictures = deckPictures(deck);
       made = await createLiveFile(deps, actor, orgId, {
@@ -269,6 +369,7 @@ export async function openAsLive(
         init: (doc) => slidesFromData(doc, deck, SYSTEM),
       });
     } else {
+      const bytes = await sourceBytes(deps, actor, orgId, fileId, source.version);
       const read = docxToDocument(bytes, {
         pictureId: () => Bun.randomUUIDv7(),
         maxPictureBytes: OFFICE_LIMITS.inlineImageBytes,
@@ -300,7 +401,7 @@ export async function openAsLive(
     throw asOfficeError(error);
   }
   // Shared as the upload is (a person's own choice to make; refused quietly when it isn't theirs to make).
-  const sharing = source.detail.sharing;
+  const sharing = detail.sharing;
   if (actor.type === "person" && sharing.mode !== "conversation" && made.channelId) {
     await setFileSharing(deps, actor.userId, orgId, made.id, sharing).catch(() => undefined);
   }

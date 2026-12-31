@@ -2,6 +2,7 @@ import type { PushSender } from "@agenteschat/adapters";
 import type {
   ArtifactDeps,
   BrowserLive,
+  CallsEngine,
   ContextDeps,
   GifKey,
   GitHubAppSettings,
@@ -16,11 +17,15 @@ import type {
   ResolveHost,
   RouterDeps,
   SandboxDeps,
+  ServerCalls,
+  SiteIcons,
   SpeechSettings,
   StorageDeps,
   StreamBroker,
   Talker,
+  TypingWhere,
   VoiceDeps,
+  WikiGitSyncDeps,
 } from "@agenteschat/engine";
 
 /**
@@ -35,6 +40,8 @@ export interface AppExtras {
   mcpConnect?: McpConnect;
   /** DNS for the SSRF guard on URLs people type (tests: fake). */
   resolveHost?: ResolveHost;
+  /** Websites' icons (ADR 0278 §9): the engine's own; absent: one made for the routes. */
+  siteIcons?: SiteIcons;
   /** Query embeddings for search (the Model Gateway's `embed`, which records usage). */
   embed?: ModelGateway["embed"];
   /** Context deps (cheap-model calls such as schedule parsing). */
@@ -54,6 +61,8 @@ export interface AppExtras {
   streams?: StreamBroker;
   /** Agents' conversation layer: fast replies while their task works or waits; absent = none. */
   talker?: Talker;
+  /** Opens the CLI an agent will answer with while a person writes to it; absent = it opens with the message. */
+  warmWhileTyping?: (where: TypingWhere) => Promise<void>;
   /** The router of messages nobody mentioned ("Responder agora" routes one again); null/absent = routing off. */
   router?: RouterDeps | null;
   /**
@@ -75,6 +84,16 @@ export interface AppExtras {
   /** The helper on this computer its owner may set up (`speech-local.ts`); absent: not offered here. */
   speechLocal?: LocalSpeech | null;
   voice?: VoiceDeps;
+  /** Calls with agents (ADR 0298), when the voice service is set; absent: every call route answers `call.unavailable`. */
+  calls?: CallsEngine;
+  /** How the wiki asks a Git repository for its branches and folders (ADR 0319); absent: over the network. */
+  wikiGitRemote?: WikiGitSyncDeps["remote"];
+  wikiGitRepository?: WikiGitSyncDeps["withRepository"];
+  /**
+   * This server's calls go through agentes.chat's voice service (`CALLS_SERVICE_URL`, ADR 0298): its id there, for its
+   * owner's routes; absent = those routes answer 404.
+   */
+  serverCalls?: ServerCalls;
   /** Live files (ADR 0196): the documents this process hosts; absent: their routes answer 500. */
   live?: LiveDocs;
   /** What the live files' engine functions take (creating one, its pictures, office files, ADR 0198). */

@@ -15,11 +15,14 @@ import path from "node:path";
 import {
   accountCodeAad,
   CLAUDE_AUTH_PROTOCOL,
+  CLI_FETCH_WORDS,
+  CURSOR_KEY_PROVIDER,
   claudeLoginMethodsOf,
   MACHINE_PROTOCOL_VERSION,
   type MachineRequest,
   parseBrainEvent,
   parseRunnerFrame,
+  signInRefusal,
 } from "@agenteschat/adapters/machine-protocol";
 import { sealSecret } from "@agenteschat/adapters/secret-box";
 import {
@@ -49,8 +52,10 @@ import {
   watchGrokAuth,
   withoutContainers,
 } from "../../runner/accounts";
-import { claudePlan } from "../../runner/executors";
+import { RunnerError } from "../../runner/errors";
+import { claudePlan, setCliPick } from "../../runner/executors";
 import { describeRequest, type HandlerContext, handleRequest } from "../../runner/handlers";
+import { probeClaudeUsage } from "../../runner/plan-usage";
 import { errorCode, removeDirs, tempDir, waitFor } from "./helpers";
 
 const FAKE_ENV = [
@@ -62,6 +67,9 @@ const FAKE_ENV = [
   "FAKE_ACCOUNT_STATUS",
   "FAKE_ACCOUNT_USAGE",
   "FAKE_ACCOUNT_STATUS_DELAY",
+  "FAKE_ACCOUNT_USAGE_DELAY",
+  "FAKE_ACCOUNT_LINGER",
+  "BROWSER",
 ];
 const dirs: string[] = [];
 const managers: AccountManager[] = [];
@@ -195,7 +203,17 @@ function setup(over: Partial<AccountManagerOptions> = {}) {
         .split("\n")
         .filter(Boolean)
         .map(
-          (l) => JSON.parse(l) as { args: string; home: string; terminal?: boolean; authGroup?: true; asUser?: true },
+          (l) =>
+            JSON.parse(l) as {
+              args: string;
+              home: string;
+              terminal?: boolean;
+              authGroup?: true;
+              asUser?: true;
+              browser?: string;
+              usage?: "start" | "end";
+              sigterm?: true;
+            },
         );
     } catch {
       return [];
@@ -222,9 +240,10 @@ test.if(posix)(
     const dir = path.join(root, "claude_code", id);
     expect(statSync(dir).mode & 0o777).toBe(0o700);
     expect(statSync(path.join(root, "claude_code")).mode & 0o777).toBe(0o700);
-    // The CLI ran in that folder as its Claude Code home.
-    expect(runs()[0]).toEqual({ args: "auth login", home: dir });
+    // The CLI ran in that folder as its Claude Code home, with no browser of this computer's to open.
+    expect(runs()[0]).toEqual({ args: "auth login", home: dir, browser: "none" });
     expect(m.status(id)).toEqual({ state: "waiting" });
+    expect(m.signingIn()).toBe(true);
     // Not usable while it signs in, and not listed.
     expect(m.accountDir("claude_code", id)).toBeNull();
     expect(await m.list()).toEqual([]);
@@ -239,6 +258,7 @@ test.if(posix)(
     const { aad, box } = await sealed(begun.publicKey as string, id, "  good-code \n");
     await m.code(id, aad, box);
     await waitFor(() => m.status(id).state !== "waiting", 5000);
+    expect(m.signingIn()).toBe(false);
     expect(m.status(id)).toEqual({
       state: "done",
       account: {
@@ -269,6 +289,25 @@ test.if(posix)(
     // The same id can't start again.
     expect(await errorCode(() => m.begin("claude_code", id))).toBe("bad_request");
     expect(await errorCode(() => m.code(id, aad, box))).toBe("bad_request");
+  },
+  15_000,
+);
+
+test.if(posix)(
+  "Claude Code: the code typed in this computer's own app (control account.code) signs in with no seal; a key sign-in takes none",
+  async () => {
+    const { m } = setup();
+    const id = LOGIN(40);
+    await m.begin("claude_code", id);
+    expect(await errorCode(() => m.localCode(id, "   "))).toBe("bad_request");
+    await m.localCode(id, "  good-code \n");
+    await waitFor(() => m.status(id).state !== "waiting", 5000);
+    expect(m.status(id).state).toBe("done");
+    expect(await errorCode(() => m.localCode(id, "good-code"))).toBe("bad_request");
+    expect(await errorCode(() => m.localCode(LOGIN(41), "good-code"))).toBe("not_found");
+    const codex = LOGIN(42);
+    await m.begin("codex", codex);
+    expect(await errorCode(() => m.localCode(codex, "good-code"))).toBe("bad_request");
   },
   15_000,
 );
@@ -373,6 +412,56 @@ test.if(posix)(
 );
 
 test.if(posix)(
+  "a code Claude Code won't take fails the sign-in at once, though its CLI goes on waiting for another",
+  async () => {
+    const { m, root } = setup({ lending: { chown: async () => {} } });
+    let n = 0;
+    // One agent's sign-in (`auth login`, pipes) and the one for all agents (`setup-token`, a terminal).
+    for (const forAll of [false, true]) {
+      for (const code of ["half-code", "old-code"]) {
+        const id = LOGIN(300 + n++);
+        const begun = await m.begin("claude_code", id, false, undefined, undefined, forAll);
+        const { aad, box } = await sealed(begun.publicKey as string, id, code);
+        await m.code(id, aad, box);
+        // Well inside the time a silent CLI gets: the refusal ends it.
+        await waitFor(() => m.status(id).state !== "waiting", 8000);
+        expect(m.status(id)).toMatchObject({ state: "failed", code: "bad_code" });
+        await waitFor(() => !existsSync(path.join(root, "claude_code", id)));
+      }
+    }
+    // Signing in again, the account's folder stays.
+    const kept = LOGIN(310);
+    await m.begin("claude_code", kept);
+    await m.localCode(kept, "good-code");
+    await waitFor(() => m.status(kept).state !== "waiting", 5000);
+    await m.begin("claude_code", kept, true);
+    await m.localCode(kept, "half-code");
+    await waitFor(() => m.status(kept).state !== "waiting", 5000);
+    expect(m.status(kept).state).toBe("failed");
+    expect(existsSync(path.join(root, "claude_code", kept))).toBe(true);
+  },
+  30_000,
+);
+
+test.if(posix)(
+  "a code the CLI never answers fails the sign-in after a while, for the person to start over",
+  async () => {
+    const { m, root } = setup({ lending: { chown: async () => {} }, codeAnswerMs: 500 });
+    for (const [n, forAll] of [false, true].entries()) {
+      const id = LOGIN(320 + n);
+      const begun = await m.begin("claude_code", id, false, undefined, undefined, forAll);
+      const { aad, box } = await sealed(begun.publicKey as string, id, "mute-code");
+      await m.code(id, aad, box);
+      await waitFor(() => m.status(id).state !== "waiting", 8000);
+      // No code: nothing says the provider refused it, so the apps show their plain line.
+      expect(m.status(id)).toEqual({ state: "failed", error: "Claude Code didn't answer the code. Start again." });
+      await waitFor(() => !existsSync(path.join(root, "claude_code", id)));
+    }
+  },
+  20_000,
+);
+
+test.if(posix)(
   "Codex: begin gives the device link and code; it finishes by itself and is listed (no email from Codex)",
   async () => {
     const { m, root, runs } = setup();
@@ -380,7 +469,7 @@ test.if(posix)(
     const begun = await m.begin("codex", id);
     expect(begun).toEqual({ url: "https://auth.openai.com/codex/device", userCode: "7HYC-J6JGM" });
     const dir = path.join(root, "codex", id);
-    expect(runs()[0]).toEqual({ args: "login --device-auth", home: dir });
+    expect(runs()[0]).toEqual({ args: "login --device-auth", home: dir, browser: "none" });
     // Codex takes no pasted code.
     expect(await errorCode(() => m.code(id, accountCodeAad(id, ORG), { v: 1, epk: "", iv: "", ct: "" }))).toBe(
       "bad_request",
@@ -404,6 +493,7 @@ test.if(posix)(
     expect(runs()[0]).toEqual({
       args: "auth login --email ana.silva+work@acme.com.br",
       home: path.join(root, "claude_code", LOGIN(31)),
+      browser: "none",
     });
     // On Windows the CLI starts through the shell: nothing it would read as a command gets that far.
     for (const [kind, email] of [
@@ -452,6 +542,7 @@ test.if(posix)("a CLI that prints no link, or isn't installed, fails the begin a
     (e: Error) => e,
   );
   expect(err?.message).toContain("didn't show a sign-in link");
+  expect((err as RunnerError | null)?.code).toBe("internal");
   expect(existsSync(path.join(root, "claude_code", id))).toBe(false);
   expect(await errorCode(() => m.status(id))).toBe("not_found");
 
@@ -461,6 +552,8 @@ test.if(posix)("a CLI that prints no link, or isn't installed, fails the begin a
     (e: Error) => e,
   );
   expect(err2?.message).toContain("not installed");
+  // The apps say it isn't installed, not that the computer didn't answer.
+  expect((err2 as RunnerError | null)?.code).toBe("tool_missing");
   expect(existsSync(path.join(missing.root, "claude_code", LOGIN(6)))).toBe(false);
   // Behind the auth egress prefix too, which would otherwise start and exit 127.
   const prefixed = setup({
@@ -474,6 +567,219 @@ test.if(posix)("a CLI that prints no link, or isn't installed, fails the begin a
     (e: Error) => e,
   );
   expect(err3?.message).toContain("not installed");
+});
+
+test.if(posix)("every sign-in through a CLI makes that CLI ready first; a key's asks for none", async () => {
+  const prepared: string[] = [];
+  const { m, root } = setup({
+    commands: {
+      claude_code: ["/nonexistent/claude-xyz"],
+      codex: ["/nonexistent/codex-xyz"],
+      cursor: ["/nonexistent/cursor-xyz"],
+      grok: ["/nonexistent/grok-xyz"],
+    },
+    prepare: async (kind) => {
+      prepared.push(kind);
+    },
+  });
+  for (const [i, kind] of (["claude_code", "codex", "cursor", "grok"] as const).entries()) {
+    const err = await m.begin(kind, LOGIN(40 + i)).then(
+      () => null,
+      (e: RunnerError) => e,
+    );
+    expect(prepared).toEqual([kind]);
+    expect(signInRefusal(err?.code ?? "", err?.message ?? "")).toBe("missing");
+    expect(existsSync(path.join(root, kind, LOGIN(40 + i)))).toBe(false);
+    prepared.length = 0;
+  }
+  await m.begin("cursor", LOGIN(45), false, undefined, CURSOR_KEY_PROVIDER);
+  expect(prepared).toEqual([]);
+});
+
+test.if(posix)("a CLI the runner brings for the sign-in is the one it signs in with", async () => {
+  const commands: Record<string, string[]> = { codex: ["/nonexistent/codex-xyz"] };
+  const { m } = setup({
+    commands,
+    prepare: async (kind) => {
+      commands[kind] = [process.execPath, FAKE];
+    },
+  });
+  expect((await m.begin("codex", LOGIN(46))).url).toStartWith("https://");
+});
+
+test.if(posix)("a CLI that can't be fetched fails the begin with why, and leaves nothing", async () => {
+  const { m, root } = setup({
+    prepare: async () => {
+      throw new RunnerError("internal", `Couldn't get Codex ready on this computer: ${CLI_FETCH_WORDS.disk_full}.`);
+    },
+  });
+  const err = await m.begin("codex", LOGIN(47)).then(
+    () => null,
+    (e: RunnerError) => e,
+  );
+  expect(signInRefusal(err?.code ?? "", err?.message ?? "")).toBe("disk_full");
+  expect(existsSync(path.join(root, "codex", LOGIN(47)))).toBe(false);
+});
+
+test.if(posix)("signing in again keeps the login there until its CLI is ready", async () => {
+  let prepare = async () => {};
+  const { m, root } = setup({ lending: { chown: async () => {} }, prepare: () => prepare() });
+  const id = LOGIN(48);
+  const auth = path.join(root, "codex", id, "auth.json");
+  const lent = path.join(root, "codex", `${id}.lent`);
+  await m.begin("codex", id);
+  await waitFor(() => m.status(id).state !== "waiting", 5000);
+  expect(m.status(id).state).toBe("done");
+  expect(await m.lendTo("codex", id, 21001)).toBe(true);
+
+  // For all agents now, which starts it over: a CLI that can't be fetched leaves it as it was.
+  prepare = async () => {
+    throw new RunnerError("internal", `Couldn't get Codex ready on this computer: ${CLI_FETCH_WORDS.disk_full}.`);
+  };
+  const again = () => m.begin("codex", id, true, undefined, undefined, true);
+  expect(await errorCode(again)).toBe("internal");
+  expect(existsSync(auth)).toBe(true);
+  expect(existsSync(lent)).toBe(true);
+
+  // Lent while the CLI is fetched: root still takes it back and empties it before it writes there.
+  const other = LOGIN(49);
+  const otherLent = path.join(root, "codex", `${other}.lent`);
+  prepare = async () => {};
+  await m.begin("codex", other);
+  await waitFor(() => m.status(other).state !== "waiting", 5000);
+  const theirs = path.join(root, "codex", other, "from-the-agent");
+  prepare = async () => {
+    expect(await m.lendTo("codex", other, 21002)).toBe(true);
+    writeFileSync(theirs, "");
+  };
+  expect((await m.begin("codex", other, true)).url).toStartWith("https://");
+  expect(existsSync(otherLent)).toBe(false);
+  expect(existsSync(theirs)).toBe(false);
+
+  // Removed while the CLI is fetched: nothing is left to sign in to.
+  prepare = async () => void (await m.remove("codex", id));
+  expect(await errorCode(again)).toBe("not_found");
+  expect(existsSync(path.join(root, "codex", id))).toBe(false);
+});
+
+test.if(posix)("a runner that stops while the CLI is fetched leaves the login there", async () => {
+  let prepare = async () => {};
+  const { m, root } = setup({ lending: { chown: async () => {} }, prepare: () => prepare() });
+  const id = LOGIN(50);
+  await m.begin("codex", id);
+  await waitFor(() => m.status(id).state !== "waiting", 5000);
+  expect(await m.lendTo("codex", id, 21001)).toBe(true);
+  prepare = () => m.close();
+  expect(await errorCode(() => m.begin("codex", id, true, undefined, undefined, true))).toBe("internal");
+  expect(existsSync(path.join(root, "codex", id, "auth.json"))).toBe(true);
+  expect(existsSync(path.join(root, "codex", `${id}.lent`))).toBe(true);
+});
+
+test.if(posix)("of two sign-ins on one account, the one whose CLI comes later leaves the first alone", async () => {
+  let prepare = async () => {};
+  const { m, root } = setup({ lending: { chown: async () => {} }, prepare: () => prepare() });
+  const id = LOGIN(51);
+  await m.begin("codex", id);
+  await waitFor(() => m.status(id).state !== "waiting", 5000);
+  const again = () => m.begin("codex", id, true, undefined, undefined, true);
+  const kept = path.join(root, "codex", id, "first-one");
+  prepare = async () => {
+    prepare = async () => {};
+    await again();
+    expect(m.status(id).state).toBe("waiting");
+    writeFileSync(kept, "");
+    // Lent as far as the folder says: without the check, the later one would empty it.
+    writeFileSync(path.join(root, "codex", `${id}.lent`), "21001");
+  };
+  expect(await errorCode(again)).toBe("bad_request");
+  expect(existsSync(kept)).toBe(true);
+});
+
+test.if(posix)("of two sign-ins that wait for one download, only one goes on", async () => {
+  let prepare = async () => {};
+  const { m } = setup({ lending: { chown: async () => {} }, prepare: () => prepare() });
+  const id = LOGIN(52);
+  await m.begin("codex", id);
+  await waitFor(() => m.status(id).state !== "waiting", 5000);
+  expect(await m.lendTo("codex", id, 21001)).toBe(true);
+  const download = Promise.withResolvers<void>();
+  prepare = () => download.promise;
+  const again = () => m.begin("codex", id, true, undefined, undefined, true);
+  const both = [again(), errorCode(again)] as const;
+  download.resolve();
+  expect((await both[0]).url).toStartWith("https://");
+  expect(await both[1]).toBe("bad_request");
+  await waitFor(() => m.status(id).state !== "waiting", 5000);
+  expect(m.status(id).state).toBe("done");
+  // The account is free again once that one ended.
+  prepare = async () => {};
+  expect((await again()).url).toStartWith("https://");
+});
+
+test.if(posix)("signing in again waits for a lend still being written, then starts over", async () => {
+  let prepare = async () => {};
+  const { m, root } = setup({ lending: { chown: async () => {} }, prepare: () => prepare() });
+  const id = LOGIN(53);
+  await m.begin("codex", id);
+  await waitFor(() => m.status(id).state !== "waiting", 5000);
+  const theirs = path.join(root, "codex", id, "from-the-agent");
+  let lend = Promise.resolve(false);
+  prepare = async () => {
+    let lent = false;
+    lend = m.lendTo("codex", id, 21001).then((ok) => {
+      writeFileSync(theirs, "");
+      lent = true;
+      return ok;
+    });
+    // The lend holds the folder's turn, and its mark isn't written yet.
+    const { folderOps } = m as unknown as { folderOps: Map<string, unknown> };
+    while (!lent && !folderOps.has(id)) await new Promise((r) => setImmediate(r));
+  };
+  expect((await m.begin("codex", id, true)).url).toStartWith("https://");
+  expect(await lend).toBe(true);
+  expect(existsSync(path.join(root, "codex", `${id}.lent`))).toBe(false);
+  expect(existsSync(theirs)).toBe(false);
+});
+
+test.if(posix)("a lend that comes while a sign-in starts over is refused, and one still queued then too", async () => {
+  let chowned = Promise.resolve();
+  const uids: number[] = [];
+  const { m, root } = setup({
+    lending: {
+      chown: async (_path, uid) => {
+        uids.push(uid);
+        await chowned;
+      },
+    },
+  });
+  const id = LOGIN(57);
+  await m.begin("codex", id);
+  await waitFor(() => m.status(id).state !== "waiting", 5000);
+  expect(await m.lendTo("codex", id, 21001)).toBe(true);
+  // The folder goes back to root slowly: the sign-in has begun, and isn't registered yet.
+  const held = Promise.withResolvers<void>();
+  chowned = held.promise;
+  uids.length = 0;
+  // Asked just before the sign-in, for another agent: it takes the folder's turn first.
+  const { folderOps } = m as unknown as { folderOps: Map<string, Promise<unknown>> };
+  const before = Promise.withResolvers<void>();
+  folderOps.set(id, before.promise);
+  const queued = m.lendTo("codex", id, 21002);
+  await Bun.sleep(20);
+  const again = m.begin("codex", id, true);
+  const { starting } = m as unknown as { starting: Set<string> };
+  await waitFor(() => starting.has(id));
+  const late = m.lendTo("codex", id, 21002);
+  setTimeout(held.resolve, 300);
+  before.resolve();
+  expect(await late).toBe(false);
+  expect(await queued).toBe(false);
+  expect((await again).url).toStartWith("https://");
+  expect(uids).not.toContain(21002);
+  expect(existsSync(path.join(root, "codex", `${id}.lent`))).toBe(false);
+  // Once it ended the folder is lent again.
+  await waitFor(() => m.status(id).state !== "waiting", 5000);
+  expect(await m.lendTo("codex", id, 21002)).toBe(true);
 });
 
 test.if(posix)("a sign-in nobody finishes expires: the CLI is killed and the folder removed", async () => {
@@ -657,7 +963,10 @@ test.if(posix)(
     // OpenCode Go's keys start with oc_sk_.
     const oc = await m.begin("claude_code", LOGIN(44), false, undefined, "opencode");
     const notOc = await sealed(oc.publicKey as string, LOGIN(44), GLM_KEY);
-    expect(await errorCode(() => m.code(LOGIN(44), notOc.aad, notOc.box))).toBe("bad_request");
+    await expect(m.code(LOGIN(44), notOc.aad, notOc.box)).rejects.toMatchObject({
+      code: "bad_request",
+      message: "That doesn't look like a key for OpenCode Go. Copy the whole key.",
+    });
   },
 );
 
@@ -834,6 +1143,130 @@ test.if(posix)(
   },
 );
 
+test.if(posix)(
+  "system mode: on a computer several organizations share, an account is only its own organization's",
+  async () => {
+    const chowned: string[] = [];
+    const lending = { chown: async (file: string) => void chowned.push(file) };
+    const OTHER_ORG = "0193dddd-0000-7000-8000-000000000002";
+    const { m: mine, root } = setup({ lending, accountsOrg: () => ORG });
+    const { m: theirs } = setup({ root, orgId: () => OTHER_ORG, lending, accountsOrg: () => OTHER_ORG });
+    const id = LOGIN(90);
+    const dir = path.join(root, "claude_code", id);
+    const org = path.join(root, "claude_code", `${id}.org`);
+    expect((await signInClaude(mine, id)).state).toBe("done");
+    expect(readFileSync(org, "utf8")).toBe(ORG);
+    expect(statSync(org).mode & 0o777).toBe(0o600);
+
+    expect((await mine.list()).map((a) => a.id)).toEqual([id]);
+    expect(await theirs.list()).toEqual([]);
+    expect(theirs.has(id)).toBe(false);
+    expect(theirs.accountDir("claude_code", id)).toBeNull();
+    expect(await theirs.lendTo("claude_code", id, 21101)).toBe(false);
+    expect(await errorCode(() => theirs.begin("claude_code", id, true))).toBe("not_found");
+
+    // The other organization's agents frame doesn't name it: it stays with the agent it is lent to.
+    expect(await mine.lendTo("claude_code", id, 21001)).toBe(true);
+    chowned.length = 0;
+    await theirs.keepLent(new Map());
+    expect(chowned).toEqual([]);
+
+    // Nor does removing it there touch it; its own organization's removes it whole.
+    expect(await theirs.remove("claude_code", id)).toBe(false);
+    expect(existsSync(dir)).toBe(true);
+    expect(await mine.remove("claude_code", id)).toBe(true);
+    expect(existsSync(dir)).toBe(false);
+    expect(existsSync(org)).toBe(false);
+  },
+  20_000,
+);
+
+test.if(posix)(
+  "system mode: a sign-in for all agents gives another organization nothing, and leaves nothing when canceled",
+  async () => {
+    const lending = { chown: async () => {} };
+    const { m: mine, root } = setup({ lending, accountsOrg: () => ORG });
+    const { m: theirs } = setup({ root, lending, accountsOrg: () => "0193dddd-0000-7000-8000-000000000002" });
+    const id = LOGIN(91);
+    expect((await signInClaude(mine, id, false, true)).state).toBe("done");
+    expect(await mine.grant("claude_code", id)).toMatchObject({ kind: "token" });
+    expect(await theirs.grant("claude_code", id)).toBeNull();
+    const canceled = LOGIN(92);
+    await mine.begin("claude_code", canceled);
+    expect(await mine.cancel(canceled)).toBe(true);
+    await waitFor(() => !existsSync(path.join(root, "claude_code", `${canceled}.org`)));
+  },
+  20_000,
+);
+
+test.if(posix)(
+  "system mode: an account from before they said whose they are stays every organization's, signed in again too",
+  async () => {
+    const lending = { chown: async () => {} };
+    const { m: alone, root } = setup({ lending });
+    const id = LOGIN(93);
+    // A runner with the computer to itself marks nothing.
+    expect((await signInClaude(alone, id)).state).toBe("done");
+    const org = path.join(root, "claude_code", `${id}.org`);
+    expect(existsSync(org)).toBe(false);
+    const { m: mine } = setup({ root, lending, accountsOrg: () => ORG });
+    const { m: theirs } = setup({ root, lending, accountsOrg: () => "0193dddd-0000-7000-8000-000000000002" });
+    expect((await mine.list()).map((a) => a.id)).toEqual([id]);
+    expect((await theirs.list()).map((a) => a.id)).toEqual([id]);
+    expect((await signInClaude(mine, id, true)).state).toBe("done");
+    expect(existsSync(org)).toBe(false);
+    expect(theirs.has(id)).toBe(true);
+  },
+  20_000,
+);
+
+test.if(posix)("system mode: another organization's Claude login for all agents never takes a turn here", async () => {
+  const { m: mine, root } = sharedLoginSetup(true, { accountsOrg: () => ORG });
+  const { m: theirs } = sharedLoginSetup(true, { root, accountsOrg: () => "0193dddd-0000-7000-8000-000000000002" });
+  const id = LOGIN(94);
+  mkdirSync(path.join(root, "claude_code", id), { recursive: true });
+  writeFileSync(path.join(root, "claude_code", `${id}.method`), "cli_shared");
+  writeFileSync(path.join(root, "claude_code", `${id}.org`), ORG);
+  expect(mine.isCliShared("claude_code", id)).toBe(true);
+  expect(theirs.isCliShared("claude_code", id)).toBe(false);
+});
+
+test.if(posix)(
+  "system mode: an organization's account keeps the models it listed when another's lists its own",
+  async () => {
+    const list = (model: string) => [
+      process.execPath,
+      "-e",
+      `process.stdout.write("Available models\\n\\n${model} - M\\n")`,
+    ];
+    const lending = { chown: async () => {} };
+    const { root } = setup();
+    const runner = (org: string, model: string) =>
+      setup({ root, lending, accountsOrg: () => org, commands: { cursor: list(model) } }).m;
+    const OTHER_ORG = "0193dddd-0000-7000-8000-000000000002";
+    const orgs = [
+      { org: ORG, id: LOGIN(95), model: "model-a" },
+      { org: OTHER_ORG, id: LOGIN(96), model: "model-b" },
+    ];
+    // Both runners are up before either account signs in.
+    const running = orgs.map((o) => ({ ...o, m: runner(o.org, o.model) }));
+    for (const { m } of running) expect(m.listedModels("cursor")).toBeUndefined();
+    for (const { m, org, id } of running) {
+      mkdirSync(path.join(root, "cursor", id), { recursive: true });
+      writeFileSync(path.join(root, "cursor", `${id}.org`), org);
+      expect(await m.lendTo("cursor", id, 21001)).toBe(true);
+    }
+    // A folder lent to an agent is never looked at again, so after a restart only what was kept says its models.
+    for (const { org, model } of orgs) {
+      expect(
+        runner(org, model)
+          .listedModels("cursor")
+          ?.map((x) => x.id),
+      ).toEqual([model]);
+    }
+  },
+);
+
 test.if(posix)("system mode: a sign-in in progress is lent to nobody; without lending nothing is", async () => {
   const chown = async () => {};
   const { m } = setup({ lending: { chown } });
@@ -996,6 +1429,20 @@ test.if(posix)("system mode without the auth egress group: the CLIs run as befor
 });
 
 test.if(posix)(
+  "a sign-in's CLI never opens a browser on this computer, whatever the runner's own BROWSER says",
+  async () => {
+    process.env.BROWSER = "safari";
+    const { m, runs } = setup({ lending: { chown: async () => {} } });
+    await m.begin("claude_code", LOGIN(90));
+    await m.begin("claude_code", LOGIN(91), false, undefined, undefined, true);
+    expect(runs().map((r) => [r.args, r.browser])).toEqual([
+      ["auth login", "none"],
+      ["setup-token", "none"],
+    ]);
+  },
+);
+
+test.if(posix)(
   "system mode, Claude for all agents: setup-token signs in in a terminal, root keeps only its token (600), never lent",
   async () => {
     const lines: string[] = [];
@@ -1006,7 +1453,7 @@ test.if(posix)(
     expect(begun.url).toContain("scope=user%3Ainference");
     expect(typeof begun.publicKey).toBe("string");
     const dir = path.join(root, "claude_code", id);
-    expect(runs()[0]).toEqual({ args: "setup-token", home: dir, terminal: true });
+    expect(runs()[0]).toEqual({ args: "setup-token", home: dir, terminal: true, browser: "none" });
     const { aad, box } = await sealed(begun.publicKey as string, id, "good-code");
     await m.code(id, aad, box);
     await waitFor(() => m.status(id).state !== "waiting", 8000);
@@ -1676,25 +2123,29 @@ function sharedLoginSetup(ready = true, over: Partial<AccountManagerOptions> = {
   const store = tempDir("accounts-store-");
   dirs.push(store);
   const removed: string[] = [];
-  const state = { ready, turns: true };
+  const state = { ready, turns: true, settling: false, broken: "" };
   const made = setup({
     lending: { chown: async () => {} },
     authEgress: () => ["/usr/bin/env", "FAKE_AUTH_GROUP=1"],
     sharedLogin: {
       ready: () => state.ready,
       turnsReady: () => state.ready && state.turns,
-      launcher: () => ({
-        // Stands in for the mount view and `setpriv`.
-        prefix: ["/usr/bin/env", "FAKE_ACCOUNT_USER=1"],
-        env: {
-          PATH: process.env.PATH,
-          CLAUDE_CONFIG_DIR: store,
-          FAKE_ACCOUNT_LOG: process.env.FAKE_ACCOUNT_LOG,
-          ...(process.env.FAKE_ACCOUNT_MODE ? { FAKE_ACCOUNT_MODE: process.env.FAKE_ACCOUNT_MODE } : {}),
-          ...(process.env.FAKE_ACCOUNT_USAGE ? { FAKE_ACCOUNT_USAGE: process.env.FAKE_ACCOUNT_USAGE } : {}),
-        } as Record<string, string>,
-        home: store,
-      }),
+      settling: () => state.settling,
+      launcher: (id: string) => {
+        if (id === state.broken) throw new Error("useradd failed");
+        return {
+          // Stands in for the mount view and `setpriv`.
+          prefix: ["/usr/bin/env", "FAKE_ACCOUNT_USER=1"],
+          env: {
+            PATH: process.env.PATH,
+            CLAUDE_CONFIG_DIR: store,
+            FAKE_ACCOUNT_LOG: process.env.FAKE_ACCOUNT_LOG,
+            ...(process.env.FAKE_ACCOUNT_MODE ? { FAKE_ACCOUNT_MODE: process.env.FAKE_ACCOUNT_MODE } : {}),
+            ...(process.env.FAKE_ACCOUNT_USAGE ? { FAKE_ACCOUNT_USAGE: process.env.FAKE_ACCOUNT_USAGE } : {}),
+          } as Record<string, string>,
+          home: store,
+        };
+      },
       remove: (id) => void removed.push(id),
     },
     ...over,
@@ -1716,6 +2167,13 @@ test.if(posix)("whether a turn may run on a shared CLI login, from root's marker
   state.turns = false;
   expect(m.cliSharedState(ACCOUNT_ID)).toBe("deferred");
   expect(m.claudeLoginMethods()).toEqual(["setup_token", "cli_login"]);
+  // Just after the runner or its switch started, a check not passed yet tells a turn to come back.
+  state.settling = true;
+  expect(m.cliSharedState(ACCOUNT_ID)).toBe("starting");
+  state.ready = false;
+  expect(m.cliSharedState(ACCOUNT_ID)).toBe("starting");
+  state.ready = true;
+  state.settling = false;
   state.turns = true;
   writeFileSync(marker("shared"), "");
   // A worker gets only the word that its task's CLI is root's: no token, no folder.
@@ -1727,6 +2185,19 @@ test.if(posix)("whether a turn may run on a shared CLI login, from root's marker
   state.ready = false;
   expect(m.cliSharedState(ACCOUNT_ID)).toBe("off");
   expect(m.sharedCommand(["/usr/bin/env"]).length).toBeGreaterThan(0);
+});
+
+test.if(posix)("a shared login's turns start the runner's own copy where the agents have no link to another", () => {
+  const { m, root } = sharedLoginSetup(true, { commands: {} });
+  const copy = path.join(root, "claude-copy");
+  mkdirSync(root, { recursive: true });
+  writeFileSync(copy, "#!/bin/sh\n", { mode: 0o755 });
+  setCliPick("claude", copy);
+  try {
+    expect(m.sharedCommand(["/usr/bin/env"])).toEqual(["/usr/bin/env", copy]);
+  } finally {
+    setCliPick("claude", undefined);
+  }
 });
 
 test.if(posix)(
@@ -1750,7 +2221,7 @@ test.if(posix)(
     };
     expect(m.status(id)).toEqual({ state: "done", account } as never);
     expect(runs()).toEqual([
-      { args: "auth login --email ada@example.com", home: store, asUser: true },
+      { args: "auth login --email ada@example.com", home: store, asUser: true, browser: "none" },
       { args: "auth status --json", home: store, asUser: true },
     ] as never);
     const dir = path.join(root, "claude_code");
@@ -1777,7 +2248,7 @@ test.if(posix)("Claude's own login: its usage is looked up as the sign-in's user
 });
 
 test.if(posix)(
-  "Claude's own login signing in again: same store, same marker; another method is refused, an older server's stays",
+  "Claude's own login signing in again: same store, same marker; an older server's stays",
   async () => {
     const { m, root, runs, removed } = sharedLoginSetup();
     const id = LOGIN(202);
@@ -1785,11 +2256,6 @@ test.if(posix)(
     await m.refused("claude_code", id);
     m.invalidate();
     expect((await m.list())[0]).toMatchObject({ loggedIn: false, authMethod: "cli_login" });
-    const looks = runs().length;
-    expect(await errorCode(() => m.begin("claude_code", id, true, undefined, undefined, true, "setup_token"))).toBe(
-      "bad_request",
-    );
-    expect(runs()).toHaveLength(looks);
 
     expect((await signInClaude(m, id, true, true, "cli_login")).state).toBe("done");
     expect((await signInClaude(m, id, true, true)).state).toBe("done");
@@ -1800,6 +2266,116 @@ test.if(posix)(
     expect(removed).toEqual([]);
   },
   30_000,
+);
+
+test.if(posix)(
+  "Claude's own login the computer can't run now signs in again with a token: its user and store go, the folder starts over",
+  async () => {
+    const { m, root, runs, removed, state } = sharedLoginSetup();
+    const id = LOGIN(210);
+    await signInClaude(m, id, false, true, "cli_login");
+    await m.refused("claude_code", id);
+    state.ready = false;
+    // While the computer's check settles the login may still come back: its store stays, and the person waits.
+    state.settling = true;
+    expect(await errorCode(() => m.begin("claude_code", id, true, undefined, undefined, true, "setup_token"))).toBe(
+      "unsupported",
+    );
+    expect(removed).toEqual([]);
+    expect(readFileSync(path.join(root, "claude_code", `${id}.method`), "utf8")).toBe("cli_shared");
+    state.settling = false;
+    expect((await signInClaude(m, id, true, true, "setup_token")).state).toBe("done");
+    expect(removed).toEqual([id]);
+    const dir = path.join(root, "claude_code");
+    expect(readFileSync(path.join(dir, `${id}.method`), "utf8")).toBe("setup_token");
+    expect(existsSync(path.join(dir, `${id}.shared`))).toBe(true);
+    expect(existsSync(path.join(dir, `${id}.invalid`))).toBe(false);
+    expect(runs().at(-1)?.args).toContain("setup-token");
+  },
+  30_000,
+);
+
+test.if(posix)(
+  "a sign-in that comes while the computer's check settles waits for it instead of refusing",
+  async () => {
+    const { m, state } = sharedLoginSetup(false, { sharedLoginWaitMs: 5000 });
+    state.settling = true;
+    setTimeout(() => {
+      state.ready = true;
+    }, 300);
+    expect((await signInClaude(m, LOGIN(211), false, true, "cli_login")).state).toBe("done");
+    // Not settling: refused at once, as before.
+    state.ready = false;
+    state.settling = false;
+    const started = Date.now();
+    expect(
+      await errorCode(() => m.begin("claude_code", LOGIN(212), false, undefined, undefined, true, "cli_login")),
+    ).toBe("unsupported");
+    expect(Date.now() - started).toBeLessThan(1000);
+  },
+  20_000,
+);
+
+test.if(posix)(
+  "a turn's refusal while no CLI may check Claude's own login keeps it signed in; one after the check passed is asked",
+  async () => {
+    process.env.FAKE_ACCOUNT_USAGE = "1";
+    const { m, root, store, state } = sharedLoginSetup(true, { sharedLoginWaitMs: 2000 });
+    const id = LOGIN(213);
+    await signInClaude(m, id, false, true, "cli_login");
+    const invalid = path.join(root, "claude_code", `${id}.invalid`);
+    // Just after a wake: the check hasn't passed, and every CLI refreshes at once.
+    state.ready = false;
+    state.settling = true;
+    await m.refused("claude_code", id, REFUSED_TURN);
+    expect(existsSync(invalid)).toBe(false);
+    // It passes while the refusal waits: the login is asked, and answers.
+    setTimeout(() => {
+      state.ready = true;
+    }, 300);
+    await m.refused("claude_code", id, REFUSED_TURN);
+    expect(existsSync(invalid)).toBe(false);
+    // Signed out for real, asked once the check passed: marked.
+    rmSync(path.join(store, "signed-in"), { force: true });
+    await m.refused("claude_code", id, REFUSED_TURN);
+    expect(JSON.parse(readFileSync(invalid, "utf8"))).toMatchObject({ httpStatus: 401, retried: true });
+  },
+  20_000,
+);
+
+test.if(posix)(
+  "Claude's own logins read as signed out are asked again after the check passes: one that answers comes back",
+  async () => {
+    process.env.FAKE_ACCOUNT_USAGE = "1";
+    const { m, root, store, state } = sharedLoginSetup();
+    const id = LOGIN(214);
+    await signInClaude(m, id, false, true, "cli_login");
+    const invalid = path.join(root, "claude_code", `${id}.invalid`);
+    // As an older runner marked it while its check couldn't pass.
+    writeFileSync(
+      invalid,
+      JSON.stringify({ at: "2026-12-01T10:00:00.000Z", by: "turn", httpStatus: 401, retried: false }),
+    );
+    state.ready = false;
+    await m.recheckSignedOut();
+    expect(existsSync(invalid)).toBe(true);
+    state.ready = true;
+    // Another sign-in whose user can't be made doesn't keep this one from its check.
+    const broken = LOGIN(209);
+    await signInClaude(m, broken, false, true, "cli_login");
+    writeFileSync(path.join(root, "claude_code", `${broken}.invalid`), "");
+    state.broken = broken;
+    await m.recheckSignedOut();
+    expect(existsSync(invalid)).toBe(false);
+    m.invalidate();
+    expect((await m.list()).find((a) => a.id === id)).toMatchObject({ loggedIn: true, authMethod: "cli_login" });
+    // One the provider ended stays signed out.
+    rmSync(path.join(store, "signed-in"), { force: true });
+    writeFileSync(invalid, "");
+    await m.recheckSignedOut();
+    expect(existsSync(invalid)).toBe(true);
+  },
+  20_000,
 );
 
 test.if(posix)(
@@ -2260,6 +2836,180 @@ test.if(posix)(
     expect(listings()).toBe(before + 1);
     expect(await lending.lendTo("cursor", early, 21004)).toBe(true);
     expect(listings()).toBe(before + 1);
+  },
+  20_000,
+);
+
+// ── A refusal is tried once more before the account is signed out ────────────
+
+const REFUSED_TURN = {
+  by: "turn" as const,
+  httpStatus: 401,
+  cause: "auth_rejected" as const,
+  message: "Failed to authenticate. API Error: 401 OAuth token has expired (sk-ant-oat01-fake-token-for-tests-only)",
+};
+
+test.if(posix)(
+  "a turn's refusal: a login that answers again stays signed in, a connection error keeps it, a refused check signs it out with why",
+  async () => {
+    process.env.FAKE_ACCOUNT_USAGE = "1";
+    const lines: string[] = [];
+    const { m, root } = setup({ now: () => Date.parse("2026-12-04T10:00:00Z"), log: (l) => void lines.push(l) });
+    const id = LOGIN(300);
+    await signInClaude(m, id);
+    const invalid = path.join(root, "claude_code", `${id}.invalid`);
+    // Another process's refresh had rotated the token this turn sent: the folder's sign-in still answers.
+    await m.refused("claude_code", id, REFUSED_TURN);
+    expect(existsSync(invalid)).toBe(false);
+    m.invalidate();
+    expect((await m.list())[0]).toMatchObject({ loggedIn: true });
+    process.env.FAKE_ACCOUNT_USAGE = "network";
+    await m.refused("claude_code", id, REFUSED_TURN);
+    expect(existsSync(invalid)).toBe(false);
+    // Ended for real: the check is refused too.
+    process.env.FAKE_ACCOUNT_USAGE = "1";
+    rmSync(path.join(root, "claude_code", id, "signed-in"));
+    await m.refused("claude_code", id, REFUSED_TURN);
+    m.invalidate();
+    const [info] = await m.list();
+    expect(info).toMatchObject({
+      loggedIn: false,
+      signedOut: { at: "2026-12-04T10:00:00.000Z", by: "turn", httpStatus: 401, cause: "auth_rejected", retried: true },
+    });
+    expect(info?.signedOut?.said).toBe("OAuth token has been revoked");
+    // A later refusal (the turns that find it signed out) keeps the first reason.
+    await m.refused("claude_code", id, { by: "task", message: "This account is signed out on this computer." });
+    m.invalidate();
+    expect((await m.list())[0]?.signedOut).toEqual(info?.signedOut);
+    expect([...lines, readFileSync(invalid, "utf8")].join("\n")).not.toContain("sk-ant-oat01-fake");
+  },
+  30_000,
+);
+
+test.if(posix)(
+  "a check with no answer at all keeps the login, unless the turn's own words say its sign-in ended",
+  async () => {
+    const { m, root } = setup();
+    const id = LOGIN(301);
+    await signInClaude(m, id);
+    const invalid = path.join(root, "claude_code", `${id}.invalid`);
+    // No usage answer from this CLI: the check says nothing.
+    await m.refused("claude_code", id, REFUSED_TURN);
+    expect(existsSync(invalid)).toBe(false);
+    await m.refused("claude_code", id, { by: "turn", httpStatus: 400, message: "OAuth error: invalid_grant" });
+    expect(JSON.parse(readFileSync(invalid, "utf8"))).toMatchObject({ httpStatus: 400, retried: true });
+  },
+  20_000,
+);
+
+test.if(posix)(
+  "a ChatGPT login for all agents: a refusal is checked with its usage call; a refreshed copy or a later check signs it in again",
+  async () => {
+    const DAY = 24 * 3600_000;
+    let clock = Date.now();
+    const { m, root } = setup({ lending: { chown: async () => {} }, now: () => clock });
+    const id = LOGIN(310);
+    await m.begin("codex", id, false, undefined, undefined, true);
+    await waitFor(() => m.status(id).state !== "waiting", 5000);
+    const invalid = path.join(root, "codex", `${id}.invalid`);
+    const signedIn = path.join(root, "codex", id, "signed-in");
+    // Another agent's refresh had rotated the token this turn sent: root's copy still answers.
+    await m.refused("codex", id, { by: "turn", httpStatus: 401, message: "refresh_token_reused" });
+    expect(existsSync(invalid)).toBe(false);
+    // Ended for real: the check is refused too.
+    rmSync(signedIn);
+    await m.refused("codex", id, { by: "turn", httpStatus: 401, message: "401 Unauthorized" });
+    expect(JSON.parse(readFileSync(invalid, "utf8"))).toMatchObject({ httpStatus: 401, retried: true });
+    // A check that answers later, at the runner's start or after a self-check, signs it in again.
+    writeFileSync(signedIn, "");
+    await m.recheckSignedOut();
+    expect(existsSync(invalid)).toBe(false);
+    // Due for its refresh, root never reads it (that would rotate every agent's copy): marked as before.
+    clock += 9 * DAY;
+    await m.refused("codex", id, { by: "turn", httpStatus: 401, message: "401 Unauthorized" });
+    expect(JSON.parse(readFileSync(invalid, "utf8"))).toMatchObject({ retried: false });
+    // An agent's refreshed copy coming back proves ChatGPT takes the sign-in.
+    expect(m.keepCodexAuth(id, codexAuth("fake-refresh-2", clock))).toBe(true);
+    await waitFor(() => !existsSync(invalid));
+  },
+  30_000,
+);
+
+test.if(posix)(
+  "a Grok Build login for all agents: a refusal is checked with its status look; a refreshed copy or a later check signs it in again",
+  async () => {
+    let clock = Date.now();
+    const { m, root, runs } = setup({ lending: { chown: async () => {} }, now: () => clock });
+    const id = LOGIN(311);
+    await m.begin("grok", id, false, undefined, undefined, true);
+    await waitFor(() => m.status(id).state !== "waiting", 5000);
+    const invalid = path.join(root, "grok", `${id}.invalid`);
+    const auth = path.join(root, "grok", id, "auth.json");
+    const kept = readFileSync(auth, "utf8");
+    await m.refused("grok", id, { by: "turn", message: "You are not authenticated." });
+    expect(existsSync(invalid)).toBe(false);
+    rmSync(auth);
+    await m.refused("grok", id, { by: "turn", message: "You are not authenticated." });
+    expect(JSON.parse(readFileSync(invalid, "utf8"))).toMatchObject({ retried: true });
+    writeFileSync(auth, kept);
+    await m.recheckSignedOut();
+    expect(existsSync(invalid)).toBe(false);
+    // An agent's refreshed copy coming back proves grok.com takes the sign-in.
+    writeFileSync(invalid, "");
+    clock = Date.parse(JSON.parse(kept)["https://accounts.x.ai/sign-in"].expires_at) + 3600_000;
+    expect(m.keepGrokAuth(id, grokAuth("refreshed", clock))).toBe(true);
+    await waitFor(() => !existsSync(invalid));
+    // Due for its refresh, an agent's turn may be rotating it now: root never runs its CLI on that copy.
+    const refreshed = readFileSync(auth, "utf8");
+    clock = Date.parse(JSON.parse(refreshed)["https://accounts.x.ai/sign-in"].expires_at) - 60_000;
+    const before = runs().length;
+    await m.refused("grok", id, { by: "turn", message: "You are not authenticated." });
+    expect(JSON.parse(readFileSync(invalid, "utf8"))).toMatchObject({ retried: false });
+    // The runner's start and its first passing self-check share one run.
+    const once = m.recheckSignedOut();
+    expect(m.recheckSignedOut()).toBe(once);
+    await once;
+    expect(existsSync(invalid)).toBe(true);
+    expect(runs().length).toBe(before);
+    // Its refreshed copy coming back signs it in again.
+    expect(m.keepGrokAuth(id, grokAuth("refreshed-2", clock + 3600_000))).toBe(true);
+    await waitFor(() => !existsSync(invalid));
+  },
+  30_000,
+);
+
+test.if(posix)(
+  "refusals that come together run one check, after the account's usage probe and never beside it",
+  async () => {
+    process.env.FAKE_ACCOUNT_USAGE = "1";
+    process.env.FAKE_ACCOUNT_USAGE_DELAY = "300";
+    const { m, runs } = setup({ usageTtlMs: 0 });
+    const id = LOGIN(302);
+    await signInClaude(m, id);
+    m.probeUsage([id]);
+    await Promise.all([m.refused("claude_code", id, REFUSED_TURN), m.refused("claude_code", id, REFUSED_TURN)]);
+    const usage = runs().flatMap((r) => (r.usage ? [r.usage] : []));
+    expect(usage).toEqual(["start", "end", "start", "end"]);
+  },
+  20_000,
+);
+
+test.if(posix)(
+  "a usage probe asks Claude Code to end once it answered, so a refresh it started is saved, instead of killing it",
+  async () => {
+    process.env.FAKE_ACCOUNT_USAGE = "1";
+    process.env.FAKE_ACCOUNT_LINGER = "1";
+    const { m, root, runs } = setup();
+    const id = LOGIN(303);
+    await signInClaude(m, id);
+    const dir = path.join(root, "claude_code", id);
+    const found = await probeClaudeUsage({
+      command: [process.execPath, FAKE],
+      cwd: dir,
+      env: { ...process.env, CLAUDE_CONFIG_DIR: dir },
+    });
+    expect(found?.windows[0]).toMatchObject({ kind: "five_hour", usedPercent: 12 });
+    await waitFor(() => runs().some((r) => r.sigterm), 5000);
   },
   20_000,
 );

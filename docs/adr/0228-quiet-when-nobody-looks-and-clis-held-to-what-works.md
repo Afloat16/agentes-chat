@@ -12,9 +12,10 @@
   (`fetchesCli`, `storeCliFetch`, `retryCliFetch`), `machine-hub.ts`, `brain-settings.ts`, `brains/*`; server
   `routes/machines.ts`; client `lib/cli-fetch.ts`, `lib/activity.ts` (`preparingCli`), `realtime/machines.ts`
   (`cliFetchOf`); web `components/ai/CliFetchLine.tsx`; phone `features/ai/CliFetchNote.tsx`
-- Code: ui `packages/ui/src/sight.ts` (`watchSight`, `sight`, `onSight`, `IDLE_MS`, `<html data-sight>`),
+- Code: desktop `apps/desktop/src-tauri/src/seen.rs`, web `lib/desktop.ts` (`followWindowSeen`); ui
+  `packages/ui/src/sight.ts` (`watchSight`, `setWindowSeen`, `sight`, `onSight`, `IDLE_MS`, `<html data-sight>`),
   `agent/live.ts` (`agentMotion`, `wakeLiveAgents`), `components/Avatar.tsx`, `sky/engine.ts`; web `main.tsx`,
-  `desktop.css` (`html[data-sight="away"|"hidden"]`), `lib/sounds.ts` (`releaseLater`); providers
+  `desktop.css` (`html[data-sight="hidden"]`, `--shine-ease`), `lib/sounds.ts` (`releaseLater`); providers
   `packages/providers/src/cli-floors.ts` (`CLI_FLOORS`, `cliVersionProblem`, `CLI_UPDATE_COMMAND`); adapters
   `machine-protocol.ts` (`model_unavailable`, `empty_answer`, Codex's `loggedIn`/`authMethod`/`plan`); engine
   `brains/select.ts` (`cli_outdated`), `brains/claude-code.ts`, `brains/codex.ts`, `brains/failure-causes.ts`,
@@ -48,25 +49,51 @@ an API key never counting as signed in (#680).
 
 `watchSight` (started once by the web app) follows the page's visibility, the window's focus, the pointer and the
 person's input, and says one of `hidden` (out of sight), `away` (another window has the focus and the pointer isn't
-over this one), `idle` (in sight, no key, click, touch, wheel or pointer move for two minutes) or `present`. The
-pointer over the window counts as looking: a window on a second screen, watched while typing in another. `<html
-data-sight>` carries it to the stylesheets. Everything that moves on its own follows it:
+over this one), `idle` (in sight, no key, click, touch, wheel or pointer move for two minutes, nor anyone switching to
+the tab or window) or `present`. The pointer over the window counts as looking: a window on a second screen, watched
+while typing in another. `<html data-sight>` carries it to the stylesheets. Everything that moves on its own follows
+it:
 
 - **Skies** stand still whenever it isn't `present` (they had their own focus checks and idle timer; both are gone).
 - **Agents** (`agentMotion`): present, an agent at work, waiting on someone, making a face or following the gaze
   moves at the full rate, and one under the pointer at rest's rate; an agent at rest or asleep is drawn once in its
   still pose (reduced motion's). Idle, only an agent at work moves: one waiting on someone who isn't at the computer
-  would move for hours. Away or hidden, none moves. With nothing moving the loop stops and asks for no frame; a state
+  would move for hours. Away too, at rest's rate (amended below); hidden, none moves. With nothing moving the loop stops and asks for no frame; a state
   change, the pointer, an avatar scrolling into view or someone looking again starts it.
-- **Stylesheet loops** end their round while `away` or `hidden` (`animation-iteration-count: 1`, as the software
-  renderer already did); what plays once still plays. Not when merely `idle`: someone reading while an agent works
+- **Stylesheet loops** end their round while `hidden` (`animation-iteration-count: 1`, as the software renderer
+  already did); what plays once still plays. Not when merely `idle` or `away`: someone reading while an agent works
   still sees it working.
+
+*Amended 2026-12-07 (another window in front):* `away` used to stop everything, as `hidden` does. On a big screen or a
+second one people do look at a window without the focus, and an agent's ring standing still there read as a hung app.
+Now only decoration rests while `away` (skies, agents at rest or waiting); whatever says something is going on (the
+ring and face of an agent at work, the working line, spinners, progress, typing, recording) keeps moving until the
+window is out of sight. A reaction's face always plays to its end: cut short, it stayed on.
+
+- **Out of sight**, per system. Browsers and macOS: the page's own visibility. WKWebView follows the window's occlusion
+  with throttling off too (probed on macOS 26, 2026-12-07: fully covered or ordered out is `hidden` with no animation
+  frames, half covered is `visible`), so shipped Mac apps need no update. Windows: WebView2 is told nothing, so the app
+  looks at its window twice a second (`seen.rs`: minimized, hidden, on another virtual desktop, the screen locked, or
+  one solid window over all of it) and tells the page (`window.__agentesSeen`, announced by `seen` in
+  `window.__agentesDesktop`). A Windows app from before says nothing, and there a window without the focus still counts
+  as out of sight, as it did. Linux: WebKitGTK knows minimized and hidden; nothing says a window is covered, so there
+  an agent at work keeps moving. Painted in software, Linux's loops still run once.
+  What draws on a timer of its own (the pixel spinner, run strips, engine and computer portraits, stickers) skips
+  its frames while `outOfSight()`, so the Windows signal stops them too, not only the page's visibility.
+- **Cost.** The agents' loop waits on a timer between its frames instead of asking for every frame of the screen, at
+  every `sight`. While `away` a face is drawn about 12 times a second and the light over the words at work, a repaint a
+  frame, takes 24 steps a second (`--shine-ease`); the ring is a transform on the compositor.
+- **The phone**: its frame clock stops only in the background, no longer in iOS's `inactive` (Control Center, a
+  permission prompt), where the app still shows.
 
 ### 2. Audio only to play
 
-The audio context is suspended 1.5 s after the last sound ends and resumed to play the next one. The first click or
-key still switches audio on (the browsers' rule); after that the app turns it on by itself. A sound that would start
-more than a second late doesn't play.
+The audio context is suspended 3 s (a ring's period) after the last sound ends or the last press, and resumed to play
+the next one. The first click or key still switches audio on (the browsers' rule); after that the app turns it on by
+itself, and each click or key turns it on ahead of the sound it may bring. A waking output device drops its
+first tens of milliseconds (more on Bluetooth), which cut the sounds' attack: a sound starts no sooner than 120 ms after
+the context came back, so the device drops silence. The phone's sound files start with 40 ms of silence for the same
+reason. A sound that would start more than a second late doesn't play.
 
 ### 3. A version floor per CLI, judged on the server
 
@@ -109,13 +136,15 @@ The same for Claude Code, Codex, Cursor, OpenCode, Grok Build and the Antigravit
   Antigravity CLI's manifests) or, where the vendor publishes none (Cursor, Grok Build), the hash taken when pinning.
   The server sends its list after every `welcome` (`clis.pins`, protocol 86); the runner keeps the last one in its home
   and has the same list built in, so it works with an older server or none. A new pin is a server deploy, never a
-  runner release.
+  runner release. The desktop app is an exception (ADR 0265 §3, 2026-12-18). Its runner uses the list bundled in
+  the app and can reuse a verified copy installed before pairing. A workspace can't change that list.
 - **The runner.** The person's own copy runs when it is at the pinned version or newer. Otherwise, where the CLI is
   wanted (an account of it on the computer, the person's older copy, a turn or a sign-in asking), the runner fetches
   the pinned build itself, checks the hash (a mismatch is never used), unpacks it aside and moves it in whole under its
-  own home, and every call of that CLI's command runs it. The person's install is never touched. One fetch per CLI at
-  a time; a failure waits 30 minutes unless someone asks again. Every process the runner starts runs with each CLI's
-  self-update switched off (`CLI_NO_SELF_UPDATE`), so the version checked is the one that runs.
+  own home, and every call of that CLI's command runs it (Codex on Windows starts through `codexLaunch`, which takes the
+  same copy). The person's install is never touched. One fetch per CLI at
+  a time; a failure waits 30 minutes unless someone asks again or the pin moves. Every process the runner starts runs
+  with each CLI's self-update switched off (`CLI_NO_SELF_UPDATE`), so the version checked is the one that runs.
 - **System mode** (amended, protocol 88). Each agent is its own OS user, so a CLI is the computer's only when every
   agent's user can start it: root's look is run again as a stand-in agent (no groups, the PATH all agents share) and,
   where that misses, as each agent through its launcher (its groups, its own `~/.local/bin`). One only root starts
@@ -134,8 +163,11 @@ The same for Claude Code, Codex, Cursor, OpenCode, Grok Build and the Antigravit
   account's row in Contas de IA show the same line with the kit's meter, on the web and the phone. A failure says why
   in plain words with "Tentar de novo" (`POST …/machines/{machineId}/clis/{cli}/fetch`), which asks for the fetch now.
 - **Keeping up.** `scripts/cli-pins.ts` reads each vendor's latest stable release and rewrites the pins; the `cli-pins`
-  workflow runs it daily and opens a pull request, never merged by itself. The Antigravity CLI's comes from the
-  manifest per platform its own installers read (`install.sh`, `install.ps1`), with Google's sha512.
+  workflow runs it daily with `--check` and keeps one issue saying which pins are behind (amended: Actions open no
+  pull requests); a person runs it and opens the pull request. The Antigravity CLI's comes from the
+  manifest per platform its own installers read (`install.sh`, `install.ps1`), with Google's sha512. Amended by ADR
+  0327: the server itself follows each vendor's releases, so a new CLI reaches every computer with no
+  deploy; the code's pins stay the floor.
 
 ### 7. Windows, like the others
 
@@ -169,7 +201,8 @@ there is too old for it (`runner_old`, `WINDOWS_FROM` and the specs' `windowsPro
 ## Consequences
 
 - At rest the app draws nothing: no frame loop, no stylesheet loop out of sight, no audio device held. The fix ships
-  with the server (the desktop window loads the site), so no desktop release is needed.
+  with the server (the desktop window loads the site), so no desktop release is needed (motion behind another window on
+  Windows, amended 2026-12-07, needs one).
 - Agents at rest no longer blink or turn on their own; they come alive at work, waiting on you, reacting, or under the
   pointer.
 - Every computer outside system mode runs the CLI version agentes.chat chose and checked, fetched only when it is

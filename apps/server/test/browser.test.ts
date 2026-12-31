@@ -827,9 +827,37 @@ describe("live view socket", () => {
       t.engine.browserLive.input = async () => ({ accepted: 1, refused: false, nowhere: true });
       ws.send(JSON.stringify({ type: "browser.input", agentId: org.agentId, events: [{ kind: "text", text: "a" }] }));
       expect(await until((f) => f.code === "no_field")).toMatchObject({ agentId: org.agentId });
+      // Copy keys: the page's selection goes back to the person's view.
+      t.engine.browserLive.input = async () => ({ accepted: 1, refused: false, copied: "Order 1234" });
+      ws.send(JSON.stringify({ type: "browser.input", agentId: org.agentId, events: [{ kind: "text", text: "a" }] }));
+      expect(await until((f) => f.type === "browser.copied")).toMatchObject({
+        agentId: org.agentId,
+        text: "Order 1234",
+      });
       t.engine.browserLive.input = realInput;
       ws.close();
     } finally {
+      await Promise.race([server.stop(true), Bun.sleep(500)]);
+    }
+  });
+  test("a stopping process ends the connection of whoever watches a browser at once, the other apps' later", async () => {
+    const { owner, org } = await seeded();
+    const server = listen(t);
+    const stub = stubWatch();
+    try {
+      const watching = await realtimeSocket(server.port, owner.cookie(), org.orgId);
+      const other = await realtimeSocket(server.port, owner.cookie(), org.orgId);
+      watching.ws.send(JSON.stringify({ type: "browser.watch", agentId: org.agentId }));
+      for (let i = 0; i < 100 && !stub.viewer(); i++) await Bun.sleep(10);
+      const closed = new Promise<number>((resolve) =>
+        watching.ws.addEventListener("close", (e) => resolve((e as CloseEvent).code)),
+      );
+      t.realtime.closeWatching();
+      expect(await closed).toBe(1001);
+      expect(other.ws.readyState).toBe(WebSocket.OPEN);
+      other.ws.close();
+    } finally {
+      stub.restore();
       await Promise.race([server.stop(true), Bun.sleep(500)]);
     }
   });

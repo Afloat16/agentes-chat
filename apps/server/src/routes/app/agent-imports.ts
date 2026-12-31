@@ -1,17 +1,21 @@
 import { connectorOAuthApps } from "@agenteschat/config";
 import {
   ARTIFACT_LIMITS,
+  AUDIENCE_MODES,
   applyImport,
   attachmentDisposition,
   copyImportedFile,
   exportBundle,
+  exportEntries,
   IMPORT_KINDS,
   IMPORT_LIMITS,
   importedSources,
   NEW_AGENT_DEFAULTS,
   NOTE_KINDS,
   readGithubImport,
+  requirePermission,
   ValidationError,
+  zipStream,
 } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
@@ -29,6 +33,7 @@ import {
   requireSession,
   routineConnectorDeps,
   security,
+  zipHeaders,
 } from "./context";
 
 const tags = ["Agents"];
@@ -47,6 +52,9 @@ const ImportedFiles = z
       .openapi({ description: "Files that fit the list but not the limits (200 files, 8 MB), not read." }),
   })
   .openapi("AgentImportFiles");
+
+/** The zips one workspace may export: each is its whole Drive, read and packed as it goes. */
+const EXPORTS_PER_HOUR = { limit: 6, windowMs: 3600_000 };
 
 const Key = z.string().min(1).max(200);
 
@@ -87,6 +95,7 @@ const Bundle = z
       .array(
         z.object({
           key: Key,
+          builtin: z.literal("right_hand").optional(),
           name: z.string().max(1000),
           handle: z.string().max(200),
           role: z.string().max(10_000),
@@ -98,6 +107,26 @@ const Bundle = z
             accessory: z.string().max(40).optional(),
           }),
           skills: z.array(Key).max(IMPORT_LIMITS.skills),
+          approvals: z.enum(["always", "never"]).optional().openapi({
+            description:
+              "How much a new agent asks, from the source's approval mode. `never` lands only for who manages agents.",
+          }),
+          department: z.string().max(1000).optional().openapi({
+            description:
+              "Its department's name. A new agent goes to the workspace's department of that name, else to one made with it, only for who manages agents.",
+          }),
+          // Whatever is said and can't be read as one of these is nobody but the importer, never a refused import.
+          access: z
+            .union([z.enum(["everyone", "private"]), z.array(z.string().max(500)).max(10_000)])
+            .nullish()
+            .catch("private")
+            .openapi({
+              // Said here: the document can't read a schema through its catch.
+              type: ["string", "array", "null"],
+              items: { type: "string", maxLength: 500 },
+              description:
+                "Who could use it there: `everyone`, `private`, or the people's emails; anything else said is `private`. A new agent takes it only with `keepAccess`. For an agent that is here already it is always read, to mark it `wider`.",
+            }),
         }),
       )
       .max(IMPORT_LIMITS.agents),
@@ -145,14 +174,23 @@ const Bundle = z
     todo: z
       .array(
         z.object({
-          kind: z.enum(["connection", "app", "secret", "model", "file", "path", "webhook"]),
+          kind: z.enum(["connection", "app", "secret", "model", "file", "path", "webhook", "computer"]),
           label: z.string().max(500),
           url: z.string().max(2000).optional(),
           agents: z.array(Key).max(IMPORT_LIMITS.agents),
         }),
       )
       .max(1000),
-    leftOut: z.array(z.object({ kind: z.string().max(40), label: z.string().max(500) })).max(100_000),
+    leftOut: z
+      .array(
+        z.object({
+          kind: z.string().max(40),
+          label: z.string().max(500),
+          reason: z.string().max(40).optional(),
+          agent: Key.optional(),
+        }),
+      )
+      .max(100_000),
   })
   .openapi("MigrationBundle");
 
@@ -177,6 +215,7 @@ const ImportPlan = z
             "invalid",
             "failed",
             "too_many_routines",
+            "wider_here",
           ])
           .optional()
           .openapi({
@@ -187,6 +226,24 @@ const ImportPlan = z
           description: "The @handle an agent gets when it isn't the bundle's: that one was taken, or is an id.",
         }),
         targetId: z.string().optional(),
+        approvals: z.enum(["always", "never"]).optional().openapi({
+          description: "A new agent's own approvals level from the bundle; none: it follows the workspace's.",
+        }),
+        department: z.string().optional().openapi({
+          description:
+            "The department a new agent goes to: the workspace's own of the bundle's name, else one made with it.",
+        }),
+        access: z
+          .object({ mode: z.enum(AUDIENCE_MODES), people: z.array(z.string()), missing: z.array(z.string()) })
+          .optional()
+          .openapi({
+            description:
+              "With `keepAccess`, who will be able to use a new agent: `owner` is only the importer, `people` the ones named and the importer. `missing`: who the bundle lists and isn't here. None: only the importer. On an update, always: who can use the agent here now.",
+          }),
+        wider: z.literal(true).optional().openapi({
+          description:
+            "On an update: somebody who can use the agent here isn't among those the bundle says, who would get its new instructions, or its routines and notes alone. Applied only when `acceptWider` names it, else skipped (`wider_here`) with its routines and notes.",
+        }),
       }),
     ),
   })
@@ -254,7 +311,7 @@ export function agentImportRoutes(deps: AppDeps) {
   const github = {
     connectors: {
       db: deps.db,
-      keyWrappers: [deps.adapters.keyWrapper, ...deps.adapters.legacyKeyWrappers],
+      keyWrappers: [deps.adapters.keyWrapper],
       oauthApps: connectorOAuthApps(deps.config),
       publicUrl: deps.config.PUBLIC_URL,
       http: deps.extras?.http,
@@ -272,7 +329,7 @@ export function agentImportRoutes(deps: AppDeps) {
       security,
       summary: "Read the files behind a GitHub link to import (nothing is saved)",
       description:
-        "A file link reads that file. A folder link reads, relative to the folder: its Markdown/JSON/YAML, `agents/` (one level of folders), `skills/` (SKILL.md and other Markdown), `cron/jobs.json` and `memory/*.md` (newest first), up to 200 files and 8 MB (4 MB per file). A private repository (github.com answers 404) is read through the workspace's GitHub for who edits any agent: the GitHub App's token for it, else the GitHub connection's, never sent to the app. `github.repo_missing` says in `connection` how the GitHub connection fared (`none`, `refused`, `ok`) and in `app` whether the GitHub App is installed on some account for the workspace.",
+        "A file link reads that file. A folder link reads, relative to the folder: its Markdown/JSON/YAML, `agents/` (one level of folders), `skills/` (SKILL.md and other Markdown), `cron/jobs.json` and `memory/*.md` (newest first), up to 200 files and 8 MB (4 MB per file). A private repository (github.com answers 404) is read through the workspace's GitHub for who edits any agent: the GitHub App's token for it, else the GitHub connection's, never sent to the app. `github.repo_missing` says in `connection` how the GitHub connection fared (`none`, `refused`, `ok`) and in `app` whether the GitHub App is installed on some account for the workspace. `connector.not_for_you`: the workspace's GitHub is only for some people, and not for who asks.",
       request: {
         params: OrgParams,
         body: body(
@@ -323,6 +380,13 @@ export function agentImportRoutes(deps: AppDeps) {
               .max(20_000)
               .optional()
               .openapi({ description: "`kind:key` of the items to apply; default every item." }),
+            keepAccess: z.boolean().optional().openapi({
+              description:
+                "New agents take who could use them from the bundle (`access`), as the plan says. Default false: only the importer uses them.",
+            }),
+            acceptWider: z.array(z.string().max(300)).max(IMPORT_LIMITS.agents).optional().openapi({
+              description: "`agent:key` of the `wider` agents the person chose to update all the same.",
+            }),
           }),
         ),
       },
@@ -356,7 +420,7 @@ export function agentImportRoutes(deps: AppDeps) {
       security,
       summary: "Copy one of an imported agent's files into its folder in the Drive (admins)",
       description:
-        "The file lands as `<agent's name>/<path>`, keeping the source's folders, made by the agent and seen by the whole workspace. A name the folder already has is never overwritten (`exists`). Files with keys or sign-ins are refused (`import.secret_file`). The Drive's limits apply: 50 MB a file, the workspace's storage and daily uploads (409).",
+        "The file lands as `<agent's name>/<path>`, keeping the source's folders, made by the agent and seen by the whole workspace. A name the folder already has is never overwritten (`exists`). Files with keys or sign-ins are refused (`import.secret_file`). The Drive's limits apply: 256 MB a file, the workspace's storage and daily uploads (409).",
       request: {
         params: OrgParams,
         body: {
@@ -364,7 +428,7 @@ export function agentImportRoutes(deps: AppDeps) {
           content: {
             "multipart/form-data": {
               schema: z.object({
-                file: z.any().openapi({ type: "string", format: "binary", description: "The file (≤ 50 MB)." }),
+                file: z.any().openapi({ type: "string", format: "binary", description: "The file (≤ 256 MB)." }),
                 agentId: z.uuid(),
                 path: z.string().min(1).max(1000).openapi({ description: "Where it goes in the agent's folder." }),
                 note: z.string().max(500).optional().openapi({ description: "For its first version." }),
@@ -424,8 +488,7 @@ export function agentImportRoutes(deps: AppDeps) {
       tags,
       security,
       summary: "Download this workspace as an import bundle (admins)",
-      description:
-        "Agents, skills (SKILL.md), public channels with their agents, scheduled routines and the memory everyone can see. Never keys, connections, computers, runs, usage, audit or messages.",
+      description: `Agents, skills (SKILL.md), public channels with their agents, scheduled routines and the memory marked verified and not disputed, from the team and public channels (up to ${IMPORT_LIMITS.notes} entries). Never keys, connections, computers, runs, usage, audit or messages.`,
       request: { params: OrgParams },
       responses: { 200: json(Bundle), ...errors },
     }),
@@ -433,6 +496,52 @@ export function agentImportRoutes(deps: AppDeps) {
       const bundle = await exportBundle(deps.db, c.get("user").id, c.req.valid("param").orgId);
       const day = new Date().toISOString().slice(0, 10);
       return c.json(bundle, 200, { "content-disposition": attachmentDisposition(`agentes-chat-${day}.json`) });
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/organizations/{orgId}/export/zip",
+      tags,
+      security,
+      summary: "Download this workspace as a zip: the import bundle, the wiki and the Drive (admins)",
+      description:
+        "`agentes-chat.json` (what `/export` gives, and what an import reads), `wiki/` (a Markdown file per page) and `drive/` (every file as it downloads alone), in their folders. Only the pages and files everyone in the workspace sees: none of a private channel, a direct message or a few people. Ask with `check=1` first: a browser saves a refused download as a file.",
+      request: {
+        params: OrgParams,
+        query: z.object({
+          check: z.literal("1").optional().openapi({ description: "Only whether it can be downloaded, and its name." }),
+        }),
+      },
+      responses: {
+        200: {
+          description: "The zip, or with `check` its name",
+          content: {
+            "application/zip": { schema: z.string().openapi({ format: "binary" }) },
+            "application/json": { schema: z.object({ name: z.string() }) },
+          },
+        },
+        ...errors,
+        429: errorResponse("Too many exports of this workspace in an hour (`rate_limited`)"),
+      },
+    }),
+    async (c) => {
+      const artifacts = deps.extras?.artifacts;
+      if (!artifacts) throw new Error("storage is not configured on this server");
+      const { orgId } = c.req.valid("param");
+      const { check } = c.req.valid("query");
+      const userId = c.get("user").id;
+      // Before the count: who can't export must not use up the workspace's.
+      await requirePermission(deps.db, userId, orgId, "manage_agents");
+      // Counted apart, so the check is what refuses: the download that follows one it let through always goes.
+      const key = `export-zip${check ? "-check" : ""}:${orgId}`;
+      if (!(await deps.adapters.rateLimiter.consume(key, EXPORTS_PER_HOUR)).allowed) {
+        return apiError(c, 429, "rate_limited", "Too many exports. Try again in an hour.");
+      }
+      const name = `agentes-chat-${new Date().toISOString().slice(0, 10)}.zip`;
+      if (check) return c.json({ name }, 200);
+      return c.body(zipStream(await exportEntries(artifacts, userId, orgId)), 200, zipHeaders(name));
     },
   );
 

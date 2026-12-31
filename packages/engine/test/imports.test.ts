@@ -1,18 +1,23 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { and, eq, inArray, schema } from "@agenteschat/db";
 import { runMigration } from "@agenteschat/db/testing";
 import {
   addChannelMember,
+  agentGroupViews,
   applyImport,
   createAgent,
+  createAgentGroup,
   createChannel,
   createOrganization,
+  createRole,
+  deleteAgentGroup,
   deleteSkill,
   ForbiddenError,
   type ImportInput,
   type ImportPlan,
   insertMessage,
   type MigrationBundle,
+  setAgentAudience,
   setAgentSkills,
   updateMyProfile,
   ValidationError,
@@ -510,6 +515,616 @@ describe("planning and applying an import", () => {
     expect(await counts()).toEqual(before);
     const chunk = await run({ bundle: big, pick: notes.slice(0, 50).map((n) => `note:${n.key}`) });
     expect(chunk.items.every((i) => i.action === "create")).toBe(true);
+  });
+});
+
+describe("how much an imported agent asks", () => {
+  type Agent = MigrationBundle["agents"][number];
+  const asking = (scout: Agent["approvals"], closer: Agent["approvals"]) => {
+    const b = bundle();
+    (b.agents[0] as Agent).approvals = scout;
+    (b.agents[1] as Agent).approvals = closer;
+    return b;
+  };
+  const levels = async (plan: ImportPlan) => {
+    const ids = plan.items.filter((i) => i.kind === "agent").map((i) => i.targetId ?? "");
+    const rows = await f.db
+      .select({ id: schema.agents.id, level: schema.agents.approvalsLevel, own: schema.agents.approvalsLevelOwn })
+      .from(schema.agents)
+      .where(inArray(schema.agents.id, ids));
+    return ids.map((id) => rows.find((r) => r.id === id)).map((r) => [r?.level, r?.own]);
+  };
+
+  test("who manages agents brings the source's level, never-ask included, on create only", async () => {
+    f = await setup();
+    const plan = await run({ bundle: asking("never", "always") });
+    expect(plan.items.filter((i) => i.kind === "agent").map((i) => i.approvals)).toEqual(["never", "always"]);
+    expect(await levels(plan)).toEqual([
+      ["never", true],
+      ["always", true],
+    ]);
+    // Out of the hash, like the model: another level at the source is no change, and an update never touches it.
+    const again = await run({ bundle: asking("always", "never"), dryRun: true });
+    expect(again.items.filter((i) => i.kind === "agent").map((i) => [i.action, i.approvals])).toEqual([
+      ["unchanged", undefined],
+      ["unchanged", undefined],
+    ]);
+    const changed = asking("always", "never");
+    (changed.agents[0] as Agent).instructions = "Ache leads e qualifique.";
+    const update = await run({ bundle: changed });
+    expect(byKey(update.items).get("agent:scout")?.action).toBe("update");
+    expect((await levels(update))[0]).toEqual(["never", true]);
+  });
+
+  test("a member's file may make an agent ask more, never less: never-ask follows the workspace", async () => {
+    f = await setup();
+    const member = await addPerson(f.db, f.org.id, "member");
+    const dry = await run({ bundle: asking("never", "always"), dryRun: true }, member.id);
+    expect(dry.items.filter((i) => i.kind === "agent").map((i) => i.approvals)).toEqual([undefined, "always"]);
+    const plan = await run({ bundle: asking("never", "always") }, member.id);
+    const [scout, closer] = await levels(plan);
+    expect(scout?.[1]).toBe(false);
+    expect(scout?.[0]).not.toBe("never");
+    expect(closer).toEqual(["always", true]);
+    // Set in the agent's own insert, so its creation's audit says it too.
+    const closerId = byKey(plan.items).get("agent:closer")?.targetId ?? "";
+    const [made] = await f.db
+      .select({ details: schema.auditLog.details })
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.action, "agent.created"), eq(schema.auditLog.targetId, closerId)));
+    expect(made?.details).toMatchObject({ approvalsLevel: "always" });
+  });
+});
+
+test("imported agents answer only who imports them; importing again leaves who talks to them as people set it", async () => {
+  f = await setup();
+  const plan = await run({ bundle: bundle() });
+  const scout = byKey(plan.items).get("agent:scout")?.targetId ?? "";
+  const audience = async () => {
+    const [row] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, scout));
+    return [row?.audienceMode, row?.consultable, row?.ownerUserId];
+  };
+  expect(await audience()).toEqual(["owner", false, f.owner.id]);
+  await setAgentAudience(f.db, f.owner.id, f.org.id, scout, { mode: "everyone", userIds: [] });
+  const changed = bundle();
+  if (changed.agents[0]) changed.agents[0].instructions = "Ache leads e qualifique.";
+  expect(byKey((await run({ bundle: changed })).items).get("agent:scout")?.action).toBe("update");
+  expect((await audience())[0]).toBe("everyone");
+});
+
+describe("who could use an agent there", () => {
+  type Access = MigrationBundle["agents"][number]["access"];
+  const saying = (...access: Access[]) =>
+    bundle({
+      agents: access.map((a, i) => agentNamed(`a${i}`, `Agent ${i}`, a)),
+      skills: [],
+      channels: [],
+      routines: [],
+      notes: [],
+    });
+  const agentNamed = (key: string, name: string, access: Access, department?: string) => ({
+    key,
+    name,
+    handle: name.toLowerCase().replace(/ /g, "-"),
+    role: "",
+    instructions: `Do the work of ${name}.`,
+    model: null,
+    appearance: {},
+    skills: [],
+    ...(department ? { department } : {}),
+    access,
+  });
+  const said = (plan: ImportPlan) => plan.items.filter((i) => i.kind === "agent").map((i) => i.access);
+  /** Each imported agent's audience, in the plan's order. */
+  const audiences = async (plan: ImportPlan) => {
+    const rows = await f.db.select().from(schema.agents).where(eq(schema.agents.orgId, f.org.id));
+    return plan.items
+      .filter((i) => i.kind === "agent")
+      .map((i) => rows.find((r) => r.id === i.targetId))
+      .map((a) => [a?.audienceMode, a?.audienceUserIds, a?.ownerUserId === f.owner.id]);
+  };
+  const nobody = { mode: "owner" as const, people: [], missing: [] };
+
+  test("everyone, the people of the list who are here whatever its case, or only the importer; who isn't here is named", async () => {
+    f = await setup();
+    const ana = await addPerson(f.db, f.org.id, "member");
+    const outsider = await addUser(f.db, "bia");
+    const upper = ` ${ana.email.toUpperCase()} `;
+    const b = saying("everyone", "private", [upper, ana.email, f.owner.email], [outsider.email], [f.owner.email]);
+    const dry = await run({ bundle: b, dryRun: true, keepAccess: true });
+    const expected: ReturnType<typeof said> = [
+      { mode: "everyone", people: [], missing: [] },
+      nobody,
+      { mode: "people", people: [ana.name], missing: [] },
+      { mode: "owner", people: [], missing: [outsider.email] },
+      nobody,
+    ];
+    expect(said(dry)).toEqual(expected);
+    const plan = await run({ bundle: b, keepAccess: true });
+    expect(said(plan)).toEqual(expected);
+    expect(await audiences(plan)).toEqual([
+      ["everyone", [], true],
+      ["owner", [], true],
+      ["people", [ana.id], true],
+      ["owner", [], true],
+      ["owner", [], true],
+    ]);
+  });
+
+  test("not said, or said in a way we don't know: only the importer", async () => {
+    f = await setup();
+    await addPerson(f.db, f.org.id, "member");
+    const b = saying(
+      null,
+      undefined,
+      "team" as unknown as Access,
+      { mode: "everyone" } as unknown as Access,
+      [],
+      ["  "],
+    );
+    const plan = await run({ bundle: b, keepAccess: true });
+    expect(said(plan)).toEqual(Array(6).fill(nobody));
+    expect(await audiences(plan)).toEqual(Array(6).fill(["owner", [], true]));
+  });
+
+  test("an import that doesn't ask for it leaves every agent its importer's, and the plan says nothing", async () => {
+    f = await setup();
+    const ana = await addPerson(f.db, f.org.id, "member");
+    const plan = await run({ bundle: saying("everyone", [ana.email]) });
+    expect(said(plan)).toEqual([undefined, undefined]);
+    expect(await audiences(plan)).toEqual(Array(2).fill(["owner", [], true]));
+  });
+
+  test("a blocked account isn't here", async () => {
+    f = await setup();
+    const ana = await addPerson(f.db, f.org.id, "member");
+    await f.db.update(schema.users).set({ blockedAt: new Date() }).where(eq(schema.users.id, ana.id));
+    const plan = await run({ bundle: saying([ana.email]), keepAccess: true });
+    expect(said(plan)).toEqual([{ mode: "owner", people: [], missing: [ana.email] }]);
+  });
+
+  test("a member shares the agents they import, as on each one's page; without creating agents, nobody imports", async () => {
+    f = await setup();
+    const ana = await addPerson(f.db, f.org.id, "member");
+    const plan = await run({ bundle: saying("everyone"), keepAccess: true }, ana.id);
+    const id = plan.items[0]?.targetId ?? "";
+    const [made] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+    expect([made?.audienceMode, made?.ownerUserId]).toEqual(["everyone", ana.id]);
+    await setAgentAudience(f.db, ana.id, f.org.id, id, { mode: "everyone", userIds: [] });
+    await everyoneWithout(f.db, f.org.id, "create_agents");
+    await expect(run({ bundle: saying("private", "everyone"), keepAccess: true }, ana.id)).rejects.toThrow(
+      ForbiddenError,
+    );
+  });
+
+  test("two departments with an agent of one name in each: a second import makes nothing and changes no access", async () => {
+    f = await setup();
+    const ana = await addPerson(f.db, f.org.id, "member");
+    const b = (access: Access) =>
+      bundle({
+        agents: [
+          agentNamed("sales-nina", "Nina", [ana.email], "Sales"),
+          agentNamed("care-nina", "Nina", access, "Care"),
+        ],
+        skills: [],
+        channels: [],
+        routines: [],
+        notes: [],
+      });
+    const now = async () => {
+      const rows = await f.db.select().from(schema.agents).where(eq(schema.agents.name, "Nina"));
+      const groups = await agentGroupViews(f.db, f.org.id);
+      return rows
+        .map((a) => [groups.find((g) => g.agentIds.includes(a.id))?.name, a.handle, a.audienceMode, a.audienceUserIds])
+        .sort();
+    };
+    await run({ bundle: b("private"), keepAccess: true });
+    const before = [
+      ["Care", "nina-2", "owner", []],
+      ["Sales", "nina", "people", [ana.id]],
+    ];
+    expect(await now()).toEqual(before);
+    const made = await counts();
+    // The file says more people the second time: nothing about the agent changed, so nothing opens it.
+    for (const access of ["private", "everyone"] as const) {
+      const again = await run({ bundle: b(access), keepAccess: true });
+      expect(again.items.map((i) => [i.action, i.access])).toEqual(Array(2).fill(["unchanged", undefined]));
+      expect(await now()).toEqual(before);
+    }
+    expect({ ...(await counts()), audit: 0 }).toEqual({ ...made, audit: 0 });
+  });
+
+  test("an update says who uses the agent now, a role by its holders; one the file leaves out keeps it out", async () => {
+    f = await setup();
+    const ana = await addPerson(f.db, f.org.id, "member");
+    const bia = await addPerson(f.db, f.org.id, "member");
+    const finance = await createRole(f.db, f.owner.id, f.org.id, { name: "Finance", permissions: [] });
+    await f.db.insert(schema.organizationMemberRoles).values({ orgId: f.org.id, userId: bia.id, roleId: finance.id });
+    const made = await run({ bundle: saying("private") });
+    const id = made.items[0]?.targetId ?? "";
+    await setAgentAudience(f.db, f.owner.id, f.org.id, id, {
+      mode: "people",
+      userIds: [ana.id],
+      roleIds: [finance.id],
+    });
+    const changed = (access: Access, instructions = "New words.") => {
+      const b = saying(access);
+      return { ...b, agents: b.agents.map((a) => ({ ...a, instructions })) };
+    };
+    const plan = async (access: Access) => (await run({ bundle: changed(access), dryRun: true })).items[0];
+    const people = [ana.name, bia.name];
+    const now = await plan(null);
+    expect([now?.action, now?.access?.mode, now?.access?.people.sort(), now?.wider]).toEqual([
+      "update",
+      "people",
+      people.sort(),
+      undefined,
+    ]);
+    expect((await plan([ana.email.toUpperCase(), bia.email]))?.wider).toBeUndefined();
+    expect((await plan("everyone"))?.wider).toBeUndefined();
+    for (const access of ["private", [], [ana.email]] as Access[]) expect((await plan(access))?.wider).toBe(true);
+    expect((await run({ bundle: changed([ana.email]) })).items[0]).toMatchObject({
+      action: "skip",
+      reason: "wider_here",
+      wider: true,
+    });
+
+    // Named with no instructions, by a source that couldn't read them: what it knows of the agent waits too, and
+    // accepted, the instructions here stay.
+    const note = { key: "n", agent: "a0", kind: "fact" as const, content: "Between us." };
+    const listed = { ...changed("private", ""), notes: [note] };
+    const said = (p: ImportPlan) => p.items.map((i) => [i.action, i.reason]);
+    expect(said(await run({ bundle: listed, pick: ["note:n"] }))).toEqual([["skip", "agent_not_picked"]]);
+    expect(said(await run({ bundle: listed, acceptWider: ["agent:a0"] }))).toEqual([
+      ["update", undefined],
+      ["create", undefined],
+    ]);
+    const [row] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+    expect(row?.instructions).toBe("Do the work of Agent 0.");
+  });
+
+  test("nothing new about the agent but a routine and a note for fewer people: they wait for the person's word too", async () => {
+    f = await setup();
+    await addPerson(f.db, f.org.id, "member");
+    for (const instructions of ["", "Same words."]) {
+      const [a] = saying("everyone").agents;
+      const key = instructions || "none";
+      const agents = [{ ...(a as NonNullable<typeof a>), key, handle: "writer", name: `Writer ${key}`, instructions }];
+      const file = (access: Access, over: Partial<MigrationBundle> = {}): MigrationBundle => ({
+        ...saying(),
+        agents: agents.map((x) => ({ ...x, access })),
+        ...over,
+      });
+      const id = (await run({ bundle: file("everyone"), keepAccess: true })).items[0]?.targetId ?? "";
+      const more = {
+        routines: [
+          {
+            key: `r-${key}`,
+            name: "Daily",
+            agent: key,
+            prompt: "Sum up.",
+            channel: null,
+            trigger: { cron: "0 9 * * *", timezone: null },
+          },
+        ],
+        notes: [{ key: `n-${key}`, agent: key, kind: "fact" as const, content: `Between us, ${key}.` }],
+      };
+      const said = (p: ImportPlan) => p.items.map((i) => [i.kind, i.action, i.reason, i.wider]);
+      // Nothing for it: nothing to ask.
+      expect(said(await run({ bundle: file("private") }))).toEqual([["agent", "unchanged", undefined, undefined]]);
+      const dry = await run({ bundle: file("private", more), dryRun: true });
+      expect(dry.items[0]).toMatchObject({ action: "update", wider: true, access: { mode: "everyone" } });
+      expect(said(await run({ bundle: file("private", more) }))).toEqual([
+        ["agent", "skip", "wider_here", true],
+        ["routine", "skip", "agent_not_picked", undefined],
+        ["note", "skip", "agent_not_picked", undefined],
+      ]);
+      // Accepted, they come, and the agent stays as it was edited here.
+      await f.db.update(schema.agents).set({ instructions: "Edited here." }).where(eq(schema.agents.id, id));
+      expect(said(await run({ bundle: file("private", more), acceptWider: [`agent:${key}`] }))).toEqual([
+        ["agent", "update", undefined, true],
+        ["routine", "create", undefined, undefined],
+        ["note", "create", undefined, undefined],
+      ]);
+      const [row] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+      expect(row?.instructions).toBe("Edited here.");
+      // Once here, the same file asks nothing.
+      expect((await run({ bundle: file("private", more) })).items.map((i) => i.action)).toEqual(
+        Array(3).fill("unchanged"),
+      );
+    }
+  });
+
+  test("an agent open to everyone counts who joins later, and one picked counts while blocked or leaving", async () => {
+    f = await setup();
+    const id = (await run({ bundle: saying("private") })).items[0]?.targetId ?? "";
+    const next = async (access: Access) => {
+      const b = saying(access);
+      const agents = b.agents.map((a) => ({ ...a, instructions: "New words." }));
+      return (await run({ bundle: { ...b, agents }, dryRun: true })).items[0];
+    };
+    // Nobody else is in the workspace yet.
+    await setAgentAudience(f.db, f.owner.id, f.org.id, id, { mode: "everyone", userIds: [] });
+    expect(await next("private")).toMatchObject({ action: "update", wider: true, access: { mode: "everyone" } });
+    const bob = await addPerson(f.db, f.org.id, "member");
+    expect((await next([bob.email]))?.wider).toBe(true);
+    expect((await next("everyone"))?.wider).toBeUndefined();
+
+    await setAgentAudience(f.db, f.owner.id, f.org.id, id, { mode: "people", userIds: [bob.id] });
+    for (const gone of [{ blockedAt: new Date() }, { blockedAt: null, deletionDueAt: new Date() }]) {
+      await f.db.update(schema.users).set(gone).where(eq(schema.users.id, bob.id));
+      expect(await next("private")).toMatchObject({ wider: true, access: { mode: "people", people: [bob.name] } });
+      expect((await next([bob.email]))?.wider).toBeUndefined();
+    }
+  });
+
+  test("an agent that is another person's alone now names nobody to who brought it", async () => {
+    f = await setup();
+    const maker = await createRole(f.db, f.owner.id, f.org.id, { name: "Maker", permissions: ["create_agents"] });
+    const [ana, bia] = [await addPerson(f.db, f.org.id, "member"), await addPerson(f.db, f.org.id, "member")];
+    await f.db.insert(schema.organizationMemberRoles).values({ orgId: f.org.id, userId: ana.id, roleId: maker.id });
+    const id = (await run({ bundle: saying("private") }, ana.id)).items[0]?.targetId ?? "";
+    const b = saying("private");
+    const again = { ...b, agents: b.agents.map((a) => ({ ...a, instructions: "New words." })) };
+    const next = async () => (await run({ bundle: again, dryRun: true }, ana.id)).items[0];
+    const set = (values: Partial<typeof schema.agents.$inferInsert>) =>
+      f.db.update(schema.agents).set(values).where(eq(schema.agents.id, id));
+    await set({ ownerUserId: bia.id });
+    const now = await next();
+    expect(now).toMatchObject({ action: "update", wider: true });
+    expect(now?.access).toBeUndefined();
+    // Whoever may open its page reads who it answers.
+    await set({ editorUserIds: [ana.id] });
+    expect((await next())?.access).toEqual({ mode: "people", people: [bia.name], missing: [] });
+  });
+
+  test("a note that is another agent's now goes to that one, and the first keeps what it knew", async () => {
+    f = await setup();
+    const file = (agent: string, content: string) => ({
+      ...saying("everyone", "private"),
+      notes: [{ key: "n", agent, kind: "fact" as const, content }],
+    });
+    const made = await run({ bundle: file("a0", "For all."), keepAccess: true });
+    const [open = "", closed = ""] = made.items.map((i) => i.targetId ?? "");
+    const notes = async () =>
+      (await f.db.select().from(schema.contextItems).where(eq(schema.contextItems.status, "active")))
+        .map((n) => [n.content, n.agentId])
+        .sort();
+    expect((await run({ bundle: file("a1", "Private to one.") })).items.map((i) => i.action)).toEqual([
+      "unchanged",
+      "unchanged",
+      "update",
+    ]);
+    const now = [
+      ["For all.", open],
+      ["Private to one.", closed],
+    ];
+    expect(await notes()).toEqual(now);
+    expect((await run({ bundle: file("a1", "Private to one.") })).items.at(-1)?.action).toBe("unchanged");
+    expect(await notes()).toEqual(now);
+  });
+
+  test("an agent opened while the import runs keeps its words, and what comes with it stays out", async () => {
+    f = await setup();
+    await addPerson(f.db, f.org.id, "member");
+    const made = await run({ bundle: saying("private", "private") });
+    const second = made.items[1]?.targetId ?? "";
+    const b = saying("private", "private");
+    const publish = f.pubsub.publish.bind(f.pubsub);
+    // The first agent's change is told while the second still waits its turn.
+    const opened = spyOn(f.pubsub, "publish").mockImplementation(async (...args) => {
+      await f.db.update(schema.agents).set({ audienceMode: "everyone" }).where(eq(schema.agents.id, second));
+      return publish(...args);
+    });
+    const plan = await run({
+      bundle: {
+        ...b,
+        agents: b.agents.map((a) => ({ ...a, instructions: "New words." })),
+        notes: [{ key: "n", agent: "a1", kind: "fact", content: "Between us." }],
+      },
+    });
+    expect(opened).toHaveBeenCalled();
+    expect(plan.items.map((i) => [i.key, i.action, i.reason, i.wider])).toEqual([
+      ["a0", "update", undefined, undefined],
+      ["a1", "skip", "wider_here", true],
+      ["n", "skip", "agent_not_picked", undefined],
+    ]);
+    const [row] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, second));
+    expect(row?.instructions).toBe("Do the work of Agent 1.");
+  });
+});
+
+describe("the department an agent had", () => {
+  type Agent = MigrationBundle["agents"][number];
+  const inDepartments = (scout: string, closer: string) => {
+    const b = bundle();
+    (b.agents[0] as Agent).department = scout;
+    (b.agents[1] as Agent).department = closer;
+    return b;
+  };
+  const planned = (plan: ImportPlan) => plan.items.filter((i) => i.kind === "agent").map((i) => i.department);
+  const agentId = (plan: ImportPlan, key: string) => byKey(plan.items).get(`agent:${key}`)?.targetId ?? "";
+  const groups = async () => (await agentGroupViews(f.db, f.org.id)).map((g) => [g.name, g.agentIds]);
+
+  test("the workspace's own of that name, whatever its case; else one made with every agent that names it", async () => {
+    f = await setup();
+    await createAgentGroup({ db: f.db }, f.owner.id, f.org.id, { name: "Vendas", agentIds: [f.agent.id] });
+    const dry = await run({ bundle: inDepartments(" vendas ", "Suporte"), dryRun: true });
+    expect(planned(dry)).toEqual(["Vendas", "Suporte"]);
+    expect(await groups()).toEqual([["Vendas", [f.agent.id]]]);
+    const plan = await run({ bundle: inDepartments(" vendas ", "Suporte") });
+    expect(await groups()).toEqual([
+      ["Vendas", [f.agent.id, agentId(plan, "scout")]],
+      ["Suporte", [agentId(plan, "closer")]],
+    ]);
+  });
+
+  test("two agents of a new one land in it together, however each writes it", async () => {
+    f = await setup();
+    const plan = await run({ bundle: inDepartments("Suporte", "SUPORTE") });
+    expect(planned(plan)).toEqual(["Suporte", "Suporte"]);
+    expect(await groups()).toEqual([["Suporte", [agentId(plan, "scout"), agentId(plan, "closer")]]]);
+  });
+
+  test("a name cut in the middle of an emoji is still one department for every agent that names it", async () => {
+    f = await setup();
+    const name = `${"x".repeat(79)}🚀 e mais`;
+    const plan = await run({ bundle: inDepartments(name, name) });
+    expect(planned(plan)).toEqual(["x".repeat(79), "x".repeat(79)]);
+    expect(await groups()).toEqual([["x".repeat(79), [agentId(plan, "scout"), agentId(plan, "closer")]]]);
+  });
+
+  /** Runs `change` right after the import read the departments to put its first agent in one, before it does. */
+  const afterItReads = (change: () => Promise<unknown>) => {
+    const select = f.db.select.bind(f.db);
+    let done: Promise<unknown> | undefined;
+    const spy = spyOn(f.db, "select").mockImplementation(((fields?: Record<string, unknown>) => {
+      const query = fields ? select(fields as never) : select();
+      if (done || !fields || Object.keys(fields).join() !== "id,name") return query;
+      const from = query.from.bind(query);
+      query.from = ((table: never) => {
+        const read = from(table);
+        if ((table as unknown) !== schema.agentGroups) return read;
+        const where = read.where.bind(read);
+        read.where = ((filter: never) =>
+          where(filter).then(async (rows) => {
+            done ??= change();
+            await done;
+            return rows;
+          })) as never;
+        return read;
+      }) as never;
+      return query;
+    }) as typeof f.db.select);
+    return { changed: () => done !== undefined, restore: () => spy.mockRestore() };
+  };
+  const scoutHas = async (plan: ImportPlan) => {
+    const id = agentId(plan, "scout");
+    const [agent] = await f.db
+      .select({ appearance: schema.agents.appearance, groupId: schema.agents.groupId })
+      .from(schema.agents)
+      .where(eq(schema.agents.id, id));
+    const on = await f.db
+      .select({ skillId: schema.agentSkills.skillId })
+      .from(schema.agentSkills)
+      .where(and(eq(schema.agentSkills.agentId, id), eq(schema.agentSkills.enabled, true)));
+    return { color: agent?.appearance?.color, groupId: agent?.groupId, skills: on.map((s) => s.skillId) };
+  };
+
+  test("deleted while the import runs: the agent still comes whole, in none", async () => {
+    f = await setup();
+    const [sales] = await createAgentGroup({ db: f.db }, f.owner.id, f.org.id, { name: "Vendas" });
+    const { changed, restore } = afterItReads(() =>
+      deleteAgentGroup({ db: f.db }, f.owner.id, f.org.id, sales?.id ?? ""),
+    );
+    const b = bundle();
+    (b.agents[0] as Agent).department = "Vendas";
+    const plan = await run({ bundle: b });
+    restore();
+    expect(changed()).toBe(true);
+    expect(byKey(plan.items).get("agent:scout")?.action).toBe("create");
+    expect(planned(plan)).toEqual([undefined, undefined]);
+    expect(await groups()).toEqual([]);
+    const skill = byKey(plan.items).get("skill:weekly")?.targetId;
+    expect(await scoutHas(plan)).toEqual({ color: "rose", groupId: null, skills: [skill as string] });
+  });
+
+  test("who stops managing agents while the import runs: the agent still comes whole, in none", async () => {
+    f = await setup();
+    const admin = await addPerson(f.db, f.org.id, "admin");
+    await createAgentGroup({ db: f.db }, f.owner.id, f.org.id, { name: "Vendas" });
+    const { changed, restore } = afterItReads(() =>
+      f.db
+        .delete(schema.organizationMemberRoles)
+        .where(
+          and(eq(schema.organizationMemberRoles.orgId, f.org.id), eq(schema.organizationMemberRoles.userId, admin.id)),
+        ),
+    );
+    const plan = await run({ bundle: inDepartments("Vendas", "Vendas") }, admin.id);
+    restore();
+    expect(changed()).toBe(true);
+    expect(plan.items.filter((i) => i.kind === "agent").map((i) => i.action)).toEqual(["create", "create"]);
+    expect(planned(plan)).toEqual([undefined, undefined]);
+    expect(await groups()).toEqual([["Vendas", []]]);
+    expect(await scoutHas(plan)).toMatchObject({ color: "rose", groupId: null });
+  });
+
+  test("only when the agent is made: another one at the source is no change, and an update leaves it", async () => {
+    f = await setup();
+    const first = await run({ bundle: bundle() });
+    expect(planned(first)).toEqual([undefined, undefined]);
+    const again = await run({ bundle: inDepartments("Suporte", "Suporte"), dryRun: true });
+    expect(again.items.filter((i) => i.kind === "agent").map((i) => i.action)).toEqual(["unchanged", "unchanged"]);
+    const changed = inDepartments("Suporte", "Suporte");
+    (changed.agents[0] as Agent).instructions = "Ache leads e qualifique.";
+    const update = await run({ bundle: changed });
+    expect(byKey(update.items).get("agent:scout")?.action).toBe("update");
+    expect(planned(update)).toEqual([undefined, undefined]);
+    expect(await groups()).toEqual([]);
+  });
+
+  test("room for one more only: the first new one of the import takes it", async () => {
+    f = await setup();
+    await f.db
+      .insert(schema.agentGroups)
+      .values(Array.from({ length: 49 }, (_, i) => ({ orgId: f.org.id, name: `Setor ${i}`, position: i })));
+    expect(planned(await run({ bundle: inDepartments("Suporte", "Vendas") }))).toEqual(["Suporte", undefined]);
+    expect((await groups()).filter(([, ids]) => ids?.length)).toHaveLength(1);
+  });
+
+  test("who makes agents without managing them brings none", async () => {
+    f = await setup();
+    const member = await addPerson(f.db, f.org.id, "member");
+    const plan = await run({ bundle: inDepartments("Suporte", "Vendas") }, member.id);
+    expect(plan.items.filter((i) => i.kind === "agent").map((i) => i.action)).toEqual(["create", "create"]);
+    expect(planned(plan)).toEqual([undefined, undefined]);
+    expect(await groups()).toEqual([]);
+  });
+
+  test("two here with one name, or a name that looks like a key: none; a long name is cut", async () => {
+    f = await setup();
+    await f.db.insert(schema.agentGroups).values([
+      { orgId: f.org.id, name: "Suporte", position: 0 },
+      { orgId: f.org.id, name: "suporte", position: 1 },
+    ]);
+    const dry = (scout: string, closer: string) => run({ bundle: inDepartments(scout, closer), dryRun: true });
+    expect(planned(await dry("Suporte", "x".repeat(200)))).toEqual([undefined, "x".repeat(80)]);
+    expect(planned(await dry("sk-ant-fake-key-for-tests-0000", "  "))).toEqual([undefined, undefined]);
+  });
+
+  test("cut short after its agents, it has already put them there", async () => {
+    f = await setup();
+    const select = f.db.select.bind(f.db);
+    let cut = true;
+    // What turns the imported skills on for their agents: the first read after every item.
+    const spy = spyOn(f.db, "select").mockImplementation(((fields?: Record<string, unknown>) => {
+      if (cut && fields && Object.keys(fields).join() === "agentId,skillId") {
+        cut = false;
+        throw new Error("connection lost");
+      }
+      return fields ? select(fields as never) : select();
+    }) as typeof f.db.select);
+    await expect(run({ bundle: inDepartments("Suporte", "Suporte") })).rejects.toThrow("connection lost");
+    const again = await run({ bundle: inDepartments("Suporte", "Suporte") });
+    spy.mockRestore();
+    expect(cut).toBe(false);
+    expect(again.items.filter((i) => i.kind === "agent").map((i) => i.action)).toEqual(["unchanged", "unchanged"]);
+    expect(await groups()).toEqual([["Suporte", [agentId(again, "scout"), agentId(again, "closer")]]]);
+  });
+
+  test("a workspace with no room for one more still gets the agents, in none, and the plan says so before", async () => {
+    f = await setup();
+    await f.db
+      .insert(schema.agentGroups)
+      .values(Array.from({ length: 50 }, (_, i) => ({ orgId: f.org.id, name: `Setor ${i}`, position: i })));
+    expect(planned(await run({ bundle: inDepartments("Suporte", "Setor 7"), dryRun: true }))).toEqual([
+      undefined,
+      "Setor 7",
+    ]);
+    const plan = await run({ bundle: inDepartments("Suporte", "Setor 7") });
+    expect(plan.items.filter((i) => i.kind === "agent").map((i) => i.action)).toEqual(["create", "create"]);
+    expect(planned(plan)).toEqual([undefined, "Setor 7"]);
+    expect((await groups()).filter(([, ids]) => ids?.length)).toEqual([["Setor 7", [agentId(plan, "closer")]]]);
   });
 });
 

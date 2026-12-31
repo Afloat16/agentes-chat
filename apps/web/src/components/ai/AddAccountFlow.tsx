@@ -1,39 +1,59 @@
 import type { AccountLoginStart, AccountLoginStatus, MachineAccount, MachineAccountKind } from "@agenteschat/client";
-import { keys, useAccountLogin, useAiAccounts, useApi, useMachines } from "@agenteschat/client";
-import { accountInLine, accountTitle, reusableAccount, signInOf } from "@agenteschat/client/lib/ai-accounts";
-import { knownErrorText } from "@agenteschat/client/lib/errors";
+import { keys, useAccountLogin, useAiAccounts, useMachines } from "@agenteschat/client";
+import { accountInLine, reusableAccount, signedInToChatGpt, signInOf } from "@agenteschat/client/lib/ai-accounts";
+import { useStalled } from "@agenteschat/client/lib/devices";
+import { errorText, loginStartErrorText } from "@agenteschat/client/lib/errors";
 import {
   beginLogin,
+  CHATGPT_STALL_MS,
+  comingBack,
   freeDuplicate,
   geminiNotShared,
+  isEmailVerificationCode,
   isSignInCode,
   isUrlWithoutCode,
+  keptSignIn,
   type LoginRead,
   loginFailureLine,
+  loginRanOut,
   loginRead,
   loginReadPasses,
   otherThanHint,
+  SIGN_IN_STALL_MS,
 } from "@agenteschat/client/lib/machines";
 import { GEMINI_ENTERPRISE_PROVIDER, planKeyFits, signInKey } from "@agenteschat/client/lib/plans";
 import { accountCodeAad, INSECURE_CONTEXT, sealSecret } from "@agenteschat/client/lib/secret-box";
-import { AffixInput, Button, cx, Icon, InfoHint, Locked, ProviderLogo, SettingNote, SwapLabel } from "@agenteschat/ui";
+import {
+  AffixInput,
+  BusyRow,
+  Button,
+  cx,
+  Icon,
+  InfoHint,
+  Locked,
+  ProviderLogo,
+  SettingNote,
+  SwapLabel,
+} from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { useOrg } from "@/components/org-context";
+import { SettingRowDrawing } from "@/components/devices/SettingRowDrawing";
 import { inDesktopApp } from "@/lib/desktop";
 import { openSignInTab, openWaitingTab, sendSignInTab } from "@/lib/sign-in-tab";
+import { useSignInCalls } from "./sign-in-host";
 
 /*
- * "Add account" (ADR 0041 §2, ADR 0059): the computer starts the
+ * An account's sign-in (ADR 0041 §2, ADR 0059): the computer starts the
  * provider's own sign-in and its link opens here, in a window of its own: the
  * account chosen there is the one connected. Claude: the code Claude shows
  * goes to the computer by itself as soon as it lands in the field ("Paste",
  * a paste, typed or dropped) when it is this sign-in's; anything else waits
  * for "Send", with a line under it. Either way it is sealed here to the
- * computer's key. ChatGPT: device code sign-in allowed in its settings first,
- * then the device page and the one-time code to type there. A coding plan:
+ * computer's key. ChatGPT: sign-in with a code allowed in its settings first,
+ * which only the person can tell us ("It's on"), and only then the device page
+ * and the one-time code to type there. A coding plan:
  * its own key page, then the key, sealed the same way; it never reaches our
  * server. Cursor (ADR 0114): its sign-in page, and the computer finishes by
  * itself; or, chosen under it, a Cursor API key, sent like a plan's key. Gemini (ADR 0143): Google's sign-in page,
@@ -71,14 +91,13 @@ export interface AddAccountProps {
    * that comes back as another account says so instead of thinking with it.
    */
   email?: string | null;
-  /** The computer is one the person connected: its own browser may open the page itself. */
-  local?: boolean;
   /** False while the computer isn't ready: nothing starts there yet, but the fields and the makers' pages work. */
   ready?: boolean;
-  /** It just got ready and the page is still asking about it: what starts there shows it's loading. */
+  /**
+   * It just got ready and the page is still asking about it, or an account from here is being given to its agent: what
+   * starts there shows it's loading.
+   */
   loading?: boolean;
-  /** The sign-in button's words when it signs in for one agent of several ("Sign in for Theo"). */
-  signInLabel?: string;
   /**
    * A key sealed to one login per target: each agent of "All agents", or each login of an account getting a new
    * key (`again`).
@@ -121,7 +140,7 @@ export interface AddAccountProps {
 
 export function AddAccount(props: AddAccountProps) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { host, orgId } = useSignInCalls();
   // "Tentar de novo" starts over with a new sign-in: of a `fanOut`, only for the targets that didn't sign in, so no
   // login is left on the computer with none to think for.
   const [attempt, setAttempt] = useState(0);
@@ -130,8 +149,12 @@ export function AddAccount(props: AddAccountProps) {
   // A new sign-in where the person already has that plan's account on that computer: Entrar de novo on it first
   // (already chosen when it's signed out), Outra conta beside it. Decided once, so the account signing in doesn't
   // change it.
-  const offers = !props.again && !fanOut && !props.email && !props.signInLabel && !props.fresh;
-  const ai = useAiAccounts(org.id, offers);
+  const offers = !props.again && !fanOut && !props.email && !props.quiet && !props.fresh && !host;
+  // ChatGPT's own setting comes before its sign-in. On, as the person says (kept through a new try), or as whoever
+  // signed in to ChatGPT here before already has it.
+  const asksSetting = props.kind === "codex" && !props.again && !host;
+  const [codeOn, setCodeOn] = useState<boolean>();
+  const ai = useAiAccounts(orgId, offers || asksSetting);
   const [reuse, setReuse] = useState<MachineAccount | null>();
   const [pick, setPick] = useState<"again" | "new">();
   useEffect(() => {
@@ -141,7 +164,7 @@ export function AddAccount(props: AddAccountProps) {
       : undefined;
     setReuse(found ?? null);
   }, [reuse, offers, ai.isPending, ai.data, props.machineId, props.kind, props.provider]);
-  if (reuse === undefined) return <Icon name="spinner" size={14} />;
+  if (reuse === undefined || (asksSetting && ai.isPending)) return <Icon name="spinner" size={14} />;
   const chosen = reuse ? (pick ?? (signInOf(reuse) === "signed_out" ? "again" : undefined)) : "new";
   const label = reuse ? accountInLine(t, reuse) : "";
   const another = (
@@ -195,6 +218,8 @@ export function AddAccount(props: AddAccountProps) {
           onAdded(account, target);
         }}
         onRetry={() => setAttempt((n) => n + 1)}
+        codeOn={codeOn ?? (props.again !== undefined || (host?.hasChatGpt ?? signedInToChatGpt(ai.data?.accounts)))}
+        onCodeOn={setCodeOn}
       />
     </>
   );
@@ -202,14 +227,28 @@ export function AddAccount(props: AddAccountProps) {
 
 /**
  * A step: its number on the title's line, the text under it, its button (or the wait) under its words, on the text's
- * column. Unnumbered where each step shows only once the one before it is done (Claude's sign-in, then its code): a
- * lone 1 counts nothing.
+ * column. Unnumbered while it is the only one in view: a lone 1 counts nothing. `done`: a check in the number's place;
+ * `next`: still to come, quiet.
  */
-export function Step({ n, children, side }: { n?: number; children: ReactNode; side?: ReactNode }) {
+export function Step({
+  n,
+  state = "now",
+  children,
+  side,
+}: {
+  n?: number;
+  state?: "done" | "now" | "next";
+  children: ReactNode;
+  side?: ReactNode;
+}) {
+  const { t } = useTranslation();
   return (
-    <div className={cx("agp-addacct__step", n !== undefined && "ac-iconline")}>
-      {n !== undefined && <i aria-hidden="true">{n}</i>}
-      <span className="agp-addacct__text">{children}</span>
+    <div className={cx("agp-addacct__step", n !== undefined && "ac-iconline")} data-state={state}>
+      {n !== undefined && <i aria-hidden="true">{state === "done" ? <Icon name="check" size={14} /> : n}</i>}
+      <span className="agp-addacct__text">
+        {children}
+        {state === "done" && <span className="ac-visually-hidden"> {t("onboarding.stepDone")}</span>}
+      </span>
       {side}
     </div>
   );
@@ -249,11 +288,14 @@ export function OpenPage({
   href,
   primary,
   onOpened,
+  onTab,
   children,
 }: {
   href: string;
   primary?: boolean;
   onOpened?: () => void;
+  /** The tab it opened, kept so the sign-in that ends closes it. */
+  onTab?: (tab: Window) => void;
   children: ReactNode;
 }) {
   return (
@@ -265,6 +307,13 @@ export function OpenPage({
         // In a dialog, the desktop app's link routing (lib/desktop.ts) takes the click before React's `onClick`. The
         // link itself opens the new tab (in the app, the browser), once.
         onClickCapture={() => onOpened?.()}
+        onClick={(e) => {
+          if (!onTab || inDesktopApp()) return;
+          const tab = openSignInTab(href);
+          if (!tab) return;
+          e.preventDefault();
+          onTab(tab);
+        }}
       >
         <Icon name="external" size={14} />
         {children}
@@ -280,10 +329,8 @@ function AddAccountFlow({
   provider,
   again,
   email: hint,
-  local,
   ready = true,
   loading = false,
-  signInLabel,
   fanOut,
   onBack,
   onAdded,
@@ -296,10 +343,16 @@ function AddAccountFlow({
   onEnd,
   endActions,
   onRetry,
-}: AddAccountProps & { onRetry: () => void }) {
+  codeOn,
+  onCodeOn,
+}: AddAccountProps & {
+  onRetry: () => void;
+  /** ChatGPT: sign-in with a code is on in its settings, so its sign-in may start. */
+  codeOn: boolean;
+  onCodeOn: (on: boolean) => void;
+}) {
   const { t } = useTranslation();
-  const { org } = useOrg();
-  const api = useApi();
+  const { host, orgId, machines: calls, api } = useSignInCalls();
   const qc = useQueryClient();
   const codeId = useId();
   // Cursor: its sign-in, or (chosen under it) its API key, which goes like a coding plan's key.
@@ -309,13 +362,15 @@ function AddAccountFlow({
   const [enterprise, setEnterprise] = useState(provider === GEMINI_ENTERPRISE_PROVIDER);
   const signInProvider = keyProvider ?? (kind === "antigravity" && enterprise ? GEMINI_ENTERPRISE_PROVIDER : undefined);
   // On Windows the Antigravity CLI keeps its sign-in in the user's one Credential Manager (ADR 0143).
-  const machines = useMachines(org.id, kind === "antigravity");
-  const windows = kind === "antigravity" && machines.data?.find((m) => m.id === machineId)?.os === "windows";
-  const [login, setLogin] = useState<AccountLoginStart | null>(null);
   const [starting, setStarting] = useState(false);
+  const machines = useMachines(orgId, (kind === "antigravity" || starting) && !host);
+  const os = host ? host.os : machines.data?.find((m) => m.id === machineId)?.os;
+  const windows = kind === "antigravity" && os === "windows";
+  const [login, setLogin] = useState<AccountLoginStart | null>(null);
   // Why the sign-in didn't start, in the person's language.
   const [startFailed, setStartFailed] = useState<string | null>(null);
   const [opened, setOpened] = useState(false);
+  const [settingsOpened, setSettingsOpened] = useState(false);
   const [code, setCode] = useState("");
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
@@ -328,6 +383,11 @@ function AddAccountFlow({
   const [linkCopied, setLinkCopied] = useState(false);
   // Signed in, but not as the account it was for (the hint): theirs to use or not.
   const [other, setOther] = useState<MachineAccount | null>(null);
+  // "Usar" on another account a sign-in again came back as (`keptSignIn`): on its way, or why it didn't go.
+  const [keeping, setKeeping] = useState(false);
+  // The account that came back is on its way to who asked: here (`keep`), or where this block stands (`loading`).
+  const applying = keeping || loading;
+  const [keepFailed, setKeepFailed] = useState<string | null>(null);
   // The logins a key went to (`fanOut`), and the first of them that didn't end signed in.
   const [fan, setFan] = useState<{ id: string; loginId: string }[]>([]);
   const [fanFailed, setFanFailed] = useState<AccountLoginStatus | null>(null);
@@ -347,7 +407,9 @@ function AddAccountFlow({
   useEffect(() => {
     if (headed) box.current?.focus();
   }, [headed]);
-  const status = useAccountLogin(org.id, machineId, login?.loginId ?? null);
+  // The provider's page this sign-in opened: closed once the sign-in ends here, so no tab is left behind.
+  const tab = useRef<Window | null>(null);
+  const status = useAccountLogin(orgId, machineId, login?.loginId ?? null, calls);
   const result = status.data;
   const read = loginRead(status);
 
@@ -355,14 +417,14 @@ function AddAccountFlow({
     setStarting(true);
     setStartFailed(null);
     try {
-      const l = await beginLogin((input) => api.machines.beginAccountLogin(org.id, machineId, kind, input), kind, {
+      const l = await beginLogin((input) => calls.beginAccountLogin(orgId, machineId, kind, input), kind, {
         again,
         provider: signInProvider,
         hint,
       });
       if (gone.current) {
         tab?.close();
-        void api.machines.cancelAccountLogin(org.id, machineId, l.loginId).catch(() => undefined);
+        void calls.cancelAccountLogin(orgId, machineId, l.loginId).catch(() => undefined);
         return null;
       }
       running.current = [...running.current, { machineId, loginId: l.loginId }];
@@ -371,8 +433,7 @@ function AddAccountFlow({
       return l;
     } catch (error) {
       tab?.close();
-      if (!gone.current)
-        setStartFailed(knownErrorText(t, error) ?? t("agentPage.work.brain.add.startFailed", { computer }));
+      if (!gone.current) setStartFailed(loginStartErrorText(t, error, computer));
       return null;
     } finally {
       if (!gone.current) setStarting(false);
@@ -386,8 +447,7 @@ function AddAccountFlow({
       gone.current = true;
       const runs = running.current;
       running.current = [];
-      for (const run of runs)
-        void api.machines.cancelAccountLogin(org.id, run.machineId, run.loginId).catch(() => undefined);
+      for (const run of runs) void calls.cancelAccountLogin(orgId, run.machineId, run.loginId).catch(() => undefined);
     };
   }, []);
 
@@ -403,6 +463,11 @@ function AddAccountFlow({
     running.current = running.current.filter((r) => r.loginId !== login.loginId);
     if (result.state === "done" && result.account && !reported.current) {
       reported.current = true;
+      try {
+        tab.current?.close();
+      } catch {
+        // already gone
+      }
       if (otherThanHint(hint, result.account)) setOther(result.account);
       else onAdded(result.account);
     }
@@ -441,6 +506,12 @@ function AddAccountFlow({
   // The code or the key on its way to the computer, then the computer signing in with it: a line stands in for the
   // field and its buttons until the sign-in ends.
   const busy = (sending || sent) && !(other || ended);
+  const mayStall = kind === "codex" ? codeOn : kind === "claude_code" && !plan && !busy;
+  // Counted only while the sign-in can be read: with the computer or the server away, nothing would arrive anyway.
+  const stalled = useStalled(
+    mayStall && !read && login && opened ? login.loginId : null,
+    kind === "codex" ? CHATGPT_STALL_MS : SIGN_IN_STALL_MS,
+  );
   const field = useRef<HTMLInputElement>(null);
   const line = useRef<HTMLParagraphElement>(null);
   // Focus on the field or its buttons would fall to the page as they go: it goes to the line, back to the field when
@@ -453,13 +524,20 @@ function AddAccountFlow({
     if (document.activeElement && document.activeElement !== document.body) return;
     (busy ? line.current : (field.current ?? box.current))?.focus();
   }, [busy]);
+  // So does ChatGPT's first step, whose button goes with it.
+  const wasOn = useRef(codeOn);
+  useLayoutEffect(() => {
+    if (wasOn.current === codeOn) return;
+    wasOn.current = codeOn;
+    if (!document.activeElement || document.activeElement === document.body) box.current?.focus();
+  }, [codeOn]);
 
   /** The code or the plan's key, sealed here to the computer's key for a sign-in. */
   const seal = async (l: AccountLoginStart | null, text: string) => {
     if (!l?.publicKey) throw new Error("no key");
-    const sealed = await sealSecret(l.publicKey, text, accountCodeAad(l.loginId, org.id));
-    await api.machines.sendAccountCode(org.id, machineId, l.loginId, sealed);
-    void qc.invalidateQueries({ queryKey: keys.accountLogin(org.id, machineId, l.loginId) });
+    const sealed = await sealSecret(l.publicKey, text, accountCodeAad(l.loginId, orgId));
+    await calls.sendAccountCode(orgId, machineId, l.loginId, sealed);
+    void qc.invalidateQueries({ queryKey: keys.accountLogin(orgId, machineId, l.loginId) });
   };
 
   /** The code (Claude) or the plan's key: to this sign-in, or to one login per `fanOut` target not sent yet. */
@@ -471,12 +549,12 @@ function AddAccountFlow({
     try {
       if (plan && fanOut) {
         for (const target of fanOut.filter((x) => !fanned.current.some((f) => f.id === x.id))) {
-          const l = await api.machines.beginAccountLogin(org.id, machineId, kind, {
+          const l = await calls.beginAccountLogin(orgId, machineId, kind, {
             provider: keyProvider,
             ...(target.again ? { accountId: target.again } : {}),
           });
           if (gone.current) {
-            void api.machines.cancelAccountLogin(org.id, machineId, l.loginId).catch(() => undefined);
+            void calls.cancelAccountLogin(orgId, machineId, l.loginId).catch(() => undefined);
             return;
           }
           running.current = [...running.current, { machineId, loginId: l.loginId }];
@@ -607,7 +685,7 @@ function AddAccountFlow({
             spellCheck={false}
             placeholder={placeholder}
             aria-label={label}
-            aria-describedby={plan || kind === "antigravity" || kind === "devin" ? keyHintId : undefined}
+            aria-describedby={keyHintId}
             onChange={(e) => take(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
@@ -651,24 +729,26 @@ function AddAccountFlow({
   const byCode = !otherEmail && !noAnswer && shown?.state !== "expired" && !shown?.duplicate;
   // Trying again would end the same way: no Try again, the words say what to use instead.
   const notShared = geminiNotShared(kind, shown);
-  const why = otherEmail
-    ? t(`connectAi.otherAccount.${kind}`, { email: otherEmail, account: hint })
-    : noAnswer
-      ? (startFailed ?? t("agentPage.work.brain.add.startFailed", { computer }))
-      : shown?.state === "expired"
-        ? t("agentPage.work.brain.add.expired")
-        : shown?.duplicate
-          ? plan
-            ? t("aiAccounts.add.duplicateKey", { account: shown.duplicate.label })
-            : t(`agentPage.work.brain.add.duplicate.${kind}`, {
-                account: shown.duplicate.account ? accountInLine(t, shown.duplicate.account) : shown.duplicate.label,
-              })
-          : notShared
-            ? t("agentPage.work.brain.add.geminiNotShared", { computer })
-            : t(failure.key ?? "agentPage.work.brain.add.failed", {
-                brand: plan?.label ?? t(`aiAccounts.connect.${kind}`),
-                computer,
-              });
+  const why = keepFailed
+    ? keepFailed
+    : otherEmail
+      ? t(`connectAi.otherAccount.${kind}`, { email: otherEmail, account: hint })
+      : noAnswer
+        ? (startFailed ?? t("agentPage.work.brain.add.startFailed", { computer }))
+        : shown?.state === "expired"
+          ? t("agentPage.work.brain.add.expired")
+          : shown?.duplicate
+            ? plan
+              ? t("aiAccounts.add.duplicateKey", { account: shown.duplicate.label })
+              : t(`agentPage.work.brain.add.duplicate.${kind}`, {
+                  account: shown.duplicate.account ? accountInLine(t, shown.duplicate.account) : shown.duplicate.label,
+                })
+            : notShared
+              ? t("agentPage.work.brain.add.geminiNotShared", { computer })
+              : t(failure.key ?? "agentPage.work.brain.add.failed", {
+                  brand: plan?.label ?? t(`aiAccounts.connect.${kind}`),
+                  computer,
+                });
   // What the provider's own program said, under the line about it.
   const said = byCode && !notShared && failure.detail ? shown?.message?.trim() || null : null;
 
@@ -681,39 +761,64 @@ function AddAccountFlow({
   const key = code.trim();
   const keyOk = plan ? planKeyFits(plan, key) : key.length > 0;
 
+  const tryAgain = () => {
+    // A new login that came back as another account goes; one signed in again stays the person's account.
+    if (other && !again) void api.machines.removeAccount(orgId, machineId, other.id).catch(() => undefined);
+    // ChatGPT's may have run out because its setting is off: the new try starts there.
+    if (kind === "codex" && loginRanOut(shown)) onCodeOn(false);
+    onRetry();
+  };
   const retry = (
-    <Button
-      size="sm"
-      icon="refresh"
-      onClick={() => {
-        // A new login that came back as another account goes; one signed in again stays the person's account.
-        if (other && !again) void api.machines.removeAccount(org.id, machineId, other.id).catch(() => undefined);
-        onRetry();
-      }}
-    >
+    <Button size="sm" icon="refresh" disabled={applying} onClick={tryAgain}>
       {t("common.retry")}
     </Button>
   );
   // What the person may think with instead: the account that came back (`other`), or, for the agent in view, one they
   // already connected there, signed in and thinking for no agent.
   const free = plan ? null : freeDuplicate(shown);
+  // Or, signing in again, the account that came back, kept for this account's agents.
+  const keepAs = keptSignIn(again, shown);
+  const keep = async (email: string) => {
+    if (!again) return;
+    setKeeping(true);
+    setKeepFailed(null);
+    try {
+      const account = await api.machines.keepSignedInAccount(orgId, machineId, again, email);
+      for (const key of [keys.aiAccounts(orgId), keys.agents(orgId)]) void qc.invalidateQueries({ queryKey: key });
+      onAdded(account);
+    } catch (e) {
+      setKeepFailed(errorText(t, e));
+    } finally {
+      setKeeping(false);
+    }
+  };
+  const labelOf = (account: MachineAccount) => t("connectAi.useAnyway", { email: accountInLine(t, account) });
   const instead = other
-    ? { account: other, use: () => onAdded(other) }
+    ? { label: labelOf(other), use: () => onAdded(other) }
     : free && onUse
-      ? { account: free, use: () => onUse(free) }
-      : null;
+      ? { label: labelOf(free), use: () => onUse(free) }
+      : keepAs
+        ? { label: t("connectAi.useAnyway", { email: keepAs }), use: () => void keep(keepAs) }
+        : null;
 
   // Opened on the click itself, then sent to the provider's page once the computer has it.
   const start = () => {
-    const tab = openWaitingTab(kind);
+    const w = openWaitingTab(kind);
+    tab.current = w;
     setOpened(true);
     // The desktop app has no waiting tab: its page goes to the browser (main_window.rs).
-    void begin(tab).then((l) => {
+    void begin(w).then((l) => {
       if (l && inDesktopApp()) openSignInTab(l.url);
     });
   };
   const openAgain = (url: string) => (
-    <OpenPage href={url} onOpened={() => setOpened(true)}>
+    <OpenPage
+      href={url}
+      onOpened={() => setOpened(true)}
+      onTab={(w) => {
+        tab.current = w;
+      }}
+    >
       {t("agentPage.work.brain.add.openAgain")}
     </OpenPage>
   );
@@ -769,6 +874,10 @@ function AddAccountFlow({
     );
   };
 
+  // Away for our own update or just gone, the server waits for it and the sign-in goes on by itself.
+  const startingLine = comingBack(machines.data?.find((m) => m.id === machineId))
+    ? t("agentPage.work.brain.add.startingBack")
+    : t("agentPage.work.brain.add.starting", { computer });
   /**
    * The step that starts a sign-in: its button (or the footer's) beside its title, and "Asking…" while it starts. With
    * `quiet` the place above says what it is, so only the button and that wait are left.
@@ -777,22 +886,21 @@ function AddAccountFlow({
     quiet ? (
       <>
         {signIn(label)}
-        {starting && (
-          <span className="agp-addacct__starting">{t("agentPage.work.brain.add.starting", { computer })}</span>
-        )}
+        {starting && <span className="agp-addacct__starting">{startingLine}</span>}
       </>
     ) : (
-      <Step n={n} side={signIn(label)}>
+      <Step n={n} state={login && n !== undefined ? "done" : "now"} side={signIn(label)}>
         {heading}
-        {starting && <span>{t("agentPage.work.brain.add.starting", { computer })}</span>}
+        {starting && <span>{startingLine}</span>}
       </Step>
     );
   const signInHint = t("agentPage.work.brain.add.stepOneHint", { computer, brand: t(`aiAccounts.connect.${kind}`) });
-  // Under `quiet` the step that starts the sign-in shows no number of its own, so the steps after it count one less.
-  const after = (n: number) => (quiet ? n - 1 : n);
+  // Numbers only once two steps show: the sign-in begun, then what finishes it. Under `quiet` the first has no title.
+  const two = !quiet && !!login && (opened || !!login.userCode);
+  const [first, second] = two ? [1, 2] : [];
   let steps: ReactNode;
   // A device sign-in's one-time code (ChatGPT's, Grok's), to type on the provider's page.
-  const deviceCode = (n: number, label: string, code: string) => (
+  const deviceCode = (n: number | undefined, label: string, code: string, stuck?: ReactNode) => (
     <Step n={n} side={waiting}>
       <b>{label}</b>
       <span className="agp-addacct__code">
@@ -802,6 +910,7 @@ function AddAccountFlow({
         </Button>
       </span>
       <span>{t("agentPage.work.brain.add.deviceCodeText")}</span>
+      {stuck}
     </Step>
   );
   if (plan) {
@@ -811,7 +920,7 @@ function AddAccountFlow({
         <Step
           n={1}
           side={
-            <OpenPage href={plan.site} primary={!opened && !code.trim()} onOpened={() => setOpened(true)}>
+            <OpenPage href={plan.site} primary={!opened && !code.trim() && !busy} onOpened={() => setOpened(true)}>
               {t("aiAccounts.add.openKeys", { site: site.host })}
             </OpenPage>
           }
@@ -828,12 +937,7 @@ function AddAccountFlow({
           />
         </Step>
         <Step n={2} side={reads.includes("reconnecting") ? waiting : undefined}>
-          <StepTitle
-            title={t("aiAccounts.add.keyTitle")}
-            hint={t("aiAccounts.add.keySafe", { computer })}
-            htmlFor={codeId}
-            hintId={keyHintId}
-          />
+          <StepTitle title={t("aiAccounts.add.keyTitle")} htmlFor={codeId} />
           {busy
             ? busyLine
             : pasteRow(t("aiAccounts.add.keyLabel", { plan: plan.label }), plan.placeholder, true, keyOk)}
@@ -847,14 +951,21 @@ function AddAccountFlow({
     steps = (
       <>
         {firstStep(
-          signInLabel ?? t("agentPage.work.brain.add.open.cursor"),
+          t("agentPage.work.brain.add.open.cursor"),
           <StepTitle title={t("agentPage.work.brain.add.stepOne.cursor")} hint={signInHint} />,
+          first,
         )}
-        {login && opened && <Step side={waiting}>{t("agentPage.work.brain.add.cursorFinish", { computer })}</Step>}
+        {login && opened && (
+          <Step n={second} side={waiting}>
+            {t("agentPage.work.brain.add.cursorFinish", { computer })}
+          </Step>
+        )}
         {!login && !again && (
-          <Button size="sm" variant="ghost" icon="key" onClick={() => setCursorKey(true)}>
-            {t("agentPage.work.brain.add.cursorKey")}
-          </Button>
+          <span className="agp-addacct__other ac-acts">
+            <Button size="sm" variant="ghost" icon="key" onClick={() => setCursorKey(true)}>
+              {t("agentPage.work.brain.add.cursorKey")}
+            </Button>
+          </span>
         )}
       </>
     );
@@ -864,7 +975,7 @@ function AddAccountFlow({
         {!enterprise && <SettingNote icon="alert">{t("connectAi.plan.gemini.warning")}</SettingNote>}
         {windows && <SettingNote icon="info">{t("connectAi.plan.gemini.windowsOne")}</SettingNote>}
         {firstStep(
-          signInLabel ?? t("agentPage.work.brain.add.open.antigravity"),
+          t("agentPage.work.brain.add.open.antigravity"),
           <StepTitle
             title={t(
               enterprise
@@ -873,9 +984,10 @@ function AddAccountFlow({
             )}
             hint={signInHint}
           />,
+          first,
         )}
         {login && opened && (
-          <Step side={busy && !reads.includes("reconnecting") ? undefined : waiting}>
+          <Step n={second} side={busy && !reads.includes("reconnecting") ? undefined : waiting}>
             <StepTitle
               title={t("agentPage.work.brain.add.stepTwoGoogle")}
               hint={t("agentPage.work.brain.add.codeHintGoogle")}
@@ -896,9 +1008,11 @@ function AddAccountFlow({
           </Step>
         )}
         {!login && !again && (
-          <Button size="sm" variant="ghost" onClick={() => setEnterprise((on) => !on)}>
-            {t(enterprise ? "agentPage.work.brain.add.geminiPersonal" : "agentPage.work.brain.add.geminiEnterprise")}
-          </Button>
+          <span className="agp-addacct__other ac-acts">
+            <Button size="sm" variant="ghost" onClick={() => setEnterprise((on) => !on)}>
+              {t(enterprise ? "agentPage.work.brain.add.geminiPersonal" : "agentPage.work.brain.add.geminiEnterprise")}
+            </Button>
+          </span>
         )}
       </>
     );
@@ -907,11 +1021,12 @@ function AddAccountFlow({
     steps = (
       <>
         {firstStep(
-          signInLabel ?? t("agentPage.work.brain.add.open.devin"),
+          t("agentPage.work.brain.add.open.devin"),
           <StepTitle title={t("agentPage.work.brain.add.stepOne.devin")} hint={signInHint} />,
+          first,
         )}
         {login && opened && (
-          <Step side={busy && !reads.includes("reconnecting") ? undefined : waiting}>
+          <Step n={second} side={busy && !reads.includes("reconnecting") ? undefined : waiting}>
             <StepTitle
               title={t("agentPage.work.brain.add.stepTwoDevin")}
               hint={t("agentPage.work.brain.add.codeHintDevin")}
@@ -934,54 +1049,129 @@ function AddAccountFlow({
     steps = (
       <>
         {firstStep(
-          signInLabel ?? t("agentPage.work.brain.add.open.grok"),
+          t("agentPage.work.brain.add.open.grok"),
           <StepTitle title={t("agentPage.work.brain.add.stepOne.grok")} hint={signInHint} />,
-          1,
+          first,
         )}
         {login?.userCode
-          ? deviceCode(after(2), t("agentPage.work.brain.add.grokCode"), login.userCode)
+          ? deviceCode(second, t("agentPage.work.brain.add.grokCode"), login.userCode)
           : login && opened && <Step side={waiting}>{t("agentPage.work.brain.add.grokFinish", { computer })}</Step>}
       </>
     );
   } else if (kind === "codex") {
+    const openSettings = (
+      <OpenPage href={CHATGPT_SECURITY} primary={!settingsOpened} onOpened={() => setSettingsOpened(true)}>
+        {t("connectAi.chatgptCode.open")}
+      </OpenPage>
+    );
+    const itsOn = (
+      <Button
+        size={actionsAt ? "md" : "sm"}
+        variant={settingsOpened ? "primary" : "default"}
+        onClick={() => onCodeOn(true)}
+      >
+        {t("connectAi.chatgptCode.on")}
+      </Button>
+    );
     steps = (
       <>
-        <Step n={1} side={<OpenPage href={CHATGPT_SECURITY}>{t("connectAi.chatgptCode.open")}</OpenPage>}>
-          <b>{t("connectAi.chatgptCode.title")}</b>
-          <span>{t("connectAi.chatgptCode.text")}</span>
-        </Step>
-        {firstStep(
-          signInLabel ?? t("agentPage.work.brain.add.open.codex"),
-          <StepTitle title={t("agentPage.work.brain.add.stepOne.codex")} hint={signInHint} />,
-          2,
+        {codeOn ? (
+          <Step n={1} state="done">
+            <Button variant="bare" className="agp-addacct__open" aria-expanded={false} onClick={() => onCodeOn(false)}>
+              <b>{t("connectAi.chatgptCode.title")}</b>
+            </Button>
+          </Step>
+        ) : (
+          <Step
+            n={1}
+            side={
+              actionsAt ? (
+                openSettings
+              ) : (
+                <span className="agp-addacct__acts">
+                  {openSettings}
+                  {itsOn}
+                </span>
+              )
+            }
+          >
+            <b>{t("connectAi.chatgptCode.title")}</b>
+            <span>{t("connectAi.chatgptCode.text")}</span>
+            <SettingRowDrawing title={t("connectAi.chatgptCode.switch")} sub={t("connectAi.chatgptCode.where")} />
+          </Step>
         )}
-        {login?.userCode && deviceCode(after(3), t("agentPage.work.brain.add.deviceCode"), login.userCode)}
+        {!codeOn && actionsAt && createPortal(itsOn, actionsAt)}
+        {codeOn
+          ? firstStep(
+              t("agentPage.work.brain.add.open.codex"),
+              <StepTitle title={t("agentPage.work.brain.add.stepOne.codex")} hint={signInHint} />,
+              2,
+            )
+          : !quiet && (
+              <Step n={2} state="next">
+                <b>{t("agentPage.work.brain.add.stepOne.codex")}</b>
+              </Step>
+            )}
+        {codeOn &&
+          login?.userCode &&
+          deviceCode(
+            quiet ? 2 : 3,
+            t("agentPage.work.brain.add.deviceCode"),
+            login.userCode,
+            stalled && (
+              <SettingNote
+                icon="info"
+                live
+                action={
+                  <Button size="sm" onClick={() => onCodeOn(false)}>
+                    {t("connectAi.chatgptCode.how")}
+                  </Button>
+                }
+              >
+                {t("connectAi.chatgptCode.slow")}
+              </SettingNote>
+            ),
+          )}
       </>
     );
   } else {
     steps = (
       <>
         {firstStep(
-          signInLabel ?? t("agentPage.work.brain.add.open.claude_code"),
+          t("agentPage.work.brain.add.open.claude_code"),
           <StepTitle title={t("agentPage.work.brain.add.stepOne.claude_code")} hint={signInHint} />,
+          first,
         )}
         {login && opened && (
-          <Step side={busy && !reads.includes("reconnecting") ? undefined : waiting}>
-            <label htmlFor={codeId}>
-              <b>{t("agentPage.work.brain.add.stepTwo")}</b>
-            </label>
+          <Step n={second} side={busy && !reads.includes("reconnecting") ? undefined : waiting}>
+            <StepTitle
+              title={t("agentPage.work.brain.add.stepTwo")}
+              hint={t("agentPage.work.brain.add.codeHint")}
+              htmlFor={codeId}
+              hintId={keyHintId}
+            />
             {busy
               ? busyLine
               : pasteRow(
                   t("agentPage.work.brain.add.codeLabel"),
                   t("agentPage.work.brain.add.codeLabel"),
                   false,
-                  key.length > 0,
+                  key.length > 0 && !isEmailVerificationCode(key),
                 )}
             {!busy && key && !isSignInCode(key, login.url) && (
-              <SettingNote icon="alert">{t("agentPage.work.brain.add.notCode")}</SettingNote>
+              <SettingNote icon="alert">
+                {t(
+                  isEmailVerificationCode(key)
+                    ? "agentPage.work.brain.add.notCodeEmail"
+                    : "agentPage.work.brain.add.notCode",
+                )}
+              </SettingNote>
             )}
-            {local && !busy && <span>{t("agentPage.work.brain.add.local", { computer })}</span>}
+            {stalled && !busy && !key && (
+              <SettingNote icon="info" live action={retry}>
+                {t("agentPage.work.brain.add.stalled")}
+              </SettingNote>
+            )}
           </Step>
         )}
       </>
@@ -1009,30 +1199,21 @@ function AddAccountFlow({
       )}
       {(other || ended) && quiet && actionsAt ? (
         // The place above says why; its way on is the dialog's footer: skipping, the account that came back, again.
+        // A row of its own: React's context follows this tree, not the footer the buttons are drawn in.
         createPortal(
-          <>
+          <BusyRow>
             {endActions}
             {instead && (
-              <Button onClick={instead.use}>
-                <span className="ai-panel__use">
-                  {t("connectAi.useAnyway", { email: accountTitle(t, instead.account) })}
-                </span>
+              <Button loading={applying} disabled={applying} onClick={instead.use}>
+                <span className="ai-panel__use">{instead.label}</span>
               </Button>
             )}
             {!notShared && (
-              <Button
-                variant="primary"
-                icon="refresh"
-                onClick={() => {
-                  if (other && !again)
-                    void api.machines.removeAccount(org.id, machineId, other.id).catch(() => undefined);
-                  onRetry();
-                }}
-              >
+              <Button variant="primary" icon="refresh" onClick={tryAgain}>
                 {t("common.retry")}
               </Button>
             )}
-          </>,
+          </BusyRow>,
           actionsAt,
         )
       ) : other || ended ? (
@@ -1044,10 +1225,8 @@ function AddAccountFlow({
           {instead ? (
             <span className="ac-acts">
               {retry}
-              <Button size="sm" onClick={instead.use}>
-                <span className="ai-panel__use">
-                  {t("connectAi.useAnyway", { email: accountTitle(t, instead.account) })}
-                </span>
+              <Button size="sm" loading={applying} disabled={applying} onClick={instead.use}>
+                <span className="ai-panel__use">{instead.label}</span>
               </Button>
             </span>
           ) : (
@@ -1074,8 +1253,8 @@ function LoginWatch({
   loginId: string;
   onRead: (loginId: string, end: AccountLoginStatus | undefined, read: LoginRead) => void;
 }) {
-  const { org } = useOrg();
-  const status = useAccountLogin(org.id, machineId, loginId);
+  const { orgId, machines } = useSignInCalls();
+  const status = useAccountLogin(orgId, machineId, loginId, machines);
   const end = status.data;
   const read = loginRead(status);
   useEffect(() => onRead(loginId, end, read), [end, read, loginId, onRead]);

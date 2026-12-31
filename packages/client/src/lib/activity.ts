@@ -1,9 +1,10 @@
+import { codingToolBaseName } from "@agenteschat/providers/coding";
 import type { TFunction } from "i18next";
 import type { AgentStatusLine, ConsultationWait, RunConsultation } from "../api/types";
 import type { LiveConsult, LiveConsultStatus } from "../realtime/consults";
 import type { LiveRun } from "../realtime/streams";
 import type { TypingWho } from "../realtime/typing";
-import { durationText, formatLineTime, joinNames } from "./format";
+import { capitalize, durationText, formatLineTime, joinNames } from "./format";
 import { agentGrammar } from "./grammar";
 import { MAIL_BRANDS } from "./mail";
 
@@ -29,6 +30,7 @@ export type ActivityKind =
   | "checkingCalendar"
   | "schedulingEvent"
   | "askingQuestion"
+  | "askingLocation"
   | "reacting"
   | "sendingGif"
   | "sendingSticker"
@@ -38,6 +40,7 @@ export type ActivityKind =
   | "browsing"
   | "pcFiles"
   | "creatingImage"
+  | "creatingVideo"
   | "exportingFile"
   | "importingFile"
   | "runningSkillScript"
@@ -58,6 +61,9 @@ export type ActivityKind =
   | "listingTasks"
   | "checkingTask"
   | "cancelingTask"
+  | "listingProjects"
+  | "addingProject"
+  | "sendingInstructions"
   | "keepingRunning"
   | "uploadingArtifact"
   | "gettingContext"
@@ -119,9 +125,19 @@ export type ActivityKind =
   | "sendingDm"
   | "settingStatus"
   | "settingReplyStyle"
+  | "settingVoice"
+  | "sharingScreen"
+  | "joiningMeeting"
+  | "leavingMeeting"
+  | "speakingInMeeting"
+  | "showingInMeeting"
+  | "writingInMeeting"
+  | "invitingToCall"
+  | "callingPerson"
   | "settingCommitLine"
   | "sendingFeedback"
   | "offeringFeedback"
+  | "offeringContact"
   | "deletingRoutine"
   | "runningRoutine"
   | "proposingTeam"
@@ -197,12 +213,18 @@ const BUILTIN: Record<string, ActivityKind> = {
   create_issue: "creatingIssue",
   update_issue: "updatingIssue",
   comment_issue: "updatingIssue",
+  list_issue_columns: "readingIssues",
   list_issues: "readingIssues",
   get_issue: "readingIssues",
   read_artifact: "readingDrive",
   list_artifacts: "readingDrive",
+  request_public_link: "requestingApproval",
   create_artifact: "writingDrive",
   update_artifact: "writingDrive",
+  move_files: "writingDrive",
+  organize_folder: "writingDrive",
+  delete_files: "writingDrive",
+  restore_files: "writingDrive",
   // Live files (ADR 0196 §6): the file's own page shows where the agent works; the bar says it is in the Drive.
   read_spreadsheet: "readingDrive",
   read_presentation: "readingDrive",
@@ -217,18 +239,25 @@ const BUILTIN: Record<string, ActivityKind> = {
   edit_document: "writingDrive",
   // Images onto a canvas through the workspace's image AI (ADR 0197).
   generate_image: "creatingImage",
+  // A clip handed to the workspace's video AI (ADR 0293): it posts by itself minutes later.
+  generate_video: "creatingVideo",
   search_context: "searchingMemory",
   expand: "searchingMemory",
   get_summary: "searchingMemory",
+  notebook_read: "searchingMemory",
+  product_help: "readingWiki",
   remember: "updatingMemory",
   forget: "updatingMemory",
   update_memory: "updatingMemory",
   save_how_to: "updatingMemory",
+  notebook_write: "updatingMemory",
   propose_instruction_change: "updatingMemory",
   list_events: "checkingCalendar",
+  get_event: "checkingCalendar",
   find_free_time: "checkingCalendar",
   propose_event: "schedulingEvent",
   ask_user: "askingQuestion",
+  ask_location: "askingLocation",
   react: "reacting",
   // A GIF or the agent's sticker (ADR 0091): the message itself shows it, the block says it was sent.
   send_gif: "sendingGif",
@@ -239,14 +268,18 @@ const BUILTIN: Record<string, ActivityKind> = {
   read_file: "pcFiles",
   review_media: "pcFiles",
   list_files: "pcFiles",
+  search_files: "pcFiles",
   export_file: "exportingFile",
   upload_file: "exportingFile",
   import_file: "importingFile",
   share_artifact: "fetchingFile",
+  send_file_to_url: "exportingFile",
   // Scheduling from the chat.
   schedule_reminder: "schedulingReminder",
   create_routine: "creatingRoutine",
   update_routine: "updatingRoutine",
+  // A routine's run writing the script its next firings may run as (ADR 0317): it changes how the routine runs.
+  propose_routine_script: "updatingRoutine",
   read_skill_file: "consultingSkill",
   update_skill: "consultingSkill",
   // Missions (the agent's tools and the executor's MCP tools).
@@ -275,6 +308,7 @@ const BUILTIN: Record<string, ActivityKind> = {
   wait_for_device: "waitingForDevice",
   create_wiki_page: "writingWiki",
   update_wiki_page: "writingWiki",
+  list_wiki_pages: "readingWiki",
   read_wiki_page: "readingWiki",
   search_wiki: "readingWiki",
   link_to_wiki: "linkingWiki",
@@ -286,6 +320,7 @@ const BUILTIN: Record<string, ActivityKind> = {
   offer_install_skill: "offeringSkill",
   update_skill_from_source: "updatingSkills",
   create_skill: "creatingSkill",
+  change_skill_scope: "updatingSkills",
   propose_agent: "proposingAgent",
   // Another agent of the team (the consultation card says who and what it answered).
   ask_agent: "askingAgent",
@@ -308,6 +343,9 @@ const BUILTIN: Record<string, ActivityKind> = {
   ignore_usage_limit: "updatingWork",
   find_agent: "findingAgent",
   read_agent: "findingAgent",
+  why_no_answer: "findingAgent",
+  explain_agent: "findingAgent",
+  explain_routine: "listingRoutines",
   // The right hand's look at the team: its tasks, open and stuck, and what waits.
   team_status: "listingTasks",
   cancel_follow_up: "cancelingFollowUp",
@@ -317,11 +355,15 @@ const BUILTIN: Record<string, ActivityKind> = {
   // A picture from the web brought onto the reply (ADR 0217).
   show_image: "fetchingFile",
   read_conversation: "readingConversation",
+  read_call_transcript: "readingConversation",
   // A card of ours in the conversation: the card itself says what it holds.
   show_block: "preparingCard",
   offer_approvals: "preparingCard",
   offer_open_page: "preparingCard",
+  // A link to a page of ours, sent with the reply on an outside chat (ADR 0187 §12).
+  send_view_link: "preparingCard",
   offer_voice_setup: "preparingCard",
+  offer_proxy: "preparingCard",
   set_team_week: "preparingCard",
   start_poll: "startingPoll",
   ask_choices: "askingChoices",
@@ -330,6 +372,7 @@ const BUILTIN: Record<string, ActivityKind> = {
   vault_save: "usingVault",
   vault_delete: "usingVault",
   vault_make_password: "makingPassword",
+  vault_make_server_key: "usingVault",
   work_in_background: "startingWork",
   steer_work: "updatingWork",
   stop_work: "updatingWork",
@@ -341,7 +384,10 @@ const BUILTIN: Record<string, ActivityKind> = {
   create_widget: "updatingDashboard",
   update_widget: "updatingDashboard",
   share_dashboard: "updatingDashboard",
+  edit_widget: "updatingDashboard",
+  refresh_widget: "updatingDashboard",
   list_dashboards: "readingDashboards",
+  read_widget: "readingDashboards",
   request_branch_push: "pushingBranch",
   delete_branches: "deletingBranches",
   post_message: "postingMessage",
@@ -350,9 +396,19 @@ const BUILTIN: Record<string, ActivityKind> = {
   send_dm: "sendingDm",
   set_status: "settingStatus",
   set_reply_style: "settingReplyStyle",
+  set_call_voice: "settingVoice",
+  share_call_screen: "sharingScreen",
+  join_meeting: "joiningMeeting",
+  leave_meeting: "leavingMeeting",
+  say_in_meeting: "speakingInMeeting",
+  show_in_meeting: "showingInMeeting",
+  write_in_meeting: "writingInMeeting",
+  invite_to_call: "invitingToCall",
+  call_person: "callingPerson",
   commit_co_author: "settingCommitLine",
   send_feedback: "sendingFeedback",
   offer_feedback: "offeringFeedback",
+  offer_contact_us: "offeringContact",
   delete_routine: "deletingRoutine",
   run_routine_now: "runningRoutine",
   propose_team: "proposingTeam",
@@ -362,10 +418,26 @@ const BUILTIN: Record<string, ActivityKind> = {
   propose_remove_agents: "proposingChange",
   // The right hand's catalog of what a person can do: a look for the action, the change at once, or its card.
   workspace_action: "workingOnWorkspace",
+  // "Undo" said on an outside chat: the right hand reverts the person's last change made there.
+  undo_last_change: "workingOnWorkspace",
+  // What comes back of handed work and follow-ups no longer goes to the person's own outside chat.
+  stop_outside_chat: "updatingWork",
   update_thread: "updatingThread",
   add_agent_to_channel: "addingAgent",
   set_channel_lead: "settingChannelLead",
 };
+
+/** Coding calls keep their app label when available. A saved step without one still says what it did. */
+const CODING_ACTIVITIES = new Map<string, ActivityKind>([
+  ["coding_projects", "listingProjects"],
+  ["import_coding_project", "addingProject"],
+  ["start_coding_task", "startingTask"],
+  ["coding_task_status", "checkingTask"],
+  ["read_coding_session", "checkingTask"],
+  ["send_coding_message", "sendingInstructions"],
+  ["write_to_coding_session", "sendingInstructions"],
+  ["stop_coding_task", "cancelingTask"],
+]);
 
 /** A computer brain's own tools (`agent.step`: Claude Code's, Codex's, OpenCode's, Grok Build's), lower-cased. */
 const OWN_TOOLS: Record<string, ActivityKind> = {
@@ -387,6 +459,8 @@ const OWN_TOOLS: Record<string, ActivityKind> = {
   bash: "runningCommandAny",
   shell: "runningCommandAny",
   toolsearch: "findingTools",
+  websearch: "searchingWeb",
+  webfetch: "readingWeb",
 };
 
 /** Catalog connectors (packages/engine/src/connectors/catalog.ts): tools are exposed as `<id>_<tool>`. */
@@ -461,7 +535,8 @@ export function toolActivity(
 }
 
 function activityOf(tool: string | null | undefined, connector?: string | null, detail?: string | null): Activity {
-  let name = (tool ?? "").trim().toLowerCase();
+  const raw = (tool ?? "").trim();
+  let name = raw.toLowerCase();
   if (!name) return { kind: "thinking" };
   // An executor's MCP tool (`mcp__agentes__update_plan`): ours by its own name; another server's is that app.
   const mcp = /^mcp__([^_]+(?:_[^_]+)*)__(.+)$/.exec(name);
@@ -485,8 +560,8 @@ function activityOf(tool: string | null | undefined, connector?: string | null, 
   if (builtin) return { kind: builtin };
   // The tools on demand: looking one up (a big connector's own directory too) is ours, not an app.
   if (name === "find_tools" || name.endsWith("_find_tools")) return { kind: "findingTools" };
-  // The agent's own browser (ADR 0040) and screen (ADR 0062): not apps called "browser" and "desktop".
-  if (name.startsWith("browser_")) return { kind: "browsing" };
+  // Personal tabs share the activity label. Only the agent's own browser has a runner live view.
+  if (name === "personal_browser" || name.startsWith("browser_")) return { kind: "browsing" };
   if (name.startsWith("desktop_")) return { kind: "usingScreen" };
   if (name.startsWith("phone_")) return { kind: "testingOnPhone" };
   const label = connector?.trim();
@@ -494,6 +569,8 @@ function activityOf(tool: string | null | undefined, connector?: string | null, 
     if (isDrive(serviceKey(label))) return { kind: "readingDrive" };
     return { kind: "consulting", app: label };
   }
+  const coding = CODING_ACTIVITIES.get(codingToolBaseName(mcp ? name : raw));
+  if (coding) return { kind: coding };
   // The org's databases (`pg_<slug>_query`, ADR 0039) when the event names no connection.
   if (name.startsWith("pg_")) return { kind: "queryingDatabase" };
   const prefix = name.split(/[_.:]/)[0] ?? "";
@@ -508,6 +585,8 @@ export interface ActivityEntry {
   type: "agent" | "person";
   name: string;
   activity: Activity;
+  /** Its work hasn't taken in the newest message here (`runsOnLine`). */
+  behind?: LiveRun["behind"];
   /** The agent is asking another agent (or just heard back): its own phrase, never grouped. */
   consult?: EntryConsult;
 }
@@ -649,13 +728,17 @@ export function barEntries(
     // Only work in progress: a run waiting (an approval, an answer, its computer) or ended isn't "working".
     if (!BAR_STATUSES.has(r.status) || seen.has(r.agentId)) continue;
     seen.add(r.agentId);
+    const at = turnAtWork(runs, r.agentId) ?? r;
     out.push({
       id: r.agentId,
       type: "agent",
       name: agentName(r.agentId),
       // `running` with no call out: its words are on their way (they show whole, once posted).
       activity:
-        r.status === "running" && !r.tool ? { kind: "writing" } : toolActivity(r.tool, r.connector, r.toolDetail, r),
+        at.status === "running" && !at.tool
+          ? { kind: "writing" }
+          : toolActivity(at.tool, at.connector, at.toolDetail, at),
+      ...(at.behind ? { behind: at.behind } : {}),
     });
   }
   for (const { id, kind } of typing) {
@@ -705,6 +788,14 @@ export function peopleGroups(entries: ActivityEntry[]): { kind: PersonVerb; name
   });
 }
 
+/** How the names of the people at it are drawn: each after their face, where the line draws faces. */
+const markPeople =
+  (entries: ActivityEntry[], mark: MarkName, face?: MarkFace): MarkName =>
+  (name) => {
+    const who = face && entries.find((e) => e.type === "person" && e.name === name);
+    return who ? face(name, who.id, true) : mark(name);
+  };
+
 /** The question the bar tells and times: one agent's on its own (beside others, its reply tells it). */
 export function barAsking(entries: ActivityEntry[]): EntryConsult | undefined {
   const agents = entries.filter((e) => e.type === "agent");
@@ -719,14 +810,23 @@ export function barAsking(entries: ActivityEntry[]): EntryConsult | undefined {
 export const RUN_CLOCK_AFTER_MS = 60_000;
 
 /**
- * The turn the bar tells for one agent on its own, its phrase and its time alike: a turn that failed can still be
- * listed beside the one at work.
+ * The turn the bar tells for one agent, its phrase and its time alike. With several at work, the one at the newest
+ * message leads, then the one that reads it next (`runsOnLine`). A guess the server hasn't confirmed comes last.
  */
-const turnAtWork = (runs: LiveRun[], agentId: string) =>
-  runs.find((r) => r.agentId === agentId && r.status !== "failed");
+export function turnAtWork<R extends LiveRun>(runs: readonly R[], agentId: string): R | undefined {
+  const own = runs.filter((r) => r.agentId === agentId && BAR_STATUSES.has(r.status));
+  const heard = own.filter((r) => !r.provisional);
+  return heard.find((r) => !r.behind) ?? heard.find((r) => r.behind === "next") ?? heard[0] ?? own[0];
+}
 
 /** How long a run has been at it ("1 min", "2 min"), from a minute on: the bar's time and its live row's alike. */
-export function runElapsed(t: TFunction, run: Pick<LiveRun, "startedAt" | "workingSince">, now: number): string | null {
+export function runElapsed(
+  t: TFunction,
+  run: Pick<LiveRun, "startedAt" | "workingSince" | "behind">,
+  now: number,
+): string | null {
+  // Beside "reads it at the next pause", the work's time would read as how long that takes.
+  if (run.behind === "next") return null;
   // The work it is doing now (`workingSince`), not the run's first start: a run that posted or waited counts again.
   const took = now - (run.workingSince ?? run.startedAt ?? now);
   return took < RUN_CLOCK_AFTER_MS ? null : durationText(t, took);
@@ -763,25 +863,28 @@ export const appLabel = (a: { kind: string; app?: string }) => {
 /** Wraps a name in the sentence (the bar shows names in bold); plain text by default. */
 export type MarkName = (name: string) => string;
 const plain: MarkName = (name) => name;
-/** Wraps an agent's name that the line draws with its face before it (the bar's "Theo: …"); `mark` by default. */
-export type MarkFace = (name: string, agentId: string) => string;
+/** Wraps the name of an agent, or of a `person`, that the line draws with their face before it; `mark` by default. */
+export type MarkFace = (name: string, id: string, person?: boolean) => string;
 
-// Names travel through i18n wrapped in these, then come back drawn: in ink, or with the agent's face (its id rides
+// Names travel through i18n wrapped in these, then come back drawn: in ink, or with their face (whose id rides
 // along). Control characters, so no name or translation ever holds one.
 const NAME_OPEN = "\u0001";
 const NAME_CLOSE = "\u0002";
 const FACE_OPEN = "\u0003";
 const FACE_ID = "\u0004";
+const FACE_PERSON = "\u0005";
 /** A name the line draws in ink. */
 export const markInk: MarkName = (name) => `${NAME_OPEN}${name}${NAME_CLOSE}`;
-/** A name the line draws with its agent's face before it. */
-export const markFaced: MarkFace = (name, agentId) => `${FACE_OPEN}${agentId}${FACE_ID}${name}${NAME_CLOSE}`;
+/** A name the line draws with their face before it. */
+export const markFaced: MarkFace = (name, id, person) =>
+  `${FACE_OPEN}${person ? FACE_PERSON : ""}${id}${FACE_ID}${name}${NAME_CLOSE}`;
 
-/** A piece of a marked sentence: plain words, a name in ink, or a name with its agent's face (`agentId`). */
+/** A piece of a marked sentence: plain words, a name in ink, or one with its face (`agentId`, or `personId`). */
 export interface MarkedPiece {
   text: string;
   bold: boolean;
   agentId?: string;
+  personId?: string;
 }
 
 /** A sentence marked with `markInk` / `markFaced`, in pieces (an unclosed name runs to the end). */
@@ -806,7 +909,8 @@ export function markedPieces(text: string): MarkedPiece[] {
       const sep = text.indexOf(FACE_ID, open);
       const id = sep < 0 || sep > end ? "" : text.slice(open + 1, sep);
       const name = text.slice(sep < 0 || sep > end ? open + 1 : sep + 1, end);
-      if (name) out.push({ text: name, bold: true, ...(id ? { agentId: id } : {}) });
+      const whose = id.startsWith(FACE_PERSON) ? { personId: id.slice(1) } : id ? { agentId: id } : {};
+      if (name) out.push({ text: name, bold: true, ...whose });
     }
     at = end + 1;
   }
@@ -825,14 +929,16 @@ const WAIT_PHRASE = {
   input: "chat.consultGroup.waitingInput",
   computer: "chat.consultGroup.waitingComputer",
   outage: "chat.consultGroup.waitingProvider",
+  plan: "chat.consultGroup.waitingPlan",
+  budget: "chat.consultGroup.waitingBudget",
   agents: "chat.consultGroup.waitingAgents",
   queued: "chat.consultGroup.queued",
 } as const satisfies Record<ConsultationWait, string>;
 
 /**
  * One consultation's phrase: "Dev is asking Infra", "Infra answered. Dev is writing". Work handed off says the other
- * agent's state: "Atlas reading the Drive", "Atlas helping Ada" (in the words of the reply that comes after it; `face`
- * draws Ada's face before her name), "Atlas is done. Ada is writing". Either way, what waits on the person reading
+ * agent's state: "Atlas reading the Drive", "Atlas for Ada" (its face says it works), "Atlas is done. Ada is writing". A
+ * name the line's leading face isn't right before has its own (`face`). Either way, what waits on the person reading
  * ("Atlas is waiting for your approval") or on someone else ("Atlas is waiting for an approval") takes the phrase.
  */
 function consultPhrase(
@@ -840,28 +946,25 @@ function consultPhrase(
   from: { name: string; id: string },
   c: EntryConsult,
   mark: MarkName,
-  face?: MarkFace,
+  face: MarkFace = (name) => mark(name),
 ) {
   const note = c.kind === "note";
+  const asker = face(from.name, from.id);
+  const to = face(c.toName, c.to);
   if (c.status === "asking") {
+    // One name, right after its own face, which leads the line.
     if (c.yours)
       return t(c.yours === "approval" ? "chat.consult.yourApproval" : "chat.consult.yourAnswer", {
         name: mark(c.toName),
       });
     if (c.wait) return t(WAIT_PHRASE[c.wait], { name: mark(c.toName), context: agentGrammar(c.toName).context });
-    if (!note) return t("chat.consult.asking", { from: mark(from.name), to: mark(c.toName) });
+    if (!note) return t("chat.consult.asking", { from: asker, to });
     return c.step
       ? t("chat.consult.doing", { name: mark(c.toName), doing: c.step })
-      : t("chat.consult.helping", {
-          to: mark(c.toName),
-          from: face ? face(from.name, from.id) : mark(from.name),
-          context: agentGrammar(from.name).context,
-        });
+      : t("chat.consult.helping", { to: mark(c.toName), from: asker });
   }
-  if (c.status === "answered") {
-    return t(note ? "chat.consult.done" : "chat.consult.answered", { from: mark(from.name), to: mark(c.toName) });
-  }
-  if (note) return t("chat.consult.notDone", { from: mark(from.name), to: mark(c.toName) });
+  if (c.status === "answered") return t(note ? "chat.consult.done" : "chat.consult.answered", { from: asker, to });
+  if (note) return t("chat.consult.notDone", { from: asker, to });
   return t("chat.consult.writing", { from: mark(from.name) });
 }
 
@@ -882,9 +985,84 @@ export function barConsultTime(locale: string, c: EntryConsult | undefined, now:
   return from ? formatLineTime(locale, Math.max(1000, now - from)) : null;
 }
 
+/** What the consulted agent waits on, as the step under its name (`consultLines`). */
+const LINE_WAIT = {
+  approval: "chat.consultLine.waitingApproval",
+  input: "chat.consultLine.waitingInput",
+  computer: "chat.consultLine.waitingComputer",
+  outage: "chat.consultLine.waitingProvider",
+  plan: "chat.consultLine.waitingPlan",
+  budget: "chat.consultLine.waitingBudget",
+  agents: "chat.consultLine.waitingAgents",
+  queued: "chat.consultLine.queued",
+} as const satisfies Record<ConsultationWait, string>;
+
+/** One agent's question or hand-off told in two lines: whoever does the work now, then its step under its name. */
+export interface ConsultLines {
+  /** The agent asked while it answers, works or waits; the one that asked once it writes again. */
+  worker: { id: string; name: string };
+  /** The other one, whom the step may name ("Respondendo ao Theo", "Escrevendo, o Atlas terminou"). */
+  other: { id: string; name: string };
+  /** How long it has been at it, or waited ("12 s", "3 min"); none while it waits on the person reading. */
+  time: string | null;
+  /** What it does, on a line of its own: "Respondendo ao Theo", "Espera sua aprovação". */
+  step: string;
+  /** `yours`: it waits on the person reading (the step in amber). */
+  tone: "muted" | "yours";
+  /** It works now: its face in its aura. */
+  atWork: boolean;
+  /** The question or hand-off, whose talk "Ver" opens. */
+  id?: string;
+}
+
+/**
+ * The phone's working line while one agent on its own asked another or handed it work (ADR 0095 addendum): the
+ * name of whoever does the work and its time, the step on a line of its own, whole ("Atlas · 12 s" over "Respondendo
+ * ao Theo"), so no name has to share a line with another and no face sits inside the words. Null for anything else
+ * (several agents, or one with no question out): `activitySentence` tells those.
+ */
+export function consultLines(t: TFunction, locale: string, entries: ActivityEntry[], now: number): ConsultLines | null {
+  const agents = entries.filter((e) => e.type === "agent");
+  const only = agents.length === 1 ? agents[0] : undefined;
+  const c = only?.consult;
+  if (!only || !c) return null;
+  const note = c.kind === "note";
+  const id = c.id ? { id: c.id } : {};
+  const took = (from: number | null | undefined) => (from ? durationText(t, Math.max(1000, now - from)) : null);
+  const asker = { id: only.id, name: only.name };
+  const worker = { id: c.to, name: c.toName };
+  if (c.status !== "asking") {
+    // It came back: whoever asked writes now, under its own name, and the step says what the other one did.
+    const key = c.status === "answered" ? (note ? "done" : "answered") : note ? "notDone" : "writing";
+    const step = t(`chat.consultLine.${key}`, { name: c.toName, context: agentGrammar(c.toName).context });
+    return { worker: asker, other: worker, time: null, step, tone: "muted", atWork: true, ...id };
+  }
+  if (c.yours) {
+    const step = t(c.yours === "approval" ? "chat.consultLine.yourApproval" : "chat.consultLine.yourAnswer");
+    return { worker, other: asker, time: null, step, tone: "yours", atWork: false, ...id };
+  }
+  if (c.wait) {
+    // A person's approval or answer has a clock of its own; the other waits don't.
+    const since = c.wait === "approval" || c.wait === "input" ? c.waitSince : null;
+    return { worker, other: asker, time: took(since), step: t(LINE_WAIT[c.wait]), tone: "muted", atWork: false, ...id };
+  }
+  const step =
+    note && c.step
+      ? capitalize(c.step, locale)
+      : t(note ? "chat.consultLine.helping" : "chat.consultLine.answering", {
+          name: only.name,
+          context: agentGrammar(only.name).context,
+        });
+  return { worker, other: asker, time: took(c.since), step, tone: "muted", atWork: true, ...id };
+}
+
 /** "Theo e Iris estão trabalhando", "Marina está digitando". */
 const doingPhrase = (t: TFunction, names: string[], activity: Activity, mark: MarkName) =>
   t("chat.doing", { count: names.length, names: listNames(t, names, mark), doing: activityVerb(t, activity) });
+
+/** Where work that isn't at the newest message stands with it (`runsOnLine`), after the names of the `count` agents. */
+export const behindText = (t: TFunction, behind: NonNullable<LiveRun["behind"]>, count: number) =>
+  t(`chat.behind.${behind}`, { count });
 
 /** The agents' part: one says what it does (or whom it asks); several just work, their blocks say the rest. */
 function agentsPhrase(t: TFunction, entries: ActivityEntry[], mark: MarkName, face?: MarkFace) {
@@ -893,6 +1071,10 @@ function agentsPhrase(t: TFunction, entries: ActivityEntry[], mark: MarkName, fa
   if (only?.consult) return consultPhrase(t, only, only.consult, mark, face);
   if (agents.length === 0) return "";
   const names = agents.map((e) => e.name);
+  // None of them is at the newest message here: said as one agent's step is, after the names.
+  const behind = agents[0]?.behind;
+  if (behind && agents.every((e) => e.behind === behind))
+    return `${listNames(t, names, mark)} ${behindText(t, behind, names.length)}`;
   return doingPhrase(t, names, only?.activity ?? { kind: "thinking" }, mark);
 }
 
@@ -903,7 +1085,8 @@ const PHRASES_SEP = " · ";
  * está digitando · Rui está gravando áudio…"; "" when nobody. `mark` wraps each name (for bold).
  */
 export function activitySentence(t: TFunction, entries: ActivityEntry[], mark: MarkName = plain, face?: MarkFace) {
-  const people = peopleGroups(entries).map((g) => doingPhrase(t, g.names, { kind: g.kind }, mark));
+  const person = markPeople(entries, mark, face);
+  const people = peopleGroups(entries).map((g) => doingPhrase(t, g.names, { kind: g.kind }, person));
   const phrases = [agentsPhrase(t, entries, mark, face), ...people].filter(Boolean);
   return phrases.length > 0 ? `${phrases.join(PHRASES_SEP)}…` : "";
 }
@@ -954,10 +1137,11 @@ export function barWords(
   const groups = peopleGroups(entries);
   if (groups.length === 0) return [barPhrase(t, entries, mark, face), "", "", "", "", "", ""];
   const agents = agentsPhrase(t, entries, mark, face);
+  const person = markPeople(entries, mark, face);
   const typing = groups.find((g) => g.kind === "typing");
   const voice = groups.find((g) => g.kind === "recordingVoice");
-  const [typers, typed] = typing ? namesFirst(t, typing.names, typing.kind, mark) : ["", ""];
-  const [recorders, recorded] = voice ? namesFirst(t, voice.names, voice.kind, mark) : ["", ""];
+  const [typers, typed] = typing ? namesFirst(t, typing.names, typing.kind, person) : ["", ""];
+  const [recorders, recorded] = voice ? namesFirst(t, voice.names, voice.kind, person) : ["", ""];
   return [
     agents,
     agents ? PHRASES_SEP : "",

@@ -3,7 +3,15 @@ import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import type { Issue, IssueWork } from "../src/api/types";
 import { dueLabel, dueTone, toYmd } from "../src/lib/format";
-import { cardState, cardStateText, cardWaits } from "../src/lib/issues";
+import {
+  cardKeeps,
+  cardState,
+  cardStateText,
+  cardWaits,
+  idleDays,
+  issueEventText,
+  stoppedAgentId,
+} from "../src/lib/issues";
 
 const t = (() => {
   const instance = i18next.createInstance();
@@ -38,6 +46,16 @@ describe("a task's one state", () => {
     expect(words(task({ work: work("stalled") }))).toBe("Parado há 2 dias");
   });
 
+  test("stopped work names its agent when the task is someone else's", () => {
+    const has = (...assignees: Issue["assignees"]) => stoppedAgentId({ assignees, work: work("stalled") });
+    expect(has({ type: "person", id: "u-joao" })).toBe("agent-ada");
+    expect(has()).toBe("agent-ada");
+    expect(has({ type: "agent", id: "agent-ada" })).toBeNull();
+    expect(stoppedAgentId({ assignees: [], work: work("running") })).toBeNull();
+    const state = cardState(task({ work: work("stalled") }));
+    expect(state && cardStateText(t, state, now, "Atlas")).toBe("O Atlas parou há 2 dias");
+  });
+
   test("the work wins over a turn live in its conversation: one state, never two", () => {
     expect(cardState(task({ work: work("waiting_input") }), true)).toEqual({ kind: "question" });
     expect(cardState(task({ work: work("waiting_approval") }), true)).toEqual({ kind: "approval" });
@@ -69,6 +87,30 @@ describe("a task's one state", () => {
   });
 });
 
+describe("what a board card keeps", () => {
+  const criteria = (...done: boolean[]) => done.map((d, k) => ({ id: `c${k}`, text: "Responde", done: d }));
+  const facts = (priority: Issue["priority"], checks: ReturnType<typeof criteria>, unread = 0, mentions = 0) =>
+    cardKeeps({ priority, criteria: checks } as Pick<Issue, "priority" | "criteria">, unread, mentions);
+
+  test("a high priority, never a low one", () => {
+    expect(facts("high", []).priority).toBe(true);
+    expect(facts("low", []).priority).toBe(false);
+    expect(facts("normal", []).priority).toBe(false);
+  });
+
+  test("a checklist once someone started it, all done included", () => {
+    expect(facts("normal", criteria(false, false)).criteria).toBe(false);
+    expect(facts("normal", criteria(true, false)).criteria).toBe(true);
+    expect(facts("normal", criteria(true, true)).criteria).toBe(true);
+  });
+
+  test("the conversation only with something new for me: unread replies or a mention", () => {
+    expect(facts("normal", []).talk).toBe(false);
+    expect(facts("normal", [], 3).talk).toBe(true);
+    expect(facts("normal", [], 0, 1).talk).toBe(true);
+  });
+});
+
 describe("a due date", () => {
   const day = (offset: number) => toYmd(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset));
 
@@ -77,7 +119,24 @@ describe("a due date", () => {
     expect(dueLabel(t, "pt-BR", day(1), now)).toBe("amanhã");
     expect(dueLabel(t, "en", day(1), now)).toBe("tomorrow");
     expect(dueLabel(t, "pt-BR", day(-1), now)).not.toBe("ontem");
-    expect(dueLabel(t, "pt-BR", day(5), now)).toMatch(/14/);
+    expect(dueLabel(t, "pt-BR", day(5), now)).toBe("14 nov");
+  });
+
+  test("says its year when it isn't this one, and what is no real day comes back as it is", () => {
+    expect(dueLabel(t, "pt-BR", "2027-01-08", now)).toBe("8 jan 2027");
+    expect(dueLabel(t, "en", "2025-10-12", now)).toBe("Oct 12, 2025");
+    // Tomorrow in words, across the year's end too.
+    expect(dueLabel(t, "en", "2027-01-01", new Date(2026, 11, 31, 15))).toBe("tomorrow");
+    for (const none of ["2026-13-01", "2026-02-31", "Friday", ""]) expect(dueLabel(t, "en", none, now)).toBe(none);
+  });
+
+  test('the history says the day itself, never "tomorrow"', () => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const said = (date: string) =>
+      issueEventText(t, "pt-BR", { text: "", textCode: "due_date_set", textParams: { date } });
+    expect(said(toYmd(tomorrow))).toMatch(/^definiu o prazo para \d{1,2} [a-z]{3}( \d{4})?$/);
+    expect(said("2020-10-24")).toBe("definiu o prazo para 24 out 2020");
   });
 
   test("is soon today and tomorrow, late once past", () => {
@@ -86,4 +145,12 @@ describe("a due date", () => {
     expect(dueTone(day(2), now)).toBeNull();
     expect(dueTone(day(-1), now)).toBe("late");
   });
+});
+
+test("an idle task's days, whole ones; none while it isn't idle or the server says nothing", () => {
+  const at = Date.parse("2026-11-09T15:00:00Z");
+  expect(idleDays({ idleSince: "2026-09-23T14:00:00Z" }, at)).toBe(47);
+  expect(idleDays({ idleSince: "2026-09-23T16:00:00Z" }, at)).toBe(46);
+  expect(idleDays({ idleSince: null }, at)).toBeNull();
+  expect(idleDays({}, at)).toBeNull();
 });

@@ -10,110 +10,81 @@ export const pageLocale = (tag?: string | null): AppLocale => appLocale([tag], t
 
 export interface StartWords {
   title: string;
-  eyebrow: string;
-  exitIp: string;
-  hint: string;
-  tip: string;
+  /** What the agent says, in two lines. Only some viewers may take control, so it never offers that. */
+  hello: string;
+  ask: string;
 }
 
 export const START_WORDS: Record<AppLocale, StartWords> = {
   en: {
     title: "New Tab",
-    eyebrow: "AGENT'S COMPUTER",
-    exitIp: "Exit IP",
-    hint: "The address sites see",
-    tip: "Type an address in the bar above",
+    hello: "Hi! This is where I work.",
+    ask: "Give me a task in the chat and watch it here.",
   },
   "pt-BR": {
     title: "Nova guia",
-    eyebrow: "COMPUTADOR DO AGENTE",
-    exitIp: "IP de saída",
-    hint: "É o endereço que os sites veem",
-    tip: "Digite um endereço na barra acima",
+    hello: "Oi! É aqui que eu trabalho.",
+    ask: "Me peça algo no chat e acompanhe por aqui.",
   },
   es: {
     title: "Nueva pestaña",
-    eyebrow: "COMPUTADORA DEL AGENTE",
-    exitIp: "IP de salida",
-    hint: "La dirección que ven los sitios",
-    tip: "Escribe una dirección en la barra de arriba",
+    hello: "¡Hola! Aquí es donde trabajo.",
+    ask: "Pídeme algo en el chat y síguelo desde aquí.",
   },
   fr: {
     title: "Nouvel onglet",
-    eyebrow: "ORDINATEUR DE L'AGENT",
-    exitIp: "IP de sortie",
-    hint: "L'adresse que voient les sites",
-    tip: "Saisissez une adresse dans la barre ci-dessus",
+    hello: "Bonjour\u00a0! C'est ici que je travaille.",
+    ask: "Demandez-moi quelque chose dans le chat et suivez-le ici.",
   },
   de: {
     title: "Neuer Tab",
-    eyebrow: "COMPUTER DES AGENTEN",
-    exitIp: "Ausgangs-IP",
-    hint: "Die Adresse, die Websites sehen",
-    tip: "Gib oben in der Leiste eine Adresse ein",
+    hello: "Hallo! Hier arbeite ich.",
+    ask: "Gib mir im Chat eine Aufgabe und schau hier zu.",
   },
   it: {
     title: "Nuova scheda",
-    eyebrow: "COMPUTER DELL'AGENTE",
-    exitIp: "IP di uscita",
-    hint: "L'indirizzo che vedono i siti",
-    tip: "Scrivi un indirizzo nella barra in alto",
+    hello: "Ciao! È qui che lavoro.",
+    ask: "Chiedimi qualcosa in chat e segui tutto da qui.",
   },
   nl: {
     title: "Nieuw tabblad",
-    eyebrow: "COMPUTER VAN DE AGENT",
-    exitIp: "Uitgaand IP",
-    hint: "Het adres dat websites zien",
-    tip: "Typ een adres in de balk hierboven",
+    hello: "Hoi! Hier werk ik.",
+    ask: "Vraag me iets in de chat en kijk hier mee.",
   },
   ja: {
     title: "新しいタブ",
-    eyebrow: "エージェントのコンピューター",
-    exitIp: "出口IP",
-    hint: "サイトから見えるアドレスです",
-    tip: "上のバーにアドレスを入力してください",
+    hello: "こんにちは！ここが仕事場です。",
+    ask: "チャットで頼んで、ここで見ていてください。",
   },
   ko: {
     title: "새 탭",
-    eyebrow: "에이전트의 컴퓨터",
-    exitIp: "출구 IP",
-    hint: "사이트에 보이는 주소예요",
-    tip: "위쪽 주소창에 주소를 입력하세요",
+    hello: "안녕하세요! 저는 여기서 일해요.",
+    ask: "채팅으로 부탁하고 여기서 지켜보세요.",
   },
   "zh-Hans": {
     title: "新标签页",
-    eyebrow: "智能体的电脑",
-    exitIp: "出口 IP",
-    hint: "网站看到的地址",
-    tip: "在上方的地址栏中输入网址",
+    hello: "你好！我就在这里工作。",
+    ask: "在聊天中给我派任务，在这里看进展。",
   },
   id: {
     title: "Tab Baru",
-    eyebrow: "KOMPUTER AGEN",
-    exitIp: "IP keluar",
-    hint: "Alamat yang dilihat situs",
-    tip: "Ketik alamat di bilah atas",
+    hello: "Hai! Di sinilah saya bekerja.",
+    ask: "Minta sesuatu di chat dan pantau di sini.",
   },
   tr: {
     title: "Yeni Sekme",
-    eyebrow: "AJANIN BİLGİSAYARI",
-    exitIp: "Çıkış IP’si",
-    hint: "Sitelerin gördüğü adres",
-    tip: "Yukarıdaki çubuğa bir adres yazın",
+    hello: "Merhaba! Burada çalışıyorum.",
+    ask: "Sohbette benden bir şey isteyin ve buradan izleyin.",
   },
   pl: {
     title: "Nowa karta",
-    eyebrow: "KOMPUTER AGENTA",
-    exitIp: "IP wyjściowe",
-    hint: "Adres, który widzą strony",
-    tip: "Wpisz adres w pasku powyżej",
+    hello: "Cześć! To tutaj pracuję.",
+    ask: "Poproś mnie o coś na czacie i obserwuj to tutaj.",
   },
   ru: {
     title: "Новая вкладка",
-    eyebrow: "КОМПЬЮТЕР АГЕНТА",
-    exitIp: "Внешний IP",
-    hint: "Адрес, который видят сайты",
-    tip: "Введите адрес в строке выше",
+    hello: "Привет! Я работаю здесь.",
+    ask: "Попросите меня о чём-нибудь в чате и следите за работой.",
   },
 };
 
@@ -208,4 +179,98 @@ export const XCODE_PROMPT: Record<AppLocale, string> = {
   tr: "agentes.chat, iPhone'ları bağlamak için Xcode'u kullanmak istiyor.",
   pl: "agentes.chat chce użyć Xcode, aby połączyć iPhone'y.",
   ru: "agentes.chat хочет использовать Xcode, чтобы подключать iPhone.",
+};
+
+/**
+ * The alert a Mac shows when an agent asks for a folder and no agentes.chat app runs the computer (`folder-ask.ts`): the
+ * words of the app's own card (`tray.wantsFolder`, `allow` and `deny`, apps/desktop), and what allowing it means.
+ */
+export const FOLDER_ASK: Record<
+  AppLocale,
+  { wants: (agent: string) => string; note: string; allow: string; notNow: string }
+> = {
+  en: {
+    wants: (agent) => `${agent} wants to use a folder`,
+    note: "It will be able to read and change what is inside.",
+    allow: "Allow",
+    notNow: "Not now",
+  },
+  "pt-BR": {
+    wants: (agent) => `${agent} quer usar uma pasta`,
+    note: "Poderá ler e alterar o que há dentro.",
+    allow: "Liberar",
+    notNow: "Agora não",
+  },
+  es: {
+    wants: (agent) => `${agent} quiere usar una carpeta`,
+    note: "Podrá leer y cambiar lo que contiene.",
+    allow: "Permitir",
+    notNow: "Ahora no",
+  },
+  fr: {
+    wants: (agent) => `${agent} veut utiliser un dossier`,
+    note: "Il sera possible de lire et de modifier son contenu.",
+    allow: "Autoriser",
+    notNow: "Plus tard",
+  },
+  de: {
+    wants: (agent) => `${agent} möchte einen Ordner nutzen`,
+    note: "Der Inhalt kann dann gelesen und geändert werden.",
+    allow: "Erlauben",
+    notNow: "Nicht jetzt",
+  },
+  it: {
+    wants: (agent) => `${agent} vuole usare una cartella`,
+    note: "Potrà leggere e modificare il contenuto.",
+    allow: "Consenti",
+    notNow: "Non ora",
+  },
+  nl: {
+    wants: (agent) => `${agent} wil een map gebruiken`,
+    note: "De inhoud kan dan worden gelezen en gewijzigd.",
+    allow: "Toestaan",
+    notNow: "Niet nu",
+  },
+  ja: {
+    wants: (agent) => `${agent}がフォルダを使いたがっています`,
+    note: "許可すると、中身を読んだり変更したりできます。",
+    allow: "許可",
+    notNow: "今はしない",
+  },
+  ko: {
+    wants: (agent) => `${agent}이(가) 폴더를 사용하려고 해요`,
+    note: "허용하면 폴더 안의 내용을 읽고 바꿀 수 있어요.",
+    allow: "허용",
+    notNow: "나중에",
+  },
+  "zh-Hans": {
+    wants: (agent) => `${agent} 想使用一个文件夹`,
+    note: "允许后可以读取和更改其中的内容。",
+    allow: "允许",
+    notNow: "以后再说",
+  },
+  id: {
+    wants: (agent) => `${agent} ingin memakai sebuah folder`,
+    note: "Isinya akan bisa dibaca dan diubah.",
+    allow: "Izinkan",
+    notNow: "Nanti saja",
+  },
+  tr: {
+    wants: (agent) => `${agent} bir klasörü kullanmak istiyor`,
+    note: "İçindekiler okunabilir ve değiştirilebilir.",
+    allow: "İzin ver",
+    notNow: "Şimdi değil",
+  },
+  pl: {
+    wants: (agent) => `${agent} chce użyć folderu`,
+    note: "Zawartość będzie można odczytywać i zmieniać.",
+    allow: "Zezwól",
+    notNow: "Nie teraz",
+  },
+  ru: {
+    wants: (agent) => `${agent} хочет использовать папку`,
+    note: "Содержимое можно будет читать и изменять.",
+    allow: "Разрешить",
+    notNow: "Не сейчас",
+  },
 };

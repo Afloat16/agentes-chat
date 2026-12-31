@@ -1,11 +1,12 @@
 import type { VaultAccess, VaultImportResult, VaultScope } from "@agenteschat/client";
+import { defaultAccess } from "@agenteschat/client/lib/vault";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { Button, Dialog, DialogBody, DialogFooter, Icon, Locked, Segmented, SettingNote } from "@agenteschat/ui";
 import { type DragEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { useVaultImport } from "./data";
-import { CSV_MAX_BYTES, defaultAccess } from "./lib";
+import { CSV_MAX_BYTES } from "./lib";
 import { AccessBlock } from "./VaultAccess";
 import "./vault.css";
 
@@ -127,9 +128,9 @@ export function VaultImportDialog({
       open
       onOpenChange={(o) => !o && onClose()}
       title={t("vault.import.title")}
-      description={stage === "pick" ? t("vault.import.text") : undefined}
+      // Where the file comes from is what the dialog says: one line, no second one under the drop zone.
+      description={stage === "pick" ? t("vault.import.where") : undefined}
       closeLabel={t("common.close")}
-      width={560}
     >
       <Locked when={importer.busy}>
         <DialogBody className="vlt-import">
@@ -174,7 +175,6 @@ export function VaultImportDialog({
                   {error}
                 </p>
               )}
-              <SettingNote icon="info">{t("vault.import.where")}</SettingNote>
             </>
           )}
           {stage === "review" && preview && (
@@ -196,8 +196,8 @@ export function VaultImportDialog({
                     value={scope}
                     onValueChange={pickScope}
                     options={[
-                      { value: "personal", label: t("vault.scope.personal") },
                       { value: "team", label: t(modeKey(org, "vault.scope.team")) },
+                      { value: "personal", label: t("vault.scope.personal") },
                     ]}
                   />
                 </div>

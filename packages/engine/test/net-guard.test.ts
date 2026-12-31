@@ -4,7 +4,6 @@ import type { request as httpsRequest } from "node:https";
 import { OutboundAddressError } from "@agenteschat/adapters";
 import {
   allowOutbound,
-  allowPrivateOutbound,
   assertPublicHttpsUrl,
   isBlockedAddress,
   outboundFetch,
@@ -168,6 +167,16 @@ test("publicHttpsFetch connects to the address it checked (IPv4 first), never fo
   expect(await refusal(moved("https://vault.acme.example/api/sync"))).toBeInstanceOf(TypeError);
 });
 
+test("publicHttpsFetch: a status `Response` can't hold (999, some sites' answer to robots) fails instead of hanging", async () => {
+  const guarded = publicHttpsFetch({
+    resolve: async () => [{ address: "93.184.216.34", family: 4 }],
+    request: fakeHttps({ status: 999, headers: {}, body: "no" }).request,
+  });
+  const said = await refusal(guarded("https://robots.example.com/"));
+  expect(said).toBeInstanceOf(TypeError);
+  expect((said as Error).message).toBe("robots.example.com answered with status 999");
+});
+
 test("publicHttpsFetch hands a redirect back unfollowed when asked with redirect: manual", async () => {
   const https = fakeHttps({ status: 301, headers: { location: "https://169.254.169.254/" }, body: "<Error/>" });
   const guarded = publicHttpsFetch({
@@ -181,8 +190,27 @@ test("publicHttpsFetch hands a redirect back unfollowed when asked with redirect
   expect(https.sent).toHaveLength(1);
 });
 
+test("publicHttpsFetch: bytes that arrive after the reader stopped are dropped, not thrown", async () => {
+  const res = Object.assign(new EventEmitter(), {
+    statusCode: 200,
+    headers: {},
+    pause: () => {},
+    resume: () => {},
+    destroy: () => {},
+  });
+  const request = ((_options: unknown, callback: (answer: unknown) => void) =>
+    Object.assign(new EventEmitter(), {
+      destroy: () => {},
+      end: () => callback(res),
+    })) as unknown as typeof httpsRequest;
+  const guarded = publicHttpsFetch({ resolve: async () => [{ address: "93.184.216.34", family: 4 }], request });
+  const answer = await guarded("https://files.acme.example/page");
+  await answer.body?.cancel();
+  expect(() => res.emit("data", Buffer.from("late"))).not.toThrow();
+  expect(() => res.emit("end")).not.toThrow();
+});
+
 test("outboundFetch checks the address at every request, with the caller's DNS", async () => {
-  allowPrivateOutbound(false);
   const https = fakeHttps({ status: 200, body: "ok" });
   // The name was public when it was saved; by now it answers with an address on our own network.
   const addresses = [["93.184.216.34"], ["10.0.0.5"]];
@@ -196,7 +224,6 @@ test("outboundFetch checks the address at every request, with the caller's DNS",
 });
 
 test("outboundFetch with ownRedirects follows a 307 or 308 on the same origin only", async () => {
-  allowPrivateOutbound(false);
   const replies: Record<string, FakeReply> = {
     "mcp.acme.example/mcp": { status: 308, headers: { location: "/mcp/" } },
     "mcp.acme.example/mcp/": { status: 200, body: "here" },
@@ -224,15 +251,63 @@ test("outboundFetch with ownRedirects follows a 307 or 308 on the same origin on
   expect(https.sent.some((s) => s.options.hostname === "other.acme.example")).toBe(false);
 });
 
-test("outboundFetch is the plain fetch where the operator lets workspaces reach this server's network", () => {
-  allowPrivateOutbound(false);
-  try {
-    allowPrivateOutbound();
-    expect(outboundFetch()).toBe(fetch);
-  } finally {
-    allowPrivateOutbound(false);
-  }
+test("outboundFetch never follows a redirect off the checked address", async () => {
+  const replies: Record<string, FakeReply> = {
+    "files.acme.example/a": { status: 302, headers: { location: "http://127.0.0.1:8080/" } },
+    "files.acme.example/b": { status: 307, headers: { location: "https://files.acme.example/c" } },
+  };
+  const https = fakeHttps((options) => replies[`${options.hostname}${options.path}`] ?? { status: 404 });
+  const guarded = outboundFetch({ resolveHost: async () => ["93.184.216.34"], request: https.request });
   expect(outboundFetch()).not.toBe(fetch);
+  expect(await refusal(guarded("https://files.acme.example/a"))).toBeInstanceOf(TypeError);
+  expect((await guarded("https://files.acme.example/a", { redirect: "manual" })).status).toBe(302);
+  const own = outboundFetch({ resolveHost: async () => ["93.184.216.34"], ownRedirects: true, request: https.request });
+  expect((await own("https://files.acme.example/b")).status).toBe(404);
+  expect(https.sent.map((s) => s.options.hostname)).toEqual([
+    "files.acme.example",
+    "files.acme.example",
+    "files.acme.example",
+    "files.acme.example",
+  ]);
+});
+
+test("an IPv4 address carried by a NAT64 or 6to4 address is judged as that IPv4 address", () => {
+  for (const blocked of [
+    "64:ff9b::a00:5",
+    "64:ff9b::169.254.169.254",
+    "64:ff9b::7f00:1",
+    "64:ff9b:1::a00:5",
+    "64:ff9b:1:ffff::1",
+    "2002:7f00:1::",
+    "2002:a9fe:a9fe::1",
+    "2002:c0a8:101:1::1",
+    "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+    "192.88.99.1",
+    "::ffff:0:7f00:1",
+    "::ffff:0:a9fe:a9fe",
+    "fec0::1",
+    "100::1",
+  ])
+    expect([blocked, isBlockedAddress(blocked)]).toEqual([blocked, true]);
+  for (const open of ["64:ff9b::5db8:d822", "2002:5db8:d822::1", "2001:4860:4860::8888"])
+    expect([open, isBlockedAddress(open)]).toEqual([open, false]);
+});
+
+test("a NAT64 or 6to4 address carrying loopback or metadata stays refused whatever is allowed", async () => {
+  try {
+    allowOutbound({ cidrs: ["0.0.0.0/0", "::/0"] });
+    for (const address of [
+      "64:ff9b::7f00:1",
+      "64:ff9b::a9fe:a9fe",
+      "2002:a9fe:a9fe::",
+      "64:ff9b:1::a9fe:a9fe",
+      "::ffff:0:a9fe:a9fe",
+    ])
+      await expect(assertPublicHttpsUrl("https://files.acme.example/", async () => [address])).rejects.toThrow();
+    await assertPublicHttpsUrl("https://files.acme.example/", async () => ["64:ff9b::a00:5"]);
+  } finally {
+    allowOutbound();
+  }
 });
 
 /**
@@ -271,7 +346,6 @@ test("a host in OUTBOUND_ALLOW_HOSTS passes the guard with its private addresses
 test("loopback and metadata addresses stay refused whatever is allowed", async () => {
   try {
     allowOutbound({ hosts: ["*.ts.net", "localhost"], cidrs: ["0.0.0.0/0", "::/0"] });
-    allowPrivateOutbound();
     for (const address of [
       "127.0.0.1",
       "169.254.169.254",
@@ -287,17 +361,14 @@ test("loopback and metadata addresses stay refused whatever is allowed", async (
     await expect(assertPublicHttpsUrl("https://[::ffff:a9fe:a9fe]/")).rejects.toThrow();
   } finally {
     allowOutbound();
-    allowPrivateOutbound(false);
   }
 });
 
-test("the private switch alone lets no private address through the check", async () => {
+test("with no allow-list no private address passes the check", async () => {
   try {
-    allowPrivateOutbound();
     await expect(assertPublicHttpsUrl("https://executor.tail1234.ts.net/mcp", tailnet)).rejects.toThrow();
     await expect(assertPublicHttpsUrl("https://mcp.corp.internal/mcp", async () => ["10.0.0.5"])).rejects.toThrow();
-    expect(outboundFetch()).toBe(fetch);
-    // An allow-list makes every request pinned and checked again at connect time, even with the switch on.
+    // An allowed private address is pinned and checked again at connect time.
     allowOutbound({ cidrs: ["100.64.0.0/10"] });
     expect(outboundFetch()).not.toBe(fetch);
     const https = fakeHttps({ status: 200, body: "ok" });
@@ -310,7 +381,6 @@ test("the private switch alone lets no private address through the check", async
     expect(https.sent).toHaveLength(1);
   } finally {
     allowOutbound();
-    allowPrivateOutbound(false);
   }
 });
 
@@ -319,14 +389,13 @@ test("a refused private address names its host", async () => {
   expect(error).toMatchObject({ code: "url.internal", params: { host: "executor.tail1234.ts.net" } });
 });
 
-test("the guarded fetch and the database host check follow the allow-lists, not the private switch", async () => {
+test("the guarded fetch and the database host check follow the allow-lists", async () => {
   const https = fakeHttps({ status: 200, body: "ok" });
   const guarded = publicHttpsFetch({
     resolve: async () => [{ address: "100.101.102.103", family: 4 }],
     request: https.request,
   });
   try {
-    allowPrivateOutbound();
     expect(await refusal(guarded("https://vault.tail1234.ts.net/"))).toBeInstanceOf(OutboundAddressError);
     expect(await publicHostAddress("db.tail1234.ts.net", tailnet)).toEqual({ ok: false, reason: "blocked" });
     allowOutbound({ cidrs: ["100.64.0.0/10"] });
@@ -344,7 +413,6 @@ test("the guarded fetch and the database host check follow the allow-lists, not 
     });
   } finally {
     allowOutbound();
-    allowPrivateOutbound(false);
   }
 });
 
@@ -363,6 +431,96 @@ test("this server's own address on an allowed private network still isn't reacha
       ok: true,
       address: "93.184.216.34",
     });
+  } finally {
+    allowOutbound();
+  }
+});
+
+test("a custom MCP server's address: http:// and loopback only where the operator listed them", async () => {
+  const mcp = { localMcp: true } as const;
+  const code = (work: Promise<unknown>) => refusal(work).then((e) => (e as { code?: string } | null)?.code ?? null);
+  const at =
+    (...addresses: string[]) =>
+    async () =>
+      addresses;
+  // Nothing listed: no http://, no loopback, as before.
+  expect(await code(assertPublicHttpsUrl("http://192.168.1.20:8080/mcp", at(), mcp))).toBe("url.internal");
+  expect(await code(assertPublicHttpsUrl("http://localhost:3845/mcp", at("127.0.0.1"), mcp))).toBe("url.internal");
+  expect(await code(assertPublicHttpsUrl("http://mcp.example.com/mcp", at("93.184.216.34"), mcp))).toBe(
+    "url.http_not_listed",
+  );
+  expect(await code(assertPublicHttpsUrl("https://mcp.example.com/mcp", at("93.184.216.34"), mcp))).toBeNull();
+  try {
+    allowOutbound({
+      hosts: ["localhost", "*.lan.example.com"],
+      cidrs: ["192.168.1.0/24", "127.0.0.1", "169.254.0.0/16"],
+    });
+    expect(await code(assertPublicHttpsUrl("http://192.168.1.20:8080/mcp", at(), mcp))).toBeNull();
+    expect(await code(assertPublicHttpsUrl("http://127.0.0.1:3845/mcp", at(), mcp))).toBeNull();
+    expect(await code(assertPublicHttpsUrl("http://localhost:3845/mcp", at("127.0.0.1", "::1"), mcp))).toBeNull();
+    expect(await code(assertPublicHttpsUrl("http://nas.lan.example.com/mcp", at("192.168.1.30"), mcp))).toBeNull();
+    // Loopback the operator didn't write down, metadata: refused.
+    expect(await code(assertPublicHttpsUrl("http://127.0.0.2/mcp", at(), mcp))).toBe("url.internal");
+    expect(await code(assertPublicHttpsUrl("http://[::1]:3845/mcp", at(), mcp))).toBe("url.internal");
+    expect(await code(assertPublicHttpsUrl("http://169.254.169.254/latest/", at(), mcp))).toBe("url.internal");
+    expect(await code(assertPublicHttpsUrl("http://box.localhost/mcp", at("127.0.0.1"), mcp))).toBe("url.internal");
+    // http:// never reaches a public host, listed or not: what it carries would cross the internet in clear.
+    expect(await code(assertPublicHttpsUrl("http://pub.lan.example.com/", at("93.184.216.34"), mcp))).toBe(
+      "url.http_not_listed",
+    );
+    // Every other typed address keeps https:// and no loopback, the lists notwithstanding.
+    expect(await code(assertPublicHttpsUrl("http://192.168.1.20:8080/mcp", at()))).toBe("url.https_required");
+    expect(await code(assertPublicHttpsUrl("https://localhost/", at("127.0.0.1")))).toBe("url.internal");
+    expect(await code(assertPublicHttpsUrl("https://127.0.0.1/", at()))).toBe("url.internal");
+    allowOutbound({ hosts: ["localhost", "*.lan.example.com"], cidrs: ["::1"] });
+    expect(await code(assertPublicHttpsUrl("http://[::1]:3845/mcp", at(), mcp))).toBeNull();
+    expect(await code(assertPublicHttpsUrl("http://localhost:3845/mcp", at("127.0.0.1"), mcp))).toBeNull();
+    expect(await code(assertPublicHttpsUrl("http://127.0.0.1:3845/mcp", at(), mcp))).toBe("url.internal");
+    // A listed suffix whose DNS answers loopback isn't the operator naming this machine.
+    expect(await code(assertPublicHttpsUrl("http://evil.lan.example.com/", at("127.0.0.1"), mcp))).toBe("url.internal");
+    // A range, however wide, never opens loopback: only an address written alone does.
+    for (const cidrs of [["0.0.0.0/0"], ["::/0"], ["127.0.0.0/8"], ["0.0.0.0/0", "::/0"]]) {
+      allowOutbound({ cidrs });
+      expect(await code(assertPublicHttpsUrl("http://127.0.0.1/", at(), mcp))).toBe("url.internal");
+      expect(await code(assertPublicHttpsUrl("http://[::1]/", at(), mcp))).toBe("url.internal");
+      expect(await code(assertPublicHttpsUrl("http://evil.example.com:3000/", at("127.0.0.1"), mcp))).toBe(
+        "url.internal",
+      );
+    }
+    allowOutbound({ cidrs: ["0.0.0.0/0", "127.0.0.1/32", "::1/128"] });
+    expect(await code(assertPublicHttpsUrl("http://127.0.0.1/", at(), mcp))).toBeNull();
+    expect(await code(assertPublicHttpsUrl("http://[::1]/", at(), mcp))).toBeNull();
+    expect(await code(assertPublicHttpsUrl("http://127.0.0.2/", at(), mcp))).toBe("url.internal");
+  } finally {
+    allowOutbound();
+  }
+});
+
+test("the guarded fetch reaches a listed http:// MCP server over plain http, pinned, and refuses it once public", async () => {
+  const http = fakeHttps({ status: 200, body: "ok" });
+  let answer = "192.168.1.30";
+  const guarded = outboundFetch({
+    resolveHost: async () => [answer],
+    request: http.request,
+    localMcp: true,
+  });
+  const plain = outboundFetch({ resolveHost: async () => [answer], request: http.request });
+  try {
+    allowOutbound({ hosts: ["*.lan.example.com"], cidrs: ["127.0.0.1"] });
+    expect(await (await guarded("http://nas.lan.example.com/mcp")).text()).toBe("ok");
+    expect(http.sent[0]?.options).toMatchObject({ protocol: "http:", port: 80, hostname: "nas.lan.example.com" });
+    expect(http.sent[0]?.options.servername).toBeUndefined();
+    expect(http.sent[0]?.options.lookup).toBeDefined();
+    expect(await (await guarded("http://127.0.0.1:3845/mcp")).text()).toBe("ok");
+    expect(http.sent[1]?.options).toMatchObject({ protocol: "http:", port: "3845", hostname: "127.0.0.1" });
+    // The name moves onto a public address after it was checked: refused at connect time, nothing sent.
+    answer = "93.184.216.34";
+    expect(await refusal(guarded("http://nas.lan.example.com/mcp"))).toBeInstanceOf(OutboundAddressError);
+    // Without the MCP reach, http:// and loopback stay refused.
+    answer = "192.168.1.30";
+    expect(await refusal(plain("http://nas.lan.example.com/mcp"))).toBeInstanceOf(OutboundAddressError);
+    expect(await refusal(plain("https://127.0.0.1:3845/mcp"))).toBeInstanceOf(OutboundAddressError);
+    expect(http.sent).toHaveLength(2);
   } finally {
     allowOutbound();
   }

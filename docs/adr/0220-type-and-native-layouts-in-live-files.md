@@ -1,6 +1,8 @@
 # 0220. Type, fonts and native layouts in live files
 
-- Status: Proposed
+- Status: Proposed. Amended by ADR 0276: `add_html` on a canvas places a screen, laid out by the agent's own
+  browser when it has one, that keeps its markup (`edit_html`, `capture_page`, `read_canvas {screen}`); this layout
+  is the one used where there is no browser, and gained ellipsis, line clamping and clipping
 - Date: 2026-11-24
 - Amends: 0196 (rich text marks, slide and canvas styles, groups, fonts as file assets), 0200 (document marks and
   fonts)
@@ -58,6 +60,13 @@ the build stage is cached until the lock or the script changes. The server serve
 they hold no workspace data, so they need no session. Without `FONTS_DIR` (tests, development) the catalog still
 lists them and every app falls back to its system fonts. Chinese, Japanese and Korean text falls back to the system's
 fonts, as today.
+
+**Names in other scripts** (2026-12-29). A picture the server draws has no system font to fall back to, and the one
+under an agent's emails (ADR 0333) holds two names. So the lock's `names` adds Noto Sans in Arabic, Hebrew, Devanagari,
+Thai, Japanese, Chinese and Korean: one TrueType file each, between regular and bold, for `nameFont` alone, never
+offered in a file. Chinese, Japanese and Korean are cut to the characters of GB 2312 and Big5, Windows' Shift JIS (it has
+surnames' 髙 and 﨑, and ㈱) and KS X 1001, which takes the seven from 40 MB to under 10. A name with a letter past
+those stands in words beside the picture.
 
 ### 2. A workspace's own fonts come from the Drive
 

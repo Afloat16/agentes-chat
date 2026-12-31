@@ -5,7 +5,7 @@ import { audienceOf, editsAgent, managesAgent } from "@agenteschat/client/lib/au
 import { firstName, joinNames } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { aiStateOf, planHoldPhoneLine } from "@agenteschat/client/lib/no-ai";
-import { addsAgentsTo, can } from "@agenteschat/client/lib/permissions";
+import { addsAgentsTo } from "@agenteschat/client/lib/permissions";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import {
   askedLine,
@@ -21,9 +21,9 @@ import {
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AccessibilityInfo, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
 import Animated, { Easing, FadeIn } from "react-native-reanimated";
-import { paysHere } from "@/lib/store";
+import { planNextHere } from "@/lib/store";
 import { useOrg } from "@/providers/org";
 import {
   CARD_PAD,
@@ -34,9 +34,13 @@ import {
   Icon,
   type IconName,
   PressScale,
+  ROW_MARK,
   Text,
+  textLineOf,
   useReducedMotion,
 } from "@/ui";
+import { useFontScale } from "@/ui/text-scale";
+import { leadBox } from "@/ui/type-scale";
 import { openConnectAi } from "../../ai/NoAiCard";
 import { usePlanHold } from "../../ai/parts";
 import { requestComposerText } from "../../chat/composer-request";
@@ -266,7 +270,7 @@ export function AgentSetupCard({ agent, channelId }: { agent: Agent; channelId: 
             icon: STEP_ICON[s],
             done: false,
             dim: true,
-            title: planHoldPhoneLine(t, paysHere(can(org, "manage_billing"))),
+            title: planHoldPhoneLine(t, planNextHere(org)),
           };
         }
         return {
@@ -418,22 +422,45 @@ export function SetupAsks({ lead, asks }: { lead: string; asks: { label: string;
         {lead}
       </Text>
       {asks.map((a) => (
-        <PressScale
-          key={a.label}
-          onPress={a.onPress}
-          accessibilityRole="button"
-          accessibilityLabel={a.label}
-          style={[styles.task, { borderColor: c.line2 }]}
-          contentStyle={styles.taskIn}
-        >
-          <Icon name="chat" size={16} color={c.ink2} />
-          <Text variant="small" style={styles.fill}>
-            {a.label}
-          </Text>
-          <Disclosure />
-        </PressScale>
+        <SetupAsk key={a.label} label={a.label} onPress={a.onPress} />
       ))}
     </View>
+  );
+}
+
+/** An ask's chat icon. */
+const ASK_ICON = 16;
+
+/**
+ * One ask: the chat's icon, its words, the chevron. Its words wrap whole: past one line the icon and the chevron stand
+ * on the first, never on the words' middle (Android past two, as Material's list item); one line stays centred.
+ */
+function SetupAsk({ label, onPress }: { label: string; onPress: () => void }) {
+  const c = useColors();
+  const line = textLineOf("small", useFontScale());
+  const [lines, setLines] = useState(1);
+  const top = lines > (Platform.OS === "android" ? 2 : 1);
+  return (
+    <PressScale
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={[styles.task, { borderColor: c.line2 }]}
+      contentStyle={[styles.taskIn, top ? styles.taskTop : null]}
+    >
+      <View style={top ? leadBox(line, ASK_ICON) : null}>
+        <Icon name="chat" size={ASK_ICON} color={c.ink2} />
+      </View>
+      <Text variant="small" onTextLayout={(e) => setLines(Math.max(1, e.nativeEvent.lines.length))} style={styles.fill}>
+        {label}
+      </Text>
+      {/* iOS's chevron (Android marks none, and an empty box would still take the row's gap). */}
+      {Platform.OS === "android" ? null : (
+        <View style={top ? leadBox(line, ROW_MARK.disclosure) : null}>
+          <Disclosure />
+        </View>
+      )}
+    </PressScale>
   );
 }
 
@@ -486,4 +513,6 @@ const styles = StyleSheet.create({
   foot: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, paddingBottom: 8, gap: 8 },
   task: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12 },
   taskIn: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10 },
+  // Words past one line: the icon and the chevron on the first (`leadBox`), the ask's room unchanged.
+  taskTop: { alignItems: "flex-start" },
 });

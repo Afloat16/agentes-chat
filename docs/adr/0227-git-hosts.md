@@ -14,7 +14,7 @@
   `machine-protocol.ts` (protocol 79, `isGitRepoPath`, `AgentScope.author`); runner `git.ts`, `co-authors.ts`
   (`commitAuthorEnv`); server `routes/app/connectors.ts` (`serverUrl`), `routes/github-app.ts` (`elsewhere`); client
   `lib/repos.ts`, `code/place.ts`, `lib/approval-words.ts`; web `ConnectFlow.tsx`, `code/CodeHome.tsx`; phone
-  `ConnectSheet.tsx`, `coding/CodingWhereScreen.tsx`
+  `ConnectForm.tsx`, `connect.tsx`, `coding/CodingWhereScreen.tsx`
 
 ## Context
 
@@ -42,8 +42,8 @@ host, on the Cloud as much as on a computer of their own.
 - opening a pull request (`openPullRequest`) and deleting a branch (`deleteBranch`).
 
 What agents may do is decided once, above the contract, the same on every host: their own branch
-(`agentes/<handle>/…`), fast-forward only, no tags, no deletes by push, a person's approval for someone else's branch,
-never the default branch or a protected one. A host only answers questions and carries out what was already allowed.
+(`agentes/<handle>/…`), fast-forward only, no tags, no deletes by push, a person's approval for someone else's branch
+(unless the agent never asks, ADR 0173), never the default branch or a protected one. A host only answers questions and carries out what was already allowed.
 
 A host that has no answer for a question leaves the method out, and whoever asks takes the careful way: no repository
 list means the person types the name; no ancestry answer means a push must carry the history that makes it a

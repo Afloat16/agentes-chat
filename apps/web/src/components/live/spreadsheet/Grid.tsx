@@ -114,7 +114,8 @@ export interface GridProps {
   onFill(to: GridRange): void;
   onResize(axis: "row" | "col", index: number, size: number): void;
   onAutoFit(axis: "row" | "col", index: number): void;
-  onMenu(x: number, y: number, at: CellPos, area: GridArea): void;
+  /** A right click, and what it landed on (`openContextMenu`'s `target`). */
+  onMenu(x: number, y: number, at: CellPos, area: GridArea, target: EventTarget): void;
   /** The person scrolled the grid themselves (not the editor bringing a cell into view). */
   onUserScroll(): void;
 }
@@ -137,10 +138,10 @@ function readTheme(el: Element): GridTheme {
     dark,
     cell: v("--raised", dark ? "#1c1c1b" : "#ffffff"),
     header: v("--sunken", dark ? "#0a0a09" : "#f3f3f0"),
-    line: v("--line2", dark ? "rgba(255, 255, 255, 0.15)" : "rgba(23, 23, 22, 0.12)"),
+    line: v("--line2", dark ? "rgba(255, 255, 255, 0.22)" : "rgba(23, 23, 22, 0.12)"),
     lineStrong: v("--line-strong", "#82827d"),
     ink,
-    muted: v("--muted", dark ? "#a3a39e" : "#5c5c58"),
+    muted: v("--muted", dark ? "#aaaaa5" : "#5c5c58"),
     danger: v("--danger", dark ? "#f08a80" : "#b42a20"),
     selFill: dark ? "rgba(255, 255, 255, 0.08)" : withAlpha(ink, 0.06),
     headerSel: dark ? "rgba(255, 255, 255, 0.1)" : withAlpha(ink, 0.08),
@@ -646,7 +647,7 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(props, ref) 
     const { x, y } = local(e);
     const { at, area } = hit(x, y);
     e.preventDefault();
-    latest.current.onMenu(e.clientX, e.clientY, at, area);
+    latest.current.onMenu(e.clientX, e.clientY, at, area, e.target);
   };
 
   /** Hovering an error cell shows what it means; hovering someone's range shows their tag. */

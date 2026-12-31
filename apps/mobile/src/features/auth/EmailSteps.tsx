@@ -1,4 +1,5 @@
 import { type InvitationPreview, useAuthConfig } from "@agenteschat/client";
+import { deviceFailure, networkThrow, TWO_STEP_NEEDED } from "@agenteschat/client/lib/errors";
 import { INVITATION_MAIL_PARAM } from "@agenteschat/client/lib/guards";
 import { humanCheckHeaders, withHumanCheck } from "@agenteschat/client/lib/human-check";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
@@ -8,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { firstName } from "@/features/shared/logic";
 import { authClient } from "@/lib/auth";
+import { reportError } from "@/lib/error-reports";
 import { writeValue } from "@/lib/storage";
 import { useSession } from "@/providers/session";
 import { Button, haptics, Locked } from "@/ui";
@@ -16,7 +18,6 @@ import { AuthScaffold } from "@/ui/auth/AuthScaffold";
 import { PasswordField } from "@/ui/auth/PasswordField";
 import { rememberSignIn, SocialButtons, useSocialProviders } from "@/ui/auth/SocialButtons";
 import { router } from "@/ui/navigation";
-import { LAST_EMAIL, NameHint, Quiet } from "./AuthFlow";
 import { useHumanCheck } from "./HumanCheck";
 import { CheckCancelled, refusalOf, refusalText } from "./human-check";
 import { inviteStepHref } from "./InviteSteps";
@@ -24,6 +25,8 @@ import { forgetInvite } from "./invite";
 import { endInviteFlow, setInviteFlow, updateEmailInvite, useInviteFlow } from "./invite-flow";
 import { CloseIfFirst, ErrorLine, InviteCrew, InviteTerms, LockedEmail, OrgLine, useAgentsLine } from "./invite-parts";
 import { EMAIL_ACTIONS, emailStart } from "./invite-steps";
+import { SecondStep } from "./SecondStep";
+import { LAST_EMAIL, NameHint, Quiet } from "./sign-in-parts";
 
 /**
  * An email invitation, signed out (ADR 0090 §6): only what its address is missing, on the invitation's own screens,
@@ -60,6 +63,8 @@ export function EmailSteps({
   const [error, setError] = useState<string | null>(null);
   const [wrong, setWrong] = useState(false);
   const [pending, setPending] = useState(false);
+  // The password was right and the account asks for its second step (ADR 0352).
+  const [second, setSecond] = useState(false);
   const [secret, setSecret] = useState(false);
   const [wink, setWink] = useState(false);
   const running = useRef(false);
@@ -103,7 +108,8 @@ export function EmailSteps({
       await work();
     } catch (e) {
       if (e instanceof CheckCancelled) return;
-      const network = e instanceof TypeError && /network|fetch/i.test(e.message);
+      const network = networkThrow(e);
+      if (deviceFailure(e)) reportError(e, { where: "signIn" });
       setError(t(network ? "mobile.auth.errors.network" : "mobile.auth.errors.generic"));
     } finally {
       running.current = false;
@@ -142,6 +148,7 @@ export function EmailSteps({
           }),
         ),
       );
+      if (refused?.code === TWO_STEP_NEEDED) return setSecond(true);
       if (refused) {
         haptics.warning();
         if (refused.status === 401) {
@@ -152,11 +159,14 @@ export function EmailSteps({
         return;
       }
       haptics.success();
-      rememberSignIn("email");
-      void writeValue(LAST_EMAIL, invited);
-      await session.refresh().catch(() => {});
-      await join();
+      await signedIn();
     });
+  const signedIn = async () => {
+    rememberSignIn("email");
+    void writeValue(LAST_EMAIL, invited);
+    await session.refresh().catch(() => {});
+    await join();
+  };
 
   // A provider's session, or one made on the new password's screen over this one: joining is this screen's, once it
   // is on top again, so the workspace opens in its place.
@@ -189,11 +199,8 @@ export function EmailSteps({
       by ? t(modeKey(preview, "invite.hello"), { name: by, org }) : t(modeKey(preview, "invite.helloNoName"), { org }),
       t(modeKey(preview, "invite.nameLead")),
     ],
-    password: wrong ? [t("auth.flow.wrong")] : [calledYou, t("mobile.invite.join.passwordLead")],
-    social:
-      linked.length > 0
-        ? [calledYou, t("invite.socialLead", { providers: providerNames })]
-        : [t("auth.flow.noPassword"), t("auth.flow.noPasswordLead")],
+    password: wrong ? [t("auth.flow.wrong")] : [calledYou, t("invite.passwordLead")],
+    social: linked.length > 0 ? [calledYou, t("invite.socialLead", { providers: providerNames })] : [calledYou],
   };
   const [title, lead] = bubble[step];
   const expression = wrong ? "cross" : wink ? "wink" : secret ? "closed" : undefined;
@@ -206,19 +213,22 @@ export function EmailSteps({
       body = (
         <>
           <LockedEmail email={invited} />
-          <OrgLine
-            agent={preview.agents?.[0]}
-            strong={
-              isPersonal(preview)
-                ? preview.invitedBy
-                  ? t("invite.personalName", { name: preview.invitedBy })
-                  : t("invite.personalNameNoName")
-                : preview.invitedBy
-                  ? t("invite.from", { name: preview.invitedBy })
+          {/* Who works there, beside the workspace; with nobody to show, the title names the workspace already (alone
+              between the address and the field, its name read as a stray label). */}
+          {crew ? (
+            <OrgLine
+              agent={preview.agents?.[0]}
+              // The workspace: who invited is the title's to say, never this line's too.
+              strong={
+                isPersonal(preview)
+                  ? preview.invitedBy
+                    ? t("invite.personalName", { name: preview.invitedBy })
+                    : t("invite.personalNameNoName")
                   : org
-            }
-            text={crew ?? undefined}
-          />
+              }
+              text={crew}
+            />
+          ) : null}
           <AuthField
             value={name}
             onChangeText={(value) => {
@@ -298,6 +308,16 @@ export function EmailSteps({
       break;
   }
 
+  if (second)
+    return (
+      <SecondStep
+        onDone={() => void run(signedIn)}
+        onStartOver={() => {
+          setSecond(false);
+          setPassword("");
+        }}
+      />
+    );
   return (
     <AuthScaffold
       title={title}

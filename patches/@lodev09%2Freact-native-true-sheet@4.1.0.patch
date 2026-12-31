@@ -1,0 +1,73 @@
+diff --git a/android/src/main/java/com/lodev09/truesheet/TrueSheetViewController.kt b/android/src/main/java/com/lodev09/truesheet/TrueSheetViewController.kt
+index 82b91f0653c43cf394ef44afc46f067d6646f01c..50317541e1dcb10f7600e2f2bd9f990f23df0395 100644
+--- a/android/src/main/java/com/lodev09/truesheet/TrueSheetViewController.kt
++++ b/android/src/main/java/com/lodev09/truesheet/TrueSheetViewController.kt
+@@ -953,6 +953,11 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
+ 
+     isPresented = true
+     isSheetVisible = true
++
++    // agentes: the container resize in setupSheetDetents above mounts pending state synchronously, a content height
++    // among it (text measured as it lays out, the phone's Select text), and TrueSheetView dropped that size change
++    // while isPresented was false: the sheet slid in at the content's height before it. Read again now, as 4.2 does.
++    setupSheetDetents(applyState = false)
+   }
+ 
+   fun resize(detentIndex: Int) {
+diff --git a/android/src/main/java/com/lodev09/truesheet/utils/ScreenUtils.kt b/android/src/main/java/com/lodev09/truesheet/utils/ScreenUtils.kt
+index ecb0934..7d606da 100644
+--- a/android/src/main/java/com/lodev09/truesheet/utils/ScreenUtils.kt
++++ b/android/src/main/java/com/lodev09/truesheet/utils/ScreenUtils.kt
+@@ -1,5 +1,8 @@
+ package com.lodev09.truesheet.utils
+ 
++import android.app.Activity
++import android.content.Context
++import android.content.ContextWrapper
+ import android.content.res.Configuration
+ import android.graphics.Point
+ import android.os.Build
+@@ -59,7 +62,9 @@ object ScreenUtils {
+    * @return Insets with top (status bar) and bottom (navigation bar) values in pixels
+    */
+   fun getInsets(reactContext: ReactContext): Insets {
+-    val activity = reactContext.currentActivity ?: return Insets(0, 0)
++    // agentes: React Native isn't told of the activity of a call over the lock screen (LockedCallActivity), whose surface
++    // is made with it.
++    val activity = reactContext.currentActivity ?: activityOf(reactContext) ?: return Insets(0, 0)
+     val decorView = activity.window?.decorView ?: return Insets(0, 0)
+     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+       getInsetsR(decorView)
+@@ -68,6 +73,9 @@ object ScreenUtils {
+     } ?: Insets(0, 0)
+   }
+ 
++  private fun activityOf(context: Context): Activity? =
++    generateSequence(context) { (it as? ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()
++
+   /**
+    * Get the real physical device screen height, including system bars.
+    * This is consistent across all API levels.
+diff --git a/common/cpp/react/renderer/components/TrueSheetSpec/TrueSheetFooterViewShadowNode.cpp b/common/cpp/react/renderer/components/TrueSheetSpec/TrueSheetFooterViewShadowNode.cpp
+index 65689ac..f5728e8 100644
+--- a/common/cpp/react/renderer/components/TrueSheetSpec/TrueSheetFooterViewShadowNode.cpp
++++ b/common/cpp/react/renderer/components/TrueSheetSpec/TrueSheetFooterViewShadowNode.cpp
+@@ -16,6 +16,18 @@ void TrueSheetFooterViewShadowNode::adjustLayoutWithState() {
+   auto state = std::static_pointer_cast<const TrueSheetFooterViewShadowNode::ConcreteState>(getState());
+   auto stateData = state->getData();
+ 
++  // agentes: React clones the node it holds, which still has the state from before native spoke. Where the app-wide
++  // inset changed since (the first sheet of a launch is made with 0), the seed below made that clone a state of its
++  // own, which React Native can't tell is older than native's: mounted over it, the home indicator's room came back
++  // with the keyboard up, and the footer's buttons stood that much too high as soon as one of them was drawn again.
++  if (!stateData.initialized) {
++    auto latest = std::static_pointer_cast<const TrueSheetFooterViewShadowNode::ConcreteState>(getMostRecentState());
++    if (latest && latest->getData().initialized) {
++      state_ = latest;
++      stateData = latest->getData();
++    }
++  }
++
+   auto &props = getConcreteProps();
+ 
+   // Until native pushes the real inset (which requires this node to already

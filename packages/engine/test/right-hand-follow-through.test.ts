@@ -16,6 +16,7 @@ import {
   runAuthority,
   saidKey,
   setLodiPrefs,
+  settleLinkedPull,
   setWorkIssueState,
   updateIssue,
 } from "../src";
@@ -234,12 +235,12 @@ describe("a handed task that ends after its report", () => {
     expect(JSON.stringify(inbox)).not.toContain(notice?.id ?? "no notice");
   });
 
-  test("the day's card leaves out a task whose end Lodi holds for them, and counts one Lodi was not told", async () => {
+  test("a task's end is told once, in the DM with Lodi, and never posts a day's card", async () => {
     f = await setup({ rightHand: true });
     const bea = await addMember(f.db, f.org.id, "member", "bea");
-    /** The tasks @dev closed, as the day's card of `userId` counts them. */
-    const closedOnCard = async (userId: string) => {
-      const day = await buildTeamDay(f.db, {
+    /** The day's card of `userId`, if anything posts one. */
+    const cardFor = async (userId: string) =>
+      buildTeamDay(f.db, {
         orgId: f.org.id,
         userId,
         rightHandId: (await lodiOf()).id,
@@ -247,8 +248,6 @@ describe("a handed task that ends after its report", () => {
         end: new Date(Date.now() + HOUR),
         timezone: "UTC",
       });
-      return (day?.card.worked ?? []).filter((w) => w.kind === "tasks");
-    };
     const devCloses = (h: Awaited<ReturnType<typeof handOver>>) =>
       updateIssue(
         deps(),
@@ -258,22 +257,20 @@ describe("a handed task that ends after its report", () => {
         { status: "done" },
       );
 
-    // The owner's task: Lodi is told its end, in their DM with it, so their card does not say it again.
+    // The owner's task: Lodi is told its end, in their DM with it.
     const told = await handOver();
     await reported(told.c);
     await devCloses(told);
     expect(await noticesIn(told.dm.id)).toHaveLength(1);
-    expect(await closedOnCard(f.owner.id)).toEqual([]);
+    expect(await cardFor(f.owner.id)).toBeNull();
 
-    // Bea turned the reports off: Lodi is told nothing, and her card is what counts the task.
+    // Bea turned the reports off: Lodi is told nothing, and a task that only ended posts no card either.
     await setLodiPrefs(f.db, f.org.id, bea.id, { remindOff: true });
     const untold = await handOver(bea.id, "Sem aviso");
     await reported(untold.c);
     await devCloses(untold);
     expect(await noticesIn(untold.dm.id)).toEqual([]);
-    expect(await closedOnCard(bea.id)).toEqual([{ kind: "tasks", agentId: f.agent.id, count: 1 }]);
-    // What Lodi holds for the owner is theirs alone: it hides nothing on anyone else's card.
-    expect(await closedOnCard(f.owner.id)).toEqual([]);
+    expect(await cardFor(bea.id)).toBeNull();
     expect(f.provider.calls).toHaveLength(0);
   });
 
@@ -330,6 +327,19 @@ describe("a handed task that ends after its report", () => {
     expect(await tellTaskEnd(deps(), f.org.id, payload)).toBe(true);
     expect(await tellTaskEnd(deps(), f.org.id, payload)).toBe(false);
     expect(await noticesIn(dm.id)).toHaveLength(1);
+  });
+
+  test("closed by an outside GitHub account's merge: it says who merged, also to the person who linked the PR", async () => {
+    f = await setup({ rightHand: true });
+    const { dm, c, issue } = await handOver();
+    await reported(c);
+    await f.db.update(schema.agentWorks).set({ status: "done" });
+    const url = "https://github.com/acme/app/pull/7";
+    await updateIssue(deps(), person(f.owner.id), f.org.id, issue.id, { addPullRequest: { number: 7, url } });
+    await settleLinkedPull(deps(), f.org.id, { url, state: "merged" }, { actor: null, login: "octocat" });
+    const [job] = await jobsOf(TASK_END_JOB);
+    expect(await tellTaskEnd(deps(), f.org.id, job?.payload ?? {})).toBe(true);
+    expect(said((await noticesIn(dm.id))[0])).toContain("is now done: octocat merged its pull request on GitHub.");
   });
 
   test("background work that ends the task later is told by the job, in @dev's name", async () => {

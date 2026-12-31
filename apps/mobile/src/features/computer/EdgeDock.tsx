@@ -1,9 +1,22 @@
 import type { ReactNode } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
-import { besideFold, Glass, Icon, IconButton, type IconName, PressScale, Text, useFoldRoom, useTheme } from "@/ui";
+import {
+  besideFold,
+  CHROME_MAX_SCALE,
+  Glass,
+  Icon,
+  IconButton,
+  type IconName,
+  PressScale,
+  Text,
+  useFoldRoom,
+  useTheme,
+} from "@/ui";
 
 /** How far the capsule hangs under the screen's edge: half its height, the rest over the picture. */
 export const DOCK_HANG = 24;
+/** The pills are 40 tall. */
+const PILL_SLOP = { top: 2, bottom: 2 };
 
 /**
  * What can be done with the agent's screen right now, on the glass capsule the sideways view docks at its side
@@ -47,6 +60,7 @@ export function DockText({
   return (
     <PressScale
       to={0.94}
+      hitSlop={PILL_SLOP}
       fill={false}
       onPress={onPress}
       disabled={loading}
@@ -61,7 +75,7 @@ export function DockText({
       ) : icon ? (
         <Icon name={icon} size={17} color={colors.ink2} />
       ) : null}
-      <Text variant="small" tone="ink" style={styles.label} numberOfLines={1}>
+      <Text variant="small" tone="ink" style={styles.label} numberOfLines={1} maxFontSizeMultiplier={CHROME_MAX_SCALE}>
         {label}
       </Text>
     </PressScale>
@@ -82,6 +96,7 @@ export function DockDone({
   return (
     <PressScale
       to={0.92}
+      hitSlop={PILL_SLOP}
       fill={false}
       onPress={onPress}
       disabled={loading}
@@ -96,7 +111,12 @@ export function DockDone({
       ) : (
         <Icon name="check" size={17} color={colors.bg} />
       )}
-      <Text variant="small" style={[styles.label, { color: colors.bg }]} numberOfLines={1}>
+      <Text
+        variant="small"
+        style={[styles.label, { color: colors.bg }]}
+        numberOfLines={1}
+        maxFontSizeMultiplier={CHROME_MAX_SCALE}
+      >
         {label}
       </Text>
     </PressScale>

@@ -7,7 +7,7 @@ import {
   parseDriveDrag,
 } from "@agenteschat/client/lib/drive";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { relativeTime } from "@agenteschat/client/lib/format";
+import { keepWhole, newName, relativeTime } from "@agenteschat/client/lib/format";
 import {
   Button,
   Checkbox,
@@ -20,7 +20,7 @@ import {
   Icon,
   Input,
   Locked,
-  Menu,
+  MoreMenu,
   OptionList,
 } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -28,6 +28,7 @@ import type { TFunction } from "i18next";
 import { type DragEvent, type MouseEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
+import { useArtifactDownload } from "@/components/artifacts/ArtifactActions";
 import { useAuthorName } from "@/components/artifacts/viewer-context";
 import { MenuEntries } from "@/components/DesktopMenus";
 import { useOrg } from "@/components/org-context";
@@ -108,17 +109,16 @@ function NameDialog({
   useEffect(() => {
     if (open) setName(initial);
   }, [open, initial]);
-  const empty = !name.trim();
+  const next = newName(name, initial);
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()} title={title} closeLabel={t("common.close")} width={420}>
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()} title={title} closeLabel={t("common.close")} size="sm">
       <form
         style={{ display: "contents" }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (empty || busy) return;
-          if (name.trim() === initial.trim()) return onClose();
+          if (!next || busy) return;
           setBusy(true);
-          void onSubmit(name.trim()).finally(() => setBusy(false));
+          void onSubmit(next).finally(() => setBusy(false));
         }}
       >
         <Locked when={busy}>
@@ -139,7 +139,7 @@ function NameDialog({
           <Button onClick={onClose} disabled={busy}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" variant="primary" disabled={empty} loading={busy}>
+          <Button type="submit" variant="primary" disabled={!next} loading={busy}>
             {submitLabel}
           </Button>
         </DialogFooter>
@@ -148,7 +148,7 @@ function NameDialog({
   );
 }
 
-/** "Mover para…": the folders as a tree, the top level first; never into a folder being moved or one inside it. */
+/** "Mover para": the folders as a tree, the top level first; never into a folder being moved or one inside it. */
 function MoveDialog({
   drag,
   from,
@@ -189,7 +189,7 @@ function MoveDialog({
       onOpenChange={(o) => !o && onClose()}
       title={t("drive.moveTitle", { count })}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       <form
         style={{ display: "contents" }}
@@ -208,7 +208,7 @@ function MoveDialog({
             searchPlaceholder={t("drive.moveSearch")}
             search={folders.length > 8}
             isEmpty={options.length === 0}
-            emptyText={t("drive.moveEmpty", { q: q.trim() })}
+            emptyText={t("common.noMatch", { q: q.trim() })}
           >
             <OptionList
               layout="list"
@@ -262,6 +262,7 @@ export function useFolderActions() {
   const toast = useToast();
   const folders = useDriveFolders(org.id);
   const arrange = useDriveArrange(org.id);
+  const downloads = useArtifactDownload();
   const all = folders.data ?? [];
   const [naming, setNaming] = useState<Naming | null>(null);
   const [moving, setMoving] = useState<{ drag: DriveDrag; from: string | null | undefined } | null>(null);
@@ -398,7 +399,7 @@ export function useFolderActions() {
         }
         description={t(one ? "drive.deleteFolderBody" : "drive.deleteItemsBody")}
         closeLabel={t("common.close")}
-        width={460}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setDeleting(null)} disabled={removing}>
@@ -417,6 +418,8 @@ export function useFolderActions() {
     loaded: folders.isSuccess,
     dialogs,
     move,
+    download: (folder: DriveFolder) => downloads.saveZip({ folders: [folder.id] }),
+    downloading: downloads.zipping,
     newFolder: (parentId: string | null) => setNaming({ kind: "new", parentId }),
     renameFolder: (folder: DriveFolder) => setNaming({ kind: "folder", folder }),
     renameFile: (file: Artifact) => setNaming({ kind: "file", file }),
@@ -430,7 +433,7 @@ export function useFolderActions() {
 
 export type FolderActions = ReturnType<typeof useFolderActions>;
 
-/** A folder's menu: open, rename, move, delete. */
+/** A folder's menu: open, download, rename, move, delete. */
 function folderEntries(
   t: TFunction,
   folder: DriveFolder,
@@ -440,6 +443,14 @@ function folderEntries(
 ): MenuEntry[] {
   return [
     { kind: "item", id: "open", label: t("drive.openFolder"), icon: "drive", run: onOpen },
+    {
+      kind: "item",
+      id: "download",
+      label: t("artifacts.download"),
+      icon: "download",
+      disabled: actions.downloading,
+      run: () => void actions.download(folder),
+    },
     ...(may
       ? ([
           {
@@ -514,15 +525,9 @@ function FolderMore({ folder, actions, may, onOpen }: Pick<FolderItemProps, "fol
   const { t } = useTranslation();
   const label = t("drive.folderMore", { name: folder.name });
   return (
-    <Menu
-      align="end"
-      label={label}
-      trigger={
-        <Button size="sm" variant="ghost" iconOnly icon="more" aria-label={label} title={t("artifacts.moreShort")} />
-      }
-    >
+    <MoreMenu label={label} title={t("artifacts.moreShort")}>
       <MenuEntries entries={folderEntries(t, folder, actions, () => onOpen(folder.id), may)} />
-    </Menu>
+    </MoreMenu>
   );
 }
 
@@ -580,8 +585,8 @@ export function FolderRow(props: FolderItemProps) {
           </button>
           <span className="drive-row__sub">
             <span className="drive-row__subtext">
-              {t("drive.folder")}
-              <span className="drive-row__mobile">{` · ${name} · ${when}`}</span>
+              {keepWhole(t("drive.folder"))}
+              <span className="drive-row__mobile">{[name, when].map((fact) => ` · ${keepWhole(fact)}`).join("")}</span>
             </span>
           </span>
         </span>
@@ -605,38 +610,30 @@ export function FolderRow(props: FolderItemProps) {
 function Crumb({
   id,
   name,
-  current,
   onOpen,
   onDrop,
 }: {
   id: string | null;
   name: string;
-  current: boolean;
   onOpen: (id: string | null) => void;
   onDrop: (drag: DriveDrag, id: string | null) => void;
 }) {
   const drop = useDropTarget((drag) => onDrop(drag, id));
   return (
     <li className="drive-crumbs__step">
-      {current ? (
-        <span className="drive-crumbs__here" aria-current="page">
-          {name}
-        </span>
-      ) : (
-        <button
-          type="button"
-          className={cx("drive-crumbs__link", drop.over && "drive-crumbs__link--over")}
-          onClick={() => onOpen(id)}
-          {...drop.props}
-        >
-          {name}
-        </button>
-      )}
+      <button
+        type="button"
+        className={cx("drive-crumbs__link", drop.over && "drive-crumbs__link--over")}
+        onClick={() => onOpen(id)}
+        {...drop.props}
+      >
+        {name}
+      </button>
     </li>
   );
 }
 
-/** "Drive › Reports › 2026": where the person is, each step a way back and a place to drop items. */
+/** "Drive / Reports" under the title of a folder in Reports: the way back up, each step a place to drop items too. */
 export function DriveCrumbs({
   trail,
   onOpen,
@@ -650,9 +647,9 @@ export function DriveCrumbs({
   return (
     <nav aria-label={t("drive.path")}>
       <ol className="drive-crumbs">
-        <Crumb id={null} name={t("drive.title")} current={trail.length === 0} onOpen={onOpen} onDrop={onDrop} />
-        {trail.map((f, i) => (
-          <Crumb key={f.id} id={f.id} name={f.name} current={i === trail.length - 1} onOpen={onOpen} onDrop={onDrop} />
+        <Crumb id={null} name={t("drive.title")} onOpen={onOpen} onDrop={onDrop} />
+        {trail.slice(0, -1).map((f) => (
+          <Crumb key={f.id} id={f.id} name={f.name} onOpen={onOpen} onDrop={onDrop} />
         ))}
       </ol>
     </nav>

@@ -1,7 +1,7 @@
 import type { Agent } from "@agenteschat/client";
 import { can, makesAgents } from "@agenteschat/client/lib/permissions";
 import type { ConversationRow } from "../chats/logic";
-import { matches } from "../search/logic";
+import { fold } from "../search/logic";
 
 /**
  * The pure part of "New" (the "+" of the tabs): the agents in its row, who its search finds, what its "Create" list
@@ -20,7 +20,7 @@ export function askTargets(agents: readonly Agent[], rows: readonly Conversation
     const prev = lastAt.get(r.with.id);
     if (!prev || r.at > prev) lastAt.set(r.with.id, r.at);
   }
-  return [...talkable].sort((a, b) => {
+  return talkable.sort((a, b) => {
     const ta = lastAt.get(a.id);
     const tb = lastAt.get(b.id);
     if (ta && tb) return tb.localeCompare(ta);
@@ -30,24 +30,67 @@ export function askTargets(agents: readonly Agent[], rows: readonly Conversation
   });
 }
 
+/** Somebody "New" offers to talk to. */
+export interface TalkTarget {
+  type: "agent" | "person";
+  id: string;
+  name: string;
+}
+
 /**
- * Who a conversation can start with, for the words typed ("Chat with…", in "New" and in its own sheet): the agents
- * that talk to you (by name, role or handle) and the other people (by name), each by name. No words: everyone.
+ * The faces of "New": who you talked to last first, people and agents together, then the agents you haven't talked to
+ * yet. `agents` are the ones you may write to and `people` the members: whoever left is no face.
  */
-export function chatMatches<P extends { userId: string; name: string }>(
-  q: string,
+export function talkTargets(
+  agents: readonly Agent[],
+  people: ReadonlyMap<string, { name: string }>,
+  rows: readonly ConversationRow[],
+  most: number,
+): TalkTarget[] {
+  const byId = new Map(agents.map((a) => [a.id, a]));
+  const talked = rows
+    .flatMap((r) => (r.kind === "dm" && r.at ? [{ ...r.with, at: r.at }] : []))
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .flatMap(({ type, id }): TalkTarget[] => {
+      const name = type === "agent" ? byId.get(id)?.name : people.get(id)?.name;
+      return name ? [{ type, id, name }] : [];
+    });
+  const seen = new Set(talked.map((who) => who.id));
+  const others = askTargets(agents, []).filter((a) => !seen.has(a.id));
+  return [...talked, ...others.map(({ id, name }): TalkTarget => ({ type: "agent", id, name }))].slice(0, most);
+}
+
+/**
+ * People and agents a new DM can reach. The directory is stable across keystrokes, unlike the search term.
+ * Keep the original entries for opening a DM. Equal names stay in directory order.
+ */
+export function chatDirectory<P extends { userId: string; name: string }>(
   agents: readonly Agent[],
   people: Iterable<P>,
   meId: string | null | undefined,
-): { agents: Agent[]; people: P[] } {
-  return {
-    agents: agents
-      .filter((a) => a.canTalk !== false && matches(q, a.name, a.role, a.handle))
-      .sort((a, b) => a.name.localeCompare(b.name)),
-    people: [...people]
-      .filter((p) => p.userId !== meId && matches(q, p.name))
-      .sort((a, b) => a.name.localeCompare(b.name)),
+) {
+  const order = new Intl.Collator();
+  const byName = (a: { name: string }, b: { name: string }) => order.compare(a.name, b.name);
+  const talkable = agents.filter((a) => a.canTalk !== false).sort(byName);
+  const others = Array.from(people)
+    .filter((p) => p.userId !== meId)
+    .sort(byName);
+  const names = others.map((p) => fold(p.name));
+  const fields = talkable.map((a) => [fold(a.name), fold(a.role ?? ""), fold(a.handle ?? "")]);
+  return (q: string) => {
+    const term = fold(q);
+    if (!term) return { agents: talkable, people: others };
+    return {
+      agents: talkable.filter((_, i) => fields[i]?.some((field) => field.includes(term))),
+      people: others.filter((_, i) => names[i]?.includes(term)),
+    };
   };
+}
+
+/** Keep each group short so the people below the agents stay within reach. Search always uses the full directory. */
+export function recipientPage<T>(rows: readonly T[], pages: number) {
+  const shown = rows.slice(0, pages * 16);
+  return { shown, remaining: rows.length - shown.length };
 }
 
 /**
@@ -58,19 +101,23 @@ export type CreateItem =
   | "agent"
   | "channel"
   | "task"
+  | "event"
   | "routine"
   | "wiki"
+  | "document"
   | "spreadsheet"
   | "slides"
   | "canvas"
   | "invite";
 
-const CREATE_ORDER: readonly CreateItem[] = [
+export const CREATE_ORDER: readonly CreateItem[] = [
   "agent",
   "channel",
   "task",
+  "event",
   "routine",
   "wiki",
+  "document",
   "spreadsheet",
   "slides",
   "canvas",
@@ -79,11 +126,11 @@ const CREATE_ORDER: readonly CreateItem[] = [
 
 /**
  * Whether this person may start `item`, as the server checks it (ADR 0085): an agent (`create_agents`, and none while
- * the workspace is being deleted, as on the web), a channel (`create_channels`), a task (`post`), a routine (some agent
- * they may make one for, `createsRoutines`: the agents' `createsRoutinesFor`, who set up its routines, which "Create
- * routines" gives only where it reaches, and whom it answers, since a routine asks it on its creator's behalf; ADR 0085
- * addendum of 2026-11-17), a wiki page (`edit_wiki`), a spreadsheet, a presentation or a canvas in the Drive
- * (`upload_files`, as any file there, ADR 0196) and invitations (`invite_people`).
+ * the workspace is being deleted, as on the web), a channel (`create_channels`), a task or an event (`post`), a routine
+ * (some agent they may make one for, `createsRoutines`: the agents' `createsRoutinesFor`, who set up its routines, which
+ * "Create routines" gives only where it reaches, and whom it answers, since a routine asks it on its creator's behalf;
+ * ADR 0085 addendum of 2026-11-17), a wiki page (`edit_wiki`), a live file in the Drive (`upload_files`, as any file
+ * there, ADR 0196) and invitations (`invite_people`).
  */
 export function mayCreate(
   org: { permissions?: readonly string[]; deletion?: unknown } | null | undefined,
@@ -94,8 +141,10 @@ export function mayCreate(
     agent: makesAgents(org),
     channel: can(org, "create_channels"),
     task: can(org, "post"),
+    event: can(org, "post"),
     routine: createsRoutines,
     wiki: can(org, "edit_wiki"),
+    document: can(org, "upload_files"),
     spreadsheet: can(org, "upload_files"),
     slides: can(org, "upload_files"),
     canvas: can(org, "upload_files"),
@@ -104,24 +153,25 @@ export function mayCreate(
   return allowed[item];
 }
 
-/** What this person may start from "New". */
+/** What this person may start from "New": of `wanted`, in its order. */
 export function createItems(
   org: { permissions?: readonly string[]; deletion?: unknown } | null | undefined,
   { createsRoutines }: { createsRoutines: boolean },
+  wanted: readonly CreateItem[] = CREATE_ORDER,
 ): CreateItem[] {
-  return CREATE_ORDER.filter((item) => mayCreate(org, item, { createsRoutines }));
+  return wanted.filter((item) => mayCreate(org, item, { createsRoutines }));
 }
 
 /** Names offered for a new agent (short, friendly, easy to call). */
 export const AGENT_NAMES = ["Lu", "Nina", "Theo", "Iris", "Ada", "Otto", "Clara", "Bento", "Dora", "Rui"] as const;
 
-const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
+const foldAgentName = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
 
 /** The name suggested for a new agent: the first of `pool` nobody uses yet, else the first with a number. */
 export function suggestAgentName(taken: readonly string[], pool: readonly string[] = AGENT_NAMES): string {
-  const used = new Set(taken.map(fold));
-  const free = pool.find((n) => !used.has(fold(n)));
+  const used = new Set(taken.map(foldAgentName));
+  const free = pool.find((n) => !used.has(foldAgentName(n)));
   if (free) return free;
   const base = pool[0] ?? "Agente";
-  for (let i = 2; ; i++) if (!used.has(fold(`${base} ${i}`))) return `${base} ${i}`;
+  for (let i = 2; ; i++) if (!used.has(foldAgentName(`${base} ${i}`))) return `${base} ${i}`;
 }

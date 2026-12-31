@@ -5,14 +5,26 @@ import { can } from "@agenteschat/client/lib/permissions";
 import { holdsAll, isEveryone, peopleWith, roleLock, roleName } from "@agenteschat/client/lib/roles";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, type IconName, useToast } from "@/ui";
+import {
+  confirmAction,
+  GROUPED_ROW,
+  GroupedFooter,
+  GroupedHeader,
+  GroupedList,
+  GroupedRow,
+  type HeaderAction,
+  type HeaderMenuItem,
+  type IconName,
+  PageChip,
+  useToast,
+} from "@/ui";
 import { router } from "@/ui/navigation";
 import { Note } from "../ai/parts";
-import { confirmAction, Gap, SettingsPage } from "../settings/parts";
+import { chooseAction, Gap, SettingsPage } from "../settings/parts";
 import { Face } from "../shared/Face";
 import { goBack, successHaptic } from "../shared/parts";
 import { OWNER_ROLE, tabValues } from "./logic";
-import { ask, CargoHead, CargoMark, Gone, rolesHref, useFail, useRolesData, Waiting } from "./parts";
+import { ask, CargoMark, Gone, rolesHref, useFail, useRolesData, Waiting } from "./parts";
 
 /** A cargo's page (`owner`: the owners'). */
 export function RoleScreen({ roleId }: { roleId: string }) {
@@ -76,7 +88,6 @@ function CargoPage({ role, people }: { role: OrgRole; people: Person[] }) {
             onPress: tab("people"),
           },
         ]),
-    { key: "l", icon: "pen", label: t("rolesPage.lookTitle"), onPress: tab("look") },
   ];
   const duplicate = () => {
     const copy = t("rolesPage.copyName", { name: role.name }).slice(0, 40);
@@ -97,7 +108,6 @@ function CargoPage({ role, people }: { role: OrgRole; people: Person[] }) {
       title: t("rolesPage.deleteTitle", { name }),
       text: t("common.joinSentences", { a: t("rolesPage.deleteText"), b: t("common.cantUndo") }),
       action: t("rolesPage.delete"),
-      cancel: t("common.cancel"),
       onConfirm: () =>
         remove.mutate(role.id, {
           onSuccess: () => {
@@ -108,9 +118,58 @@ function CargoPage({ role, people }: { role: OrgRole; people: Person[] }) {
           onError: fail,
         }),
     });
+  // The role's look, inviting with it, copying and deleting it: secondary, in the bar's "…".
+  const choices: HeaderMenuItem[] = [
+    { label: t("rolesPage.lookTitle"), icon: "pen", sf: "pencil", onPress: tab("look") },
+    ...(invites
+      ? [
+          {
+            label: t("mobile.roles.inviteWith"),
+            icon: "personAdd" as const,
+            sf: "person.badge.plus" as const,
+            onPress: () => router.push({ pathname: "/invite-people", params: { role: role.id } }),
+          },
+        ]
+      : []),
+    ...(mine
+      ? [
+          {
+            label: t("rolesPage.duplicate"),
+            icon: "duplicate" as const,
+            sf: "plus.square.on.square" as const,
+            onPress: duplicate,
+          },
+          {
+            label: t("rolesPage.delete"),
+            icon: "trash" as const,
+            sf: "trash" as const,
+            destructive: true,
+            onPress: askDelete,
+          },
+        ]
+      : []),
+  ];
+  const more: HeaderAction = {
+    icon: "more",
+    sf: "ellipsis",
+    label: t("common.more"),
+    disabled: busy,
+    onPress: () => chooseAction(name, choices, t("common.cancel")),
+    menu: choices,
+  };
   return (
-    <SettingsPage title={name} locked={busy}>
-      <CargoHead role={role} everyone={everyone} areas={data.areas} people={holders.length} />
+    <SettingsPage
+      title={name}
+      locked={busy}
+      actions={[more]}
+      chips={
+        <PageChip
+          leading={<CargoMark role={role} />}
+          label={holders.length > 0 ? t("rolesPage.people", { count: holders.length }) : t("mobile.roles.nobody")}
+          {...(base ? {} : { onPress: tab("people") })}
+        />
+      }
+    >
       {locked ? (
         <View style={styles.note}>
           <Note icon="lock">{t(`rolesPage.locked.${locked}`)}</Note>
@@ -123,28 +182,13 @@ function CargoPage({ role, people }: { role: OrgRole; people: Person[] }) {
             key={r.key}
             icon={r.icon}
             label={r.label}
-            {...(r.value ? { value: r.value } : {})}
+            // A count at the row's end, as the settings' rows: every row one line, one height.
+            {...(r.value ? { value: r.value, figure: true } : {})}
             chevron
             onPress={r.onPress}
           />
         ))}
       </GroupedList>
-      {invites || mine ? (
-        <>
-          <Gap />
-          <GroupedList>
-            {invites ? (
-              <GroupedRow
-                icon="person"
-                label={t("mobile.roles.inviteWith")}
-                onPress={() => router.push({ pathname: "/invite-people", params: { role: role.id } })}
-              />
-            ) : null}
-            {mine ? <GroupedRow icon="copy" label={t("rolesPage.duplicate")} onPress={duplicate} /> : null}
-            {mine ? <GroupedRow icon="trash" danger label={t("rolesPage.delete")} onPress={askDelete} /> : null}
-          </GroupedList>
-        </>
-      ) : null}
     </SettingsPage>
   );
 }
@@ -174,7 +218,6 @@ function OwnerScreen({ people }: { people: Person[] }) {
           title: t("mobile.roles.people.selfTitle", { name: owner }),
           text: t("mobile.roles.people.selfText", { name: owner }),
         },
-        t("common.cancel"),
         t("rolesPage.remove"),
         true,
       );
@@ -190,7 +233,7 @@ function OwnerScreen({ people }: { people: Person[] }) {
             icon: "check",
             action: {
               label: t("members.undo"),
-              onPress: () => change.mutate({ userId: p.userId, role: "owner" }, { onError: fail }),
+              onPress: () => void change.mutateAsync({ userId: p.userId, role: "owner" }).catch(fail),
             },
           });
         },
@@ -199,10 +242,13 @@ function OwnerScreen({ people }: { people: Person[] }) {
     );
   };
   return (
-    <SettingsPage title={owner} locked={change.isPending}>
-      <View style={styles.head}>
-        <CargoMark role={OWNER_ROLE} size={56} />
-      </View>
+    <SettingsPage
+      title={owner}
+      locked={change.isPending}
+      chips={
+        <PageChip leading={<CargoMark role={OWNER_ROLE} />} label={t("rolesPage.people", { count: owners.length })} />
+      }
+    >
       <GroupedHeader>{t("rolesPage.owner.title")}</GroupedHeader>
       <GroupedList>
         {OWNER_ITEMS.map((i) => (
@@ -210,7 +256,6 @@ function OwnerScreen({ people }: { people: Person[] }) {
             key={i.key}
             icon={i.icon}
             label={t(`rolesPage.owner.${i.key}`)}
-            labelLines={2}
             hint={{
               name: t("common.about", { label: t(`rolesPage.owner.${i.key}`) }),
               text: t(`rolesPage.owner.${i.key}Desc`),
@@ -231,7 +276,7 @@ function OwnerScreen({ people }: { people: Person[] }) {
         {owners.map((p) => (
           <GroupedRow
             key={p.userId}
-            leading={<Face who={{ type: "person", id: p.userId }} size={30} live={false} />}
+            leading={<Face who={{ type: "person", id: p.userId }} size={GROUPED_ROW.lead} live={false} />}
             label={p.userId === viewer.userId ? `${p.name}${t("common.youSuffix")}` : p.name}
             sub={p.email}
             subLines={2}
@@ -254,5 +299,4 @@ function OwnerScreen({ people }: { people: Person[] }) {
 
 const styles = StyleSheet.create({
   note: { paddingHorizontal: 4, paddingTop: 10 },
-  head: { alignItems: "center", paddingTop: 12 },
 });

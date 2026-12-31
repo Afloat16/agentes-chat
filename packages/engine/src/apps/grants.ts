@@ -2,12 +2,15 @@ import { and, type Database, desc, eq, gt, isNull, lt, or, schema, sql } from "@
 import { recordAudit } from "../audit";
 import { sha256 } from "../crypto";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
+import { firstAgentsOpen } from "../first-agents";
 import { can, getMembership, requireActiveMembership } from "../organizations";
-import { accountInUse, workRefusal } from "../standing";
+import { accountInUse, waitsForPlan, workRefusal, workRefusalBeforePlan } from "../standing";
+import { APP_FIRST_AGENT_TOOL_NAMES } from "./first-agents-tool";
 import { queueReceipt } from "./oauth";
 import { revokeAppGrants, revokeMemberApps } from "./revoke";
 import {
   ACCESS_TOKEN_PREFIX,
+  APP_FILES_SCOPE,
   APP_LIMITS,
   type AppAccess,
   type AppScope,
@@ -26,11 +29,40 @@ export interface AppPrincipal {
   orgName: string;
   userId: string;
   personName: string;
-  scopes: AppScope[];
+  scopes: (AppScope | typeof APP_FILES_SCOPE)[];
   /** How the app is named in "via" tags, audit and the agent's context. */
   app: { name: string; brand: string | null; host: string | null; kind: string };
   /** A reason every tool call is refused with (blocked account, paused workspace), instead of a 401 loop. */
   refusal: string | null;
+  /**
+   * Tools that still work despite `refusal`: `propose_first_agents` while the workspace only waits for its first
+   * plan, since its onboarding asks the person's AI for their first agents before Checkout (ADR 0264).
+   */
+  stillOpen?: readonly string[];
+  /**
+   * The person may still pick a first agent their own AI proposes (`firstAgentsOpen`, ADR 0264): only then is
+   * `propose_first_agents` offered and named in the instructions.
+   */
+  firstAgentsOpen?: boolean;
+}
+
+/** What `appPrincipal` reads of a connection. */
+const GRANT_ROW = { grant: appGrants, personName: users.name, open: accountInUse };
+type GrantRow = {
+  grant: typeof appGrants.$inferSelect;
+  personName: string;
+  open: unknown;
+  tokenScopes: string[] | null;
+};
+
+/** Who a live connection acts as, by its id: for what one of its tools handed out (`file-links.ts`). */
+export async function principalOfGrant(db: Database, grantId: string): Promise<AppPrincipal | null> {
+  const [row] = await db
+    .select(GRANT_ROW)
+    .from(appGrants)
+    .innerJoin(users, eq(users.id, appGrants.userId))
+    .where(and(eq(appGrants.id, grantId), isNull(appGrants.revokedAt)));
+  return row ? appPrincipal(db, { ...row, tokenScopes: null }) : null;
 }
 
 /**
@@ -44,15 +76,16 @@ export async function authenticateAppBearer(db: Database, header: string | undef
   if (!raw.startsWith(ACCESS_TOKEN_PREFIX) && !raw.startsWith(PERSONAL_TOKEN_PREFIX)) return null;
   const [row] = await db
     .select({
-      grant: appGrants,
+      ...GRANT_ROW,
       tokenKind: appTokens.kind,
       tokenScopes: appTokens.scopes,
-      personName: users.name,
-      open: accountInUse,
+      /** The workspace's own `/mcp` limit per 10 minutes (`limits.ts`); null: the server's default. */
+      mcpCallsPer10Min: organizations.limitMcpCallsPer10Min,
     })
     .from(appTokens)
     .innerJoin(appGrants, eq(appGrants.id, appTokens.grantId))
     .innerJoin(users, eq(users.id, appGrants.userId))
+    .innerJoin(organizations, eq(organizations.id, appGrants.orgId))
     .where(
       and(
         eq(appTokens.tokenHash, sha256(raw)),
@@ -65,13 +98,20 @@ export async function authenticateAppBearer(db: Database, header: string | undef
   return row;
 }
 
+/** What a bearer token may do: the connection's own access, within the grant's. */
+export const scopesHeld = ({ grant, tokenScopes }: Pick<GrantRow, "grant" | "tokenScopes">) =>
+  (tokenScopes ?? grant.scopes).filter((s) => grant.scopes.includes(s)) as AppPrincipal["scopes"];
+
+/** Whether a connection with these scopes has any use for a body of files: on a message, or as an upload (`knowledge`). */
+export const bringsFiles = (scopes: AppPrincipal["scopes"]) =>
+  scopes.includes("manage") || (scopes.includes("write") && scopes.includes(APP_FILES_SCOPE));
+
 /** The second half of the gate, after the rate limit: membership and standing. Null = 401 (grant revoked). */
-export async function appPrincipal(
-  db: Database,
-  row: NonNullable<Awaited<ReturnType<typeof authenticateAppBearer>>>,
-): Promise<AppPrincipal | null> {
+export async function appPrincipal(db: Database, row: GrantRow): Promise<AppPrincipal | null> {
   const { grant } = row;
   let refusal: string | null = null;
+  let stillOpen: readonly string[] = [];
+  let firstAgents = false;
   if (!row.open) {
     refusal = "This agentes.chat account can't be used right now.";
   } else {
@@ -80,8 +120,21 @@ export async function appPrincipal(
       await db.transaction((tx) => revokeMemberApps(tx, grant.orgId, grant.userId));
       return null;
     }
-    if (workRefusal(membership.standing))
+    firstAgents = (await firstAgentsOpen(db, grant.orgId, grant.userId)).open;
+    if (membership.standing && waitsForPlan(membership.standing)) {
+      // The onboarding asks the person's AI for their first agents before Checkout (ADR 0264): that tool alone, while
+      // they may still pick one.
+      if (firstAgents) {
+        refusal =
+          "This workspace waits for its first plan in agentes.chat. Until then propose_first_agents is the one tool that works through this app.";
+        stillOpen = APP_FIRST_AGENT_TOOL_NAMES;
+      } else {
+        refusal =
+          "This workspace waits for its first plan in agentes.chat. Nothing can be read or sent through this app until then.";
+      }
+    } else if (workRefusal(membership.standing)) {
       refusal = "This workspace is paused in agentes.chat. Nothing can be read or sent through this app now.";
+    }
   }
   const [org] = await db
     .select({ name: organizations.name })
@@ -93,10 +146,11 @@ export async function appPrincipal(
     orgName: org?.name ?? "",
     userId: grant.userId,
     personName: row.personName,
-    // The connection's own access, within the grant's.
-    scopes: (row.tokenScopes ?? grant.scopes).filter((s) => grant.scopes.includes(s)) as AppScope[],
+    scopes: scopesHeld(row),
     app: { name: grant.displayName, brand: grant.brand, host: grant.displayHost, kind: grant.displayKind },
     refusal,
+    ...(stillOpen.length > 0 ? { stillOpen } : {}),
+    ...(firstAgents ? { firstAgentsOpen: true } : {}),
   };
 }
 
@@ -234,7 +288,9 @@ export async function createPersonalToken(
   input: { name: string; access: AppAccess; expiresInDays: (typeof TOKEN_EXPIRY_DAYS)[number] | null },
 ) {
   const membership = await requireActiveMembership(db, userId, orgId);
-  if (workRefusal(membership.standing)) throw new ConflictError("This workspace is paused", "workspace_paused");
+  // A workspace waiting for its first plan still makes one: its onboarding connects the person's AI (ADR 0264).
+  if (workRefusalBeforePlan(membership.standing))
+    throw new ConflictError("This workspace is paused", "workspace_paused");
   const name = input.name
     .replace(/[\p{Cc}\p{Cf}]/gu, "")
     .trim()
@@ -259,7 +315,7 @@ export async function createPersonalToken(
       { limit: APP_LIMITS.personalTokensPerWorkspace },
     );
   const secret = `${PERSONAL_TOKEN_PREFIX}${randomBase62(43)}`;
-  const scopes = appScopesFor(input.access);
+  const scopes = [...appScopesFor(input.access), APP_FILES_SCOPE];
   const expiresAt = input.expiresInDays ? new Date(Date.now() + input.expiresInDays * 86_400_000) : null;
   const grant = await db.transaction(async (tx) => {
     const [grant] = await tx

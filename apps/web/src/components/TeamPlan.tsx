@@ -1,4 +1,4 @@
-import type { Message, TeamAgentDraft, TeamPlan, TeamProposalCard } from "@agenteschat/client";
+import type { AgentAudience, Message, TeamAgentDraft, TeamPlan, TeamProposalCard } from "@agenteschat/client";
 import {
   useAiStatus,
   useApplyTeamTemplate,
@@ -7,6 +7,7 @@ import {
   useTeamCard,
   useTeamTemplates,
 } from "@agenteschat/client";
+import { audiencePatch, PRIVATE_AUDIENCE, startingAudience } from "@agenteschat/client/lib/audience";
 import { setDraftFor } from "@agenteschat/client/lib/drafts";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { joinNames, whenAt } from "@agenteschat/client/lib/format";
@@ -30,8 +31,10 @@ import {
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
   AgentSticker,
+  AvatarStack,
   arriveAfter,
   Button,
+  codeAndBold,
   cx,
   Dialog,
   DialogBody,
@@ -40,6 +43,8 @@ import {
   Icon,
   Input,
   Locked,
+  MenuItem,
+  MoreMenu,
   MorphRoom,
   Spinner,
   Textarea,
@@ -50,6 +55,7 @@ import type { TFunction } from "i18next";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MESSAGE_STICKER } from "@/chat/ChatMedia";
+import { NewAudience } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { usePlanHold } from "@/components/ai/plan-hold";
 import { useChannelActions } from "@/components/channel-actions";
@@ -57,13 +63,14 @@ import { useConnectAi } from "@/components/connect-ai-context";
 import { useInviteDialog } from "@/components/invite/InviteDialog";
 import { arrivals, useArrivalsBusy } from "@/components/lodi-cursor/arrivals";
 import { useOrg } from "@/components/org-context";
-import { type RequestAnswer, RequestCard } from "@/components/RequestCard";
+import { type RequestAnswer, RequestCard, RequestMore } from "@/components/RequestCard";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useEdited } from "@/hooks/useEdited";
 import { lookOf } from "@/lib/look";
 import { proposedRoutineWhen } from "@/lib/recurrence";
 import { useToast } from "@/lib/toast";
 import "./team-plan.css";
+import { ErrorState } from "@/components/Loading";
 import { useNewAgent } from "@/components/new-agent/new-agent-context";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -158,7 +165,8 @@ export function ReplyChips({ message }: { message: Message }) {
 /**
  * The team on a card or a template: a row per agent, the routines, the skills and what waits for approval. `reviewer`:
  * the right hand's name, whose weekly check is one of the routines. `personal` (ADR 0159): each agent is someone to
- * talk to, not a place, so its channel shows only in a team's workspace and when it has one.
+ * talk to, not a place, so its channel shows only in a team's workspace and when it has one. `folded` (the card): the
+ * agents at a glance, the routines, the skills and what waits under "Ver detalhes".
  */
 export function TeamPlanBody({
   plan,
@@ -166,16 +174,21 @@ export function TeamPlanBody({
   personal = false,
   onAdjust,
   locked,
+  folded = false,
 }: {
   plan: TeamPlan;
   reviewer: string;
   personal?: boolean;
   onAdjust?: (agent: TeamAgentDraft) => void;
   locked?: boolean;
+  folded?: boolean;
 }) {
   const { t, i18n } = useTranslation();
+  const [open, setOpen] = useState(false);
   const routines = teamRoutines(plan);
   const channelOf = (a: TeamAgentDraft) => (personal ? "" : a.channel);
+  const more = routines.length > 0 || plan.skills.length > 0 || Boolean(plan.approvals) || Boolean(plan.apps?.length);
+  const shown = !folded || open;
   return (
     <div className="tp-body">
       <ul className="tp-agents">
@@ -213,7 +226,12 @@ export function TeamPlanBody({
           </li>
         ))}
       </ul>
-      {routines.length > 0 && (
+      {folded && more && (
+        <RequestMore open={open} onClick={() => setOpen(!open)}>
+          {t("approval.seeDetails")}
+        </RequestMore>
+      )}
+      {shown && routines.length > 0 && (
         <section className="tp-section" aria-label={t("teamPlan.card.routines")}>
           <h4 className="tp-section__title">{t("teamPlan.card.routines")}</h4>
           <ul>
@@ -221,7 +239,7 @@ export function TeamPlanBody({
               <li key={`${agent?.handle ?? "weekly"}-${routine.name}`} className="ac-iconline">
                 <Icon name="routines" size={14} />
                 <span>
-                  <b>{proposedRoutineWhen(t, i18n.language, routine)}</b> ·{" "}
+                  <b>{codeAndBold(proposedRoutineWhen(t, i18n.language, routine))}</b> ·{" "}
                   {agent
                     ? `${channelOf(agent) ? `${agent.name}, #${agent.channel}` : agent.name}: ${routine.name}`
                     : `${reviewer}: ${t(personal ? "teamPlan.card.weeklyPersonal" : "teamPlan.card.weekly")}`}
@@ -231,7 +249,7 @@ export function TeamPlanBody({
           </ul>
         </section>
       )}
-      {plan.skills.length > 0 && (
+      {shown && plan.skills.length > 0 && (
         <section className="tp-section" aria-label={t("teamPlan.card.skills")}>
           <h4 className="tp-section__title">{t("teamPlan.card.skills")}</h4>
           <ul>
@@ -246,7 +264,18 @@ export function TeamPlanBody({
           </ul>
         </section>
       )}
-      {plan.approvals && (
+      {shown && plan.apps?.length ? (
+        <section className="tp-section" aria-label={t("newAgent.preview.uses")}>
+          <h4 className="tp-section__title">{t("newAgent.preview.uses")}</h4>
+          <ul>
+            <li className="ac-iconline">
+              <Icon name="plug" size={14} />
+              <span>{t("newAgent.preview.readsWrites", { name: plan.apps.join(", ") })}</span>
+            </li>
+          </ul>
+        </section>
+      ) : null}
+      {shown && plan.approvals && (
         <p className="tp-note ac-iconline">
           <Icon name="shield" size={16} />
           <span>{plan.approvals}</span>
@@ -256,7 +285,7 @@ export function TeamPlanBody({
   );
 }
 
-/** "3 agents · 2 new channels · 3 routines"; a personal workspace counts no channels (ADR 0159). */
+/** "3 agents · 2 new channels · 3 routines" (a template's summary); a personal workspace counts no channels (ADR 0159). */
 const countsText = (t: TFunction, plan: TeamPlan, personal: boolean) => {
   const n = teamCounts(plan);
   return [
@@ -302,6 +331,7 @@ export function TeamPlanCardView({ message, card }: { message: Message; card: Te
     [...(card.created?.channelIds ?? []), ...(card.created?.agentIds ?? [])].some(arrivals.owns);
   const [adjusting, setAdjusting] = useState<TeamAgentDraft | null>(null);
   const [map, setMap] = useState(false);
+  const [picked, setPicked] = useState<AgentAudience>();
   const agent = message.author.id ? dir.anyAgent(message.author.id) : undefined;
   const plan = card.params;
   const status = teamStatus(card);
@@ -349,7 +379,7 @@ export function TeamPlanCardView({ message, card }: { message: Message; card: Te
           time: card.decidedAt ? whenAt(t, i18n.language, card.decidedAt) : undefined,
           action:
             undoable || landing ? (
-              <span className="rq__answer-acts">
+              <span className="ac-acts">
                 {undoable && (
                   <Button
                     size="sm"
@@ -399,7 +429,19 @@ export function TeamPlanCardView({ message, card }: { message: Message; card: Te
               personal={personal}
               onAdjust={decides ? setAdjusting : undefined}
               locked={busy}
+              folded
             />
+            {decides && (
+              <div className="rq__who">
+                <NewAudience
+                  value={picked ?? startingAudience(card, me.user.id, plan.audience)}
+                  onChange={setPicked}
+                  ownerUserId={me.user.id}
+                  idPrefix={message.id}
+                  disabled={busy}
+                />
+              </div>
+            )}
             {open && card.error && (
               <p className="rq__error" role="alert">
                 {teamFailureText(t, card.error, i18n.language)}
@@ -417,7 +459,7 @@ export function TeamPlanCardView({ message, card }: { message: Message; card: Te
                   loading={team.create.isPending || card.state === "creating"}
                   disabled={team.deny.isPending}
                   onClick={() =>
-                    team.create.mutate(undefined, {
+                    team.create.mutate(picked && audiencePatch(picked), {
                       onSuccess: ({ card: made, noAi }) => {
                         // Lodi's cursor shows the clicker where it all went (a personal workspace lists no channels).
                         arrivals.add({
@@ -436,25 +478,20 @@ export function TeamPlanCardView({ message, card }: { message: Message; card: Te
               )}
               {/* Agents that each live in a DM with the person have no map to show (ADR 0159): the list says it all. */}
               {!teamInDms(plan) && (
-                <Button size="sm" icon="diagram" onClick={() => setMap(true)}>
+                <Button size="sm" onClick={() => setMap(true)}>
                   {t("teamPlan.card.map")}
                 </Button>
               )}
               {(decides || card.forUserId === me.user.id) && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  loading={team.deny.isPending}
-                  disabled={busy}
-                  onClick={() => team.deny.mutate(undefined, { onError: failed })}
-                >
-                  {t("rightHand.card.dismiss")}
-                </Button>
+                <MoreMenu loading={team.deny.isPending} disabled={busy}>
+                  <MenuItem onSelect={() => team.deny.mutate(undefined, { onError: failed })}>
+                    {t("rightHand.card.dismiss")}
+                  </MenuItem>
+                </MoreMenu>
               )}
             </>
           )
         }
-        end={open && <span className="small muted">{countsText(t, plan, personal)}</span>}
         what={names}
       />
       {status === "created" && (
@@ -536,18 +573,28 @@ function FirstTaskCard({
   const navigate = useNavigate();
   const invite = useInviteDialog();
   const thinks = useAiStatus(org.id).data?.any === true;
+  const toast = useToast();
+  const team = useTeamCard(org.id, { channelId: message.channelId, messageId: message.id });
   const [later, setLater] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const tasks = firstTasks(card).filter((f) => dir.agentById.has(f.agentId));
   // No "Invite …" in a personal workspace (ADR 0159): it is for one person, inviting stays in Settings.
   const people = isPersonal(org) ? [] : card.params.invite;
-  if (later || !thinks || (tasks.length === 0 && people.length === 0)) return null;
+  if (later || (card.tasksLaterAt && !leaving) || !thinks || (tasks.length === 0 && people.length === 0)) return null;
   const agent = message.author.id ? dir.anyAgent(message.author.id) : undefined;
   const label = t("ask.kind.firstTask");
   // "Depois": it fades where it is, then its room closes.
   const putOff = () => {
     setLeaving(true);
-    setTimeout(() => setLater(true), LEAVE_MS);
+    const faded = setTimeout(() => setLater(true), LEAVE_MS);
+    team.later.mutate(undefined, {
+      onError: (e) => {
+        clearTimeout(faded);
+        setLater(false);
+        setLeaving(false);
+        toast.show(errorText(t, e), "error");
+      },
+    });
   };
   return (
     <div
@@ -659,7 +706,6 @@ function AdjustDialog({
       title={t("teamPlan.adjust.title", { name: agent.name })}
       closeLabel={t("common.close")}
       unsaved={unsaved}
-      width={560}
       leading={<AgentAvatar name={v.name || agent.name} appearance={lookOf(agent)} size="md" />}
     >
       <form
@@ -722,7 +768,7 @@ export function TeamMapDialog({ plan, open, onClose }: { plan: TeamPlan; open: b
       onOpenChange={(o) => !o && onClose()}
       title={t(modeKey(org, "teamPlan.map.title"))}
       closeLabel={t("common.close")}
-      width={960}
+      size="lg"
     >
       <DialogBody className="tp-map">
         <section className="tp-map__people" aria-label={t("teamPlan.map.people")}>
@@ -758,7 +804,7 @@ export function TeamMapDialog({ plan, open, onClose }: { plan: TeamPlan; open: b
                   {a.routines.map((r) => (
                     <span key={r.name} className="small muted ac-iconline">
                       <Icon name="routines" size={14} />
-                      <span>{proposedRoutineWhen(t, i18n.language, r)}</span>
+                      <span>{codeAndBold(proposedRoutineWhen(t, i18n.language, r))}</span>
                     </span>
                   ))}
                 </div>
@@ -767,10 +813,16 @@ export function TeamMapDialog({ plan, open, onClose }: { plan: TeamPlan; open: b
           ))}
         </div>
         {plan.weekly && lodi && (
-          <p className="tp-map__lodi ac-iconline">
-            <AgentAvatar agentId={lodi.id} name={lodi.name} size="sm" />
-            <span>{t("teamPlan.map.reviewer", { name: lodi.name })}</span>
-          </p>
+          <div className="tp-map__agent tp-map__lodi">
+            <span className="ac-iconline">
+              <AgentAvatar agentId={lodi.id} name={lodi.name} size="sm" />
+              <span>{t("teamPlan.map.reviewer", { name: lodi.name })}</span>
+            </span>
+            <span className="small ac-iconline">
+              <Icon name="routines" size={14} />
+              <span>{codeAndBold(proposedRoutineWhen(t, i18n.language, plan.weekly))}</span>
+            </span>
+          </div>
         )}
         {plan.approvals && (
           <p className="tp-note ac-iconline">
@@ -800,7 +852,7 @@ export function TeamTemplatesDialog({
   initial?: string | undefined;
 }) {
   const { t, i18n } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const navigate = useNavigate();
   const actions = useChannelActions();
@@ -812,16 +864,19 @@ export function TeamTemplatesDialog({
   const use = useApplyTeamTemplate(org.id);
   const newAgent = useNewAgent();
   const [picked, setPicked] = useState<string | null>(null);
+  const [audience, setAudience] = useState<AgentAudience>(PRIVATE_AUDIENCE);
   const [failed, setFailed] = useState<string | null>(null);
   const templates = list.data ?? [];
   const chosen = templates.find((x) => x.id === (picked ?? initial)) ?? templates[0];
-  let preview: ReactNode = <Spinner />;
+  let preview: ReactNode =
+    list.isError && !list.data ? <ErrorState error={list.error} onRetry={() => void list.refetch()} /> : <Spinner />;
   if (chosen) {
     preview = (
       <>
         <h3 className="tp-gallery__title">{chosen.name}</h3>
         <p className="muted">{chosen.description}</p>
         <TeamPlanBody plan={chosen.team} reviewer={name} personal={personal} />
+        <NewAudience value={audience} onChange={setAudience} ownerUserId={me.user.id} idPrefix="tp-templates" />
         {!held && (
           <p className={lodi ? "small muted ac-iconline" : "small muted"}>
             {lodi && <AgentAvatar agentId={lodi.id} name={name} size="xs" />}
@@ -840,7 +895,7 @@ export function TeamTemplatesDialog({
         held ? t(modeKey(org, "teamPlan.templates.heldLead")) : t(modeKey(org, "teamPlan.templates.lead"), { name })
       }
       closeLabel={t("common.close")}
-      width={1040}
+      size="lg"
     >
       <Locked when={use.isPending}>
         <DialogBody>
@@ -855,9 +910,11 @@ export function TeamTemplatesDialog({
                     onClick={() => setPicked(x.id)}
                   >
                     <span className="tp-gallery__faces" aria-hidden="true">
-                      {x.team.agents.map((a) => (
-                        <AgentAvatar key={a.handle} name={a.name} appearance={lookOf(a)} size="xs" />
-                      ))}
+                      <AvatarStack>
+                        {x.team.agents.map((a) => (
+                          <AgentAvatar key={a.handle} name={a.name} appearance={lookOf(a)} size="xs" />
+                        ))}
+                      </AvatarStack>
                     </span>
                     <span className="tp-gallery__text">
                       <b>{x.name}</b>
@@ -895,7 +952,7 @@ export function TeamTemplatesDialog({
               className="ac-link"
               onClick={() => {
                 onClose();
-                void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "import" } });
+                newAgent?.importAgents();
               }}
             >
               {t("teamPlan.templates.import")}
@@ -906,8 +963,7 @@ export function TeamTemplatesDialog({
               onClick={() => {
                 onClose();
                 // One agent from scratch: the new agent's dialog (ADR 0164).
-                if (newAgent) newAgent.open();
-                else void navigate({ to: "/org/$orgId/agents/new", params: { orgId: org.id } });
+                newAgent?.open();
               }}
             >
               {t("teamPlan.templates.scratch")}
@@ -932,7 +988,7 @@ export function TeamTemplatesDialog({
           onClick={() =>
             chosen &&
             use.mutate(
-              { templateId: chosen.id, locale: i18n.language },
+              { templateId: chosen.id, locale: i18n.language, audience: audiencePatch(audience) },
               {
                 onSuccess: (out) => {
                   // A step that failed: its reason here, the card stays open in the right hand's DM.

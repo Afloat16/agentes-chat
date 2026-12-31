@@ -8,6 +8,7 @@ import {
   Alert,
   Button,
   Card,
+  CardHeader,
   Chip,
   Dialog,
   DialogBody,
@@ -19,26 +20,27 @@ import {
   Input,
   List,
   Locked,
-  Menu,
   MenuItem,
+  MoreMenu,
   OptionList,
   PixelSpinner,
   ProviderLogo,
+  Segmented,
   Select,
   SettingNote,
-  TabPanel,
-  Tabs,
 } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { HelpLink } from "@/components/HelpLink";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
+import { SettingsHeadActions } from "@/components/SettingsHead";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { useSignInAgain } from "@/hooks/useSignInAgain";
 import { TYPED_VALUES } from "@/i18n";
+import { Trans } from "@/i18n/Trans";
 import { useToast } from "@/lib/toast";
 import "./ai-apps.css";
 
@@ -81,55 +83,47 @@ export function AiAppsSection() {
   const [creating, setCreating] = useState(false);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const data = list.data;
-  const body = (
-    <AppsBody
-      list={list.data}
-      loading={list.isLoading}
-      error={list.isError && !list.data ? list.error : null}
-      onRetry={() => void list.refetch()}
-      whole={view === "all"}
-      onConnect={() => setConnecting(true)}
-      onCreate={() => setCreating(true)}
-      onConfirm={setConfirm}
-    />
-  );
   return (
     <>
-      <Card aria-labelledby="apps-server" className="apps-server">
-        <span className="list-col apps-server__text">
-          <h2 id="apps-server" className="ac-card__title">
-            {t("apps.server")}
-          </h2>
-          <span className="small muted">{t("apps.serverHelp")}</span>
-        </span>
-        <div className="apps-server__address">
-          {data ? <CommandBlock command={data.serverUrl} copied={t("apps.serverCopied")} /> : <LoadingList count={1} />}
-        </div>
-        {/* The empty list below takes over this button: one way in, in the middle of the page. */}
-        {!(isAppsEmpty(data) && view === "mine") && (
-          <Button className="apps-server__connect" variant="primary" icon="plus" onClick={() => setConnecting(true)}>
-            {t("apps.connect")}
-          </Button>
-        )}
+      <SettingsHeadActions>
+        <Button variant="primary" icon="plus" onClick={() => setConnecting(true)}>
+          {t("apps.connect")}
+        </Button>
+      </SettingsHeadActions>
+      <Card aria-labelledby="apps-server">
+        {/* The settings cards' one title, its help and the one-workspace rule behind its ⓘ. */}
+        <CardHeader
+          id="apps-server"
+          title={t("apps.server")}
+          hint={{
+            name: t("common.about", { label: t("apps.server") }),
+            text: t("common.joinSentences", { a: t("apps.serverHelp"), b: t("apps.footer") }),
+          }}
+        />
+        {data ? <CommandBlock command={data.serverUrl} copied={t("apps.serverCopied")} /> : <LoadingList count={1} />}
       </Card>
-      {admin ? (
-        <Tabs
+      {admin && (
+        <Segmented
+          label={t("apps.view.label")}
           value={view}
           onValueChange={setView}
-          label={t("apps.view.label")}
-          items={[
+          options={[
             { value: "mine", label: t("apps.view.mine") },
             { value: "all", label: t("apps.view.all") },
           ]}
-        >
-          <TabPanel value="mine">{view === "mine" && body}</TabPanel>
-          <TabPanel value="all">{view === "all" && body}</TabPanel>
-        </Tabs>
-      ) : (
-        body
+        />
       )}
+      <AppsBody
+        list={list.data}
+        loading={list.isLoading}
+        error={list.isError && !list.data ? list.error : null}
+        onRetry={() => void list.refetch()}
+        whole={view === "all"}
+        onCreate={() => setCreating(true)}
+        onConfirm={setConfirm}
+      />
       <p className="page__note">
-        {t("apps.footer")} <HelpLink slug="apps-de-ia">{t("apps.help")}</HelpLink>
+        <HelpLink slug="apps-de-ia">{t("apps.help")}</HelpLink>
       </p>
       {connecting && data && (
         <ConnectAppDialog
@@ -154,7 +148,6 @@ function AppsBody({
   error,
   onRetry,
   whole,
-  onConnect,
   onCreate,
   onConfirm,
 }: {
@@ -163,7 +156,6 @@ function AppsBody({
   error: unknown;
   onRetry: () => void;
   whole: boolean;
-  onConnect: () => void;
   onCreate: () => void;
   onConfirm: (c: Confirm) => void;
 }) {
@@ -178,24 +170,13 @@ function AppsBody({
   return (
     <>
       {isAppsEmpty(list) && !whole ? (
-        <EmptyState
-          size="panel"
-          agent={look}
-          title={t("apps.emptyTitle")}
-          actions={
-            <Button variant="primary" icon="plus" onClick={onConnect}>
-              {t("apps.connect")}
-            </Button>
-          }
-        >
+        <EmptyState size="panel" agent={look} title={t("apps.emptyTitle")}>
           {t("apps.empty")}
         </EmptyState>
       ) : (
         list.apps.length > 0 && (
           <Card aria-labelledby="apps-connected">
-            <h2 id="apps-connected" className="ac-card__title">
-              {t("apps.connected")}
-            </h2>
+            <CardHeader id="apps-connected" title={t("apps.connected")} />
             <List aria-label={t("apps.connected")}>
               {list.apps.map((app) => (
                 <AppRow key={app.id} app={own(app)} onDisconnect={() => onConfirm({ kind: "app", item: own(app) })} />
@@ -205,19 +186,18 @@ function AppsBody({
         )
       )}
       <Card aria-labelledby="apps-tokens">
-        <div className="apps-server__head">
-          <span className="list-col">
-            <h2 id="apps-tokens" className="ac-card__title">
-              {t("apps.tokens.title")}
-            </h2>
-            <span className="small muted">{t("apps.tokens.text")}</span>
-          </span>
-          {!whole && (
-            <Button icon="key" onClick={onCreate}>
-              {t("apps.tokens.create")}
-            </Button>
-          )}
-        </div>
+        <CardHeader
+          id="apps-tokens"
+          title={t("apps.tokens.title")}
+          hint={{ name: t("common.about", { label: t("apps.tokens.title") }), text: t("apps.tokens.text") }}
+          action={
+            !whole && (
+              <Button size="sm" icon="key" onClick={onCreate}>
+                {t("apps.tokens.create")}
+              </Button>
+            )
+          }
+        />
         {list.tokens.length > 0 ? (
           <List aria-label={t("apps.tokens.title")}>
             {list.tokens.map((token) => (
@@ -242,7 +222,7 @@ function AppRow({ app, onDisconnect }: { app: ConnectedApp; onDisconnect: () => 
   const { t, i18n } = useTranslation();
   const facts = appFacts(t, i18n.language, app);
   return (
-    <div className="ac-list__row app-row ac-mediarow ac-mediarow--row">
+    <div className="ac-list__row ac-mediarow ac-mediarow--row ac-mediarow--control">
       <span className="ac-mediarow__face">
         <AppMark app={app} />
       </span>
@@ -264,7 +244,7 @@ function TokenRow({ token, onRevoke }: { token: PersonalToken; onRevoke: () => v
   const { t, i18n } = useTranslation();
   const facts = tokenFacts(t, i18n.language, token);
   return (
-    <div className="ac-list__row app-row ac-mediarow ac-mediarow--row">
+    <div className="ac-list__row ac-mediarow ac-mediarow--row ac-mediarow--control">
       <span className="ac-mediarow__face">
         <span className="ac-brand ac-brand--sm ac-brand--mono" aria-hidden="true">
           <Icon name="key" />
@@ -294,19 +274,12 @@ function AccessChip({ access }: { access: AppAccess }) {
 function RowMenu({ name, label, onSelect }: { name: string; label: string; onSelect: () => void }) {
   const { t } = useTranslation();
   const menu = t("apps.actions", { name });
-  // On the name's line, risen with it, never in the middle of the name and its facts.
   return (
-    <span className="ac-captail ac-captop">
-      <Menu
-        align="end"
-        label={menu}
-        trigger={<Button size="sm" variant="ghost" iconOnly icon="more" aria-label={menu} />}
-      >
-        <MenuItem icon="block" danger onSelect={onSelect}>
-          {label}
-        </MenuItem>
-      </Menu>
-    </span>
+    <MoreMenu label={menu}>
+      <MenuItem icon="block" danger onSelect={onSelect}>
+        {label}
+      </MenuItem>
+    </MoreMenu>
   );
 }
 
@@ -332,7 +305,7 @@ function ConfirmDialog({ confirm, whole, onClose }: { confirm: Confirm | null; w
         </>
       }
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
     >
       <DialogFooter>
         <Button onClick={onClose}>{t("common.cancel")}</Button>
@@ -403,7 +376,6 @@ export function ConnectAppDialog({
       description={picked ? undefined : t("apps.dialog.pick")}
       leading={picked ? <ClientMark mark={picked.mark} /> : undefined}
       closeLabel={t("common.close")}
-      width={560}
       className="apps-connect"
     >
       <DialogBody className="apps-connect__body">
@@ -428,14 +400,15 @@ export function ConnectAppDialog({
                       <span className="ac-mediarow__face">
                         <ClientMark mark={c.mark} />
                       </span>
+                      {/* Where it runs follows the name: on its line on a phone, under it two to a row (ai-apps.css). */}
                       <span className="ac-mediarow__head">
-                        <b className="apps-client__name">{nameOf(c)}</b>
+                        <b className="apps-client__name">{nameOf(c)}</b>{" "}
+                        <span className="small muted">
+                          {c.site ?? t(`apps.dialog.clientText.${c.kind ?? "other"}`)}
+                        </span>
                       </span>
                       <span className="ac-mediarow__end">
                         <Icon name="chevronRight" size={16} className="apps-client__go" />
-                      </span>
-                      <span className="ac-mediarow__body small muted">
-                        {c.site ?? t(`apps.dialog.clientText.${c.kind ?? "other"}`)}
                       </span>
                     </button>
                   ))}
@@ -653,6 +626,7 @@ export function TokenDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [reauth, setReauth] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const qc = useQueryClient();
   const signInAgain = useSignInAgain(qc.getQueryData<Me | null>(keys.me)?.user.email ?? "");
   if (secret) {
@@ -667,7 +641,6 @@ export function TokenDialog({ onClose }: { onClose: () => void }) {
         }}
         title={t("apps.tokens.createdTitle")}
         closeLabel={t("common.close")}
-        width={520}
       >
         <DialogBody className="apps-token">
           <Alert tone="neutral">{t("apps.tokens.once")}</Alert>
@@ -695,14 +668,7 @@ export function TokenDialog({ onClose }: { onClose: () => void }) {
   }
   const clean = name.trim();
   return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={t("apps.tokens.create")}
-      description={t("apps.tokens.text")}
-      closeLabel={t("common.close")}
-      width={520}
-    >
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={t("apps.tokens.create")} closeLabel={t("common.close")}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -728,7 +694,7 @@ export function TokenDialog({ onClose }: { onClose: () => void }) {
           );
         }}
       >
-        <Locked when={createToken.isPending}>
+        <Locked when={createToken.isPending || signingIn}>
           <DialogBody className="apps-token">
             <Field label={t("apps.tokens.name")} id="apps-token-name">
               <Input
@@ -768,11 +734,20 @@ export function TokenDialog({ onClose }: { onClose: () => void }) {
           </DialogBody>
         </Locked>
         <DialogFooter>
-          <Button type="button" onClick={onClose}>
+          <Button type="button" onClick={onClose} disabled={signingIn}>
             {t("common.cancel")}
           </Button>
           {reauth ? (
-            <Button type="button" variant="primary" onClick={() => void signInAgain()}>
+            <Button
+              type="button"
+              variant="primary"
+              loading={signingIn}
+              disabled={signingIn}
+              onClick={() => {
+                setSigningIn(true);
+                signInAgain().catch(() => setSigningIn(false));
+              }}
+            >
               {t("proof.signInButton")}
             </Button>
           ) : (

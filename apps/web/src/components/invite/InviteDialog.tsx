@@ -20,13 +20,13 @@ import { playSound } from "@agenteschat/client/lib/sounds";
 import { isEmail } from "@agenteschat/client/lib/text";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
-  Avatar,
   Button,
   ChipField,
   type ChipFieldToken,
   Dialog,
   DialogBody,
   DialogFooter,
+  Disclosure,
   Field,
   FormStack,
   Icon,
@@ -62,8 +62,8 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useEdited } from "@/hooks/useEdited";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { useToast } from "@/lib/toast";
+import { addressToken, type ChipAddress, type ChipState, chipsFrom } from "./AddressTokens";
 import { useCopied } from "./copied";
-import { type ChipAddress, chipsFrom } from "./EmailChips";
 import {
   AgentsField,
   agentsToSend,
@@ -74,14 +74,15 @@ import {
   rolesToSend,
   useInviteChoices,
 } from "./InviteFields";
-import { LocalOnlyInvites } from "./InviteLinkPanel";
+import { LocalOnlyInvites } from "./LocalOnlyInvites";
 import "./invite.css";
 
 /**
  * One screen invites (ADR 0090 §5 as revised by ADR 0184), from Members, Convites, the workspace menu, ⌘K, a channel's
  * "Adicionar pessoa ou agente", a cargo's "Convidar com este cargo" and the right hand's card: E-mail or Link on top,
- * then Para (e-mail only), Cargo, Canais and Agentes, each a field with its label and ⓘ on top. A link carries the same
- * choices, plus how long it works and how many people it takes; it still only asks to join.
+ * then Para (e-mail only) and Cargo, and one fold with Canais, Agentes and the email's note, each a field with its label
+ * and ⓘ on top. A link carries the same choices, plus how long it works and how many people it takes; it still only asks
+ * to join.
  */
 
 /**
@@ -187,13 +188,15 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
   );
   const [chips, setChips] = useState<ChipAddress[]>(() => chipsFrom((request.emails ?? []).join(", "), []));
   const [draft, setDraft] = useState("");
-  // Null: no note yet, only its button.
-  const [note, setNote] = useState<string | null>(null);
+  // Channels, agents and the rest wait behind one press, unless the invitation was opened with some already chosen.
+  const [more, setMore] = useState(
+    Boolean(request.channelId || request.channelIds?.length || request.agentIds?.length),
+  );
+  const [note, setNote] = useState("");
   const noteLimit = useTextLimit(INVITE_NOTE_MAX);
-  const noteTooLong = overLimit(note ?? "", noteLimit);
+  const noteTooLong = overLimit(note, noteLimit);
   const [failure, setFailure] = useState<Failure | null>(null);
   const emails = useRef<HTMLInputElement>(null);
-  const noteField = useRef<HTMLTextAreaElement>(null);
   const send = useMutation({
     mutationFn: (input: InviteBatch) => api.orgs.inviteMany(org.id, input),
     meta: { silent: true },
@@ -214,13 +217,14 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
   const waiting = new Set(
     (invitations.data ?? []).filter((i) => i.status === "pending").map((i) => i.email.toLowerCase()),
   );
-  const stateOf = (c: ChipAddress) =>
+  const stateOf = (c: ChipAddress): ChipState =>
     !c.valid ? "bad" : members.has(c.email) ? "member" : waiting.has(c.email) ? "invited" : "ok";
-  // What's typed and not a token yet counts, as leaving the field would make it one.
+  // What's typed and not a token yet counts for the send, as leaving the field would make it one.
   const all = draft.trim() ? [...chips, ...chipsFrom(draft, chips)] : chips;
   const ready = all.filter((c) => stateOf(c) === "ok");
-  const bad = all.some((c) => !c.valid);
-  const leftOut = all.some((c) => stateOf(c) === "member" || stateOf(c) === "invited");
+  // The line under the field reads the tokens alone: an address still being typed isn't finished, so it is never marked.
+  const bad = chips.some((c) => !c.valid);
+  const leftOut = chips.some((c) => stateOf(c) === "member" || stateOf(c) === "invited");
 
   // An agent's page opens over this dialog's place: the dialog closes for it.
   const goTo = (a: Agent) => {
@@ -249,7 +253,7 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
       results = await send.mutateAsync({
         emails: ready.map((c) => c.email),
         ...sending,
-        ...(note?.trim() ? { note: note.trim() } : {}),
+        ...(note.trim() ? { note: note.trim() } : {}),
       });
     } catch (e) {
       const said: Failure | null = noAnswer(e) ? { kind: "offline" } : inviteRefusal(e);
@@ -288,24 +292,8 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
     void sendNow();
   };
 
-  const tokens: ChipFieldToken[] = chips.map((c) => {
-    const state = stateOf(c);
-    return {
-      key: c.email,
-      label: c.email,
-      leading: <Avatar name={c.email} initials={c.email.charAt(0).toUpperCase()} size="xs" />,
-      removeLabel: t("common.removeName", { name: c.email }),
-      state: state === "bad" ? "invalid" : state === "ok" ? undefined : "soft",
-      note:
-        state === "bad"
-          ? t("members.chips.check")
-          : state === "member"
-            ? t(modeKey(org, "members.chips.member"), { org: org.name })
-            : state === "invited"
-              ? t("members.chips.invited")
-              : undefined,
-    };
-  });
+  const inAlready = t(modeKey(org, "members.chips.member"), { org: org.name });
+  const tokens: ChipFieldToken[] = chips.map((c) => addressToken(t, c, stateOf(c), { member: inAlready }));
 
   if (held) {
     return (
@@ -314,7 +302,7 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
         onOpenChange={(o) => !o && onClose()}
         title={t(modeKey(org, "members.dialog.title"), { org: org.name })}
         closeLabel={t("common.close")}
-        width={480}
+        size="sm"
       >
         <DialogBody>
           <p>{t("standing.billing.invites")}</p>
@@ -339,14 +327,13 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
       title={t(modeKey(org, "members.dialog.title"), { org: org.name })}
       closeLabel={t("common.close")}
       unsaved={unsaved}
-      width={600}
       initialFocus={mode === "mail" ? emails : undefined}
     >
       <Locked when={pending}>
         <DialogBody className="invite-dialog" onKeyDown={onKeys}>
           <FormStack>
             <LocalOnlyInvites />
-            <MembersFull />
+            <MembersFull onChat={onClose} />
             <OnlyYouNote orgId={org.id} viewerId={me.user.id} />
             {!byLink && (
               <Segmented
@@ -362,11 +349,7 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
             )}
             {mode === "mail" ? (
               <>
-                <Field
-                  label={toLabel}
-                  id="invite-to"
-                  hint={{ name: t("common.about", { label: toLabel }), text: t("members.dialog.pasteHelp") }}
-                >
+                <Field label={toLabel} id="invite-to">
                   <ChipField
                     tokens={tokens}
                     inputRef={emails}
@@ -388,19 +371,6 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
                   )}
                 </Field>
                 <RoleField choices={choices} id="invite-role" />
-                <ChannelsField
-                  choices={choices}
-                  id="invite-channels"
-                  fromChannelId={request.channelId}
-                  refused={failure?.kind === "channel" ? failure : null}
-                />
-                <AgentsField
-                  choices={choices}
-                  id="invite-agents"
-                  live={open}
-                  refused={failure?.kind === "agent" ? failure : null}
-                  onGo={goTo}
-                />
                 {failure?.kind === "role" && (
                   <FieldLine tone="danger">
                     {choices.roleIds.length === 1
@@ -410,38 +380,51 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
                       : t("invites.refused.roleMany")}
                   </FieldLine>
                 )}
-                {note === null ? (
-                  <div className="invite-extra">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon="plus"
-                      onClick={() => {
-                        setNote("");
-                        requestAnimationFrame(() => noteField.current?.focus());
-                      }}
-                    >
-                      {t("members.dialog.note")}
-                    </Button>
-                  </div>
-                ) : (
-                  <Field label={t("members.dialog.note")} id="invite-note">
-                    <Textarea
-                      ref={noteField}
-                      autoGrow
-                      rows={2}
-                      className="invite-note"
-                      limit={noteLimit}
-                      value={note}
-                      placeholder={t(modeKey(org, "members.dialog.notePlaceholder"), { org: org.name })}
-                      onChange={(e) => setNote(e.target.value)}
+                {/* A refusal about what the fold holds opens it: its field says which. */}
+                <Disclosure
+                  summary={t("invites.more")}
+                  open={more || failure?.kind === "channel" || failure?.kind === "agent"}
+                  onOpenChange={setMore}
+                >
+                  <FormStack>
+                    <ChannelsField
+                      choices={choices}
+                      id="invite-channels"
+                      fromChannelId={request.channelId}
+                      refused={failure?.kind === "channel" ? failure : null}
                     />
-                  </Field>
-                )}
+                    <AgentsField
+                      choices={choices}
+                      id="invite-agents"
+                      live={open}
+                      refused={failure?.kind === "agent" ? failure : null}
+                      onGo={goTo}
+                    />
+                    <Field label={t("members.dialog.note")} id="invite-note">
+                      <Textarea
+                        autoGrow
+                        rows={2}
+                        className="invite-note"
+                        limit={noteLimit}
+                        value={note}
+                        placeholder={t(modeKey(org, "members.dialog.notePlaceholder"), { org: org.name })}
+                        onChange={(e) => setNote(e.target.value)}
+                      />
+                    </Field>
+                  </FormStack>
+                </Disclosure>
                 {failure?.kind === "offline" && <FieldLine tone="danger">{t("invites.offline")}</FieldLine>}
               </>
             ) : (
-              <LinkForm make={make} choices={choices} fromChannelId={request.channelId} live={open} onGo={goTo} />
+              <LinkForm
+                make={make}
+                choices={choices}
+                fromChannelId={request.channelId}
+                more={more}
+                onMore={setMore}
+                live={open}
+                onGo={goTo}
+              />
             )}
           </FormStack>
         </DialogBody>
@@ -488,12 +471,17 @@ function LinkForm({
   make,
   choices,
   fromChannelId,
+  more,
+  onMore,
   live,
   onGo,
 }: {
   make: UseMutationResult<InviteLinkMade, Error, LinkChoices>;
   choices: ReturnType<typeof useInviteChoices>;
   fromChannelId?: string;
+  /** The fold with the channels, the agents and the limits, open. */
+  more: boolean;
+  onMore: (open: boolean) => void;
   live: boolean;
   onGo: (agent: Agent) => void;
 }) {
@@ -585,14 +573,18 @@ function LinkForm({
         )}
       </Field>
       <RoleField choices={choices} id="invite-link-role" />
-      <ChannelsField choices={choices} id="invite-link-channels" fromChannelId={fromChannelId} />
-      <AgentsField choices={choices} id="invite-link-agents" live={live} onGo={onGo} />
-      <LinkLimits
-        expiresIn={expiresIn}
-        onExpiresIn={(v) => v !== "keep" && setExpiresIn(v)}
-        maxUses={maxUses}
-        onMaxUses={setMaxUses}
-      />
+      <Disclosure summary={t("invites.more")} open={more} onOpenChange={onMore}>
+        <FormStack>
+          <ChannelsField choices={choices} id="invite-link-channels" fromChannelId={fromChannelId} />
+          <AgentsField choices={choices} id="invite-link-agents" live={live} onGo={onGo} />
+          <LinkLimits
+            expiresIn={expiresIn}
+            onExpiresIn={(v) => v !== "keep" && setExpiresIn(v)}
+            maxUses={maxUses}
+            onMaxUses={setMaxUses}
+          />
+        </FormStack>
+      </Disclosure>
     </>
   );
 }

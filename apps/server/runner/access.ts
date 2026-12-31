@@ -12,6 +12,7 @@ import {
   type RunnerTools,
 } from "@agenteschat/adapters/machine-protocol";
 import type { ControlAccessRequest, ControlErrorCode } from "@agenteschat/adapters/runner-control";
+import { isAccentHex } from "@agenteschat/tokens/accent";
 import { expandHome } from "./config";
 import { isInside } from "./paths";
 
@@ -289,6 +290,12 @@ export function allowedFor(access: RunnerAccess, agentId: string, target: string
   });
 }
 
+/** The folder allowed on this computer that holds `target` (absolute) but isn't `agentId`'s; null when none does. */
+export function allowedForOthers(access: RunnerAccess, agentId: string, target: string): string | null {
+  const abs = path.resolve(target);
+  return access.folders.find((f) => !grantedTo(f, agentId) && isInside(path.resolve(f.path), abs))?.path ?? null;
+}
+
 // ── Pending requests (`access.request`) ─────────────────────────────────────
 
 export interface StoredRequest extends ControlAccessRequest {
@@ -461,6 +468,7 @@ export function parseAgents(v: unknown): MachineAgent[] {
       handle: str(o.handle, 64),
       name: str(o.name, 100) || str(o.handle, 64),
       ...(lookOut && Object.keys(lookOut).length ? { look: lookOut } : {}),
+      ...(isAccentHex(o.accent) ? { accent: o.accent } : {}),
       ...(isAccountId(o.account) ? { account: o.account } : {}),
       ...(Array.isArray(o.accounts) && o.accounts.some(isAccountId)
         ? { accounts: o.accounts.filter(isAccountId).slice(0, 500) }

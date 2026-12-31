@@ -1,6 +1,7 @@
 import type { VaultAccess, VaultItem, VaultScope } from "@agenteschat/client";
 import { useVaultBulk } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { deleteWords } from "@agenteschat/client/lib/vault";
 import { Button, Dialog, DialogBody, DialogFooter, Locked } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -53,7 +54,7 @@ export function VaultBulkAccessDialog({
       title={t("vault.bulk.accessTitle", { count: items.length })}
       description={t("vault.bulk.accessText")}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       <Locked when={busy}>
         <DialogBody>
@@ -102,9 +103,9 @@ export function VaultBulkDeleteDialog({
       open
       onOpenChange={(o) => !o && onClose()}
       title={t("vault.bulk.deleteTitle", { count: items.length })}
-      description={t("vault.bulk.deleteText")}
+      description={deleteWords(t, t("vault.bulk.deleteText"), items)}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <DialogFooter>
         <Button onClick={onClose} disabled={busy}>

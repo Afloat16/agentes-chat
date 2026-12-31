@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { eq, schema } from "@agenteschat/db";
 import { browser, createTestServer, seedOrg, signUp, type TestServer } from "./harness";
 
 let t: TestServer;
@@ -28,8 +29,9 @@ async function workspace() {
   return { ...seeded, owner: api(owner), member: api(member) };
 }
 
-// "costly" is the agent brake for paid actions (ask, go or never), not an amount.
-const money = /usd|cost(?!ly)/i;
+// A field whose name holds "usd" or "cost" ("costly" is the agent brake for paid actions, not an amount). Only keys are
+// matched: random ids and handles in the values can hold those letters by chance.
+const money = /"[^"]*(?:usd|cost(?!ly))[^"]*"\s*:/i;
 
 test("members never receive money: only percentages and tokens", async () => {
   const w = await workspace();
@@ -45,6 +47,11 @@ test("members never receive money: only percentages and tokens", async () => {
     "/routines",
     // The usage views: everyone, without money (ADR 0063).
     "/usage/plans",
+    // The overview (ADR 0296): tokens and percentages, no money.
+    "/usage/overview",
+    "/usage/overview?period=last7",
+    // One account's view, the API's included (ADR 0296, addendum of 2026-12-14).
+    "/usage/overview?account=api",
     `/agents/${w.agentId}/usage`,
   ]) {
     const res = await w.member(path);
@@ -59,6 +66,14 @@ test("members never receive money: only percentages and tokens", async () => {
   const admins = (await (await w.owner("/usage/plans")).json()) as Plans;
   expect(admins.money).toBe(true);
   expect(admins.api[0]?.costUsd).toBeGreaterThan(0);
+  type Overview = { money: boolean; tokens: number; usd?: number; agents: { agentId: string }[] };
+  const seen = (await (await w.member("/usage/overview")).json()) as Overview;
+  expect(seen.money).toBe(false);
+  expect(seen.tokens).toBeGreaterThan(0);
+  const told = (await (await w.owner("/usage/overview")).json()) as Overview;
+  expect(told.money).toBe(true);
+  expect(told.usd).toBeGreaterThan(0);
+  expect((await w.member("/usage/overview?period=lastYear")).status).toBe(400);
   const dev = (await (await w.member(`/agents/${w.agentId}/usage`)).json()) as { sources: { type: string }[] };
   expect(dev.sources.map((s) => s.type)).toEqual(["api"]);
   const overview = (await (await w.member("/overview")).json()) as { budgetUsedPercent: number };
@@ -100,4 +115,78 @@ test("admins see and set the budgets: the workspace default and each agent's", a
   const detail = (await (await w.owner(`/agents/${ops.id}`)).json()) as Record<string, unknown>;
   expect(detail.monthlyBudgetUsd).toBe(80);
   expect(detail).not.toHaveProperty("defaultBudgetUsd");
+});
+
+test("a department's budget: amounts for who sees money, the percentage alone for everybody else who sees it", async () => {
+  const w = await workspace();
+  const [made] = (
+    (await (await w.owner("/agent-groups", { json: { name: "Sales", agentIds: [w.agentId] } })).json()) as {
+      groups: { id: string }[];
+    }
+  ).groups;
+  const path = `/agent-groups/${made?.id}`;
+  type Groups = { groups: Record<string, unknown>[] };
+  const [bare] = ((await (await w.owner("/agent-groups")).json()) as Groups).groups;
+  expect(bare).not.toHaveProperty("budgetUsedPercent");
+  // Who sees money reads that there is none, so an app knows this server takes one. Nobody else reads the field.
+  expect(bare).toHaveProperty("monthlyBudgetUsd", null);
+  expect(await (await w.member("/agent-groups")).text()).not.toContain("monthlyBudgetUsd");
+  await t.db
+    .update(schema.agentBudgetPeriods)
+    .set({ spentNanoUsd: 60_000_000_000 })
+    .where(eq(schema.agentBudgetPeriods.agentId, w.agentId));
+  const set = await w.owner(path, { method: "PATCH", json: { monthlyBudgetUsd: 150 } });
+  expect(await set.json()).toMatchObject({
+    groups: [{ budgetUsedPercent: 40, monthlyBudgetUsd: 150, spentUsd: 60 }],
+  });
+
+  const seen = await (await w.member("/agent-groups")).text();
+  expect(seen).toContain('"budgetUsedPercent":40');
+  expect(seen).not.toMatch(money);
+  expect((await w.member(path, { method: "PATCH", json: { monthlyBudgetUsd: 1 } })).status).toBe(403);
+  expect((await w.owner(path, { method: "PATCH", json: { monthlyBudgetUsd: 0 } })).status).toBe(400);
+  // More than the column holds is refused, not an error of the server's.
+  for (const to of [path, `/agents/${w.agentId}`])
+    expect((await w.owner(to, { method: "PATCH", json: { monthlyBudgetUsd: 10_000_000_000 } })).status).toBe(400);
+
+  // The warning a member who leads it gets says a percentage too.
+  const [ana] = await t.db.select().from(schema.users).where(eq(schema.users.email, "ana@example.com"));
+  await w.owner(path, { method: "PATCH", json: { leadUserId: ana?.id, monthlyBudgetUsd: 70 } });
+  await w.owner(`/agents/${w.agentId}`, { method: "PATCH", json: { monthlyBudgetUsd: 100 } });
+  await w.owner(`/channels/${w.channelId}/messages`, { json: { body: "@dev status?" } });
+  await t.drain();
+  const inbox = await (await w.member("/notifications")).text();
+  expect(inbox).toContain('"department_budget"');
+  expect(inbox).not.toMatch(money);
+
+  const [none] = ((await (await w.owner(path, { method: "PATCH", json: { monthlyBudgetUsd: null } })).json()) as Groups)
+    .groups;
+  expect(none).toHaveProperty("monthlyBudgetUsd", null);
+  expect(none).not.toHaveProperty("budgetUsedPercent");
+});
+
+test("an agent's performance: its owner or an admin, with no model call; anyone else is refused", async () => {
+  const w = await workspace();
+  await w.owner(`/channels/${w.channelId}/messages`, { json: { body: "@dev status?" } });
+  await t.drain();
+  expect((await w.member(`/agents/${w.agentId}/performance`)).status).toBe(403);
+  const res = await w.owner(`/agents/${w.agentId}/performance`);
+  expect(res.status).toBe(200);
+  const perf = (await res.json()) as { week: { runs: number }; usual: Record<string, number | null>; flag: unknown };
+  expect(perf.week.runs).toBe(1);
+  // A week of work is no usual yet: nothing is far off it.
+  expect(perf.usual.redo).toBeNull();
+  expect(perf.flag).toBeNull();
+
+  // A member who owns it sees its numbers, never what it cost.
+  const [ana] = await t.db.select().from(schema.users).where(eq(schema.users.email, "ana@example.com"));
+  await t.db
+    .update(schema.agents)
+    .set({ ownerUserId: ana?.id as string })
+    .where(eq(schema.agents.id, w.agentId));
+  const own = await w.member(`/agents/${w.agentId}/performance`);
+  expect(own.status).toBe(200);
+  const mine = (await own.json()) as { week: { runs: number; costNanoUsd: number }; now: { cost: unknown } };
+  expect(mine.week).toMatchObject({ runs: 1, costNanoUsd: 0 });
+  expect(mine.now.cost).toBeNull();
 });

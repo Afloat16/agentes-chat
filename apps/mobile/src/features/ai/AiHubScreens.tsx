@@ -1,25 +1,44 @@
 import type { AccountAudienceMode, AccountOrderGroup, AiHub, AiHubAccount } from "@agenteschat/client";
 import {
+  aiLists,
   useAccountOrder,
   useAiAccounts,
+  useApi,
   useMembers,
   useMoveAccountInOrder,
+  usePlanUsage,
   useRoles,
   useSetAccountPermissions,
-  useSetKeyFallback,
 } from "@agenteschat/client";
-import { orderDrop, orderStep } from "@agenteschat/client/lib/ai-accounts";
+import {
+  accountMark,
+  hasOrder,
+  orderAcrossMakers,
+  orderDrop,
+  orderStep,
+  signInNote,
+} from "@agenteschat/client/lib/ai-accounts";
+import { accountFacts } from "@agenteschat/client/lib/ai-choice";
+import { accountAgentIds } from "@agenteschat/client/lib/ai-hub";
+import { computerNameOf } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { firstName } from "@agenteschat/client/lib/format";
+import { groupUsageAccounts, holderOf, notSharedText } from "@agenteschat/client/lib/plan-usage";
 import { planOf } from "@agenteschat/client/lib/plans";
 import { isEveryone, roleName } from "@agenteschat/client/lib/roles";
+import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { PLAN_TONE } from "@agenteschat/ui/plan-state";
-import { type ReactNode, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import * as WebBrowser from "expo-web-browser";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
   Button,
+  EmptyState,
+  FacePile,
+  GROUPED_ROW,
   GroupedFooter,
   GroupedHeader,
   GroupedList,
@@ -32,36 +51,39 @@ import {
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { ReorderList } from "@/ui/ReorderList";
-import { chooseAction, SettingsPage } from "../settings/parts";
+import { SCREEN_X, SPACE } from "@/ui/rhythm";
+import { useAiAccountsOnScreen } from "../island/island";
+import { CargoMark } from "../roles/parts";
+import { chooseAction, Gap, SettingsPage } from "../settings/parts";
+import { AgentFace, Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
-import { useColors, useDirectory, useMeId } from "../shared/hooks";
+import { useColors, useDirectory, useEndOnce } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
-import { errorHaptic, successHaptic } from "../shared/parts";
+import { errorHaptic, goBack, successHaptic } from "../shared/parts";
 import { PlanMeter } from "../usage/parts";
-import { openKeyForAll } from "./AgentSetupScreen";
-import { useAccountActions } from "./AiAccountsScreen";
+import { openUsageAccount } from "../usage/UsageAccountScreen";
+import { useAccountActions } from "./AiAccounts";
 import {
   AUDIENCE_MODES,
   audienceLabel,
   audienceOf,
-  hubAccounts,
-  hubLine,
-  hubState,
   hubTitle,
   mayChange,
   type OrderRow,
   orderDropOf,
   orderRows,
+  orderState,
   PERMISSIONS,
   type Permission,
   type StateTone,
 } from "./hub";
-import { openConnectAi } from "./NoAiCard";
+import { CreditsRow } from "./parts";
+import { openWhoUses } from "./WhoUses";
 
 /*
- * "Contas de IA" on the phone (the web's IA e uso › Contas de IA): every plan account of the workspace in one calm list
- * (name, then plan and owner, then its state on a line of its own), each opening its detail (Limites, Permissões, ⋯),
- * and the order of use on its own screen, dragged by its handles or moved up and down.
+ * An AI account's own screens on the phone, from its row on IA e uso › Contas (`AccountsTab`): its detail (Limites,
+ * Permissões, ⋯), the roles or people of a permission, and the order of use, dragged by its handles or moved up and
+ * down.
  */
 
 export const openAiAccount = (accountId: string) => router.push(`/ai-account/${accountId}` as never);
@@ -75,65 +97,28 @@ const loginsOf = (hub: Pick<AiHub, "accounts">, a: Pick<AiHubAccount, "id" | "sa
 const TONE: Record<StateTone, TextTone | null> = { danger: null, amber: null, muted: "muted" };
 
 /** An account's state on its own line, in the color its level has (red at a limit, amber close to it or signed out). */
-function StateLine({ text, tone }: { text: string; tone: StateTone }) {
+export function StateLine({ text, tone }: { text: string; tone: StateTone }) {
   const c = useColors();
   const color = tone === "danger" ? c[PLAN_TONE.limited] : tone === "amber" ? c[PLAN_TONE.almost] : undefined;
   return (
-    <Text variant="footnote" tone={TONE[tone] ?? "muted"} numberOfLines={1} style={color ? { color } : null}>
+    <Text variant="footnote" tone={TONE[tone] ?? "muted"} style={color ? { color } : null}>
       {text}
     </Text>
   );
 }
 
-/** The hub's list on Contas de IA: its header with Ordem de uso, the accounts, then Conectar uma IA. */
-export function HubList({ hub, connect, before }: { hub: AiHub; connect: boolean; before?: ReactNode }) {
-  const { t, i18n } = useTranslation();
-  const meId = useMeId();
-  const accounts = hubAccounts(hub, meId ?? "");
-  const orders = hub.order.length > 0 || hub.canConfigure;
+const FACE = 22;
+const FACES = 3;
+
+/** The first of the agents that use an AI, their faces over one another. */
+function AgentFaces({ ids }: { ids: readonly string[] }) {
+  const c = useColors();
   return (
-    <>
-      <GroupedHeader
-        hint={{ name: t("common.about", { label: t("mobile.aiHub.accounts") }), text: t("mobile.aiHub.accountsHint") }}
-        aside={
-          orders ? <Button variant="text" size="sm" label={t("mobile.aiHub.order")} onPress={openAccountOrder} /> : null
-        }
-      >
-        {t("mobile.aiHub.accounts")}
-      </GroupedHeader>
-      <GroupedList>
-        {before}
-        {accounts.map((a) => {
-          const state = hubState(t, i18n.language, a);
-          return (
-            <GroupedRow
-              key={a.id}
-              leading={<ProviderLogo id={a.provider ?? a.kind} size="sm" off={a.status !== "active"} />}
-              label={hubTitle(t, a)}
-              sub={hubLine(t, a)}
-              {...(state ? { below: <StateLine {...state} /> } : {})}
-              chevron
-              onPress={() => openAiAccount(a.id)}
-            />
-          );
-        })}
-        {hub.canManageKeys
-          ? null
-          : hub.keys.map((k) => (
-              <GroupedRow
-                key={k.id}
-                leading={<ProviderLogo id={k.provider} size="sm" />}
-                label={k.label}
-                sub={[t("mobile.aiHub.choice.key"), k.isDefault ? t("mobile.aiHub.choice.keyDefault") : null]
-                  .filter(Boolean)
-                  .join(" · ")}
-              />
-            ))}
-        {connect ? (
-          <GroupedRow icon="plus" label={t("aiAccounts.page.connect")} onPress={() => openConnectAi()} />
-        ) : null}
-      </GroupedList>
-    </>
+    <FacePile size={FACE} ground={c.raised}>
+      {ids.slice(0, FACES).map((id) => (
+        <AgentFace key={id} agentId={id} size={FACE} live={false} />
+      ))}
+    </FacePile>
   );
 }
 
@@ -145,17 +130,19 @@ function useHub() {
 }
 
 /**
- * An account's detail, from its row: who it is (maker, plan, owner), its limits, its three permissions each with its
- * ⓘ, and the ⋯ with Renomear, Entrar de novo, Usar em todos os agentes and Desconectar for whoever may.
+ * An account's detail, from its row: who it is (maker, plan, owner), the agents that use it (opened to change them), its
+ * limits, its three permissions each with its ⓘ, and the ⋯ with Renomear, Entrar de novo and Desconectar for whoever may.
  */
 export function AiAccountScreen({ accountId }: { accountId: string }) {
-  const { t } = useTranslation();
-  const { orgId } = useOrg();
+  const { t, i18n } = useTranslation();
+  const { orgId, org } = useOrg();
   const toast = useToast();
   const { ai, hub } = useHub();
   const dir = useDirectory();
   const roles = useRoles(orgId);
   const set = useSetAccountPermissions(orgId);
+  const planUsage = usePlanUsage(orgId);
+  useAiAccountsOnScreen();
   const a = hub?.accounts.find((x) => x.id === accountId || x.sameAs === accountId);
   const logins = hub && a ? loginsOf(hub, a) : [];
   const { remove, rename, signInAgain } = useAccountActions((x) => ({
@@ -166,10 +153,23 @@ export function AiAccountScreen({ accountId }: { accountId: string }) {
   if (!hub || !a)
     return (
       <SettingsPage title={t("aiAccounts.page.title")}>
-        {ai.isPending ? <SkeletonList rows={3} /> : <LoadFailed onRetry={() => void ai.refetch()} />}
+        {ai.isPending ? (
+          <SkeletonList rows={3} />
+        ) : hub ? (
+          <EmptyState size="inline" title={t("common.gone")} />
+        ) : (
+          <LoadFailed error={ai.error} onRetry={() => void ai.refetch()} />
+        )}
       </SettingsPage>
     );
   const plan = planOf(a.provider);
+  const signedOut = a.status !== "active";
+  const agentIds = accountAgentIds(logins);
+  // Its agents' parts of its windows: the usage views' row of this account, on a screen of its own.
+  const used = groupUsageAccounts(
+    (planUsage.data?.accounts ?? []).filter((u) => u.accountId !== null && logins.some((l) => l.id === u.accountId)),
+    ai.data,
+  )[0];
   const owner = a.mine ? null : firstName(a.ownerName ?? "");
   const names = {
     role: (id: string) => {
@@ -219,16 +219,6 @@ export function AiAccountScreen({ accountId }: { accountId: string }) {
           },
         ]
       : []),
-    ...(plan && a.rights.canUse && a.status === "active"
-      ? [
-          {
-            label: t("aiAccounts.page.useAll"),
-            icon: "members" as const,
-            sf: "person.2" as const,
-            onPress: () => openKeyForAll(a.machineId, a.id),
-          },
-        ]
-      : []),
     ...(a.rights.canManage
       ? [
           {
@@ -236,7 +226,7 @@ export function AiAccountScreen({ accountId }: { accountId: string }) {
             icon: "trash" as const,
             sf: "trash" as const,
             destructive: true,
-            onPress: () => remove(a),
+            onPress: () => remove(a, goBack),
           },
         ]
       : []),
@@ -244,7 +234,7 @@ export function AiAccountScreen({ accountId }: { accountId: string }) {
   return (
     <SettingsPage
       title={hubTitle(t, a)}
-      subtitle={hubLine(t, a, true)}
+      subtitle={accountFacts(t, a, true, computerNameOf(t, org?.name ?? "", a.computer, isPersonal(org)))}
       {...(menu.length > 0
         ? {
             actions: [
@@ -260,27 +250,66 @@ export function AiAccountScreen({ accountId }: { accountId: string }) {
         : {})}
       locked={set.isPending}
     >
-      <GroupedHeader>{t("mobile.aiHub.limits")}</GroupedHeader>
-      <GroupedList>
-        <View style={styles.meter}>
-          {a.usage ? (
-            <PlanMeter usage={a.usage} />
-          ) : (
-            <Text variant="footnote" tone="muted">
-              {a.status !== "active"
-                ? t("usageViews.signedOut")
-                : t("aiAccounts.usage.notShared", { maker: plan?.maker ?? t(`aiAccounts.connect.${a.kind}`) })}
-            </Text>
-          )}
+      <Gap />
+      {a.hold ? <HeldRows account={a} /> : null}
+      {signedOut && !a.hold ? (
+        // Signed out, it thinks for nobody: the way back in leads, and its last limits stay out.
+        <View style={styles.out}>
+          <Text variant="subhead">
+            {signInNote(
+              t,
+              { logins, signedOut: logins.filter((l) => l.status !== "active"), unknown: [] },
+              Boolean(plan),
+              i18n.language,
+            )?.text ?? t("aiAccounts.page.signedOut")}
+          </Text>
+          {a.mine ? (
+            <Button
+              variant="primary"
+              wide
+              label={plan ? t("aiAccounts.page.newKey") : t("aiAccounts.page.signInAgain")}
+              onPress={() => signInAgain(a)}
+            />
+          ) : null}
         </View>
-      </GroupedList>
+      ) : null}
+      {agentIds.length > 0 || (!signedOut && !a.hold && a.rights.canUse) ? (
+        <GroupedList>
+          <GroupedRow
+            label={t("aiHub.detail.agents")}
+            value={agentIds.length > 0 ? String(agentIds.length) : t("aiHub.detail.agentsNone")}
+            valueLeading={<AgentFaces ids={agentIds} />}
+            chevron
+            onPress={() => openWhoUses({ account: a.id })}
+          />
+        </GroupedList>
+      ) : null}
+      {signedOut ? null : (
+        <>
+          <GroupedHeader>{t("mobile.aiHub.limits")}</GroupedHeader>
+          <GroupedList>
+            <View style={styles.meter}>
+              {a.usage ? (
+                <PlanMeter usage={a.usage} />
+              ) : (
+                <Text variant="footnote" tone="muted">
+                  {notSharedText(t, a) ??
+                    t("aiAccounts.usage.notShared", { maker: plan?.maker ?? t(`aiAccounts.connect.${a.kind}`) })}
+                </Text>
+              )}
+            </View>
+            {used ? (
+              <GroupedRow label={t("mobile.aiHub.usage")} chevron onPress={() => openUsageAccount(used.key)} />
+            ) : null}
+          </GroupedList>
+        </>
+      )}
       <GroupedHeader>{t("mobile.aiHub.permissions")}</GroupedHeader>
       <GroupedList>
         {PERMISSIONS.map((p) => (
           <GroupedRow
             key={p}
             label={t(`mobile.aiHub.${p}`)}
-            sub={t(`mobile.aiHub.${p}Sub`)}
             hint={{ name: t("common.about", { label: t(`mobile.aiHub.${p}`) }), text: t(`mobile.aiHub.${p}Hint`) }}
             value={audienceLabel(t, p, a.permissions[p], owner, names)}
             menu
@@ -289,12 +318,62 @@ export function AiAccountScreen({ accountId }: { accountId: string }) {
           />
         ))}
       </GroupedList>
+      {a.kind === "codex" && !a.provider ? (
+        <>
+          <GroupedHeader> </GroupedHeader>
+          <CreditsRow target={{ accountId: a.id }} on={a.creditsOn === true} mine={a.mine} />
+        </>
+      ) : null}
     </SettingsPage>
   );
 }
 
 /**
- * The roles or the people of a permission (Cargos…, Pessoas…), each checked or not; Salvar keeps them, at least one.
+ * As the web's `HeldNote`: its provider put the account on hold. Its appeal link opens in the browser, and "Try again"
+ * (whoever manages it) lifts the hold so the next turn tries it.
+ */
+function HeldRows({ account }: { account: AiHubAccount }) {
+  const { t } = useTranslation();
+  const { orgId } = useOrg();
+  const api = useApi();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const appealUrl = account.hold?.appealUrl ?? null;
+  const retry = async () => {
+    setBusy(true);
+    try {
+      await api.machines.retryAccount(orgId, account.machineId, account.id);
+      for (const key of aiLists(orgId)) void qc.invalidateQueries({ queryKey: key });
+      successHaptic();
+      toast({ title: t("aiAccounts.held.retried"), icon: "check" });
+    } catch (e) {
+      errorHaptic();
+      toast({ title: errorText(t, e), icon: "x" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <GroupedList>
+      <GroupedRow icon="pause" label={t("aiAccounts.held.note", { maker: holderOf(account) })} labelLines={4} />
+      {appealUrl ? (
+        <GroupedRow
+          icon="compose"
+          label={t("aiAccounts.held.appeal")}
+          chevron
+          onPress={() => void WebBrowser.openBrowserAsync(appealUrl)}
+        />
+      ) : null}
+      {account.rights.canManage ? (
+        <GroupedRow icon="replay" label={t("aiAccounts.held.retry")} disabled={busy} onPress={() => void retry()} />
+      ) : null}
+    </GroupedList>
+  );
+}
+
+/**
+ * The roles or the people of a permission (Cargos, Pessoas), each checked or not; Salvar keeps them, at least one.
  */
 export function AccountAudienceScreen({
   accountId,
@@ -312,57 +391,80 @@ export function AccountAudienceScreen({
   const roles = useRoles(orgId);
   const members = useMembers(orgId);
   const set = useSetAccountPermissions(orgId);
+  const { ending, end } = useEndOnce();
   const a = hub?.accounts.find((x) => x.id === accountId || x.sameAs === accountId);
   const now = a?.permissions[permission];
   const saved = now?.mode === mode ? (mode === "roles" ? now.roleIds : now.userIds) : [];
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
   const chosen = picked ?? new Set(saved);
+  // Each with its mark: a role's own, a person's small face (a list of people shows who they are).
   const options =
     mode === "roles"
-      ? (roles.data?.roles ?? []).filter((r) => !isEveryone(r)).map((r) => ({ id: r.id, label: roleName(t, r) }))
-      : (members.data ?? []).filter((m) => m.userId !== a?.ownerId).map((m) => ({ id: m.userId, label: m.name }));
-  const loading = ai.isPending || (mode === "roles" ? roles.isPending : members.isPending);
-  const save = () => {
-    if (!a || !now || chosen.size === 0) return;
+      ? (roles.data?.roles ?? [])
+          .filter((r) => !isEveryone(r))
+          .map((r) => ({ id: r.id, label: roleName(t, r), lead: <CargoMark role={r} /> }))
+      : (members.data ?? [])
+          .filter((m) => m.userId !== a?.ownerId)
+          .map((m) => ({
+            id: m.userId,
+            label: m.name,
+            lead: <Face who={{ type: "person", id: m.userId }} size={GROUPED_ROW.lead} live={false} />,
+          }));
+  const list = mode === "roles" ? roles : members;
+  const loading = ai.isPending || list.isPending;
+  const save = async () => {
+    if (!a || chosen.size === 0) return false;
     const ids = [...chosen];
-    set.mutate(
-      {
+    try {
+      await set.mutateAsync({
         accountId: a.id,
         permissions: {
           [permission]: { mode, userIds: mode === "people" ? ids : [], roleIds: mode === "roles" ? ids : [] },
         },
-      },
-      {
-        onSuccess: () => {
-          successHaptic();
-          router.back();
-        },
-        onError: (e) => {
-          errorHaptic();
-          toast({ title: errorText(t, e), icon: "x" });
-        },
-      },
-    );
+      });
+      successHaptic();
+      return true;
+    } catch (e) {
+      errorHaptic();
+      toast({ title: errorText(t, e), icon: "x" });
+      return false;
+    }
   };
   return (
     <SettingsPage
       title={t(mode === "roles" ? "mobile.aiHub.pickRoles" : "mobile.aiHub.pickPeople")}
       subtitle={t(`mobile.aiHub.${permission}`)}
-      action={{ label: t("common.save"), disabled: chosen.size === 0 || !a, onPress: save }}
-      busy={set.isPending}
+      action={{
+        label: t("common.save"),
+        disabled: chosen.size === 0 || !a,
+        onPress: () => void end(save, () => router.back()),
+      }}
+      busy={ending}
     >
       {loading ? (
         <SkeletonList rows={4} />
+      ) : !hub || !list.data ? (
+        <LoadFailed
+          error={ai.error ?? list.error}
+          onRetry={() => {
+            if (!hub) void ai.refetch();
+            if (!list.data) void list.refetch();
+          }}
+        />
       ) : !a ? (
-        <LoadFailed onRetry={() => void ai.refetch()} />
+        <EmptyState size="inline" title={t("common.gone")} />
       ) : (
         <>
+          <Gap />
           <GroupedList>
             {options.map((o) => (
               <GroupedRow
                 key={o.id}
+                leading={o.lead}
                 label={o.label}
+                labelLines={0}
                 checked={chosen.has(o.id)}
+                many
                 onPress={() =>
                   setPicked(() => {
                     const next = new Set(chosen);
@@ -382,9 +484,9 @@ export function AccountAudienceScreen({
 }
 
 /**
- * Ordem de uso: the accounts of each AI on each computer, numbered, in the order agents go through them at a limit;
+ * Ordem de uso: the accounts on each computer, numbered whatever their AI, in the order agents go through them at a limit;
  * each held by its handle and dragged, or moved up and down from its menu (and VoiceOver's actions). A signed-out
- * account is at the end, skipped. Under them, admins' switch to go on with the API key after the last plan.
+ * account is at the end, skipped. Across makers, each row is led by its maker's mark.
  */
 export function AccountOrderScreen() {
   const { t, i18n } = useTranslation();
@@ -392,7 +494,6 @@ export function AccountOrderScreen() {
   const toast = useToast();
   const order = useAccountOrder(orgId);
   const move = useMoveAccountInOrder(orgId);
-  const fallback = useSetKeyFallback(orgId);
   // A drop shows at once, before the server answers: the group's rows as the person left them.
   const [draft, setDraft] = useState<{ group: string; rows: OrderRow[] } | null>(null);
   const failed = (e: unknown) => {
@@ -413,25 +514,33 @@ export function AccountOrderScreen() {
   };
   const groups = order.data?.groups ?? [];
   return (
-    <SettingsPage title={t("mobile.aiHub.order")} onRefresh={() => order.refetch()}>
-      <GroupedFooter>{t("mobile.aiHub.orderSub")}</GroupedFooter>
+    <SettingsPage
+      title={t("mobile.aiHub.order")}
+      subtitle={t("mobile.aiHub.orderSub")}
+      onRefresh={() => order.refetch()}
+    >
       {order.isPending ? <SkeletonList rows={3} /> : null}
-      {order.isError && !order.data ? <LoadFailed onRetry={() => void order.refetch()} /> : null}
-      {order.isSuccess && groups.length === 0 ? <GroupedFooter>{t("mobile.aiHub.noOrder")}</GroupedFooter> : null}
+      {order.isError && !order.data ? <LoadFailed error={order.error} onRetry={() => void order.refetch()} /> : null}
+      {order.isSuccess && !hasOrder(groups) ? <GroupedFooter>{t("aiHub.order.none")}</GroupedFooter> : null}
       {groups.map((g) => {
         const rows = draft?.group === groupKey(g) ? draft.rows : orderRows(g);
         const placed = rows.filter((r) => r.place !== null).length;
-        const plan = t(`aiAccounts.connect.${g.kind}`);
+        const makers = orderAcrossMakers(g);
+        const plan = makers ? t("aiHub.order.allMakers") : t(`aiAccounts.connect.${g.kind}`);
         return (
           <View key={groupKey(g)}>
             <GroupedHeader
-              hint={{
-                name: t("common.about", { label: t("usageViews.order.termsLabel", { plan }) }),
-                text: t("common.joinSentences", {
-                  a: t("usageViews.order.hint"),
-                  b: t("usageViews.order.termsHint", { plan }),
-                }),
-              }}
+              hint={
+                makers
+                  ? { name: t("common.about", { label: plan }), text: t("aiHub.order.allMakersHint") }
+                  : {
+                      name: t("common.about", { label: t("usageViews.order.termsLabel", { plan }) }),
+                      text: t("common.joinSentences", {
+                        a: t("usageViews.order.hint"),
+                        b: t("usageViews.order.termsHint", { plan }),
+                      }),
+                    }
+              }
             >
               {t("mobile.aiHub.orderGroup", { plan, computer: g.computer })}
             </GroupedHeader>
@@ -459,6 +568,8 @@ export function AccountOrderScreen() {
                 renderItem={(r) => (
                   <OrderAccountRow
                     row={r}
+                    numbered={placed > 0}
+                    maker={makers}
                     locale={i18n.language}
                     disabled={move.isPending}
                     steps={
@@ -483,25 +594,6 @@ export function AccountOrderScreen() {
           </View>
         );
       })}
-      {order.data && order.data.keyFallback !== undefined ? (
-        <>
-          <GroupedHeader> </GroupedHeader>
-          <GroupedList>
-            <GroupedRow
-              label={t("mobile.aiHub.keyFallback")}
-              labelLines={2}
-              hint={{
-                name: t("common.about", { label: t("mobile.aiHub.keyFallback") }),
-                text: t("mobile.aiHub.keyFallbackHint"),
-              }}
-              toggle={order.data.keyFallback}
-              disabled={!order.data.canConfigure || fallback.isPending}
-              onPress={() => fallback.mutate(!order.data?.keyFallback, { onError: failed })}
-            />
-          </GroupedList>
-          {order.data.canConfigure ? null : <GroupedFooter>{t("mobile.aiHub.keyFallbackLocked")}</GroupedFooter>}
-        </>
-      ) : null}
     </SettingsPage>
   );
 }
@@ -511,34 +603,51 @@ const groupKey = (g: Pick<AccountOrderGroup, "machineId" | "kind">) => `${g.mach
 /** One account of an order: its number, name, plan and owner, its state; its menu moves it up or down. */
 function OrderAccountRow({
   row,
+  numbered,
+  maker,
   locale,
   steps,
   disabled,
 }: {
   row: OrderRow;
+  /** Some account of its group has a place: the numbers' column stands in every row, so the names line up. */
+  numbered: boolean;
+  /** The order goes across makers: the row's maker's mark after its number. */
+  maker: boolean;
   locale: string;
   steps: { label: string; onPress: () => void }[];
   disabled: boolean;
 }) {
   const { t } = useTranslation();
   const a = row.account;
-  const state = hubState(t, locale, a);
-  const skipped = row.place === null;
-  const stateText = skipped
-    ? [state?.text ?? t("usageViews.signedOut"), t("mobile.aiHub.skipped")].join(" · ")
-    : state?.text;
+  const state = orderState(t, locale, row);
+  const place = (
+    <Text variant="callout" tone="muted" style={styles.place}>
+      {row.place ?? ""}
+    </Text>
+  );
+  const mark = <ProviderLogo id={accountMark(a)} size="row" off={a.status !== "active"} />;
   return (
     <GroupedRow
-      leading={
-        <Text variant="callout" tone="muted" style={styles.place}>
-          {row.place ?? ""}
-        </Text>
-      }
+      {...(numbered || maker
+        ? {
+            leading: maker ? (
+              <View style={styles.lead}>
+                {numbered ? place : null}
+                {mark}
+              </View>
+            ) : (
+              place
+            ),
+          }
+        : {})}
       leadingSaid={row.place?.toString()}
       label={hubTitle(t, a)}
-      faint={skipped}
-      sub={hubLine(t, a)}
-      {...(stateText ? { below: <StateLine text={stateText} tone={state?.tone ?? "amber"} /> } : {})}
+      labelLines={0}
+      faint={row.place === null}
+      sub={accountFacts(t, a, false)}
+      subLines={0}
+      {...(state ? { below: <StateLine {...state} /> } : {})}
       disabled={disabled || steps.length === 0}
       {...(steps.length > 0 ? { onPress: () => void pickSteps(hubTitle(t, a), steps) } : {})}
     />
@@ -552,5 +661,7 @@ const pickSteps = async (title: string, steps: { label: string; onPress: () => v
 
 const styles = StyleSheet.create({
   meter: { paddingHorizontal: 16, paddingVertical: 12 },
+  out: { paddingHorizontal: SCREEN_X, paddingVertical: SPACE[3], gap: SPACE[3] },
   place: { minWidth: 24, textAlign: "center", fontVariant: ["tabular-nums"], fontWeight: "600" },
+  lead: { flexDirection: "row", alignItems: "center", gap: SPACE[2] },
 });

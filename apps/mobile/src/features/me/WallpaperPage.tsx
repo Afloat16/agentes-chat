@@ -1,5 +1,5 @@
 import { useChannels, useDms, useSetChatPrefs, useSetConversationWallpaper } from "@agenteschat/client";
-import { chatLookOf, textSizeOf } from "@agenteschat/client/lib/chat-look";
+import { phoneLookOf, textSizeOf } from "@agenteschat/client/lib/chat-look";
 import {
   conversationWallpaperOf,
   defaultWallpaperOf,
@@ -12,34 +12,21 @@ import {
   type WallpaperHue,
   wallpaperHueOf,
 } from "@agenteschat/client/lib/wallpaper";
-import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { WALLPAPER_LIFT, WALLPAPER_PAGE } from "@agenteschat/ui/sky/wallpaper";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import {
-  GroupedFooter,
-  GroupedHeader,
-  GroupedList,
-  GroupedRow,
-  haptics,
-  Icon,
-  PressScale,
-  SCREEN_X,
-  Text,
-  useTheme,
-  useToast,
-} from "@/ui";
+import { GroupedHeader, GroupedList, GroupedRow, haptics, PictureTile, SCREEN_X, Text, useTheme, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { ChatWallpaper, useWallpaperName, WallpaperThumb } from "../chat/ChatWallpaper";
 import { bubbleFill } from "../chat/logic";
 import { type WallpaperTarget, wallpaperHrefs, wallpaperKey } from "../chat/wallpaper-logic";
-import { pickWallpaperPhoto, setPickedWallpaperPhoto } from "../chat/wallpaper-photo";
+import { pickPhoto, setPickedWallpaperPhoto } from "../chat/wallpaper-photo";
 import { useDirectory } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
-import { PushedLargeTitle } from "../shared/PushedLargeTitle";
+import { PaperScreen } from "../shared/PaperScreen";
 import { ChatPreview, SAMPLE_HUE } from "./ChatLookPage";
 
 /** Between the tiles, across and down. */
@@ -73,36 +60,22 @@ function Tile({
   width: number;
   onPress: () => void;
 }) {
-  const { colors, scheme } = useTheme();
+  const { scheme } = useTheme();
   const height = Math.round(width / TILE_ASPECT);
   return (
-    // The press scales; the pick's own selection tick is its haptic.
-    <PressScale
-      haptic={false}
+    <PictureTile
+      on={on}
+      label={label}
+      width={width}
+      height={height}
+      tick
       onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityState={{ checked: on }}
-      accessibilityLabel={label}
-      style={{ width, height }}
+      style={{ backgroundColor: WALLPAPER_PAGE[scheme] }}
     >
-      <View style={[styles.tile, { width, height, backgroundColor: WALLPAPER_PAGE[scheme] }]}>
-        <ChatWallpaper wallpaper={shows} width={width} height={height} tile />
-        <View style={[styles.mini, styles.miniTheirs, { backgroundColor: WALLPAPER_LIFT[scheme] }]} />
-        <View style={[styles.mini, styles.miniMine, { backgroundColor: mine }]} />
-        <View pointerEvents="none" style={[styles.edge, { borderColor: colors.line2 }]} />
-      </View>
-      {on ? (
-        <>
-          <View pointerEvents="none" style={[styles.ring, { borderColor: colors.ink }]} />
-          <View
-            pointerEvents="none"
-            style={[styles.tick, { backgroundColor: colors.ink, borderColor: colors.grouped }]}
-          >
-            <Icon name="check" size={13} color={colors.raised} />
-          </View>
-        </>
-      ) : null}
-    </PressScale>
+      <ChatWallpaper wallpaper={shows} width={width} height={height} tile />
+      <View style={[styles.mini, styles.miniTheirs, { backgroundColor: WALLPAPER_LIFT[scheme] }]} />
+      <View style={[styles.mini, styles.miniMine, { backgroundColor: mine }]} />
+    </PictureTile>
   );
 }
 
@@ -138,8 +111,8 @@ export function WallpaperPage({ target }: { target: WallpaperTarget }) {
   const ownHue: WallpaperHue | null = !dm ? null : agent ? wallpaperHueOf(color) : sampleHue;
   // For every conversation "auto" follows each one: its tile shows a band of a few agents' colors.
   const autoBands = !one;
-  const { style, tone } = chatLookOf(prefs, dm, isPersonal(org), "phone");
-  const mine = bubbleFill(dm ? color : "sky", tone, colors.bg, scheme === "dark");
+  const { style, tone } = phoneLookOf(prefs, dm);
+  const mine = bubbleFill(dm ? color : "sky", tone, colors, scheme === "dark");
   const others = defaultWallpaperOf(prefs);
   const own = one ? conversationWallpaperOf(prefs, one) : undefined;
   // What is checked: this conversation's own choice (none: "Same as other conversations"), or the one for all.
@@ -161,10 +134,10 @@ export function WallpaperPage({ target }: { target: WallpaperTarget }) {
     if (preparing) return;
     setPreparing(true);
     try {
-      const photo = await pickWallpaperPhoto(target);
+      const photo = await pickPhoto();
       if (photo === "failed") toast({ title: t("mobile.app.failed"), icon: "x" });
       else if (photo) {
-        setPickedWallpaperPhoto(photo);
+        setPickedWallpaperPhoto({ ...photo, target });
         router.push(wallpaperHrefs.photo);
       }
     } finally {
@@ -174,7 +147,6 @@ export function WallpaperPage({ target }: { target: WallpaperTarget }) {
 
   const name = dmRow ? dmRow.with.name : channel ? `#${channel.name}` : "";
   const title = t("settings.account.chat.wallpaper.title");
-  const sub = one ? t("settings.account.chat.wallpaper.onlyHere", { name }) : t("settings.account.chat.wallpaper.help");
   const skyHelp = !one
     ? t("settings.account.chat.wallpaper.skyAutoHelp")
     : dm
@@ -183,12 +155,17 @@ export function WallpaperPage({ target }: { target: WallpaperTarget }) {
   const tileWidth = Math.floor((screenWidth - SCREEN_X * 2 - GAP * 3) / 4);
   const photoOn = chosen?.kind === "photo" ? chosen : null;
   return (
-    <PushedLargeTitle title={title} grouped>
+    <PaperScreen title={title}>
       <View style={styles.body}>
-        <Text variant="subhead" tone="faint">
-          {sub}
-        </Text>
-        <View style={styles.previewGap} />
+        {/* One chat's wallpaper says whose it is; the page for all of them needs no line. */}
+        {one ? (
+          <>
+            <Text variant="subhead" tone="faint">
+              {t("settings.account.chat.wallpaper.onlyHere", { name })}
+            </Text>
+            <View style={styles.previewGap} />
+          </>
+        ) : null}
         <ChatPreview style={style} tone={tone} size={textSizeOf(prefs)} dm={dm} wallpaper={shown} color={color} />
         <View style={styles.listGap} />
         <GroupedList>
@@ -211,7 +188,19 @@ export function WallpaperPage({ target }: { target: WallpaperTarget }) {
         </GroupedList>
         {FAMILIES.map((family) => (
           <View key={family.key}>
-            <GroupedHeader>{t(`settings.account.chat.wallpaper.${family.key}`)}</GroupedHeader>
+            {/* How the sky's first tile follows the day, behind the header's ⓘ. */}
+            <GroupedHeader
+              {...(family.key === "sky"
+                ? {
+                    hint: {
+                      name: t("common.about", { label: t(`settings.account.chat.wallpaper.${family.key}`) }),
+                      text: skyHelp,
+                    },
+                  }
+                : {})}
+            >
+              {t(`settings.account.chat.wallpaper.${family.key}`)}
+            </GroupedHeader>
             <View style={styles.grid} accessibilityRole="radiogroup">
               {family.tiles.map((w) => (
                 <Tile
@@ -225,7 +214,6 @@ export function WallpaperPage({ target }: { target: WallpaperTarget }) {
                 />
               ))}
             </View>
-            {family.key === "sky" ? <GroupedFooter>{skyHelp}</GroupedFooter> : null}
           </View>
         ))}
         <GroupedHeader>{t("settings.account.chat.wallpaper.photos")}</GroupedHeader>
@@ -242,7 +230,7 @@ export function WallpaperPage({ target }: { target: WallpaperTarget }) {
           />
         </GroupedList>
       </View>
-    </PushedLargeTitle>
+    </PaperScreen>
   );
 }
 
@@ -251,31 +239,8 @@ const styles = StyleSheet.create({
   previewGap: { height: 16 },
   listGap: { height: 20 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: GAP },
-  tile: { borderRadius: 12, overflow: "hidden" },
-  edge: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
   // A message from each side, as the design's: theirs higher on the left, mine lower on the right.
   mini: { position: "absolute", height: 10, borderRadius: 5, boxShadow: "0px 0px 0px 0.5px rgba(0, 0, 0, 0.08)" },
   miniTheirs: { left: 7, bottom: 36, width: "58%" },
   miniMine: { right: 7, bottom: 20, width: "44%" },
-  // The chosen tile: a 2-point ring of ink, 2 points off its edge (the page shows through the gap).
-  ring: { position: "absolute", top: -4, left: -4, right: -4, bottom: -4, borderRadius: 16, borderWidth: 2 },
-  tick: {
-    position: "absolute",
-    top: 4,
-    right: 4,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    borderWidth: 2,
-    alignItems: "center",
-    justifyContent: "center",
-  },
 });

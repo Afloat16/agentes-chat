@@ -2,7 +2,7 @@ import type { SearchHit } from "@agenteschat/client";
 import { relativeTime } from "@agenteschat/client/lib/format";
 import { hitText } from "@agenteschat/client/lib/media";
 import { formatSearch, groupByChannel, SEARCH_SORTS } from "@agenteschat/client/lib/search-filters";
-import { Button, EmptyState, List, PageHeader, Refreshing, Select, TabPanel, Tabs } from "@agenteschat/ui";
+import { Button, EmptyState, GroupHeading, List, PageHeader, Refreshing, Segmented, Select } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,6 +11,7 @@ import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { SearchBox } from "@/components/search/SearchBox";
 import { groupHits, hitLink, SEARCH_PAGE, useWorkspaceSearch } from "@/hooks/useWorkspaceSearch";
+import { usePageTitle } from "@/lib/page-title";
 
 /**
  * "Buscar no workspace" (`GET …/search`, ADR 0123): words and filter chips (`from:`, `in:`, `has:`, `mentions:`,
@@ -21,6 +22,7 @@ import { groupHits, hitLink, SEARCH_PAGE, useWorkspaceSearch } from "@/hooks/use
 export function SearchPage({ scope }: { scope?: string }) {
   const { t } = useTranslation();
   const { org } = useOrg();
+  usePageTitle([t("searchPage.title")]);
   const ws = useWorkspaceSearch();
   const { chips, setChips, q, filter, setFilter, search, hits, active, filtered, placeOf, dmWith, remember } = ws;
   const { places } = ws;
@@ -47,7 +49,7 @@ export function SearchPage({ scope }: { scope?: string }) {
       )}
       {active && search.isSuccess && hits.length === 0 && (
         <EmptyState size="panel" actions={<Button onClick={ws.clear}>{t("filters.clearSearch")}</Button>}>
-          {t("searchPage.empty", { q: formatSearch(chips, q) })}
+          {t("common.noMatch", { q: formatSearch(chips, q) })}
         </EmptyState>
       )}
       {active && hits.length > 0 && (
@@ -78,9 +80,7 @@ export function SearchPage({ scope }: { scope?: string }) {
             const heading = place ? (place.dm ? t("searchPage.dm", { name: place.name }) : `#${place.name}`) : "";
             return (
               <section key={`message-${channelId}`} className="section section--tight" aria-label={heading}>
-                <h2 className="ac-eyebrow" style={{ margin: 0 }}>
-                  {heading}
-                </h2>
+                <GroupHeading title={heading} />
                 <List>
                   {inChannel.map((h) => (
                     <HitRow
@@ -102,9 +102,7 @@ export function SearchPage({ scope }: { scope?: string }) {
             className="section section--tight"
             aria-label={t(`searchPage.kinds.${kind as "message"}`)}
           >
-            <h2 className="ac-eyebrow" style={{ margin: 0 }}>
-              {t(`searchPage.kinds.${kind as "message"}`)}
-            </h2>
+            <GroupHeading title={t(`searchPage.kinds.${kind as "message"}`)} />
             <List>
               {list.map((h) => {
                 const c = placeOf(h.channelIds[0]);
@@ -129,7 +127,7 @@ export function SearchPage({ scope }: { scope?: string }) {
 
   return (
     <div className="page page--full">
-      <PageHeader title={t("searchPage.title")} meta={t("searchPage.subtitle")} />
+      <PageHeader title={t("searchPage.title")} />
       <SearchBox
         chips={chips}
         onChipsChange={setChips}
@@ -142,23 +140,20 @@ export function SearchPage({ scope }: { scope?: string }) {
         onPickRecent={ws.pickRecent}
         onClearRecent={() => ws.saveRecent([])}
       />
-      {filtered ? (
-        results
-      ) : (
-        <Tabs
+      {!filtered && (
+        <Segmented
           value={filter}
           onValueChange={setFilter}
           label={t("searchPage.filter")}
-          items={[
+          options={[
             { value: "all", label: t("searchPage.all") },
             { value: "action", label: t("searchPage.kinds.action") },
             { value: "message", label: t("searchPage.kinds.message") },
             { value: "context_item", label: t("searchPage.kinds.context_item") },
           ]}
-        >
-          <TabPanel value={filter}>{results}</TabPanel>
-        </Tabs>
+        />
       )}
+      {results}
     </div>
   );
 }

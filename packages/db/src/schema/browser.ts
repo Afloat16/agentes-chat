@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   foreignKey,
   index,
+  integer,
   pgTable,
   primaryKey,
   text,
@@ -12,6 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { agents } from "./agents";
 import { users } from "./auth";
+import { calls } from "./calls";
 import { machines } from "./machines";
 import { agentRuns } from "./runtime";
 import { organizations } from "./tenancy";
@@ -57,6 +59,11 @@ export const browserHandoffs = pgTable(
      * are kept and read per person. Null for its shared seat's screen, and for every other agent, whose screen is one.
      */
     seatUserId: text().references(() => users.id, { onDelete: "cascade" }),
+    /**
+     * The live call its desktop was taken from: the people in that call who may watch it see it while a person is in
+     * control. Null: private, nobody else sees the screen meanwhile.
+     */
+    callId: uuid().references(() => calls.id, { onDelete: "set null" }),
     /** The person's note when it failed ("it asked for Ana's phone code"). */
     note: text(),
     /**
@@ -78,12 +85,37 @@ export const browserHandoffs = pgTable(
     foreignKey({ columns: [t.orgId, t.machineId], foreignColumns: [machines.orgId, machines.id] }),
     index().on(t.orgId, t.status),
     index().on(t.agentId, t.status),
+    index().on(t.callId).where(sql`${t.callId} is not null`),
+    index().on(t.runId).where(sql`${t.runId} is not null`),
     // One open handoff per screen (an agent's, or on the right hand each person's seat's and its shared seat's): two
     // people (or a person and the agent) can't race in.
     uniqueIndex("browser_handoffs_one_open_screen")
       .on(t.agentId, t.screen, sql`coalesce(${t.seatUserId}, '')`)
       .where(sql`${t.status} in ('pending', 'active')`),
   ],
+);
+
+/**
+ * The last picture of an agent's browser (ADR 0040 §22), what its computer's card shows when nothing is live: one row
+ * per agent, replaced each time, never of a page with a secret on it. UNLOGGED (by hand in its migration): a crash
+ * loses the pictures and nothing else, and they take no room in the WAL or a physical backup.
+ */
+export const agentPictures = pgTable(
+  "agent_pictures",
+  {
+    agentId: uuid().primaryKey(),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    /** The computer it was taken on: an agent on another one now has no picture. */
+    machineId: uuid().notNull(),
+    /** A JPEG, base64, as the apps take it. */
+    data: text().notNull(),
+    width: integer().notNull(),
+    height: integer().notNull(),
+    capturedAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (t) => [foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade")],
 );
 
 /**

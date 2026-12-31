@@ -9,7 +9,7 @@ import { useState } from "react";
 
 afterEach(() => cleanup());
 
-const labels = { search: "Buscar modelos", searchPlaceholder: "Nome", noResults: "Nada", list: "Modelos" };
+const labels = { search: "Buscar modelos", searchPlaceholder: "Nome", list: "Modelos" };
 const OPTIONS: SelectOption[] = [
   { value: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", group: "Claude" },
   { value: "~z-ai/glm-latest", label: "Z.ai: GLM Latest", group: "OpenRouter · Boas escolhas" },
@@ -57,9 +57,45 @@ describe("SearchSelect", () => {
     expect(shown()).toEqual(["Tencent: Hy3 preview"]);
     await act(async () => fireEvent.change(search, { target: { value: "gpt" } }));
     expect(shown()).toEqual([]);
-    expect(list.textContent).toBe("Nada");
+    expect(list.textContent).toBe("Nothing found for “gpt”.");
     await act(async () => fireEvent.change(search, { target: { value: "glm latest" } }));
     await act(async () => fireEvent.keyDown(search, { key: "Enter" }));
     expect(box.textContent).toBe("Z.ai: GLM Latest");
+  });
+
+  test("what is typed can be made: the last option, after what matches, and never one that exists", async () => {
+    const picked: string[] = [];
+    render(
+      <SearchSelect<string>
+        aria-label="Branch"
+        value="main"
+        onValueChange={(value) => picked.push(value)}
+        options={["main", "docs"].map((value) => ({ value, label: value }))}
+        create={(typed) => (typed.includes(" ") ? undefined : { value: typed, label: `Create ${typed}` })}
+        labels={labels}
+      />,
+    );
+    const box = document.body.querySelector('[role="combobox"]') as HTMLElement;
+    const type = async (value: string) => {
+      const search = within(document.body).getByRole("combobox", { name: "Buscar modelos" });
+      await act(async () => fireEvent.change(search, { target: { value } }));
+      return search;
+    };
+    const shown = () =>
+      within(document.body)
+        .queryAllByRole("option")
+        .map((option) => option.textContent);
+    await act(async () => fireEvent.keyDown(box, { key: "ArrowDown" }));
+    expect(shown()).toEqual(["main", "docs"]);
+    await type("mai");
+    expect(shown()).toEqual(["main", "Create mai"]);
+    await type("main");
+    expect(shown()).toEqual(["main"]);
+    await type("two words");
+    expect(shown()).toEqual([]);
+    const search = await type(" wiki ");
+    expect(shown()).toEqual(["Create wiki"]);
+    await act(async () => fireEvent.keyDown(search, { key: "Enter" }));
+    expect(picked).toEqual(["wiki"]);
   });
 });

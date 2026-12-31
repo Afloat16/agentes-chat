@@ -25,7 +25,6 @@ import {
 import {
   appFacts,
   appMark,
-  appName,
   appsSettingsUrl,
   consentErrorOf,
   consentErrorParam,
@@ -37,7 +36,17 @@ import { visibleText } from "@agenteschat/client/lib/text";
 import { appVia } from "@agenteschat/client/lib/via";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createI18n } from "@/i18n";
-import { ADA_ID, createFakeApi, ENG_ID, type FakeState, fakeAppsOf, meWithRole, ORG_ID, seedState } from "./fake-api";
+import {
+  ADA_ID,
+  createFakeApi,
+  ENG_ID,
+  type FakeState,
+  fakeAppsOf,
+  meWithRole,
+  ORG_ID,
+  seedState,
+  withChatPrefs,
+} from "./fake-api";
 import { type FakeApps, SERVER_URL } from "./fakes/apps";
 import { renderApp, screen, settle } from "./render";
 
@@ -74,12 +83,6 @@ const openMenu = async (trigger: HTMLElement) => {
   trigger.focus();
   await key(trigger, "Enter");
   return within(screen().getByRole("menu"));
-};
-const pickTab = async (tab: HTMLElement) => {
-  tab.focus();
-  await key(tab, "Enter");
-  await act(async () => fireEvent.mouseDown(tab));
-  await settle(4);
 };
 const calls = (state: FakeState, method: string) => state.calls.filter((c) => c.method === method).map((c) => c.args);
 const section = () => within(document.querySelector(".settings__body") as HTMLElement);
@@ -164,12 +167,6 @@ describe("apps in words", () => {
     expect(appMark({ brand: "evil", displayKind: "https", name: "" })).toEqual({ kind: "initial", letter: "?" });
   });
 
-  test("a long name is cut at 40 characters with the whole of it kept; a short one stays whole", () => {
-    expect(appName("Claude")).toEqual({ short: "Claude", full: null });
-    const long = "A".repeat(50);
-    expect(appName(long)).toEqual({ short: `${"A".repeat(40)}…`, full: long });
-  });
-
   test("invisible characters in an address are written out", () => {
     expect(visibleText("claude.ai\u202e")).toBe("claude.ai\\u{202e}");
     expect(visibleText("loc\u200balhost:3000")).toBe("loc\\u{200b}alhost:3000");
@@ -226,7 +223,7 @@ describe("apps in words", () => {
     const row = (action: string, details: Record<string, unknown>) =>
       ({ action, details, actor: { type: "person", id: "u", name: "Ana" }, target: {} }) as unknown as AuditRow;
     expect(auditPhrase(t, row("apps.connected", { app: "Claude" }))).toBe("Conectou o Claude");
-    expect(auditPhrase(t, row("apps.scopes_changed", { app: "Claude" }))).toBe("Deixou o Claude mandar tarefas");
+    expect(auditPhrase(t, row("apps.scopes_changed", { app: "Claude" }))).toBe("Deu mais acesso ao Claude");
     expect(auditPhrase(t, row("apps.message_sent", { client: "Cursor" }))).toBe("Mandou uma mensagem pelo Cursor");
     expect(auditPhrase(t, row("apps.token_revoked", { app: "Blender" }))).toBe("Revogou o token pessoal Blender");
     expect(signInFor("/autorizar?req=abc")).toEqual({ authorize: "app" });
@@ -243,15 +240,16 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
     const nav = screen().getByRole("navigation", { name: "Seções das configurações" });
     expect(within(nav).getByRole("link", { name: "Sua conta" }).getAttribute("aria-current")).toBe("page");
     expect(section().getByRole("tab", { name: "Apps de IA" }).getAttribute("aria-selected")).toBe("true");
-    expect(section().getByRole("heading", { level: 2, name: "Apps de IA" })).toBeTruthy();
+    // The entry's title over its tabs.
+    expect(section().getByRole("heading", { level: 2, name: "Sua conta" })).toBeTruthy();
     const server = section().getByRole("region", { name: "Endereço do servidor" });
     expect(server.textContent).toContain(SERVER_URL);
     await click(within(server).getByRole("button", { name: "Copiar" }));
     expect(copied).toEqual([SERVER_URL]);
     expect(document.body.textContent).toContain("Endereço copiado");
     expect(section().getByText("Chame seus agentes de onde você já trabalha")).toBeTruthy();
-    expect(within(server).queryByRole("button", { name: "Conectar um app" })).toBeNull();
-    expect(section().getByRole("button", { name: "Conectar um app" })).toBeTruthy();
+    expect(within(server).queryByRole("button", { name: "Conectar um app de IA" })).toBeNull();
+    expect(section().getByRole("button", { name: "Conectar um app de IA" })).toBeTruthy();
     expect(section().queryByRole("region", { name: "Conectados" })).toBeNull();
     const tokens = section().getByRole("region", { name: "Tokens pessoais" });
     expect(tokens.textContent).toContain("Para scripts e apps sem login OAuth. Valem só neste workspace.");
@@ -260,15 +258,15 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
 
   test("Conectar um app: a card per app with its official mark, each app's exact steps with this server's address", async () => {
     await go();
-    await click(section().getAllByRole("button", { name: "Conectar um app" })[0] as HTMLElement);
+    await click(section().getAllByRole("button", { name: "Conectar um app de IA" })[0] as HTMLElement);
     const groupCards = (name: string) =>
       [...dialog().getByRole("region", { name }).querySelectorAll(".apps-client")].map((c) => [
         c.querySelector(".apps-client__name")?.textContent,
         c.querySelector(".ac-brand")?.getAttribute("data-mark") ?? null,
       ]);
     expect(groupCards("Apps de chat")).toEqual([
-      ["ChatGPT", "openai"],
       ["Claude", "claude"],
+      ["ChatGPT", "openai"],
       ["Gemini", "gemini"],
       ["Grok", "grok"],
       ["Perplexity", "perplexity"],
@@ -296,7 +294,7 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
     const cards = dialog()
       .getAllByRole("button")
       .filter((b) => b.classList.contains("apps-client"));
-    expect(cards.at(-1)?.textContent).toBe("Outro appQualquer app com MCP");
+    expect(cards.at(-1)?.textContent).toBe("Outro app Qualquer app com MCP");
 
     await click(dialog().getByRole("button", { name: /^Claude Code/ }));
     expect(dialog().getByRole("heading", { name: "Claude Code" })).toBeTruthy();
@@ -332,8 +330,8 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
       "https://chatgpt.com/plugins",
     );
     const chatgpt = screen().getByRole("dialog").textContent ?? "";
-    expect(chatgpt).toContain("Clique em + e depois em Add custom MCP server.");
-    expect(chatgpt).toContain("Marque “I understand and want to continue” e clique em Create as a plugin.");
+    expect(chatgpt).toContain("Aperte + e depois Add custom MCP server.");
+    expect(chatgpt).toContain("Marque “I understand and want to continue” e aperte Create as a plugin.");
     expect(chatgpt).not.toContain("Ainda não testamos");
     await click(dialog().getByRole("button", { name: "Voltar para os apps" }));
 
@@ -346,14 +344,14 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
 
   test("every guide has this workspace's address to copy and its way to sign in", async () => {
     await go();
-    await click(section().getAllByRole("button", { name: "Conectar um app" })[0] as HTMLElement);
+    await click(section().getAllByRole("button", { name: "Conectar um app de IA" })[0] as HTMLElement);
     const SIGN_IN = "Entre com sua conta do agentes.chat na página que abrir.";
     const FIRST = "O app pede para você entrar na primeira vez que usar.";
     const TOKEN = "Crie um token pessoal e coloque no lugar de <token>.";
     // How each app signs in: OAuth through this server's page, or a personal token where the app documents no OAuth.
     const auth: Record<string, string> = {
-      ChatGPT: SIGN_IN,
       Claude: "autorize na página que abrir",
+      ChatGPT: SIGN_IN,
       Gemini: SIGN_IN,
       Grok: SIGN_IN,
       Perplexity: SIGN_IN,
@@ -375,7 +373,7 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
       "Visual Studio": SIGN_IN,
       Continue: TOKEN,
       "Copilot CLI": FIRST,
-      "Outro app": "Ele abre esta página para você entrar.",
+      "Outro app": "Ele abre uma página para você entrar.",
     };
     const names = [...document.querySelectorAll(".apps-client__name")].map((n) => n.textContent ?? "");
     expect(names).toEqual(Object.keys(auth));
@@ -396,7 +394,7 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
 
   test("the new app shows in the dialog once its sign-in is done; Concluir lists it, with its access and its times", async () => {
     const { apps, services } = await go();
-    await click(section().getAllByRole("button", { name: "Conectar um app" })[0] as HTMLElement);
+    await click(section().getAllByRole("button", { name: "Conectar um app de IA" })[0] as HTMLElement);
     await click(dialog().getByRole("button", { name: /^Claude claude\.ai/ }));
     apps.connect({ name: "Claude", brand: "claude", host: "claude.ai", displayKind: "verified" });
     // The dialog asks every 5 s; a refetch stands for the next one here.
@@ -415,7 +413,7 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
     const { apps, services } = await go(seedState(), (fake) => {
       fake.connect({ name: "Claude", brand: "claude", host: "claude.ai", connectedAt: "2026-10-01T12:00:00.000Z" });
     });
-    await click(section().getAllByRole("button", { name: "Conectar um app" })[0] as HTMLElement);
+    await click(section().getAllByRole("button", { name: "Conectar um app de IA" })[0] as HTMLElement);
     await click(dialog().getByRole("button", { name: /^Claude claude\.ai/ }));
     expect(screen().getByRole("dialog").textContent).toContain("Esperando o app se conectar");
     const claude = apps.apps[0];
@@ -535,7 +533,7 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
     await go(state, (apps) => {
       apps.connect({ name: "Cursor", brand: "cursor", displayKind: "app_scheme" });
     });
-    await pickTab(section().getByRole("tab", { name: "Todo o workspace" }));
+    await click(section().getByRole("radio", { name: "Todo o workspace" }));
     expect(calls(state, "apps.list").at(-1)).toEqual([ORG_ID, true]);
     const list = section().getByRole("region", { name: "Conectados" });
     expect(list.textContent).toContain("De João");
@@ -554,7 +552,7 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
     await go(state, (apps) => {
       apps.connect({ name: "Cursor", brand: "cursor", displayKind: "app_scheme", person: me });
     });
-    await pickTab(section().getByRole("tab", { name: "Todo o workspace" }));
+    await click(section().getByRole("radio", { name: "Todo o workspace" }));
     const list = section().getByRole("region", { name: "Conectados" });
     expect(list.textContent).not.toContain(`De ${me.name}`);
     await click(
@@ -575,7 +573,7 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
 });
 
 describe("a message sent through an AI app", () => {
-  test("says via {app} beside the person's name, with the app's mark and who sent it on hover", async () => {
+  test("says via {app} beside the time, once a run, with the app's mark and who sent it in its tip", async () => {
     const state = seedState();
     const me = state.me?.user.id ?? "";
     const message = (id: string, via: Record<string, unknown> | null, author: Message["author"]) =>
@@ -590,17 +588,16 @@ describe("a message sent through an AI app", () => {
         createdAt: new Date(Date.now() - 60_000).toISOString(),
         meta: via ? { via } : {},
       }) as Message;
+    const claude = { kind: "app", grantId: "g", name: "Claude", brand: "claude", host: "claude.ai" };
     state.messages = [
-      message(
-        "m1",
-        { kind: "app", grantId: "g", name: "Claude", brand: "claude", host: "claude.ai" },
-        { type: "person", id: me },
-      ),
+      message("m1", claude, { type: "person", id: me }),
+      message("m1b", claude, { type: "person", id: me }),
       message(
         "m2",
         { kind: "app", grantId: "g2", name: "Script do Blender", brand: null, host: null },
         { type: "person", id: me },
       ),
+      message("m2b", null, { type: "person", id: me }),
       // Only people's messages: an agent's meta never draws it.
       message(
         "m3",
@@ -610,11 +607,60 @@ describe("a message sent through an AI app", () => {
     ];
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
     await settle(8);
-    const tags = [...document.querySelectorAll(".msg-via")] as HTMLElement[];
-    expect(tags.map((tag) => tag.textContent)).toEqual(["via Claude", "via Script do Blender"]);
+    const tags = [...document.querySelectorAll(".ac-msg__via")] as HTMLElement[];
+    expect(tags.map((tag) => tag.querySelector(".ac-msg__via-label")?.textContent)).toEqual([
+      "via Claude",
+      "via Script do Blender",
+    ]);
+    // My rows say it on the run's time line, under its last row: the run shares its app (`sameByline`).
+    expect(tags.map((tag) => tag.closest("article")?.dataset.messageId)).toEqual(["m1b", "m2"]);
+    for (const tag of tags) {
+      expect(tag.closest(".ac-visually-hidden")).toBeNull();
+      expect(tag.closest("article")?.getAttribute("data-look")).toBe("bubbles");
+      expect(tag.closest(".ac-msg__stamp")).toBeTruthy();
+    }
+    expect(document.querySelector('[data-message-id="m1b"]')?.getAttribute("data-run")).toBe("end");
+    expect(document.querySelector('[data-message-id="m2b"]')?.getAttribute("data-run")).toBe("solo");
     expect(tags[0]?.querySelector(".ac-brand")?.getAttribute("data-mark")).toBe("claude");
-    expect(tags[0]?.getAttribute("title")).toBe("Enviada por Walter pelo Claude, um app conectado");
+    const tip = (tag: HTMLElement | undefined) =>
+      document.getElementById(tag?.getAttribute("aria-describedby") ?? "")?.textContent;
+    expect(tip(tags[0])).toBe("Enviada por Walter pelo Claude, um app conectado");
     expect(tags[1]?.querySelector(".ac-brand")).toBeNull();
     expect(document.body.textContent).not.toContain("via Forjado");
+  });
+
+  test("every look says it beside a time: my run's foot in Confortável, the name line's in Tudo à esquerda", async () => {
+    // Worst case: the longest name a connected app keeps (64 characters, `APP_LIMITS.clientNameChars`), in words.
+    const name = "Northwind Industries Holdings Kommunikationsassistent für Teams";
+    const via = { kind: "app", grantId: "g", name, brand: null, host: null };
+    const at = new Date(Date.now() - 60_000).toISOString();
+    const row = (id: string, author: Message["author"]) =>
+      ({
+        id,
+        channelId: ENG_ID,
+        threadId: null,
+        author,
+        body: id,
+        mentionedAgentIds: [],
+        agentRunId: null,
+        createdAt: at,
+        meta: { via },
+      }) as Message;
+    for (const style of ["comfortable", "left"] as const) {
+      const state = withChatPrefs(seedState(), { channelStyle: style, dmStyle: style });
+      state.messages = [
+        row("joao", { type: "person", id: "u-joao" }),
+        row("mine", { type: "person", id: state.me?.user.id ?? "" }),
+      ];
+      await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+      await settle(8);
+      const line = (id: string) => document.querySelector(`[data-message-id="${id}"] .ac-msg__via`);
+      // Someone else's: on their name line, right before its time.
+      expect(line("joao")?.closest(".ac-msg__mark")?.nextElementSibling?.classList.contains("ac-msg__time")).toBe(true);
+      // Mine: before the time under my row in Confortável, where my name never shows; on the name line in the other.
+      const mine = line("mine")?.closest(".ac-msg__mark")?.nextElementSibling?.classList;
+      expect(mine?.contains(style === "comfortable" ? "ac-msg__own-time" : "ac-msg__time")).toBe(true);
+      cleanup();
+    }
   });
 });

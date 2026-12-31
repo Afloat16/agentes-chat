@@ -1,23 +1,105 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, eq, inArray, schema } from "@agenteschat/db";
+import { and, type Database, eq, inArray, isNull, ne, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "./agents";
+import { REACH_COLUMNS } from "./audience";
+import { missionPrincipal, principalColumns, principalOfRun } from "./authority";
 import { runBrainOf } from "./brains/select";
-import { cancelRun, interruptRun } from "./cancel";
+import { cancelRun, interruptRun, mayStopRun, runRequester } from "./cancel";
 import { frontOfLine } from "./computer-queue";
+import { ForbiddenError } from "./errors";
 import { publishChannelEvent } from "./events";
-import { type Judge, type SteerHandling, steerJudgment } from "./judge";
+import { type Judge, STEER_OTHERS_MAX, type SteerHandling, type SteerOther, steerJudgment } from "./judge";
 import { deliverLive } from "./live-steer";
 import type { Message } from "./messages";
 import { missionOfThread } from "./missions";
+import type { Membership } from "./organizations";
 import { enqueue } from "./outbox";
 import { holdsMessages } from "./run-hold";
 import { handOnMessages, markTriage, queueAfterRun, releaseFromRun } from "./run-inbox";
+import { AGENTS_PAUSED_WAIT } from "./run-state";
 import { type AgentRun, addRunStep, computerWaitOf, outageParkedOf, replyThreadOf, runAtWork } from "./runs";
 import { sayNowApplies } from "./say-now";
 import type { Talker } from "./talker";
 import { onMessageWhileWaiting, type WaitMessageOutcome } from "./waits";
 
-const { agentRuns, channels, messages } = schema;
+const { agentRuns, agents, channelMembers, channels, messages, organizationMembers, users } = schema;
+
+/**
+ * "Parar e mandar" where an agent's run at work in the conversation serves someone else (ADR 0053 §9, addendum of
+ * 2026-12-10): the message never goes into it, so the send stops it instead, for who may (`mayStopRun`), and the
+ * person's own turn starts clean. The agents it is for: those it names (`handles`), else, in a thread or a DM, those at
+ * work there. Checked before anything is posted: a run they may not stop refuses the send, so it never looks stopped
+ * when it isn't. Returns the runs to stop once the message is in (`stopOthersRuns`).
+ */
+export async function othersRunsToStop(
+  db: Database,
+  input: {
+    orgId: string;
+    userId: string;
+    membership: Membership;
+    channel: { id: string; kind: string };
+    threadId: string | null;
+    handles: string[];
+  },
+): Promise<string[]> {
+  const named =
+    input.handles.length > 0
+      ? (
+          await db
+            .select({ id: agents.id })
+            .from(agents)
+            .where(and(eq(agents.orgId, input.orgId), inArray(agents.handle, input.handles)))
+        ).map((a) => a.id)
+      : null;
+  if (named?.length === 0 || (!named && !input.threadId && input.channel.kind !== "dm")) return [];
+  const rows = await db
+    .select({
+      run: agentRuns,
+      ...principalColumns,
+      agent: REACH_COLUMNS,
+      ownerUserId: agents.ownerUserId,
+      ownerRoleId: agents.ownerRoleId,
+      requester: runRequester,
+    })
+    .from(agentRuns)
+    .innerJoin(agents, eq(agents.id, agentRuns.agentId))
+    .leftJoin(messages, and(eq(messages.id, agentRuns.triggerMessageId), eq(messages.orgId, agentRuns.orgId)))
+    .where(
+      and(
+        eq(agentRuns.orgId, input.orgId),
+        eq(agentRuns.channelId, input.channel.id),
+        inArray(agentRuns.status, ["queued", "running", "waiting_input"]),
+        eq(agentRuns.background, false),
+        // In a thread, the runs that answer there; at the top, the runs a top-level message started.
+        input.threadId
+          ? eq(agentRuns.threadRootId, input.threadId)
+          : sql`${agentRuns.threadRootId} = ${agentRuns.triggerMessageId}`,
+        named ? inArray(agentRuns.agentId, named) : undefined,
+      ),
+    );
+  const place = { channelId: input.channel.id, threadId: input.threadId };
+  const mine = (await missionPrincipal(db, input.orgId, place, input.userId)) ?? `person:${input.userId}`;
+  const out: string[] = [];
+  for (const row of rows) {
+    if ((await principalOfRun(db, input.orgId, row)) === mine) continue;
+    if (!(await mayStopRun(db, input.userId, input.membership, row)))
+      throw new ForbiddenError(
+        "This agent is working for someone else here: only who asked, the agent's owner or an admin can stop it",
+        "run.cancel_forbidden",
+      );
+    out.push(row.run.id);
+  }
+  return out;
+}
+
+/** Stops what `othersRunsToStop` found, now that the message that stops them is in; one that ended meanwhile is left. */
+export async function stopOthersRuns(
+  deps: { db: Database; pubsub?: PubSub },
+  input: { orgId: string; userId: string; messageId: string; runIds: string[] },
+) {
+  for (const runId of input.runIds)
+    await cancelRun(deps, input.userId, input.orgId, runId, { stopMessageId: input.messageId }).catch(() => null);
+}
 
 /**
  * Routes a message that went into an agent's task but was for someone else (`steerHandling` `elsewhere`, ADR 0112
@@ -47,8 +129,9 @@ export const ROUTE_RELEASED_JOB = "message.route_released";
  *    message may end the wait ("pronto, loguei") or wake the run (the wait
  *    stays open; its result comes later as a notice). Parked waiting for its
  *    computer: look again now. Waiting on something the message can't move
- *    (a secret, a mission's decision, a question for someone else;
- *    `holdsMessages`): the message leaves it for a run of its own; an approval
+ *    (a secret, a mission's decision, its own question, which the message would
+ *    have closed had it answered it; `holdsMessages`): the message leaves it for
+ *    a run of its own; an approval
  *    never takes it at all.
  * 5. The fast reply (`talker.ts`): when the run can't answer soon (waiting, or
  *    deep in a long turn), or the triage says a quick question or a separate request, the agent's conversation layer
@@ -93,8 +176,9 @@ export async function afterSteered(deps: SteeringDeps, input: SteeredInput) {
         ? ((active.transcript as { waitingForBrain?: { waitId?: string; code?: string; source?: string } } | null)
             ?.waitingForBrain ?? null)
         : null;
-    // Long work paused near a limit is no wait a message moves (`holdsMessages`): it isn't woken for it.
-    const brainWait = parked?.code === "usage_pause" ? null : parked;
+    // Long work paused near a limit, or a run paused with every other agent, is no wait a message moves
+    // (`holdsMessages`): it isn't woken for it.
+    const brainWait = parked?.code === "usage_pause" || parked?.code === AGENTS_PAUSED_WAIT ? null : parked;
     // A conversation's catch-up on its plan or budget takes the message and stays in its place in line: a look now
     // would only ask the plan again, early and out of order.
     const usageWait = brainWait?.code === "plan_limit" || brainWait?.code === "budget";
@@ -186,7 +270,7 @@ export async function afterSteered(deps: SteeringDeps, input: SteeredInput) {
       !brainWait &&
       !ownPark &&
       (active.status === "waiting_input" || active.status === "waiting_approval");
-    // Waiting on something the message can't move (a secret, a mission's decision, a question for someone else; an
+    // Waiting on something the message can't move (a secret, a mission's decision, a question it didn't answer; an
     // approval never takes it): the agent doesn't keep it waiting behind that, it answers in a run of its own. Gone from the
     // inbox already (the run handed it on as it paused, or read it first): the run that has it answers, so
     // nothing here speaks for this one either.
@@ -288,7 +372,7 @@ async function judgeSteer(
   input: SteeredInput,
   run: AgentRun,
   threadId: string | null,
-  shared: { fromAsker: boolean } | null,
+  shared: { fromAsker: boolean; others: SteerOther[] } | null,
 ): Promise<{ handling: SteerHandling; sure: boolean }> {
   const agentName = (await getAgentCached(deps.db, input.orgId, run.agentId))?.name ?? "the agent";
   const judged = await steerJudgment(judge, {
@@ -334,13 +418,15 @@ async function noteTriage(
 /**
  * Where a message may be for someone else (ADR 0112 addendum of 2026-11-19): a channel others share (not a DM, a task's
  * conversation or a mission's thread), a message that neither @mentions the agent nor quotes it, not sent with "Parar e
- * mandar" (that is for the task). Null elsewhere. `fromAsker`: written by the person who asked for the task.
+ * mandar" (that is for the task). Null elsewhere. `fromAsker`: written by the person who asked for the task. `others`:
+ * the channel's other agents, then its other people, the writer left out (ADR 0112 addendum of 2026-12-13): a name in
+ * the message is a colleague's only for a judge that knows who works here.
  */
 async function sharedConversation(
   db: Database,
   input: SteeredInput,
   run: AgentRun,
-): Promise<{ fromAsker: boolean } | null> {
+): Promise<{ fromAsker: boolean; others: SteerOther[] } | null> {
   const { message } = input;
   if (input.now || message.authorType !== "person" || message.mentionedAgentIds.includes(run.agentId)) return null;
   const quoted = (message.meta.replyTo as { author?: { type?: string; id?: string } } | undefined)?.author;
@@ -351,12 +437,37 @@ async function sharedConversation(
     .where(and(eq(channels.orgId, input.orgId), eq(channels.id, input.channelId)));
   if (channel?.kind !== "channel") return null;
   if (await missionOfThread(db, input.orgId, run.threadRootId)) return null;
-  const [trigger] = await db
-    .select({ authorUserId: messages.authorUserId })
-    .from(messages)
-    .where(and(eq(messages.orgId, run.orgId), eq(messages.id, run.triggerMessageId)))
-    .limit(1);
-  return { fromAsker: trigger?.authorUserId === input.userId };
+  const here = and(eq(channelMembers.orgId, input.orgId), eq(channelMembers.channelId, input.channelId));
+  const [[trigger], agentsHere, peopleHere] = await Promise.all([
+    db
+      .select({ authorUserId: messages.authorUserId })
+      .from(messages)
+      .where(and(eq(messages.orgId, run.orgId), eq(messages.id, run.triggerMessageId)))
+      .limit(1),
+    db
+      .select({ name: agents.name, handle: agents.handle })
+      .from(channelMembers)
+      .innerJoin(agents, eq(agents.id, channelMembers.agentId))
+      .where(and(here, ne(agents.id, run.agentId), isNull(agents.archivedAt)))
+      .orderBy(channelMembers.createdAt)
+      .limit(STEER_OTHERS_MAX),
+    db
+      .select({ name: users.name, handle: organizationMembers.handle })
+      .from(channelMembers)
+      .innerJoin(users, eq(users.id, channelMembers.userId))
+      .innerJoin(
+        organizationMembers,
+        and(eq(organizationMembers.orgId, input.orgId), eq(organizationMembers.userId, channelMembers.userId)),
+      )
+      .where(and(here, ne(channelMembers.userId, input.userId)))
+      .orderBy(channelMembers.createdAt)
+      .limit(STEER_OTHERS_MAX),
+  ]);
+  const others: SteerOther[] = [
+    ...agentsHere.map((a) => ({ name: a.name, handle: a.handle, agent: true })),
+    ...peopleHere.map((p) => ({ name: p.name, handle: p.handle, agent: false })),
+  ];
+  return { fromAsker: trigger?.authorUserId === input.userId, others };
 }
 
 /**

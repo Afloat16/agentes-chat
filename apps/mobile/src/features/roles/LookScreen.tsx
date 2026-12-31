@@ -38,11 +38,12 @@ export function RoleLookScreen({ roleId }: { roleId: string }) {
   const patch = (p: Parameters<typeof update.mutate>[0]["patch"]) =>
     update.mutate({ roleId: role.id, patch: p }, { onError: fail });
   return (
-    <SettingsPage title={title} subtitle={roleName(t, role)}>
+    // The Name row says whose look it is: no line under the title to say it first.
+    <SettingsPage title={title}>
       <GroupedHeader>{t("rolesPage.name")}</GroupedHeader>
       <GroupedList>
         <GroupedRow
-          leading={<CargoMark role={role} size={30} />}
+          leading={<CargoMark role={role} />}
           label={roleName(t, role)}
           labelLines={0}
           media
@@ -196,20 +197,23 @@ function IconPick({
 export function RenameRoleScreen({ roleId }: { roleId: string }) {
   const { t } = useTranslation();
   const fail = useFail();
-  const { orgId, data } = useRolesData();
+  const { orgId, data, failed, error, retry } = useRolesData();
   const update = useUpdateRole(orgId);
   const role = data?.roles.find((r) => r.id === roleId);
   const [draft, setDraft] = useState<string | null>(null);
-  const value = draft ?? role?.name ?? "";
+  if (!data) return <Waiting title={t("rolesPage.name")} failed={failed} error={error} retry={retry} />;
+  if (!role) return <Gone title={t("rolesPage.name")} />;
+  const value = draft ?? role.name;
   const next = value.trim();
-  const ready = Boolean(role?.editable) && next.length > 0 && next !== role?.name && !update.isPending;
+  const ready = role.editable && next.length > 0 && next !== role.name && !update.isPending;
   const save = () => {
-    if (!role || !ready) return;
+    if (!ready) return;
     update.mutate({ roleId: role.id, patch: { name: next } }, { onSuccess: () => goBack(), onError: fail });
   };
   return (
     <SettingsPage
-      title={t("rolesPage.name")}
+      // What the page does to which role: the field under it is already called Name.
+      title={t("connectors.renameTitle", { name: roleName(t, role) })}
       action={{ label: t("common.save"), disabled: !ready, onPress: save }}
       busy={update.isPending}
     >
@@ -259,7 +263,7 @@ export function NewRoleScreen() {
     ...copies.map((r) => ({
       key: `copy:${r.id}`,
       label: t("rolesPage.templates.copyOf", { name: r.name }),
-      leading: { kind: "node" as const, node: <CargoMark role={r} size={24} /> },
+      leading: { kind: "node" as const, node: <CargoMark role={r} /> },
     })),
   ];
   const chosen = choices.find((x) => x.key === from) ?? choices[0];

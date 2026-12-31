@@ -7,7 +7,7 @@ const KEYS_ONLY = "html:not([data-pointer]) ";
 /** Ink, or a color of its own, where the design system's gray ring belongs. */
 const OWN_COLOR = /var\(--(ink|ink2|frame-ink|sky-ink)\)|#[0-9a-f]{3,8}\b|rgba?\(/i;
 /** Drawn on a surface of their own (the welcome sky, an agent's colored frame), where gray wouldn't show. */
-const OWN_SURFACES = [".sky-welcome__close", ".welcome-card__", ".brw-mf__now"];
+const OWN_SURFACES = [".welcome-card__", ".brw-mf__now"];
 
 /**
  * A selector list's selectors, split at the commas outside parentheses, each run of whitespace one space: the formatter
@@ -26,6 +26,21 @@ function selectors(list: string) {
     }
   }
   return [...out, list.slice(start).trim()].map((s) => s.replace(/\s+/g, " "));
+}
+
+/** A selector's compounds (`a.b:hover` of `x > a.b:hover`) as [compound, is it inside a `:has()`], those in parentheses too. */
+function compounds(list: string, has = false): [string, boolean][] {
+  const inner: [string, boolean][] = [];
+  let bare = "";
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < list.length; i++) {
+    if (list[i] === "(" && depth++ === 0) start = i + 1;
+    else if (list[i] === ")" && --depth === 0)
+      inner.push(...compounds(list.slice(start, i), has || bare.endsWith(":has")));
+    else if (depth === 0) bare += list[i];
+  }
+  return [...bare.split(/[\s>+~,]+/).map((c): [string, boolean] => [c, has]), ...inner];
 }
 
 describe("focus rings", () => {
@@ -75,5 +90,22 @@ describe("focus rings", () => {
       }
     }
     expect(ungated).toEqual([]);
+  });
+
+  test("a rule that asks what is focused inside a box names it, so WebKit doesn't restyle the page at every key", async () => {
+    // At every key typed, WebKit takes `:focus-visible` as changed on the focused field, though it isn't, and looks up
+    // the rules that ask for it by the id, class, attribute or tag written beside it. With none (`:has(:focus-visible)`)
+    // they are the composer's too, and nearly every element of the page is matched again: the longer the conversation,
+    // the later each letter shows. `:focus-within` costs nothing there, nor does a named part (`:has(.x:focus-visible)`).
+    const unnamed: string[] = [];
+    for (const dir of ["apps/web/src", "packages/ui/src", "apps/desktop/src"])
+      for await (const file of new Glob("**/*.css").scan(ROOT + dir)) {
+        const css = (await Bun.file(`${ROOT}${dir}/${file}`).text()).replace(/\/\*[\s\S]*?\*\//g, "");
+        for (const [, prelude = ""] of css.matchAll(/([^{};]+)\{/g))
+          for (const [compound, has] of compounds(prelude))
+            if (has && /^:[^.#[]*$/.test(compound) && compound.includes(":focus-visible"))
+              unnamed.push(`${dir}/${file}: ${prelude.trim().replace(/\s+/g, " ")}`);
+      }
+    expect(unnamed).toEqual([]);
   });
 });

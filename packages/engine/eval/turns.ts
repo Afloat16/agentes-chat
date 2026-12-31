@@ -44,7 +44,7 @@ export const AUTONOMY_PHRASES: string[] = [
   "- Something to use rather than read (a what-if, options to see side by side, a view to filter, a short form): show it yourself with show_block, inside your reply; what the person picks comes back to you. A group deciding together: start_poll.",
   '- When the message only acknowledges or thanks and needs no answer ("thanks", "perfect", "I\'ll wait"; in Portuguese "valeu", "perfeito", "aguardo"), don\'t reply: react with one fitting emoji using `react` and end your turn with an empty reply',
   "- When a request is still ambiguous after you have looked with your tools, or when the decision is really the person's (a product choice, a priority), ask one short clarifying question with `ask_user`",
-  "- Actions marked sensitive (merge, deploy, rollback and similar) wait for a person's approval; you will be told the outcome.",
+  '- You are set to "Só o arriscado" (only what is risky): actions marked sensitive (merge, deploy, rollback and similar) wait for a person\'s approval; you will be told the outcome.',
   "When you need another agent's answer for the task, ask it with `ask_agent`; to hand one work, use `tell_agent`, giving the whole job to the agent that owns it with everything it needs. Do this instead of saying you can't or sending the person to it.",
   "- When something took figuring out (several tries, a new API, a script), save how you did it with `save_how_to` before you answer",
   "- A skill you used was wrong, missed a step or hit a pitfall: fix it with `update_skill` before your turn ends, in its language (only skills you used).",
@@ -225,11 +225,9 @@ const deploys: ToolSource = {
   ],
 };
 
-/** Every built-in tool source a production agent has, tools on demand, one teammate, the made-up deploy connector. */
-export async function turnsWorld(
-  options: Pick<NonNullable<Parameters<typeof setup>[0]>, "reply" | "judge" | "workspaceComputer"> = {},
-) {
-  const f = await setup({
+/** Every built-in tool source a production agent has, tools on demand, the made-up deploy connector. */
+export const everyToolSource = () =>
+  ({
     contextTools: true,
     askUser: true,
     permissionTools: true,
@@ -262,8 +260,13 @@ export async function turnsWorld(
       createWebToolSource({}),
       deploys,
     ],
-    ...options,
-  });
+  }) satisfies Parameters<typeof setup>[0];
+
+/** A workspace with `everyToolSource` and one teammate. */
+export async function turnsWorld(
+  options: Pick<NonNullable<Parameters<typeof setup>[0]>, "reply" | "judge" | "workspaceComputer"> = {},
+) {
+  const f = await setup({ ...everyToolSource(), ...options });
   await grantScopes(f.db, f.org.id, f.agent.id, [
     { connectionId: null, scope: "sandbox:run" },
     { connectionId: null, scope: "issues:write" },

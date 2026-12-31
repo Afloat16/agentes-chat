@@ -11,6 +11,7 @@ import {
   TASK_LIMITS,
   TASKS_PROTOCOL,
   type TaskExecutor,
+  taskSummaryLine,
 } from "@agenteschat/adapters";
 import { and, type Database, desc, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
@@ -19,10 +20,14 @@ import { isAutoModel } from "@agenteschat/providers";
 import { autoPlanModel, claudeCodeModel, planOf } from "@agenteschat/providers/plans";
 import { getAgentCached } from "./agents";
 import { recordAudit } from "./audit";
+import { runAuthorityById, UUID } from "./authority";
+import { briefOfMessage } from "./background";
+import { WRITE_HOLDING_STATUSES } from "./code-session-write";
 import { createAgentRuns, eligibleChannelAgents } from "./dispatch";
 import { publishChannelEvent, publishMessageCreated } from "./events";
 import { cutText } from "./format";
 import { routineDeliveryBlock } from "./hand-off";
+import { isLiveTaskRow, LIVE_TASK_STATUSES, liveTaskSqlAs, liveTaskWhere } from "./live-tasks";
 import { taskEndLine, taskEndText } from "./machine-task-text";
 import {
   getMachineById,
@@ -32,16 +37,17 @@ import {
   type MachineRow,
   machineOnline,
   publishMachineStatus,
+  shownReconnecting,
 } from "./machines";
-
 import { getMessage, insertMessage, type Message, messageView } from "./messages";
 import { blockedOfTask, missionAllowRules, recordTaskDenials } from "./mission-command-rules";
 import { MISSION_RULES } from "./mission-rules";
 import { recordTaskFinished } from "./operator-events";
+import { forgetRunReads, openTaskReads } from "./outbound";
 import { enqueue } from "./outbox";
+import { place } from "./places";
 import { lineLocale, personBehindCall } from "./requester";
 import { seatLive } from "./right-hand-seats";
-import { routineBriefOf } from "./routine-brief";
 import { issueRunToolToken } from "./run-tool-tokens";
 import { runnerUpdateWay } from "./runner-update";
 import { replyThreadOf } from "./runs";
@@ -78,20 +84,9 @@ export const RESUME_PROMPT =
   "You were interrupted (the computer went offline). Look at your folder (git status when it is a git repository) and continue where you stopped.";
 export const TASK_TEXT_LIMITS = { title: 120, command: 2000, prompt: 20_000, wakeResult: 4000 } as const;
 
-/**
- * A live task: it runs or may (queued, in our queue or being started;
- * running; interrupted and may come back) and hasn't ended. The one
- * predicate for "a task of the mission is live" (ADR 0044): rows
- * (`isLiveTaskRow`), Drizzle queries (`liveTaskWhere`) and raw SQL over an
- * alias (`liveTaskSqlAs`).
- */
-export const LIVE_TASK_STATUSES: readonly MachineTaskStatus[] = ["queued", "running", "interrupted"];
+export { isLiveTaskRow, LIVE_TASK_STATUSES, liveTaskSqlAs, liveTaskWhere };
+
 const ACTIVE = LIVE_TASK_STATUSES as MachineTaskStatus[];
-export const isLiveTaskRow = (t: Pick<MachineTaskRow, "status" | "endedAt"> | null | undefined) =>
-  Boolean(t && LIVE_TASK_STATUSES.includes(t.status) && !t.endedAt);
-export const liveTaskWhere = () => and(isNull(machineTasks.endedAt), inArray(machineTasks.status, ACTIVE));
-export const liveTaskSqlAs = (alias: string) =>
-  sql.raw(`${alias}.ended_at is null and ${alias}.status in (${ACTIVE.map((s) => `'${s}'`).join(", ")})`);
 /** Its start was cut by a drop (`launchTask`): never seen running, it may run there or may never have started. */
 export const isCutStart = (t: Pick<MachineTaskRow, "status" | "startedAt" | "endedAt">) =>
   t.status === "interrupted" && !t.startedAt && !t.endedAt;
@@ -184,6 +179,7 @@ export function machineTaskView(row: MachineTaskRow): MachineTaskView {
 
 /** `machine.task` to the task's conversation (ADR 0010). */
 export async function publishTaskEvent(pubsub: PubSub | undefined, row: MachineTaskRow) {
+  if (row.endedAt && row.status !== "interrupted") forgetRunReads(row.id);
   await publishChannelEvent(pubsub, {
     type: "machine.task",
     channelId: row.channelId,
@@ -244,6 +240,11 @@ export interface StartTaskInput {
   command?: string;
   prompt?: string;
   sessionId?: string | null;
+  /**
+   * Claude Code or Codex in a new session of its own, named by the task's id (and kept by the tasks that resume it):
+   * an agent's `start_task` never shares a transcript with its conversation or another task. Instead of `sessionId`.
+   */
+  ownSession?: boolean;
   branch?: string | null;
   maxSeconds?: number;
   resumedFromId?: string | null;
@@ -318,8 +319,8 @@ export class RunnerOutdatedError extends Error {
   ) {
     super(
       missions
-        ? `The runner on the computer ${machineName} is too old for missions. ${runnerUpdateWay(computer)}`
-        : `The runner on the computer ${machineName} is too old for background tasks (until then use run_code). ${runnerUpdateWay(computer)}`,
+        ? `The agentes.chat program on the computer ${machineName} is too old for missions. ${runnerUpdateWay(computer)}`
+        : `The agentes.chat program on the computer ${machineName} is too old for background tasks (until then use run_code). ${runnerUpdateWay(computer)}`,
     );
     this.name = "RunnerOutdatedError";
   }
@@ -360,20 +361,28 @@ export async function taskSignIn(
   const { kind, cli, plan } = TASK_CLIS[input.executor];
   const own = await brainAccountFor(db, agent, kind, machine.id);
   const account = own && machine.protocol >= TASK_ACCOUNTS_PROTOCOL ? own : undefined;
+  // An executor asked for by name that isn't the CLI the agent thinks with: its own one is named, as it works there.
+  const ownExecutor = agent.brain === "codex" ? "codex" : agent.brain === "claude_code" ? "claude" : null;
+  const ownWay =
+    ownExecutor && ownExecutor !== input.executor
+      ? ` You asked for executor "${input.executor}"; you think with ${TASK_CLIS[ownExecutor].cli}: start the task with executor "${ownExecutor}", or leave executor out.`
+      : "";
   const refuse = (why: string, who: string) =>
-    new TaskSignInError(`${why} Tell the person: ${who} (until then do this work with run_code or a shell task).`);
+    new TaskSignInError(
+      `${why}${ownWay} Tell the person: ${who} (until then do this work with run_code or a shell task).`,
+    );
   // On a computer nobody connected, nobody signs its CLIs in: only an account of the agent's own can.
   if (!account && machine.pairedByUserId === null) {
     if (own) {
       throw refuse(
-        `The runner on ${machine.name} is too old to sign tasks in with your ${plan} account.`,
-        "the computer's runner needs an update before tasks can use your account, so try again later",
+        `The agentes.chat program on ${machine.name} is too old to sign tasks in with your ${plan} account.`,
+        "agentes.chat on the computer needs an update before tasks can use your account, so try again later",
       );
     }
     const other = input.executor === "codex" ? "claude" : "codex";
     const instead = await brainAccountFor(db, agent, TASK_CLIS[other].kind, machine.id);
     throw refuse(
-      `${cli} has nothing to sign in with on ${machine.name}: you have no ${plan} account there, and nobody signs ${cli} in on that computer itself.${instead ? ` Your own account there signs in ${TASK_CLIS[other].cli}: start the task with executor "${other}".` : ""}`,
+      `${cli} has nothing to sign in with on ${machine.name}: you have no ${plan} account there, and nobody signs ${cli} in on that computer itself.${instead && other !== ownExecutor ? ` Your own account there signs in ${TASK_CLIS[other].cli}: start the task with executor "${other}".` : ""}`,
       `your owner can connect a ${plan} account on your page`,
     );
   }
@@ -386,10 +395,16 @@ export async function taskSignIn(
       `your owner can connect a ${plan} account of their own on your page`,
     );
   }
+  if (account?.hold) {
+    throw refuse(
+      `${plan} put your account "${account.label}" on ${machine.name} on hold, so ${cli} can't sign in for this task.`,
+      "your owner can choose another account on your page, or the account's owner can appeal",
+    );
+  }
   if (account?.status === "signed_out") {
     throw refuse(
       `Your ${plan} account "${account.label}" on ${machine.name} is signed out, so ${cli} can't sign in for this task.`,
-      "its owner can sign in to it again in Settings, AI accounts",
+      `its owner can sign in to it again in ${place("ai")}`,
     );
   }
   if (!account && kind === "claude_code" && machine.executors?.claude?.loggedIn === false) {
@@ -442,9 +457,11 @@ async function insertTask(
   options: { createdAt?: Date } = {},
 ) {
   const now = new Date();
+  const own = input.ownSession ? Bun.randomUUIDv7() : null;
   const [row] = await db
     .insert(machineTasks)
     .values({
+      ...(own ? { id: own } : {}),
       orgId: input.orgId,
       agentId: input.agent.id,
       scopeId: input.scopeId ?? null,
@@ -458,7 +475,7 @@ async function insertTask(
       executor: input.executor,
       command: (input.command ?? "").slice(0, TASK_TEXT_LIMITS.command),
       prompt: input.prompt ? input.prompt.slice(0, TASK_TEXT_LIMITS.prompt) : null,
-      sessionId: input.sessionId ?? null,
+      sessionId: own ?? input.sessionId ?? null,
       branch: input.branch ?? input.worktreeBranch ?? null,
       cwd: input.cwd ?? null,
       mode: input.mode ?? null,
@@ -505,15 +522,22 @@ export async function launchTask(
   try {
     // Its CLI signs in with the agent's own account, as its turns (refused here when there's nothing to sign in with).
     const signIn = await taskSignIn(deps.db, input);
-    // The mission tools' token (ADR 0032): the runner sends it with each of the executor's calls.
-    const mcpToken = input.mission
-      ? await issueRunToolToken(deps.db, {
-          orgId: input.orgId,
-          agentId: input.agent.id,
-          machineId: input.machineId,
-          taskId: row.id,
-        })
-      : null;
+    // The bridge's token (ADR 0032): the runner sends it with each of the executor's calls. A mission task's tools are
+    // the mission's; any other CLI task's are the agent's own (addendum 2026-12-21). A shell command has no MCP client.
+    // Work asked for in an outside meeting reads nothing written in its conversation but its thread (`RunAuthority`
+    // `apart`), and those tools read there: its task goes without them.
+    const mcpToken =
+      input.mission ||
+      ((input.executor === "claude" || input.executor === "codex") && !(await startedApart(deps.db, row)))
+        ? await issueRunToolToken(deps.db, {
+            orgId: input.orgId,
+            agentId: input.agent.id,
+            machineId: input.machineId,
+            taskId: row.id,
+          })
+        : null;
+    if (mcpToken && row.runId) openTaskReads(row.id, row.runId);
+    const session = input.ownSession ? row.id : input.sessionId;
     const started = await deps.call<"task.start">(input.machineId, {
       agent: input.scopeId ? { ...input.agent, id: input.scopeId } : input.agent,
       op: "task.start",
@@ -521,12 +545,16 @@ export async function launchTask(
       executor: input.executor,
       ...(input.command ? { command: input.command } : {}),
       ...(input.prompt ? { prompt: input.prompt } : {}),
-      ...(input.sessionId ? { session: input.sessionId } : {}),
+      ...(session ? { session } : {}),
       ...(input.resume ? { resume: true } : {}),
       ...(input.branch ? { branch: input.branch } : {}),
       ...(input.maxSeconds ? { maxSeconds: input.maxSeconds } : {}),
       ...(input.cwd ? { cwd: input.cwd } : {}),
-      ...(input.mission ? { mission: { ...input.mission, ...(mcpToken ? { mcpToken } : {}) } } : {}),
+      ...(input.mission
+        ? { mission: { ...input.mission, ...(mcpToken ? { mcpToken } : {}) } }
+        : mcpToken
+          ? { mcpToken }
+          : {}),
       ...(input.commit ? { commit: input.commit } : {}),
       ...(input.baseCheck ? { baseCheck: input.baseCheck } : {}),
       ...(input.approved ? { approved: true } : {}),
@@ -631,14 +659,20 @@ export async function queueMachineTask(deps: TaskDeps, input: StartTaskInput) {
  * back) and while a turn of the mission's main session that began before it
  * was queued still runs (that turn may be writing in the folder: the item
  * starts when it ends, `afterMissionRunEnded`; a turn that began after sees
- * the item and only reads). One claim at a time per machine (an advisory
- * lock), so two write items of a mission never start together. Null:
- * nothing may start.
+ * the item and only reads). A code session's write task (Claude Code or
+ * Codex in its worktree, no mission) waits while the session is closed or its
+ * worktree isn't ready, while the session's writer run still holds the
+ * worktree, and while another write task of the session holds it (taken from
+ * the line, or started at once), ADR 0215 §15. One claim at a time per
+ * machine (an advisory lock, the one `claimCodeSessionWrite` takes too), so
+ * two write items of a mission never start together, nor a session's write
+ * task while one of its turns takes the worktree. Null: nothing may start.
  */
 export async function claimQueuedTask(
   db: Database,
   machineId: string,
 ): Promise<{ row: MachineTaskRow; start: QueuedTaskStart } | null> {
+  const holding = sql.raw(WRITE_HOLDING_STATUSES.map((s) => `'${s}'`).join(", "));
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`machine-queue:${machineId}`}))`);
     const [next] = await tx
@@ -656,7 +690,18 @@ export async function claimQueuedTask(
                   and (w.start_request is null or w.start_request->>'claimedAt' is not null) and ${liveTaskSqlAs("w")})
               and not exists (select 1 from ${agentRuns} r
                 where r.thread_root_id = m.thread_root_id and r.agent_id = m.agent_id
-                  and r.status = 'running' and r.started_at <= q.created_at)))
+                  and r.status = 'running' and r.started_at <= q.created_at)
+              and (q.mission_id is not null or not exists (select 1 from ${schema.codeSessions} cs
+                where cs.org_id = q.org_id and cs.channel_id = q.channel_id and (
+                  cs.archived_at is not null or cs.worktree_state <> 'ready'
+                  or exists (select 1 from ${agentRuns} r2
+                    where r2.org_id = cs.org_id and r2.id = cs.writer_run_id and r2.channel_id = cs.channel_id
+                      and r2.status in (${holding}))
+                  or exists (select 1 from ${machineTasks} w2
+                    where w2.org_id = q.org_id and w2.channel_id = q.channel_id and w2.mission_id is null
+                      and w2.id <> q.id and w2.mode = 'write'
+                      and (w2.start_request is null or w2.start_request->>'claimedAt' is not null)
+                      and ${liveTaskSqlAs("w2")}))))))
           order by q.created_at, q.id
           limit 1)`,
       );
@@ -678,6 +723,26 @@ export async function claimQueuedTask(
 export async function getTask(db: Executor, taskId: string): Promise<MachineTaskRow | null> {
   const [row] = await db.select().from(machineTasks).where(eq(machineTasks.id, taskId));
   return row ?? null;
+}
+
+/** The first of the tasks a task resumes (itself, when it resumes none): the one a run started, which `runId` names. */
+export async function firstTaskOf<T extends Pick<MachineTaskRow, "id" | "runId" | "resumedFromId">>(
+  db: Executor,
+  task: T,
+): Promise<T | MachineTaskRow> {
+  let first: T | MachineTaskRow = task;
+  while (!first.runId && first.resumedFromId) {
+    const before = await getTask(db, first.resumedFromId);
+    if (!before) break;
+    first = before;
+  }
+  return first;
+}
+
+/** Whether the work that started a task is heard apart from its conversation (`RunAuthority` `apart`). */
+async function startedApart(db: Executor, task: Pick<MachineTaskRow, "id" | "orgId" | "runId" | "resumedFromId">) {
+  const behind = await runAuthorityById(db, task.orgId, (await firstTaskOf(db, task)).runId ?? "");
+  return behind.kind === "person" && behind.apart === true;
 }
 
 /** An agent's own task (tools never reach another agent's). */
@@ -846,6 +911,12 @@ export async function applyTaskDone(
 ) {
   const now = new Date();
   const pr = findPullRequestUrl(frame.result) ?? findPullRequestUrl(frame.lastLine);
+  // Only a clean exit has a report to stand for it: a failed task's result may be the output tail,
+  // where the CLI's own error line is the cause and must stay the summary.
+  const lastLine =
+    frame.lastLine !== undefined && frame.exitCode === 0
+      ? taskSummaryLine(frame.lastLine, frame.result)
+      : frame.lastLine;
   const row = await deps.db.transaction(async (tx) => {
     const [ended] = await tx
       .update(machineTasks)
@@ -854,8 +925,8 @@ export async function applyTaskDone(
         exitCode: frame.exitCode,
         signal: frame.signal ?? null,
         seconds: frame.seconds,
-        ...(frame.lastLine !== undefined ? { lastLine: frame.lastLine } : {}),
-        ...(frame.lastLine ? { recentLines: pushRecentLine(frame.lastLine) } : {}),
+        ...(lastLine !== undefined ? { lastLine } : {}),
+        ...(lastLine ? { recentLines: pushRecentLine(lastLine) } : {}),
         ...(pr ? { prUrl: keepPrUrl(pr) } : {}),
         ...(frame.files ? { files: frame.files.slice(0, TASK_LIMITS.files) } : {}),
         result: frame.result ? frame.result.slice(0, TASK_LIMITS.result) : null,
@@ -898,12 +969,27 @@ export const enqueueWake = (tx: Executor, row: Pick<MachineTaskRow, "id" | "orgI
 
 /**
  * A task the agent started itself with `start_task` (a shell command, or
- * Claude Code in the conversation's session), not one of a mission
- * executor's sessions (those have their own session id, in the mission's
- * thread). Started from the main timeline, it reports to no thread.
+ * Claude Code or Codex in a session of its own, named by the task that
+ * started it, `ownSession`; tasks from before that were in the conversation's
+ * session, the thread's id), not one of a mission executor's sessions (those
+ * have the mission's session ids, in the mission's thread). Started from the
+ * main timeline, it reports to no thread.
  */
-export const isAgentTask = (row: Pick<MachineTaskRow, "sessionId" | "threadRootId">) =>
-  !row.sessionId || row.threadRootId === null || row.sessionId === row.threadRootId;
+export async function isAgentTask(
+  db: Executor,
+  row: Pick<MachineTaskRow, "id" | "sessionId" | "threadRootId" | "resumedFromId">,
+) {
+  const { sessionId } = row;
+  if (!sessionId || row.threadRootId === null || sessionId === row.threadRootId || sessionId === row.id) return true;
+  // A resumed task keeps the session of the first task of its chain: an agent's names that task.
+  if (!row.resumedFromId || !UUID.test(sessionId)) return false;
+  const [first] = await db
+    .select({ id: machineTasks.id })
+    .from(machineTasks)
+    .where(and(eq(machineTasks.id, sessionId), eq(machineTasks.sessionId, sessionId)))
+    .limit(1);
+  return Boolean(first);
+}
 
 /** Starts a task on the machine whose socket is here (resume after an interruption). */
 export type LocalTaskStarter = (input: StartTaskInput) => Promise<MachineTaskRow>;
@@ -1007,7 +1093,7 @@ export async function settleInterruptedTask(
               ? { commit: { message: `agentes: ${claimed.title}` }, worktreeBranch: mission.branch }
               : {}),
             // The main session's own task: only tagged; an item session gets the mission's tools again.
-            ...(mission && isAgentTask(claimed)
+            ...(mission && (await isAgentTask(deps.db, claimed))
               ? { missionId: mission.id }
               : {
                   mission: mission
@@ -1145,6 +1231,18 @@ export async function interruptOfflineMachineTasks(
 ) {
   const machine = await getMachineById(deps.db, machineId);
   if (!machine || machineOnline(machine)) return [];
+  const reconnecting = shownReconnecting(machine);
+  // Still reconnecting (cut off by our own stop, it counts from this server's start): the apps hear when that ends.
+  if (options.statusOnly && reconnecting?.eta) {
+    await enqueue(deps.db, {
+      orgId: machine.orgId,
+      kind: "machine.tasks_offline",
+      payload: { machineId, statusOnly: true },
+      dedupeKey: `machine.tasks_offline:${machineId}:status:${reconnecting.eta}`,
+      runAt: new Date(reconnecting.eta),
+    });
+    return [];
+  }
   // Away past the grace: open apps look again, and it is an outage now (`listMachineOutages`).
   await publishMachineStatus(deps.pubsub, machine.orgId, machineId, false).catch(() => undefined);
   if (options.statusOnly) return [];
@@ -1205,22 +1303,29 @@ export async function interruptOfflineMachineTasks(
 }
 
 /**
- * Stops every live task of a workspace (it was suspended) or of one agent (being deleted), all at once: its
- * computer stops each one it runs, and that task's `task.done` ends the row; one it doesn't run (queued here,
- * its computer offline or not answering) ends `canceled` now, and an interrupted one never resumes. Returns how many.
+ * Stops every live task of a workspace (it was suspended), of one agent (being deleted) or of one conversation (its
+ * code session closed, ADR 0215 §17), all at once: its computer stops each one it runs, and that task's `task.done`
+ * ends the row; one it doesn't run (queued here, its computer offline or not answering) ends `canceled` now, and an
+ * interrupted one never resumes. Returns how many.
  */
 export async function cancelOrgTasks(
   deps: TaskDeps & { call?: TaskCall },
   orgId: string,
   canceledBy: string,
   agentId?: string,
+  channelId?: string,
 ) {
   const rows = await deps.db
     .select({ task: machineTasks, handle: schema.agents.handle })
     .from(machineTasks)
     .innerJoin(schema.agents, eq(schema.agents.id, machineTasks.agentId))
     .where(
-      and(eq(machineTasks.orgId, orgId), liveTaskWhere(), agentId ? eq(machineTasks.agentId, agentId) : undefined),
+      and(
+        eq(machineTasks.orgId, orgId),
+        liveTaskWhere(),
+        agentId ? eq(machineTasks.agentId, agentId) : undefined,
+        channelId ? eq(machineTasks.channelId, channelId) : undefined,
+      ),
     );
   await Promise.all(
     rows.map(async ({ task, handle }) => {
@@ -1423,7 +1528,8 @@ export async function wakeConversationForTask(deps: TaskDeps, taskId: string, op
     return null;
   }
   const machine = await getMachineById(deps.db, row.machineId);
-  const [origin] = row.runId
+  const { runId } = await firstTaskOf(deps.db, row);
+  const [origin] = runId
     ? await deps.db
         .select({
           hop: agentRuns.hop,
@@ -1434,7 +1540,7 @@ export async function wakeConversationForTask(deps: TaskDeps, taskId: string, op
           replyInThread: agentRuns.replyInThread,
         })
         .from(agentRuns)
-        .where(eq(agentRuns.id, row.runId))
+        .where(eq(agentRuns.id, runId))
     : [];
   const hop = origin?.hop ?? 1;
   // The work it ends is the origin run's, in its stretch (ADR 0089).
@@ -1442,9 +1548,7 @@ export async function wakeConversationForTask(deps: TaskDeps, taskId: string, op
   // A routine's task ends where the routine reports, like its approval cards: nobody reads its room (ADR 0053 §4).
   // Only while the routine may still speak there (deleted, paused, or its creator can't post there: its room keeps
   // the record and nobody is woken), and the run it wakes follows the routine's report policy.
-  const brief = origin?.background
-    ? routineBriefOf((await getMessage(deps.db, row.orgId, origin.triggerMessageId))?.meta)
-    : null;
+  const brief = origin?.background ? await briefOfMessage(deps.db, row.orgId, origin.triggerMessageId) : null;
   const blocked = brief ? await routineDeliveryBlock(deps.db, brief) : null;
   const report = brief && !blocked ? brief.deliverTo : undefined;
   const channelId = report?.channelId ?? row.channelId;
@@ -1455,11 +1559,11 @@ export async function wakeConversationForTask(deps: TaskDeps, taskId: string, op
     [row.agentId],
     row.requestedByUserId ? { requesterUserId: row.requestedByUserId } : {},
   );
-  const locale = await lineLocale(deps.db, row.orgId, row.requestedByUserId, row.runId);
+  const locale = await lineLocale(deps.db, row.orgId, row.requestedByUserId, runId);
   const notice = taskEndNotice(row, machine?.name ?? null, locale);
   const machineTask = {
     ...notice.meta.machineTask,
-    ...(row.runId ? { runId: row.runId } : {}),
+    ...(runId ? { runId } : {}),
     ...(report && brief ? { routine: { name: brief.name, report: brief.report } } : {}),
   };
   const result = await deps.db.transaction(async (tx) => {
@@ -1511,7 +1615,7 @@ async function claimMissionTaskEnd(deps: TaskDeps, row: MachineTaskRow) {
   const machine = await getMachineById(deps.db, row.machineId);
   const computer = machine?.name ?? "the computer";
   // The main session's own task (its run's start_task): the mission posts the end itself, as the notice that wakes it.
-  const agentLike = isAgentTask(row);
+  const agentLike = await isAgentTask(deps.db, row);
   // Commands it was refused: the people see them and can allow them ("Liberar e repetir").
   const blocked = row.missionId && !agentLike ? await blockedOfTask(deps.db, row.missionId, row.id) : [];
   // A setup task's end is the mission's own card (ADR 0044): no task notice.

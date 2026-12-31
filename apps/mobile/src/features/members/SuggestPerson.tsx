@@ -7,8 +7,9 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TextInput, type TextInputInstance, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { fieldText, GROUPED_ROW, GroupedFooter, GroupedHeader, GroupedList, Text, useToast } from "@/ui";
+import { fieldText, GROUPED_ROW, GroupedFooter, GroupedHeader, GroupedList, useToast } from "@/ui";
 import { Page } from "../me/parts";
+import { useUnsavedGuard } from "../settings/parts";
 import { useColors } from "../shared/hooks";
 import { goBack, successHaptic } from "../shared/parts";
 import { overLimit, TextArea } from "../shared/TextArea";
@@ -31,6 +32,7 @@ export function SuggestPersonScreen() {
   const emails = sendsEmail(useAuthConfig().data);
   const [email, setEmail] = useState("");
   const [note, setNote] = useState("");
+  const leave = useUnsavedGuard(email.trim() !== "" || note.trim() !== "");
   const noteField = useRef<TextInputInstance | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,6 +50,7 @@ export function SuggestPersonScreen() {
           ? t("members.suggest.sent", { count: inviters.length, names: namesText(t, inviters, 2) })
           : t("members.suggest.sentNoNames"),
       });
+      leave();
       goBack();
     } catch (e) {
       const refusal = suggestRefusal(errorCode(e));
@@ -95,14 +98,7 @@ export function SuggestPersonScreen() {
           />
         </View>
       </GroupedList>
-      {/* Under the address, as the forms' footers: in red, read out as it comes. */}
-      {error ? (
-        <GroupedFooter>
-          <Text variant="footnote" tone="danger" accessibilityLiveRegion="polite">
-            {error}
-          </Text>
-        </GroupedFooter>
-      ) : null}
+      {error ? <GroupedFooter wrong>{error}</GroupedFooter> : null}
       <GroupedHeader>
         {t("common.joinSentences", { a: t("members.suggest.who"), b: t("members.dialog.optional") })}
       </GroupedHeader>

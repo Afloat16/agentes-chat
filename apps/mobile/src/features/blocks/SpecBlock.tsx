@@ -1,5 +1,6 @@
 import { type BlockChange, useBlockReply, useBlockValues } from "@agenteschat/client";
 import type { ChartSpec } from "@agenteschat/client/lib/chart";
+import { useTypedNumber } from "@agenteschat/client/lib/use-typed-number";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import {
   type BlockViewPart,
@@ -13,7 +14,7 @@ import { randomUUID } from "expo-crypto";
 import { LinearGradient } from "expo-linear-gradient";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type LayoutChangeEvent, Pressable, StyleSheet, View } from "react-native";
+import { type LayoutChangeEvent, StyleSheet, View } from "react-native";
 import { GestureDetector, useExclusiveGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
@@ -21,7 +22,10 @@ import {
   Button,
   haptics,
   motion,
+  Pressable,
   PressScale,
+  RADIUS,
+  SCREEN_X,
   Segmented,
   Text,
   TOUCH,
@@ -30,14 +34,15 @@ import {
   useToast,
 } from "@/ui";
 import { ChartView } from "../chat/ChartCard";
+import { useRowGrows } from "../chat/ClippedMessage";
 import { keepSize, keptHeightAfter, keptSize, PAST_RULE } from "../chat/kept-sizes";
-import { useLayoutKey } from "../chat/look";
+import { useCardWell, useLayoutKey } from "../chat/look";
 import { Table } from "../chat/MessageSpans";
 import { useRowDirectory, useRowMeId } from "../chat/row-data";
 import { useColors, useOrgId, useWhen } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { TextArea } from "../shared/TextArea";
-import { INLINE_HEIGHT } from "./logic";
+import { INLINE_HEIGHT, sendLine } from "./logic";
 
 type Sent = { text: string; at: string };
 /** What this person sent from a block and whether they opened it whole, kept while the app runs. */
@@ -88,6 +93,7 @@ export function SpecBlock({
       return null;
     }
   }, [raw]);
+  const grows = useRowGrows();
   const values = useBlockValues(orgId, id, version);
   const reply = useBlockReply(orgId, id);
   const thousand = t("mobile.blocks.thousand");
@@ -126,6 +132,7 @@ export function SpecBlock({
   // long text read short cut, showed whole, read tall and was cut again, on every layout. Opened, it has no cap at all.
   const capped = !screen && !open && (tall || height === 0);
   const openWhole = () => {
+    grows?.(true);
     keptOf(blockKey).open = true;
     setOpen(true);
   };
@@ -152,7 +159,7 @@ export function SpecBlock({
     <View>
       <View style={capped ? (tall ? styles.cut : styles.unmeasured) : undefined}>
         <View
-          style={styles.body}
+          style={[styles.body, screen ? styles.screenSides : null]}
           onLayout={(e: LayoutChangeEvent) => {
             // Under the cut a clamped text fills its room, so a reading below the cut is the parts' whole height.
             const next = keptHeightAfter(height, Math.ceil(e.nativeEvent.layout.height), capped, INLINE_HEIGHT);
@@ -174,7 +181,7 @@ export function SpecBlock({
       ) : null}
       {view.send ? (
         same ? (
-          <View style={[styles.foot, { borderTopColor: c.line2 }]}>
+          <View style={[styles.foot, screen ? styles.screenSides : null, { borderTopColor: c.line2 }]}>
             <View style={styles.sent}>
               <View style={[styles.mark, { backgroundColor: c.ok }]} />
               <Text variant="footnote" tone="muted">
@@ -183,10 +190,10 @@ export function SpecBlock({
             </View>
           </View>
         ) : (
-          <View style={[styles.foot, { borderTopColor: c.line2 }]}>
+          <View style={[styles.foot, screen ? styles.screenSides : null, { borderTopColor: c.line2 }]}>
             <Text variant="footnote" tone="muted">
               {view.send.ready
-                ? `${t("mobile.blocks.goesTo", { name: agent?.name ?? "" })} ${view.send.text}`
+                ? sendLine(view.send.text, agent?.name, (name) => t("mobile.blocks.goesTo", { name }))
                 : view.send.hint}
             </Text>
             <Button
@@ -216,6 +223,7 @@ function Parts({ parts, values, accent }: { parts: BlockViewPart[]; values: Valu
 
 function Part({ part: p, values, accent }: { part: BlockViewPart; values: Values; accent: AgentColorName }) {
   const c = useColors();
+  const well = useCardWell();
   const set = (raw: unknown) => {
     const name = "name" in p ? p.name : undefined;
     if (typeof name !== "string") return;
@@ -273,7 +281,7 @@ function Part({ part: p, values, accent }: { part: BlockViewPart; values: Values
         </View>
       );
     case "field":
-      return <Field part={p} onChange={set} />;
+      return p.input === "number" ? <NumberField part={p} onChange={set} /> : <Field part={p} onChange={set} />;
     case "switch":
       return (
         <Pressable
@@ -296,7 +304,8 @@ function Part({ part: p, values, accent }: { part: BlockViewPart; values: Values
       return (
         <View style={styles.stats}>
           {p.items.map((s) => (
-            <View key={s.key} style={[styles.stat, { backgroundColor: c.sunken, borderColor: c.line }]}>
+            // A well of its card (the page's color on a message's card), as every part inside a card.
+            <View key={s.key} style={[styles.stat, { backgroundColor: well }]}>
               <Text variant="footnote" tone="muted">
                 {s.label}
               </Text>
@@ -368,8 +377,8 @@ function Part({ part: p, values, accent }: { part: BlockViewPart; values: Values
       );
       const look = [
         styles.card,
-        { backgroundColor: c.raised, borderColor: p.selected ? c.ink : c.line2 },
-        p.selected ? styles.cardOn : null,
+        { backgroundColor: well },
+        p.selected ? [styles.cardOn, { borderColor: c.ink }] : null,
       ];
       if (!p.pick) return <View style={look}>{inner}</View>;
       const pick = p.pick;
@@ -559,13 +568,34 @@ function Slider({
   );
 }
 
-function Field({
-  part,
-  onChange,
-}: {
-  part: Extract<BlockViewPart, { kind: "field" }>;
-  onChange: (value: string) => void;
-}) {
+type FieldPart = Extract<BlockViewPart, { kind: "field" }>;
+
+function NumberField({ part, onChange }: { part: FieldPart; onChange: (value: string) => void }) {
+  const { t, i18n } = useTranslation();
+  const number = useTypedNumber(t, i18n.language, part.value, onChange);
+  return (
+    <View>
+      <Label text={part.label} />
+      <TextArea
+        value={number.text}
+        onChangeText={number.type}
+        onBlur={number.leave}
+        placeholder={part.placeholder}
+        multiline={false}
+        minHeight={44}
+        keyboardType="decimal-pad"
+        accessibilityLabel={part.label}
+      />
+      {number.question ? (
+        <Text variant="footnote" tone="danger" accessibilityLiveRegion="polite">
+          {number.question}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function Field({ part, onChange }: { part: FieldPart; onChange: (value: string) => void }) {
   const big = part.input === "textarea";
   // The app's text field: one line, or a few for a long answer.
   return (
@@ -577,7 +607,6 @@ function Field({
         placeholder={part.placeholder}
         multiline={big}
         minHeight={big ? 88 : 44}
-        keyboardType={part.input === "number" ? "decimal-pad" : "default"}
         accessibilityLabel={part.label}
       />
     </View>
@@ -597,6 +626,7 @@ function More({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const grows = useRowGrows();
   return (
     <View>
       {/* Its chevron says which way it goes; the text lines up with the block's (a button's own inset taken back). */}
@@ -606,7 +636,10 @@ function More({
           size="sm"
           icon={open ? "chev" : "right"}
           label={label || t("mobile.blocks.more")}
-          onPress={() => setOpen((o) => !o)}
+          onPress={() => {
+            grows?.(!open);
+            setOpen(!open);
+          }}
         />
       </View>
       {open ? (
@@ -623,7 +656,7 @@ function More({
  * success only on the phone of who drew it.
  */
 function Result({ label, text, change }: { label: string; text: string; change: BlockChange | undefined }) {
-  const c = useColors();
+  const well = useCardWell();
   const meId = useRowMeId();
   const reduced = useReducedMotion();
   const y = useSharedValue(0);
@@ -645,7 +678,7 @@ function Result({ label, text, change }: { label: string; text: string; change: 
   }, [drawnAt]);
   const rolled = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }], opacity: fade.value }));
   return (
-    <View style={[styles.result, { backgroundColor: c.sunken, borderColor: c.line }]}>
+    <View style={[styles.result, { backgroundColor: well }]}>
       <Text variant="footnote" tone="muted">
         {label}
       </Text>
@@ -689,6 +722,8 @@ const styles = StyleSheet.create({
   // "Ver mais" centred under the cut (a button keeps to its own width at the row's start).
   more: { flexDirection: "row", justifyContent: "center", paddingBottom: 8 },
   foot: { gap: 8, padding: 12, borderTopWidth: StyleSheet.hairlineWidth },
+  // On its own screen: the screen's margin, as the "Keep in Drive" bar under it.
+  screenSides: { paddingHorizontal: SCREEN_X },
   sent: { flexDirection: "row", alignItems: "center", gap: 8 },
   mark: { width: 5, height: 5 },
   broken: { gap: 2, padding: 14 },
@@ -707,33 +742,30 @@ const styles = StyleSheet.create({
     left: 0,
     width: THUMB,
     height: THUMB,
-    borderTopLeftRadius: 8,
+    borderTopLeftRadius: 3,
     borderTopRightRadius: 8,
     borderBottomRightRadius: 8,
-    borderBottomLeftRadius: 3,
+    borderBottomLeftRadius: 8,
     backgroundColor: "#ffffff",
     borderWidth: StyleSheet.hairlineWidth,
     boxShadow: "0px 2px 5px 0px rgba(23, 23, 22, 0.2)",
   },
-  switch: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 36 },
+  switch: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: TOUCH },
   stats: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  // The parts inside a block are its card's wells: 10 round, no line (ADR 0259, addendum of 2026-12-14).
   stat: {
     flexGrow: 1,
     flexBasis: 96,
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 12,
-    borderBottomLeftRadius: 4,
-    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 8,
+    borderRadius: RADIUS.md,
   },
   result: {
     alignItems: "center",
-    paddingHorizontal: 14,
-    paddingTop: 10,
+    paddingHorizontal: 12,
+    paddingTop: 8,
     paddingBottom: 12,
-    borderRadius: 14,
-    borderBottomLeftRadius: 4,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: RADIUS.md,
     overflow: "hidden",
   },
   track: { height: 8, borderRadius: 999, overflow: "hidden" },
@@ -741,12 +773,10 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   rowItem: { flexGrow: 1, flexBasis: 140, gap: 12 },
   card: {
-    gap: 10,
-    paddingHorizontal: 14,
+    gap: 8,
+    paddingHorizontal: 12,
     paddingVertical: 12,
-    borderRadius: 14,
-    borderBottomLeftRadius: 4,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: RADIUS.md,
   },
   cardOn: { borderWidth: 1.6 },
   cardHead: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: 8 },

@@ -14,7 +14,7 @@ export const MORNING_HOUR = 9;
 /** "Hoje à noite" is offered only while 19h is at least this far away. */
 const TONIGHT_LEAD_MS = 15 * 60_000;
 /** The server refuses more than a year ahead (`when.too_far`). */
-const MAX_AHEAD_MS = 365 * 86_400_000;
+export const MAX_AHEAD_MS = 365 * 86_400_000;
 
 const atLocal = (day: Date, hour: number, minute = 0, addDays = 0) =>
   new Date(day.getFullYear(), day.getMonth(), day.getDate() + addDays, hour, minute, 0, 0);
@@ -44,7 +44,7 @@ export function reminderPresets(now = new Date()): { preset: ReminderPreset; at:
   });
 }
 
-// ── "Escolher…" ──────────────────────────────────────────────────────────────
+// ── "Escolher" ──────────────────────────────────────────────────────────────
 
 export interface ClockTime {
   hour: number;
@@ -60,15 +60,18 @@ export function stepTime(t: ClockTime, minutes: number): ClockTime {
   return { hour: Math.floor(total / 60), minute: total % 60 };
 }
 
+/** The day `days` after today's (its local midnight). */
+export const dayAfter = (now: Date, days: number) => atLocal(now, 0, 0, days);
+
 /** The days to pick from: today and the next ones (local midnights). */
 export function dayChoices(now = new Date(), count = 7): Date[] {
-  return Array.from({ length: count }, (_, i) => atLocal(now, 0, 0, i));
+  return Array.from({ length: count }, (_, i) => dayAfter(now, i));
 }
 
 /** That day at that time. */
 export const atDayTime = (day: Date, t: ClockTime) => atLocal(day, t.hour, t.minute);
 
-/** Where "Escolher…" starts: two hours ahead on the hour, or tomorrow at 9h when that is late at night. */
+/** Where "Escolher" starts: two hours ahead on the hour, or tomorrow at 9h when that is late at night. */
 export function defaultCustom(now = new Date()): { dayOffset: number; time: ClockTime } {
   const hour = now.getHours() + 2;
   if (hour >= 22) return { dayOffset: 1, time: { hour: MORNING_HOUR, minute: 0 } };

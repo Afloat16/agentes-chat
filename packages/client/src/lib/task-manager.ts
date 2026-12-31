@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import type {
+  AgentsPause,
   CanceledReturn,
   ComputerSummary,
   EndedTask,
@@ -10,8 +11,9 @@ import type {
   TaskWait,
 } from "../api/types";
 import { type Activity, toolActivity } from "./activity";
-import { LEGACY_MOVE, maintenanceLine, maintenanceOf } from "./computer-maintenance";
-import { durationText } from "./format";
+import { maintenanceLine } from "./computer-maintenance";
+import { queueWaitText } from "./computer-queue";
+import { durationText, keepWhole, timeAgo } from "./format";
 import { agentGrammar } from "./grammar";
 import { stopperOf } from "./notices";
 import { usageWhenShort } from "./plan-usage";
@@ -24,6 +26,17 @@ import { usageWindowText } from "./usage-pause";
  */
 
 export type TaskState = "working" | "waiting" | "queued";
+
+/** An admin paused every agent (`TaskWait.code`): the task goes on once an admin resumes them. */
+export const pausedWithAll = (t: Partial<Pick<ManagedTask, "wait">>) => t.wait?.code === "agents_paused";
+
+/** "Ana paused them · 2 min ago"; only when, once their account is gone. */
+export function pausedByText(t: TFunction, paused: AgentsPause, meId: string | null, now: number): string {
+  const ago = keepWhole(timeAgo(t, paused.at, now));
+  if (!paused.by) return ago;
+  if (paused.by.userId === meId) return t("taskManager.pause.byYou", { ago });
+  return t("taskManager.pause.by", { name: paused.by.name, ago });
+}
 
 /** Working, waiting on a person (an ok, an answer), or not started yet. */
 export const taskState = (t: Pick<ManagedTask, "status">): TaskState =>
@@ -38,11 +51,18 @@ export type WaitReason = "ok" | "answer" | "computer_busy" | "computer_offline" 
 export const waitsFor = (t: Pick<ManagedTask, "status" | "held">): WaitReason | null =>
   t.status === "waiting_approval" ? "ok" : t.status === "waiting_input" ? (t.held ?? "answer") : null;
 
-/** A wait on a person (your ok, an answer): "espera você". The others wait on a computer, a plan or a budget. */
+/** A wait on a person (an ok, an answer), yours or someone else's; the others wait on a computer, a plan, a budget. */
 export const waitsOnPerson = (t: Pick<ManagedTask, "status" | "held">) => {
   const w = waitsFor(t);
   return w === "ok" || w === "answer";
 };
+
+/**
+ * A wait on you, what "espera você" counts: the server's word for the task (`work`, asked of you as your inbox was,
+ * ADR 0084 addendum of 2026-12-07), else an older server's wait on a person. Someone else's ok or answer isn't one.
+ */
+export const waitsOnYou = (t: Pick<ManagedTask, "status" | "held"> & Partial<Pick<ManagedTask, "work">>) =>
+  t.work !== undefined ? t.work?.state === "you" : waitsOnPerson(t);
 
 /**
  * A task waiting for room on its computer, with its place in the line ("Na fila · 2º"); null for any other state.
@@ -68,13 +88,13 @@ export const waitKey = (w: WaitReason) =>
 const say = (t: TFunction) => t as unknown as (key: string, o?: Record<string, unknown>) => string;
 
 /** A sentence with a window that may have no words of its own: no gap where it was. */
-const closeGap = (text: string) => text.replace(/\s+/g, " ").trim();
+const closeGap = (text: string) => text.replace(/ +/g, " ").trim();
 
 /** When a limit gives way: its reset in the reader's zone, "quando renovar" unknown, "em instantes" once past it. */
 function backWhen(t: TFunction, locale: string, resetsAt: string | null, now: number) {
   if (!resetsAt) return say(t)("taskManager.wait.whenRenews");
   if (Date.parse(resetsAt) <= now) return say(t)("taskManager.wait.whenSoon");
-  return usageWhenShort(t, locale, resetsAt, new Date(now));
+  return keepWhole(usageWhenShort(t, locale, resetsAt, new Date(now)));
 }
 
 /** A computer's waits that mean it's off; any other (signed out, paused, a program to update, none set) isn't "desligado". */
@@ -87,30 +107,32 @@ const COMPUTER_GONE = new Set(["machine_offline", "machine_dropped"]);
 export function taskWaitWords(
   t: TFunction,
   locale: string,
-  task: Pick<ManagedTask, "status" | "held" | "line" | "wait">,
+  task: Pick<ManagedTask, "status" | "held" | "line" | "wait"> & Partial<Pick<ManagedTask, "work">>,
   now = Date.now(),
 ): { state: string; next: string | null } | null {
   const reason = waitsFor(task);
   if (!reason) return null;
   const s = say(t);
+  if (pausedWithAll(task)) return { state: s("taskManager.state.paused"), next: null };
   const w = task.wait ?? null;
   const back = () => s("taskManager.wait.back", { when: backWhen(t, locale, w?.resetsAt ?? null, now) });
   const paused = w?.code === "usage_pause" && w.percent !== null;
   switch (reason) {
     case "ok":
-      return { state: s(waitKey(reason)), next: s("taskManager.wait.okNext") };
+      // "Esperando você" only when the ok was asked of you; someone else's says whose turn it is without naming them.
+      // What comes after an ok or an answer goes without saying.
+      return { state: s(waitsOnYou(task) ? waitKey(reason) : "taskManager.state.okOther"), next: null };
     case "answer":
-      return { state: s(waitKey(reason)), next: s("taskManager.wait.answerNext") };
-    // One state whatever holds the turn (its computer's room or its plan sign-in's): it waits its turn in line.
-    case "computer_busy":
       return { state: s(waitKey(reason)), next: null };
+    // Its place, as its conversation says it, whatever holds the turn (its computer's room or its plan sign-in's).
+    case "computer_busy":
+      return { state: queueWaitText(t, locale, linePlace(task)), next: null };
     case "computer_offline":
       if (w?.code === "work_queue")
         return { state: s("taskManager.wait.workLine"), next: s("taskManager.wait.workLineNext") };
       if (w && !COMPUTER_GONE.has(w.code))
         return { state: s("taskManager.wait.computerWait"), next: s("taskManager.wait.computerWaitNext") };
-      if (w?.moving)
-        return { state: s("taskManager.wait.computerWait"), next: maintenanceLine(t, maintenanceOf(w) ?? LEGACY_MOVE) };
+      if (w?.maintenance) return { state: s("taskManager.wait.computerWait"), next: maintenanceLine(t, w.maintenance) };
       return { state: s(waitKey(reason)), next: s("taskManager.wait.computerOfflineNext") };
     case "budget": {
       if (!paused && w?.code !== "budget") return { state: s(waitKey(reason)), next: null };
@@ -368,8 +390,10 @@ function programOf(now: TaskNow | null): TaskProgram | null {
   }
 }
 
-export function taskProgram(t: Pick<ManagedTask, "brain" | "now" | "status">): TaskProgram {
-  if (t.status === "queued") return { kind: "none" };
+export function taskProgram(
+  t: Pick<ManagedTask, "brain" | "now" | "status"> & Partial<Pick<ManagedTask, "wait">>,
+): TaskProgram {
+  if (t.status === "queued" || pausedWithAll(t)) return { kind: "none" };
   const inner = programOf(t.now);
   if (t.brain && COMPUTER_BRAINS.has(t.brain)) {
     const brain = t.brain as "claude_code" | "codex" | "cursor";
@@ -443,14 +467,43 @@ export const opensInChat = (
   task: Pick<ManagedTask, "background" | "betweenAgents"> & { delegation?: ManagedTask["delegation"] },
 ) => !task.background && (!task.betweenAgents || Boolean(task.delegation?.from));
 
-/** "ajudando a Ada": work another agent handed it, by that agent's name. */
+/**
+ * Where a waiting task's state leads when pressed (what it waits on): the card in its conversation (an ok, an answer),
+ * the usage page for its plan or its budget, its computer's line (in line for it) or page (away), or the task's own
+ * place (work another agent handed it, a routine's run, behind its own long work, paused with every other agent). Null when it isn't waiting or the
+ * reader has nowhere to go.
+ */
+export type WaitLead =
+  | { to: "card"; messageId: string }
+  | { to: "usage" }
+  | { to: "queue"; machineId: string }
+  | { to: "computer"; machineId: string | null }
+  | { to: "task" };
+
+export function waitLeadOf(
+  task: Pick<ManagedTask, "status" | "held" | "background" | "betweenAgents" | "routine" | "machine" | "wait"> &
+    Partial<Pick<ManagedTask, "work" | "delegation">>,
+): WaitLead | null {
+  const reason = waitsFor(task);
+  if (!reason) return null;
+  if (reason === "plan" || reason === "budget") return { to: "usage" };
+  const opens = opensInChat(task) || Boolean(task.background && task.routine);
+  if (task.wait?.code === "work_queue" || pausedWithAll(task)) return opens ? { to: "task" } : null;
+  if (reason === "computer_busy" && task.machine?.id) return { to: "queue", machineId: task.machine.id };
+  if (reason === "computer_busy" || reason === "computer_offline")
+    return { to: "computer", machineId: task.machine?.id ?? null };
+  if (task.work?.card) return { to: "card", messageId: task.work.card };
+  return opens ? { to: "task" } : null;
+}
+
+/** "a pedido da Ada": work another agent handed it, by that agent's name. */
 export function taskHelping(
   t: TFunction,
   task: Pick<ManagedTask, "delegation">,
   agentName: (id: string) => string | undefined,
 ) {
   const name = task.delegation ? agentName(task.delegation.agentId) : undefined;
-  return name ? t("chat.consultPanel.helping", agentGrammar(name)) : null;
+  return name ? t("chat.consultPanel.asked", agentGrammar(name)) : null;
 }
 
 /** Where it is, unless its title already says it (a task with no title of its own is called by its place). */
@@ -494,6 +547,7 @@ export interface AgentTasks {
   agentId: string;
   tasks: ManagedTask[];
   working: number;
+  /** How many wait on you (`waitsOnYou`). */
   waiting: number;
   /** Tasks it can stop now (not already stopping on this screen). */
   stoppable: string[];
@@ -526,7 +580,7 @@ function tasksBy(tasks: ManagedTask[], keyOf: (task: ManagedTask) => string, sto
       agentId,
       tasks: sorted,
       working: sorted.filter((t) => taskState(t) === "working").length,
-      waiting: sorted.filter((t) => waitsOnPerson(t)).length,
+      waiting: sorted.filter((t) => waitsOnYou(t)).length,
       stoppable: stoppable.map((t) => t.runId),
       helpers: helpersOf(stoppable),
     };
@@ -591,12 +645,12 @@ export const tasksOf = (tasks: ManagedTask[], agentId: string) =>
     .filter((t) => t.agentId === agentId)
     .sort((a, b) => Number(a.background) - Number(b.background) || taskSince(a) - taskSince(b));
 
-/** The cards' summary: how many tasks and how many wait on a person. */
+/** The cards' summary: how many tasks and how many wait on you ("1 espera você"). */
 export function agentSummary(tasks: ManagedTask[]) {
   return {
     tasks: tasks.length,
     working: tasks.filter((t) => taskState(t) === "working").length,
-    waiting: tasks.filter((t) => waitsOnPerson(t)).length,
+    waiting: tasks.filter((t) => waitsOnYou(t)).length,
   };
 }
 
@@ -619,16 +673,18 @@ export const endedState = (e: Pick<EndedTask, "status">): "done" | "stopped" | "
   e.status === "done" ? "done" : e.status === "canceled" ? "stopped" : "failed";
 
 /**
- * How a task ended, in words: done, couldn't finish, or stopped: "You stopped it" only for who stopped it, the name of
- * anyone else or of the agent that stopped it at their word (`agentName`), and a plain "Stopped" when no person did.
+ * How a task ended, in words: done, couldn't finish, stopped for lack of credit, or stopped: "You stopped it" only for
+ * who stopped it, the name of anyone else or of the agent that stopped it at their word (`agentName`), and a plain
+ * "Stopped" when no person did.
  */
 export function endedText(
   t: TFunction,
-  task: Pick<EndedTask, "status" | "stoppedBy">,
+  task: Pick<EndedTask, "status" | "stoppedBy" | "stopped">,
   meId: string | null | undefined,
   agentName: (id: string) => string | undefined = () => undefined,
 ): string {
   const state = endedState(task);
+  if (task.stopped === "credit") return t("taskManager.ended.noCredit");
   if (state === "done") return t("taskManager.ended.done");
   if (state === "failed") return t("taskManager.ended.failed");
   const by = task.stoppedBy;

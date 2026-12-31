@@ -3,7 +3,7 @@ import { useDraftSkill, useSaveDraftedSkill } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { joinNames } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { rightHandOf } from "@agenteschat/client/lib/right-hand";
+import { RIGHT_HAND_DEFAULT, rightHandOf } from "@agenteschat/client/lib/right-hand";
 import {
   Alert,
   Button,
@@ -16,18 +16,20 @@ import {
   Locked,
   Menu,
   MenuCheckboxItem,
-  Select,
   Textarea,
 } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentAvatar, withAgentFaces } from "@/components/AgentAvatar";
+import { useConnectAi } from "@/components/connect-ai-context";
+import { ForWhom } from "@/components/OwnerScope";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { Markdown } from "@/lib/markdown";
 import { useToast } from "@/lib/toast";
 import { SkillMark } from "./common";
+import { useSkillSecretGuard } from "./skill-secret-guard";
 import "./skills.css";
 
 /**
@@ -65,13 +67,31 @@ export function TeachSkillDialog({
   const write = useDraftSkill(org.id);
   const save = useSaveDraftedSkill(org.id);
   const rightHand = rightHandOf(dir.agents);
-  const writer = rightHand?.name ?? t("skills.teach.writer");
+  const writer = rightHand?.name ?? RIGHT_HAND_DEFAULT.name;
   const [words, setWords] = useState("");
   const [who, setWho] = useState<string[]>(agentIds);
   const [personal, setPersonal] = useState(personalOnly);
   const [draft, setDraft] = useState<SkillDraft | null>(null);
   const [change, setChange] = useState("");
+  /** What the draft was written from: a password in it can come back in the draft with no name before it. */
+  const [told, setTold] = useState("");
+  const secrets = useSkillSecretGuard((out) =>
+    setDraft(
+      (d) =>
+        d && {
+          ...d,
+          title: out(d.title),
+          summary: out(d.summary),
+          description: out(d.description),
+          body: out(d.body),
+        },
+    ),
+  );
   const [error, setError] = useState<string | null>(null);
+  // No AI in the workspace to write it with, or its plan didn't answer: the way out is to connect one, for the agents
+  // chosen.
+  const [noAi, setNoAi] = useState(false);
+  const connect = useConnectAi();
   // biome-ignore lint/correctness/useExhaustiveDependencies: a fresh dialog on each opening
   useEffect(() => {
     if (!open) return;
@@ -80,13 +100,19 @@ export function TeachSkillDialog({
     setPersonal(personalOnly);
     setDraft(null);
     setChange("");
+    secrets.reset();
     setError(null);
+    setNoAi(false);
   }, [open]);
 
   const nameOf = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
   const whoNames = joinNames(who.map(nameOf), t);
   const busy = write.isPending || save.isPending;
-  const fail = (e: unknown) => setError(errorText(t, e as Error));
+  const fail = (e: unknown) => {
+    setError(errorText(t, e as Error));
+    const code = (e as { code?: unknown } | null)?.code;
+    setNoAi(code === "skill.draft_no_ai" || code === "skill.draft_plan_failed");
+  };
 
   const writeIt = (withChange?: string) => {
     setError(null);
@@ -100,6 +126,7 @@ export function TeachSkillDialog({
       {
         onSuccess: (d) => {
           setDraft(d);
+          setTold((before) => (withChange ? `${before}\n${withChange}` : words));
           setChange("");
         },
         onError: fail,
@@ -108,6 +135,10 @@ export function TeachSkillDialog({
   };
   const saveIt = () => {
     if (!draft) return;
+    const { title, summary, description, body } = draft;
+    secrets.guard([title, summary, description, body].join("\n"), () => saveNow(draft), { told });
+  };
+  const saveNow = (draft: SkillDraft) => {
     setError(null);
     const { apps: _apps, ...skill } = draft;
     save.mutate(
@@ -217,7 +248,6 @@ export function TeachSkillDialog({
       onOpenChange={onOpenChange}
       title={t("skills.page.teachNew")}
       closeLabel={t("common.close")}
-      width={560}
       unsaved={words.trim().length > 0 && !save.isSuccess}
     >
       <Locked when={busy}>
@@ -242,16 +272,13 @@ export function TeachSkillDialog({
                   {whoPicker}
                 </Field>
                 {split && !personalOnly && (
-                  <Field label={t("skills.personal.forWhom")}>
-                    <Select
-                      value={personal ? "personal" : "team"}
-                      onValueChange={(v) => setPersonal(v === "personal")}
-                      options={[
-                        { value: "team", label: t("skills.teach.forTeam"), leading: <Icon name="members" size={16} /> },
-                        { value: "personal", label: t("skills.teach.forMe"), leading: <Icon name="lock" size={16} /> },
-                      ]}
-                    />
-                  </Field>
+                  <ForWhom
+                    label={t("skills.personal.forWhom")}
+                    value={personal ? "personal" : "team"}
+                    locked={false}
+                    note={t("skills.personal.teamLocked")}
+                    onValueChange={(v) => setPersonal(v === "personal")}
+                  />
                 )}
               </div>
             </>
@@ -296,7 +323,23 @@ export function TeachSkillDialog({
               </form>
             </>
           )}
-          {error && <Alert>{error}</Alert>}
+          {error && (
+            <Alert>
+              {error}
+              {noAi && connect && (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    className="ac-link"
+                    onClick={() => connect.open(who.length > 0 ? { agentIds: who } : {})}
+                  >
+                    {t("aiAccounts.page.connect")}
+                  </button>
+                </>
+              )}
+            </Alert>
+          )}
         </DialogBody>
       </Locked>
       <DialogFooter
@@ -322,7 +365,13 @@ export function TeachSkillDialog({
             </span>
           ) : undefined
         }
-        busyNote={write.isPending ? t("skills.teach.writing", agentGrammar(writer)) : undefined}
+        busyNote={
+          write.isPending
+            ? withAgentFaces(t("skills.teach.writing", agentGrammar(writer)), [
+                { name: writer, agentId: rightHand?.id, working: true },
+              ])
+            : undefined
+        }
       >
         {draft ? (
           <>
@@ -349,6 +398,7 @@ export function TeachSkillDialog({
           </>
         )}
       </DialogFooter>
+      {secrets.dialog}
     </Dialog>
   );
 }

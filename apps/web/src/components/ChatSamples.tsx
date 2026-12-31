@@ -1,12 +1,15 @@
 import type { ChatStyle, ChatTextSize } from "@agenteschat/client/lib/chat-look";
-import { type AgentColor, Avatar, cx, Message, MessageLookContext, MessageText } from "@agenteschat/ui";
-import { type ReactNode, useContext } from "react";
+import { formatTime } from "@agenteschat/client/lib/format";
+import { type AgentColor, Avatar, cx, Message, MessageText } from "@agenteschat/ui";
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
+import "./chat-samples.css";
 
 /**
- * A few real rows of a conversation, drawn by its own code and scaled down: the pictures of Settings › Conversations
- * (ChatLookSettings.tsx) and the background picker's preview (WallpaperDialog.tsx).
+ * A few real rows of a conversation, drawn by its own code and scaled down: the previews of Settings › Aparência
+ * (ChatLookSettings.tsx) and the background picker's (WallpaperDialog.tsx).
  */
 
 /** The agent of the samples, the pixel face a DM has. */
@@ -15,7 +18,6 @@ export const SAMPLE_AGENT = { color: "green" as AgentColor, name: "Ada" };
 export interface SampleLine {
   who: "me" | "agent";
   text: string;
-  time: string;
   /** Its place in its author's run. */
   run?: "solo" | "start" | "mid" | "end";
 }
@@ -29,9 +31,10 @@ export function SampleRows({
   children?: (line: SampleLine, row: ReactNode) => ReactNode;
 }) {
   const { me } = useOrg();
-  // A DM's two speakers need no name in the bubble: the conversation's own rows wrap it to hide it, so do these.
-  const names = useContext(MessageLookContext)?.names !== false;
-  return lines.map((line) => {
+  const { i18n } = useTranslation();
+  return lines.map((line, i) => {
+    // A minute apart from 2:30 PM, in the reader's clock as the conversation writes it.
+    const time = formatTime(i18n.language, new Date(2026, 0, 5, 14, 30 + i).toISOString());
     const agent = line.who === "agent";
     const run = line.run ?? "solo";
     const row = (
@@ -48,16 +51,9 @@ export function SampleRows({
             <Avatar kind="person" name={me.user.name} imageUrl={me.user.image ?? undefined} />
           )
         }
-        author={
-          agent && !names ? (
-            <span className="ac-visually-hidden">{SAMPLE_AGENT.name}</span>
-          ) : agent ? (
-            SAMPLE_AGENT.name
-          ) : (
-            me.user.name
-          )
-        }
-        time={line.time}
+        author={agent ? SAMPLE_AGENT.name : me.user.name}
+        time={time}
+        timeText={time}
       >
         <MessageText>
           <div className="md md--message">
@@ -81,7 +77,7 @@ export function SampleMini({
 }: {
   className?: string;
   look: ChatStyle;
-  /** Its own Text size: the looks' small pictures stay at the default, the size's preview shows the choice. */
+  /** Its own Text size: Aparência's previews show the choice, the background picker's the default. */
   size: ChatTextSize;
   faces?: boolean;
   /** Over a background (its kind): the bubbles lift off it as in the conversation. */

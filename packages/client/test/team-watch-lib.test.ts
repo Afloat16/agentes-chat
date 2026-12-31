@@ -87,16 +87,26 @@ test("a cause this build does not know keeps the server's own sentence", () => {
 });
 
 test("it opens where it is fixed", () => {
-  const section = (name: string): unknown => ({ to: "/org/$orgId/settings/$section", params: { section: name } });
+  const section = (name: string, search?: { tab: string }): unknown => ({
+    to: "/org/$orgId/settings/$section",
+    params: { section: name },
+    ...(search ? { search } : {}),
+  });
   const open = (n: AppNotification): unknown => openTarget(n);
-  expect(open(notice({ reason: "sign_in", names: ["Work"] }))).toEqual(section("usage"));
+  for (const reason of ["sign_in", "sign_in_soon", "plan_limit"])
+    expect(open(notice({ reason, names: ["Work"] }))).toEqual(section("usage", { tab: "accounts" }));
+  expect(teamWatchOf(notice({ reason: "sign_in_soon", names: ["Work"] }))?.act).toBe(
+    "notifications.teamWatch.act.sign_in",
+  );
   for (const reason of ["connector", "mailbox", "database"])
     expect(open(notice({ reason, names: ["X"] }))).toEqual(section("connectors"));
   expect(open(notice({ reason: "budget_out", names: ["Dev"] }, { source: { agentId: "a1" } }))).toEqual({
     to: "/org/$orgId/agents/$agentId",
     params: { agentId: "a1" },
   });
-  expect(open(notice({ reason: "budget_low", names: ["Dev", "Ada"] }, { count: 2 }))).toEqual(section("usage"));
+  expect(open(notice({ reason: "budget_low", names: ["Dev", "Ada"] }, { count: 2 }))).toEqual(
+    section("usage", { tab: "usage" }),
+  );
   expect(open(notice({ reason: "computer", names: ["Mac"] }, { source: { machineId: "m1" } }))).toEqual({
     to: "/org/$orgId/settings/computers/$machineId",
     params: { machineId: "m1" },
@@ -134,7 +144,6 @@ test("#general's team-stalled line names the agents paused on their budget, in w
   void t.init({ lng: "pt-BR", fallbackLng: "en", resources, initAsync: false });
   expect(budgetStalledText(t.t, ["Ada"])).toBe("O orçamento de Ada acabou.");
   expect(budgetStalledText(t.t, ["Ada", "Theo"])).toBe("Os orçamentos de Ada e Theo acabaram.");
-  expect(t.t("channel.teamStalled")).toBe("Time parado");
 });
 
 test("a budget card line that stops the agent says so after the amount", () => {

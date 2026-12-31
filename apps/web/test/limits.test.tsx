@@ -1,11 +1,12 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { ApiError, type WorkspaceLimits } from "@agenteschat/client";
+import { ApiError, type JoinRequest, type WorkspaceLimits } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { setNavigateAway } from "@/lib/navigate";
+import { fakeBillingService } from "./billing-service";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -13,6 +14,7 @@ afterEach(() => cleanup());
 
 const GB = 1024 ** 3;
 const BILLING = "https://billing.example.com";
+const CHAT = { url: "https://chat.example.com", websiteToken: "site-token" };
 const click = (el: Element) => act(async () => fireEvent.click(el));
 const limits = (over: Partial<WorkspaceLimits> = {}): WorkspaceLimits => ({
   members: { used: 2, limit: null },
@@ -20,10 +22,10 @@ const limits = (over: Partial<WorkspaceLimits> = {}): WorkspaceLimits => ({
   uploads: { usedBytes24h: 0, limitBytesPerDay: null },
   ...over,
 });
-/** Acme with these limits, where a billing service runs (`billing`), opened at `path`. */
+/** Acme with these limits, where a billing service and a support chat run (`billing`), opened at `path`. */
 async function go(path: string, over: Partial<WorkspaceLimits>, billing = true) {
   const state = seedState({ limits: limits(over) });
-  state.authConfig = { ...state.authConfig, billingUrl: billing ? BILLING : null };
+  state.authConfig = { ...state.authConfig, billingUrl: billing ? BILLING : null, supportChat: billing ? CHAT : null };
   const api = createFakeApi(state);
   const left: string[] = [];
   setNavigateAway((url) => left.push(url));
@@ -47,8 +49,15 @@ async function inviteDialog() {
   return dialog;
 }
 const sendButton = (dialog: HTMLElement) => within(dialog).getByRole("button", { name: "Convidar 1 pessoa" });
-/** Plano e cobrança's card: its address opens IA e uso's page, where the part around the card has the same name. */
-const billingCard = () => screen().getAllByLabelText("Plano e cobrança").at(-1) as HTMLElement;
+const billingCard = () => screen().getByRole("region", { name: "Plano e cobrança" });
+let restore = () => {};
+beforeEach(() => answers(undefined));
+afterEach(() => restore());
+/** What the billing service answers about the plan; null: it can't be read. */
+const answers = (plan: unknown) => {
+  restore();
+  restore = fakeBillingService(plan);
+};
 
 describe("a workspace's limits (ADR 0079)", () => {
   test("Plano e cobrança: people and files against them, in plain numbers", async () => {
@@ -58,7 +67,7 @@ describe("a workspace's limits (ADR 0079)", () => {
     });
     const card = billingCard();
     expect(card.textContent).toContain("Pessoas3 de 10");
-    expect(card.textContent).toContain("Arquivos40 GB de 50 GB");
+    expect(card.textContent).toContain("Armazenamento40 GB de 50 GB");
     expect(within(card).getAllByRole("meter")).toHaveLength(2);
     cleanup();
     // X's month once it was used, as a share alone; nothing before.
@@ -73,14 +82,13 @@ describe("a workspace's limits (ADR 0079)", () => {
     await go("settings/billing", { storage: { usedBytes: GB, limitBytes: 50 * GB, ownStorage: true } });
     const own = billingCard();
     expect(own.textContent).toContain("PessoasSem limite");
-    expect(own.textContent).toContain("ArquivosNo seu próprio bucket, sem limite nosso");
+    expect(own.textContent).toContain("ArmazenamentoNo seu próprio bucket, sem limite nosso");
     expect(within(own).queryAllByRole("meter")).toHaveLength(0);
     cleanup();
     // Against the plan's top, with the seats paid for under it; no such line when they are the same.
     await go("settings/billing", { members: { used: 12, limit: 12, max: 15, canAddSeats: true } });
     const top = billingCard();
-    expect(top.textContent).toContain("Pessoas12 de 15");
-    expect(top.textContent).toContain("12 vagas pagas");
+    expect(top.textContent).toContain("Pessoas12 vagas pagas12 de 15");
     cleanup();
     await go("settings/billing", { members: { used: 1, limit: 1, max: 1, canAddSeats: false } });
     const one = billingCard();
@@ -88,32 +96,115 @@ describe("a workspace's limits (ADR 0079)", () => {
     expect(one.textContent).not.toContain("paga");
   });
 
-  test("a full workspace: inviting waits, and owners see the plan's options; without a billing service, who to ask", async () => {
-    const { billingLinks, left } = await go("settings/members", { members: { used: 2, limit: 2 } });
+  test("Plano e cobrança: the plan and its next charge as the billing service answers, and without its answer the page as ever", async () => {
+    answers({ name: "Equipe", period: "month", next: { on: "2027-01-12", amount: "US$ 49" } });
+    await go("settings/billing", { members: { used: 3, limit: 10 } });
+    expect(billingCard().textContent).toContain("PlanoEquipe, mensal");
+    expect(billingCard().textContent).toContain("Próxima cobrançaUS$ 49 em 12 jan 2027Mais impostos onde se aplicam.");
+    expect(screen().queryByRole("note")).toBeNull();
+    cleanup();
+    answers({ name: "Equipe", period: "year", ends: "2027-01-12" });
+    await go("settings/billing", {});
+    expect(billingCard().textContent).toContain("O plano termina12 jan 2027");
+    expect(billingCard().textContent).not.toContain("Próxima cobrança");
+    expect(billingCard().textContent).not.toContain("impostos");
+    cleanup();
+    // Someone else pays: the day alone, with no amount to add tax to.
+    answers({ name: "Equipe", next: { on: "2027-01-12" } });
+    await go("settings/billing", {});
+    expect(billingCard().textContent).toContain("Próxima cobrança12 jan 2027");
+    for (const none of [undefined, null]) {
+      cleanup();
+      answers(none);
+      await go("settings/billing", { members: { used: 3, limit: 10 } });
+      expect(billingCard().textContent).toContain("Pessoas3 de 10");
+      expect(billingCard().textContent).not.toContain("Próxima cobrança");
+      expect(within(billingCard()).getByRole("button", { name: "Abrir página de cobrança" })).toBeTruthy();
+    }
+  });
+
+  test("read again after the billing service couldn't be reached, the page stays as drawn", async () => {
+    let asked = 0;
+    // The first read finds nobody; the next one is still on its way.
+    globalThis.fetch = (() =>
+      asked++ === 0 ? Promise.reject(new Error("unreachable")) : new Promise(() => {})) as unknown as typeof fetch;
+    const { sockets } = await go("settings/billing", { members: { used: 3, limit: 10 } });
+    const open = () => within(billingCard()).getByRole("button", { name: "Abrir página de cobrança" });
+    expect(open()).toBeTruthy();
+    await act(async () => sockets.last().open());
+    await settle(6);
+    expect(asked).toBe(2);
+    expect(open()).toBeTruthy();
+  });
+
+  test("a late payment leads Plano e cobrança: whoever pays has its button, anyone else reads who can; on hold the banner says it", async () => {
+    const late = { name: "Equipe", period: "month", late: { until: "2027-01-19" } };
+    const members = (payer: { you: boolean; name: string | null }) => ({ members: { used: 3, limit: 10, payer } });
+    answers(late);
+    const { left } = await go("settings/billing", members({ you: true, name: null }));
+    const note = () => screen().getByRole("note");
+    expect(note().textContent).toContain("O último pagamento não passou.");
+    expect(note().textContent).toContain("Os agentes seguem trabalhando até 19 jan 2027.");
+    await click(within(note()).getByRole("button", { name: "Atualizar o pagamento" }));
+    await settle(4);
+    expect(left).toEqual(["https://billing.example.com/link?t=settings&theme=light"]);
+    cleanup();
+    await go("settings/billing", members({ you: false, name: "Ana" }));
+    expect(note().textContent).toContain("Ana paga este workspace e pode atualizar o pagamento.");
+    expect(within(note()).queryByRole("button")).toBeNull();
+    cleanup();
+    const state = seedState({ limits: limits() });
+    state.authConfig = { ...state.authConfig, billingUrl: BILLING };
+    const org = state.me?.organizations[0];
+    if (org) org.standing = { state: "hold", reason: "unpaid" };
+    await renderApp(`/org/${ORG_ID}/settings/billing`, { api: createFakeApi(state) });
+    await settle(6);
+    expect(screen().queryByRole("note")).toBeNull();
+    expect(screen().getAllByRole("button", { name: "Atualizar o pagamento" })).toHaveLength(1);
+  });
+
+  test("a full workspace: inviting waits; no one pays, so owners contact us; they pay, so they upgrade; without a billing service, who to ask", async () => {
+    const { billingLinks, router } = await go("settings/members", { members: { used: 2, limit: 2, payer: null } });
     const invite = await inviteDialog();
     expect(invite().textContent).toContain("Este workspace está com 2 de 2 pessoas.");
-    expect(invite().textContent).toContain("Para chamar mais gente, veja as opções do plano do agentes.chat.");
+    expect(invite().textContent).toContain(
+      "O plano deste workspace foi liberado pelo time da agentes.chat. Para trazer mais gente, fale conosco.",
+    );
     expect(sendButton(invite()).hasAttribute("disabled")).toBe(true);
-    await click(within(invite()).getByRole("button", { name: "Abrir plano e cobrança" }));
+    expect(within(invite()).queryByRole("button", { name: "Aumentar o plano" })).toBeNull();
+    // The chat opens beside the page, and the dialog steps out of its way.
+    await click(within(invite()).getByRole("button", { name: "Fale conosco" }));
     await settle(4);
-    expect(billingLinks()).toEqual(["invite_full"]);
-    expect(left).toEqual([`${BILLING}/link?t=invite_full&theme=light`]);
+    expect(screen().queryByRole("dialog", { name: "Convidar para a Acme" })).toBeNull();
+    expect((router.state.location.search as Record<string, unknown>).support).toBe("chat");
+    expect(billingLinks()).toEqual([]);
+    cleanup();
+
+    const paid = await go("settings/members", { members: { used: 2, limit: 2, payer: { you: true, name: null } } });
+    const upgrade = await inviteDialog();
+    expect(upgrade().textContent).toContain("Aumente o plano para trazer mais gente.");
+    await click(within(upgrade()).getByRole("button", { name: "Aumentar o plano" }));
+    await settle(4);
+    expect(paid.billingLinks()).toEqual(["invite_full"]);
+    expect(paid.left).toEqual([`${BILLING}/link?t=invite_full&theme=light`]);
     cleanup();
 
     await go("settings/members", { members: { used: 1, limit: 1 } }, false);
     const plain = await inviteDialog();
-    expect(plain().textContent).toContain("No plano do agentes.chat deste workspace cabe 1 pessoa.");
+    expect(plain().textContent).toContain("Neste workspace cabe 1 pessoa.");
     expect(plain().textContent).toContain("Peça a quem administra o workspace para abrir espaço.");
-    expect(within(plain()).queryByRole("button", { name: "Abrir plano e cobrança" })).toBeNull();
+    expect(within(plain()).queryByRole("button", { name: "Fale conosco" })).toBeNull();
+    expect(within(plain()).queryByRole("button", { name: "Aumentar o plano" })).toBeNull();
     cleanup();
 
     // Below the plan's top: a seat to add; at it, another plan.
-    await go("settings/members", { members: { used: 12, limit: 12, max: 15, canAddSeats: true } });
+    const you = { you: true, name: null };
+    await go("settings/members", { members: { used: 12, limit: 12, max: 15, canAddSeats: true, payer: you } });
     expect((await inviteDialog())().textContent).toContain(
       "Todas as vagas pagas estão ocupadas. Adicione uma vaga em Plano e cobrança.",
     );
     cleanup();
-    await go("settings/members", { members: { used: 15, limit: 15, max: 15, canAddSeats: false } });
+    await go("settings/members", { members: { used: 15, limit: 15, max: 15, canAddSeats: false, payer: you } });
     expect((await inviteDialog())().textContent).toContain(
       "O plano chegou ao máximo de pessoas. Mude de plano em Plano e cobrança.",
     );
@@ -121,17 +212,13 @@ describe("a workspace's limits (ADR 0079)", () => {
     // Someone else pays: only they add seats, so an admin who doesn't pay asks them, by name when it is shown.
     const ana = { you: false, name: "Ana" };
     await go("settings/members", { members: { used: 12, limit: 12, max: 15, canAddSeats: true, payer: ana } });
-    expect((await inviteDialog())().textContent).toContain(
-      "Peça a Ana, que paga este workspace, para adicionar uma vaga.",
-    );
+    const asks = await inviteDialog();
+    expect(asks().textContent).toContain("Peça a Ana, que paga este workspace, para adicionar uma vaga.");
+    expect(within(asks()).queryByRole("button", { name: "Aumentar o plano" })).toBeNull();
     cleanup();
     const unseen = { you: false, name: null };
     await go("settings/members", { members: { used: 12, limit: 12, max: 15, canAddSeats: true, payer: unseen } });
     expect((await inviteDialog())().textContent).toContain("Peça a quem paga este workspace para adicionar uma vaga.");
-    cleanup();
-    const you = { you: true, name: null };
-    await go("settings/members", { members: { used: 12, limit: 12, max: 15, canAddSeats: true, payer: you } });
-    expect((await inviteDialog())().textContent).toContain("Adicione uma vaga em Plano e cobrança.");
     cleanup();
 
     await go("settings/members", { members: { used: 2, limit: 3 } });
@@ -140,10 +227,76 @@ describe("a workspace's limits (ADR 0079)", () => {
     expect(sendButton(room()).hasAttribute("disabled")).toBe(false);
   });
 
+  test("a request to join a full workspace: why Aprovar is off, on its row and on the button, with the way to room", async () => {
+    const asked = {
+      id: "r1",
+      name: "Ana Souza",
+      email: "ana@example.com",
+      note: null,
+      verified: true,
+      createdAt: new Date(Date.now() - 3_600_000).toISOString(),
+      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+    } satisfies JoinRequest;
+    const open = async (members: WorkspaceLimits["members"], billing = true) => {
+      const state = seedState({ limits: limits({ members }), joinRequests: [asked] });
+      state.authConfig = { ...state.authConfig, billingUrl: billing ? BILLING : null, supportChat: CHAT };
+      setNavigateAway(() => undefined);
+      const { router } = await renderApp(`/org/${ORG_ID}/settings/invites`, { api: createFakeApi(state) });
+      await settle(6);
+      const row = screen().getByRole("group", { name: "Ana Souza pede para entrar" });
+      const approve = within(row).getByRole("button", { name: "Aprovar" });
+      return { state, row, approve, router };
+    };
+    // No one pays: a plan the agentes.chat team set up, so the way is to ask us, in the chat.
+    const none = await open({ used: 1, limit: 1, payer: null });
+    expect(document.body.textContent).toContain(
+      "Neste workspace cabe 1 pessoa.O plano deste workspace foi liberado pelo time da agentes.chat. Para trazer mais gente, fale conosco.",
+    );
+    expect(none.approve.hasAttribute("disabled")).toBe(true);
+    expect(none.approve.getAttribute("aria-description")).toBe("Para aprovar, peça mais vagas para a gente.");
+    expect(none.row.textContent).toContain("Para aprovar, peça mais vagas para a gente.");
+    expect(screen().queryByRole("button", { name: "Aumentar o plano" })).toBeNull();
+    await click(within(none.row).getByRole("button", { name: "Fale conosco" }));
+    await settle(4);
+    expect((none.router.state.location.search as Record<string, unknown>).support).toBe("chat");
+    expect(none.state.calls.some((c) => c.method === "orgs.billingLink")).toBe(false);
+    cleanup();
+    // They pay: the plan grows.
+    const paid = await open({ used: 10, limit: 10, payer: { you: true, name: null } });
+    expect(paid.approve.getAttribute("aria-description")).toBe("Para aprovar, aumente o plano.");
+    await click(within(paid.row).getByRole("button", { name: "Aumentar o plano" }));
+    await settle(4);
+    expect(paid.state.calls.filter((c) => c.method === "orgs.billingLink").map((c) => c.args[1])).toEqual([
+      "invite_full",
+    ]);
+    expect(screen().getAllByRole("button", { name: "Aumentar o plano" })).toHaveLength(2);
+    cleanup();
+    // Someone else pays: ask them, by name when it is shown; no way to a plan they can't change.
+    const other = await open({ used: 10, limit: 10, payer: { you: false, name: "Bia" } });
+    expect(other.approve.getAttribute("aria-description")).toBe("Para aprovar, peça a Bia, que paga este workspace.");
+    expect(screen().queryByRole("button", { name: "Aumentar o plano" })).toBeNull();
+    expect(within(other.row).queryByRole("button", { name: "Fale conosco" })).toBeNull();
+    cleanup();
+    const unseen = await open({ used: 10, limit: 10, payer: { you: false, name: null } });
+    expect(unseen.row.textContent).toContain("Para aprovar, peça a quem paga este workspace.");
+    cleanup();
+    // No billing service here: whom to ask, and no way to a plan.
+    const plain = await open({ used: 1, limit: 1 }, false);
+    expect(plain.row.textContent).toContain("Para aprovar, peça a quem administra o workspace para abrir espaço.");
+    expect(within(plain.row).queryByRole("button", { name: "Aumentar o plano" })).toBeNull();
+    expect(within(plain.row).queryByRole("button", { name: "Fale conosco" })).toBeNull();
+    cleanup();
+    // Room left: nothing said, Aprovar on.
+    const room = await open({ used: 1, limit: 10 });
+    expect(room.approve.hasAttribute("disabled")).toBe(false);
+    expect(room.approve.hasAttribute("aria-description")).toBe(false);
+    expect(room.row.textContent).not.toContain("Para aprovar");
+  });
+
   test("a new plan opens a full workspace by itself: inviting is back once the limits change, with no reload", async () => {
     const { state, sockets } = await go("settings/members", { members: { used: 1, limit: 1 } });
     const invite = await inviteDialog();
-    expect(invite().textContent).toContain("No plano do agentes.chat deste workspace cabe 1 pessoa.");
+    expect(invite().textContent).toContain("Neste workspace cabe 1 pessoa.");
     expect(sendButton(invite()).hasAttribute("disabled")).toBe(true);
     const socket = sockets.last();
     await act(async () => socket.open());

@@ -1,0 +1,36 @@
+name: Model catalog
+
+# The providers' new models that packages/providers/src/catalog.ts lacks, from OpenRouter's public list (no key, no paid
+# call), as one issue: "Catalog: new models", its body replaced each week and closed once the catalog has them all. A
+# workspace's own key already lists such models live (`LISTED_PROVIDERS`, priced by estimate); the issue is for a
+# person to give them their exact prices, tier and the rest: `bun scripts/model-catalog.ts` adds the rows locally.
+on:
+  schedule:
+    - cron: "37 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: model-catalog
+  cancel-in-progress: false
+
+jobs:
+  models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bun scripts/model-catalog.ts | tee summary.md
+          if git diff --quiet -- packages/providers/src/catalog.ts; then body=-; else body=summary.md; fi
+          .github/scripts/report-issue.sh "Catalog: new models" "$body"

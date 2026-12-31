@@ -3,6 +3,7 @@ import {
   commandWords,
   errorLineOf,
   KEY_SHAPES,
+  keyShapes,
   maskValuesAfter,
   normalizedCommand,
   PERMISSION_TOOL,
@@ -16,7 +17,7 @@ import { clipText } from "@agenteschat/ui/widgets/spec";
 
 const MAX = 80;
 
-function short(v: unknown): string | undefined {
+export function short(v: unknown): string | undefined {
   if (typeof v !== "string") return undefined;
   const t = v.replace(/\s+/g, " ").trim();
   if (!t) return undefined;
@@ -24,7 +25,7 @@ function short(v: unknown): string | undefined {
 }
 
 /** "https://shop.example/checkout?token=…" → "shop.example/checkout". */
-function siteOf(v: unknown): string | undefined {
+export function siteOf(v: unknown): string | undefined {
   if (typeof v !== "string") return undefined;
   const m = /^https?:\/\/([^/?#\s]+)([^?#\s]*)/i.exec(v.trim());
   if (!m) return undefined;
@@ -83,17 +84,90 @@ const OPTION = /^-|[<>]/;
 const PLACE = /^(?:\.{0,2}\/|~\/|[a-z][a-z0-9+.-]*:\/\/)/i;
 
 /**
- * A command line, credentials already masked, in a few words: its first program (past `cd` and the like, wrappers
- * and env assignments left out) and its main argument, the words before its first option ("npm run build", "git
- * commit"), else its first path or web address ("rm /etc/x", "curl api.example.com/v1"). Never another word after
- * an option, which could be that option's value; a web address keeps its site and path only.
+ * Programs that only run the command after them (`timeout 30 npm test`, `sudo -u app npm test`): never the label. Each
+ * with its options that take the next word (`timeout -s KILL`, `sudo -u app`, `nice -n 5`): per program, since `-n`
+ * takes a count for `nice` but nothing for `sudo`.
  */
-function commandGist(masked: string): string | undefined {
+const RUNS_NEXT = new Map<string, ReadonlySet<string>>(
+  Object.entries({
+    timeout: ["-s", "-k", "--signal", "--kill-after"],
+    gtimeout: ["-s", "-k", "--signal", "--kill-after"],
+    sudo: ["-u", "-g", "-C", "-h", "-p", "-U", "-D", "-r", "-t"],
+    doas: ["-u", "-C"],
+    nice: ["-n"],
+    ionice: ["-c", "-n", "-p"],
+    nohup: [],
+    time: [],
+    env: ["-u", "-C", "-S"],
+    command: [],
+    builtin: [],
+    exec: ["-a"],
+    caffeinate: ["-t", "-w"],
+    stdbuf: ["-i", "-o", "-e"],
+    setsid: [],
+    unbuffer: [],
+  }).map(([program, options]) => [program, new Set(options)]),
+);
+/** What they take before the command: a duration or a count (`30`, `30s`, `1.5m`), an env assignment. */
+const RUNS_NEXT_ARG = /^\d+(?:\.\d+)?[smhd]?$|^[A-Za-z_][A-Za-z0-9_]*=/;
+/** Shells: with `-c` (`bash -lc "…"`) the command they run is that script, read in its turn. */
+const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish"]);
+
+/**
+ * What a shell is fed from a heredoc (`bash <<'EOF' … EOF`), its lines already one line of words: between the marker
+ * and its end.
+ */
+function heredoc(args: readonly string[]): string | undefined {
+  const at = args.findIndex((w) => w.startsWith("<<") && w !== "<<<");
+  if (at < 0) return undefined;
+  const glued = (args[at] as string).replace(/^<<-?/, "");
+  const marker = (glued || args[at + 1] || "").replace(/^['"]|['"]$/g, "");
+  const body = args.slice(at + (glued ? 1 : 2));
+  const end = body.lastIndexOf(marker);
+  return (end < 0 ? body : body.slice(0, end)).join(" ") || undefined;
+}
+
+/** `argv` from the command its wrappers run on: `timeout -s KILL 30 bash …` → `bash …`. */
+function pastWrappers(argv: readonly string[]): string[] {
+  let i = 0;
+  const wrapper = () => RUNS_NEXT.get(argv[i]?.split("/").pop() ?? "");
+  for (let takes = wrapper(); takes; takes = wrapper()) {
+    i++;
+    while (i < argv.length - 1) {
+      const w = argv[i] as string;
+      if (takes.has(w)) i += 2;
+      else if (w.startsWith("-") || RUNS_NEXT_ARG.test(w)) i++;
+      else break;
+    }
+  }
+  return argv.slice(i);
+}
+
+/**
+ * A command line, credentials already masked, in a few words: its first program (past `cd` and the like, wrappers
+ * such as `timeout 30` or `sudo`, and env assignments left out; a shell's `-c` script read in its place) and its main
+ * argument, the words before its first option ("npm run build", "git commit"), else its first path or web address
+ * ("rm /etc/x", "curl api.example.com/v1"). Never another word after an option, which could be that option's value;
+ * a web address keeps its site and path only. A shell with no script of its own (fed from a heredoc) says nothing:
+ * the commands it was fed come next.
+ */
+function commandGist(masked: string, depth = 0): string | undefined {
   for (const argv of commandWords(masked)) {
-    const start = argv.findIndex((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w));
+    const words = pastWrappers(argv);
+    const start = words.findIndex((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w));
     if (start < 0) continue;
-    const [program = "", ...rest] = normalizedCommand(argv.slice(start)).split(" ");
+    const [program = "", ...rest] = normalizedCommand(words.slice(start)).split(" ");
     if (!program || SETUP.has(program)) continue;
+    if (SHELLS.has(program)) {
+      const flag = words.slice(start + 1).findIndex((w) => /^-[a-z]*c[a-z]*$/.test(w));
+      const script = flag < 0 ? heredoc(words.slice(start + 1)) : words[start + 2 + flag];
+      if (script && depth < 3) {
+        const inner = commandGist(script, depth + 1);
+        if (inner) return inner;
+      }
+      // Only a script file names the shell's work (`bash deploy.sh`); a `-c` or a heredoc it couldn't read says nothing.
+      if (script !== undefined || flag >= 0 || !rest.some((w) => !OPTION.test(w))) continue;
+    }
     const options = rest.findIndex((w) => OPTION.test(w));
     const lead = rest.slice(0, Math.min(options < 0 ? rest.length : options, 2));
     const args = lead.length > 0 ? lead : rest.filter((w) => PLACE.test(w)).slice(0, 1);
@@ -114,6 +188,21 @@ function promptLabel(i: Record<string, unknown>): string | undefined {
 export function toolCommand(name: string, input: Record<string, unknown> | undefined): string | undefined {
   const asked = name === PERMISSION_TOOL ? promptAsked(input ?? {}) : null;
   return asked ? redactCredentials(commandOf(asked.tool, asked.input)) || undefined : undefined;
+}
+
+/**
+ * A call's input as cards, events, run steps and the audit give it: an outside meeting's address, which may carry its
+ * passcode, lets in whoever reads it, and an upload address with its form's values lets them write there. Where the file
+ * goes is said by its host alone (`toolDetail`).
+ */
+export function shownInput(tool: string, input: Record<string, unknown>): Record<string, unknown> {
+  if (tool === "send_file_to_url") {
+    const { url: _, fields, ...rest } = input;
+    return fields && typeof fields === "object" ? { ...rest, fields: Object.keys(fields) } : rest;
+  }
+  if (tool !== "join_meeting") return input;
+  const { link: _, ...rest } = input;
+  return rest;
 }
 
 /**
@@ -144,8 +233,15 @@ export function toolDetail(name: string, input: Record<string, unknown> | undefi
       return short(i.title);
     case "update_artifact":
       return short(i.title);
+    case "move_files":
+    case "organize_folder":
+      return short(i.folder);
+    case "delete_files":
+      return Array.isArray(i.folders) ? short(i.folders.filter((f) => typeof f === "string").join(", ")) : undefined;
     case "run_code":
       return short(i.language);
+    case "search_files":
+      return short(i.pattern);
     case "write_file":
     case "read_file":
     case "review_media":
@@ -161,8 +257,31 @@ export function toolDetail(name: string, input: Record<string, unknown> | undefi
     case "browser_open":
     case "browser_tabs":
       return siteOf(i.url);
+    // The public web: what it searches for, and the pages it opens as the browser's are said.
+    case "web_search":
+    case "image_search":
+      return typeof i.query === "string" ? short(redactCredentials(i.query)) : undefined;
+    case "web_fetch": {
+      const sites = [i.url, ...(Array.isArray(i.urls) ? i.urls : [])].flatMap((u) => siteOf(u) ?? []);
+      // Several pages: their first site and how many more, "lonelyplanet.com +4", in any language.
+      const hosts = [...new Set(sites.map((s) => (s.split("/")[0] ?? s).replace(/^www\./, "")))];
+      return hosts.length > 1 ? `${short(hosts[0])} +${hosts.length - 1}` : sites[0];
+    }
+    // Where a file went: the host alone, since an upload address carries its signature.
+    case "send_file_to_url":
+      return siteOf(i.url)?.split("/")[0];
     case PERMISSION_TOOL:
       return promptLabel(i);
+    // The phone tools (ADR 0215 §18): the phone's name as the agent gave it, none when it left it out for a code
+    // session's only phone. By name: a connected app's tool can start with `phone_` too.
+    case "phone_install":
+    case "phone_launch":
+    case "phone_flow":
+    case "phone_record":
+    case "phone_screenshot":
+    case "phone_repair":
+    case "phone_logs":
+      return short(i.phone);
     default:
       return undefined;
   }
@@ -183,6 +302,7 @@ const FILE_FIELD: Readonly<Record<string, string>> = {
   read_document: "file",
   edit_document: "file",
   generate_image: "canvas",
+  generate_video: "start_image",
 };
 
 /** Drive tools by id: the file's title, only when it belongs to this same channel (so no title leaks elsewhere). */
@@ -205,7 +325,7 @@ export async function artifactToolDetail(
 }
 
 /** Things that look like credentials, masked in previews and live output (agents should never have any). */
-const SECRET = new RegExp(`${KEY_SHAPES.source}|${SIGNED_SHAPES.source}`, "g");
+const SECRET = keyShapes(...KEY_SHAPES, ...SIGNED_SHAPES);
 
 export const maskSecrets = (text: string) => replaceShapes(text, SECRET, "••••");
 
@@ -316,13 +436,33 @@ const SECRET_OPTION = new RegExp(
 /**
  * Keys of cloud providers and services that `SECRET` leaves: AWS's temporary and other key ids, Google's API keys,
  * OAuth tokens and client secrets, Stripe's secret and restricted keys and webhook secrets, GitLab's, npm's, Hugging
- * Face's, DigitalOcean's and SendGrid's tokens, and a JWT with no signature.
+ * Face's, DigitalOcean's and SendGrid's tokens, a Telegram bot's, and a JWT with no signature.
  */
-const SERVICE_KEYS =
-  /\b(?:A(?:SIA|BIA|CCA)[0-9A-Z]{16}\b|AIza[0-9A-Za-z_-]{35}|ya29\.[A-Za-z0-9_-]{20,}|GOCSPX-[A-Za-z0-9_-]{20,}|[rs]k_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9+/=]{24,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,}|do[opr]_v1_[a-f0-9]{64}|SG\.[\w-]{22}\.[\w-]{43}|eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.)/g;
+const SERVICE_KEYS = keyShapes(
+  ["A(?:SIA|BIA|CCA)", String.raw`[0-9A-Z]{16}\b`],
+  ["AIza", "[0-9A-Za-z_-]{35}"],
+  [String.raw`ya29\.`, "[A-Za-z0-9_-]{20,}"],
+  ["GOCSPX-", "[A-Za-z0-9_-]{20,}"],
+  ["[rs]k_(?:live|test)_", "[A-Za-z0-9]{16,}"],
+  ["whsec_", "[A-Za-z0-9+/=]{24,}"],
+  ["glpat-", "[A-Za-z0-9_-]{20,}"],
+  ["npm_", "[A-Za-z0-9]{36}"],
+  ["hf_", "[A-Za-z0-9]{30,}"],
+  ["do[opr]_v1_", "[a-f0-9]{64}"],
+  [String.raw`SG\.`, String.raw`[\w-]{22}\.[\w-]{43}`],
+  [String.raw`\d{6,16}:AA`, String.raw`[\w-]{33}(?![\w-])`],
+  ["eyJ", String.raw`[\w-]{10,}\.eyJ[\w-]{10,}\.`],
+);
 /** The value after a credential's name that `redactCommon` reads as no such name: AWS's secret key, Azure's account key, a connection string's `Pwd`. */
 const SECRET_NAMED =
   /\b(?:(?:(?:aws[_-]?)?secret[_-]?access[_-]?key|account[_-]?key|private[_-]?key)["']?\s*[=:]|pwd\s*=)\s*/gi;
+/**
+ * Before a password a command line takes by a name of its own: `curl -u ada:…`, `sshpass -p …`, `mysql -p…`,
+ * `redis-cli -a …`, OpenSSL's `-passin pass:…`, `--pass …`, `--requirepass …` and `SMTP_PASS=…`. How far an option is
+ * looked for from its command is bounded, so a long text costs its length.
+ */
+const COMMAND_PASSWORD =
+  /\bcurl\b[^|;&\n]{0,300}?\s(?:-u|--user)[\s=]{1,3}["']?[^\s:"']{1,200}:|\bsshpass\s{1,3}-p\s{0,3}|\bmysql(?:dump|admin)?\b[^|;&\n]{0,300}?\s-p(?=\S)|\bredis-cli\b[^|;&\n]{0,300}?\s-a\s{1,3}|\s-pass(?:in|out)?\s{1,3}pass:|(?<![^\s"'])--?[\w-]{0,40}(?<!by)pass(?:=|\s{1,3}(?=[^\s-]))|(?<![A-Za-z0-9])[A-Za-z0-9_]{0,60}_PASS\s{0,3}=\s{0,3}/gi;
 /**
  * An `Authorization` or `Cookie` header's value whole after its scheme's word, whatever the scheme (`Digest ***`,
  * `AWS4-HMAC-SHA256 ***`, a bare token): inside a quoted text up to its closing quote, else to the line's end, also a
@@ -335,23 +475,26 @@ const HEADER_VALUE =
  * `maskCredentials`, an address's user and password (`postgres://***@host`, first: `redactCommon` would read a
  * `token:` there as a value to mask up to the next space), the shapes `redactCommon` knows (bearer headers,
  * `token=` values), service keys, an `Authorization` or `Cookie` header's value and the value after a secret-named
- * option (`--password ***`): text that leaves its place.
+ * option (`--password ***`) or one a command knows as its password (`curl -u ada:***`): text that leaves its place.
  */
 export const redactCredentials = (text: string) =>
   maskValuesAfter(
     maskValuesAfter(
-      redactCommon(
-        replaceShapes(
-          maskCredentials(text).replace(USERINFO_PASSWORD, "://***@").replace(USERINFO, "://***@"),
-          SERVICE_KEYS,
-          "••••",
+      maskValuesAfter(
+        redactCommon(
+          replaceShapes(
+            maskCredentials(text).replace(USERINFO_PASSWORD, "://***@").replace(USERINFO, "://***@"),
+            SERVICE_KEYS,
+            "••••",
+          ),
+        ).replace(HEADER_VALUE, (_, quote, name, is, bare, bareIs) =>
+          quote ? `${quote}${name}${is}***` : `${bare}${bareIs}***`,
         ),
-      ).replace(HEADER_VALUE, (_, quote, name, is, bare, bareIs) =>
-        quote ? `${quote}${name}${is}***` : `${bare}${bareIs}***`,
+        SECRET_NAMED,
       ),
-      SECRET_NAMED,
+      SECRET_OPTION,
     ),
-    SECRET_OPTION,
+    COMMAND_PASSWORD,
   );
 
 /** An absolute path two parts deep or more (`/home/ada/x.jsonl`, `~/x/y`, `C:\Users\x`), never a URL's. */

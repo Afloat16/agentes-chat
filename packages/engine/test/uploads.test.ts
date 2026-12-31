@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { FILE_PULL_PROTOCOL, MAX_INLINE_FILE_BYTES } from "@agenteschat/adapters";
+import { FILE_PULL_PROTOCOL, MAX_INLINE_FILE_BYTES, PUSH_PARTS_PROTOCOL } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
+import { UPLOAD_PART_BYTES } from "@agenteschat/tokens/files";
 import {
   ARTIFACT_LIMITS,
   type ArtifactActor,
@@ -13,11 +14,13 @@ import {
   completeUpload,
   createArtifact,
   createFileArtifact,
+  createMachineSandboxProvider,
   createUpload,
   deleteArtifact,
   drainOutbox,
   ForbiddenError,
   fileContentType,
+  fileLink,
   getArtifact,
   grantScopes,
   listArtifacts,
@@ -35,8 +38,10 @@ import {
   ValidationError,
   waitForUpload,
 } from "../src";
+import { addRunStep } from "../src/runs";
 import { type Fixture, setup } from "./fixtures";
 import { connectedComputer } from "./machine-fixtures";
+import { DOC_PICTURE } from "./office-fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -99,6 +104,9 @@ describe("file names and types", () => {
     const long = cleanFileName(`${"x".repeat(300)}.pdf`);
     expect(long).toHaveLength(ARTIFACT_LIMITS.fileNameChars);
     expect(long.endsWith(".pdf")).toBe(true);
+    // Cut on an emoji, it never keeps half of one, which no header can carry.
+    for (const name of [`${"😀".repeat(130)}.pdf`, `x${"😀".repeat(130)}`])
+      expect(() => encodeURIComponent(cleanFileName(name))).not.toThrow();
     expect(() => cleanFileName("  ")).toThrow(ValidationError);
     expect(() => cleanFileName("dir/")).toThrow(ValidationError);
   });
@@ -208,7 +216,7 @@ describe("file artifacts", () => {
     ).rejects.toThrow(ValidationError);
   });
 
-  test("at most 50 MB; a name is required", async () => {
+  test("at most 256 MB; a name is required", async () => {
     f = await setup();
     const big = new Uint8Array(ARTIFACT_LIMITS.fileBytes + 1);
     const error = await createFileArtifact(f.artifactDeps, person(), f.org.id, {
@@ -385,6 +393,108 @@ describe("upload_file", () => {
     return computer;
   }
 
+  test("a draft stays private until the exact finished image has been inspected and reviewed", async () => {
+    f = await setup({ machines: true, artifactTools: true, reply: () => ({ chunks: ["ok"] }) });
+    const { runner } = await pushingComputer();
+    await grantScopes(f.db, f.org.id, f.agent.id, DRIVE);
+    const ctx = await runCtx();
+    await addRunStep(ctx.db, { orgId: ctx.orgId, id: ctx.runId }, "context", { imageDraft: true });
+    const path = "finished.png";
+    const send = () => call(ctx, "upload_file", { path, image_review: "The new framing includes the full skyline." });
+    runner.files.set(path, PNG);
+    expect((await send()).isError).toBe(true);
+    expect((await call(ctx, "read_file", { path })).images).toHaveLength(1);
+    expect((await call(ctx, "upload_file", { path })).isError).toBe(true);
+    runner.files.set(path, new Uint8Array([...PNG, 1]));
+    expect((await send()).isError).toBe(true);
+    expect(await f.db.select().from(schema.artifacts)).toHaveLength(0);
+    await call(ctx, "read_file", { path });
+    expect((await send()).data?.artifact).toBeDefined();
+    expect(await f.db.select().from(schema.artifacts)).toHaveLength(1);
+  });
+
+  test("an automatic thumbnail counts as reviewing only the exact original", async () => {
+    f = await setup({ machines: true, artifactTools: true, reply: () => ({ chunks: ["ok"] }) });
+    const { runner } = await pushingComputer();
+    await grantScopes(f.db, f.org.id, f.agent.id, DRIVE);
+    const ctx = await runCtx();
+    await addRunStep(ctx.db, { orgId: ctx.orgId, id: ctx.runId }, "context", { imageDraft: true });
+    const path = "wide.png";
+    const original = await new Bun.Image(DOC_PICTURE).resize(3840, 2160, { fit: "fill" }).png().bytes();
+    runner.files.set(path, original);
+    expect((await call(ctx, "read_file", { path })).images).toHaveLength(1);
+    const send = () => call(ctx, "upload_file", { path, image_review: "Checked the wide framing." });
+    runner.files.set(path, DOC_PICTURE);
+    expect((await send()).isError).toBe(true);
+    runner.files.set(path, original);
+    expect((await send()).data?.artifact).toBeDefined();
+    const [a] = await f.db.select().from(schema.artifacts);
+    const saved = await getArtifact(f.artifactDeps, person(), f.org.id, a?.id ?? "");
+    expect(saved.content).toMatchObject({ sha256: createHash("sha256").update(original).digest("hex") });
+  });
+
+  for (const [label, size, width, height] of [
+    ["4 MB", 4 * 1024 * 1024, 2048, 2048],
+    ["4K", 2048, 3840, 2160],
+  ] as const) {
+    test(`a ${label} picture that cannot be resized locally can be reviewed by preview and delivered intact`, async () => {
+      f = await setup({ machines: true, artifactTools: true, reply: () => ({ chunks: ["ok"] }) });
+      const { runner } = await pushingComputer();
+      await grantScopes(f.db, f.org.id, f.agent.id, DRIVE);
+      const ctx = await runCtx();
+      await addRunStep(ctx.db, { orgId: ctx.orgId, id: ctx.runId }, "context", { imageDraft: true });
+      // A PNG header without decodable pixels forces the automatic thumbnail to fail.
+      const original = new Uint8Array(size);
+      original.set(DOC_PICTURE.slice(0, 24));
+      new DataView(original.buffer).setUint32(16, width);
+      new DataView(original.buffer).setUint32(20, height);
+      const path = "finished.png";
+      const preview = "preview.png";
+      runner.files.set(path, original);
+      runner.files.set(preview, DOC_PICTURE);
+      const send = () =>
+        call(ctx, "upload_file", { path, image_preview: preview, image_review: "Checked the whole frame." });
+      expect((await call(ctx, "read_file", { path })).isError).toBe(true);
+      expect((await send()).isError).toBe(true);
+      expect((await call(ctx, "read_file", { path: preview })).images).toHaveLength(1);
+      expect((await send()).data?.artifact).toBeDefined();
+      const [a] = await f.db.select().from(schema.artifacts);
+      const saved = await getArtifact(f.artifactDeps, person(), f.org.id, a?.id ?? "");
+      expect(saved.content).toMatchObject({ size, sha256: createHash("sha256").update(original).digest("hex") });
+    });
+  }
+
+  test("a reviewed preview lets the runner stream the full-sized original above the inline limit", async () => {
+    f = await setup({ machines: true, artifactTools: true, reply: () => ({ chunks: ["ok"] }) });
+    const { runner } = await pushingComputer();
+    await grantScopes(f.db, f.org.id, f.agent.id, DRIVE);
+    const ctx = await runCtx();
+    await addRunStep(ctx.db, { orgId: ctx.orgId, id: ctx.runId }, "context", { imageDraft: true });
+    const original = new Uint8Array(6 * 1024 * 1024);
+    original.set(PNG);
+    const path = "finished.png";
+    const preview = "preview.png";
+    runner.files.set(path, original);
+    runner.files.set(preview, PNG);
+    const send = () =>
+      call(ctx, "upload_file", { path, image_preview: preview, image_review: "Checked the whole frame." });
+    expect((await call(ctx, "read_file", { path })).isError).toBe(true);
+    expect((await send()).isError).toBe(true);
+    expect((await call(ctx, "read_file", { path: preview })).images).toHaveLength(1);
+    expect((await call(ctx, "upload_file", { path, image_preview: preview })).isError).toBe(true);
+    // A preview can never stand in for a different original that fits in a read.
+    runner.files.set(path, new Uint8Array([...PNG, 1]));
+    expect((await send()).isError).toBe(true);
+    runner.files.set(path, original);
+    expect((await send()).data?.artifact).toBeDefined();
+    const [a] = await f.db.select().from(schema.artifacts);
+    const saved = await getArtifact(f.artifactDeps, person(), f.org.id, a?.id ?? "");
+    expect(saved.content).toMatchObject({
+      size: original.byteLength,
+      sha256: createHash("sha256").update(original).digest("hex"),
+    });
+  });
+
   test("a file as is, with its data for the reply; versions of uploaded files only", async () => {
     f = await setup({ machines: true, artifactTools: true, reply: () => ({ chunks: ["ok"] }) });
     const { paired, runner } = await pushingComputer();
@@ -397,7 +507,7 @@ describe("upload_file", () => {
     const [a] = await f.db.select().from(schema.artifacts);
     expect(a).toMatchObject({ kind: "file", title: "Gráfico", channelId: f.general.id, untrusted: true });
     expect(out.content).toBe(
-      `Uploaded out/chart.png as "Gráfico" (file, ${PNG.byteLength} bytes), artifact ${a?.id}, version 1. It is in the shared Drive, from #general: everyone in the workspace sees it.`,
+      `Uploaded out/chart.png as "Gráfico" (file, ${PNG.byteLength} bytes), artifact ${a?.id}, version 1. It is in the shared Drive, from #general: everyone in the workspace sees it. Its link: <${fileLink(f.org.id, a?.id ?? "")}>.`,
     );
     expect(out.data).toEqual({ artifact: { id: a?.id, version: 1, title: "Gráfico" } });
     const [up] = await f.db.select().from(schema.artifactUploads);
@@ -434,6 +544,44 @@ describe("upload_file", () => {
     expect((await call(ctx, "create_artifact", { title: "X", kind: "file" })).isError).toBe(true);
   });
 
+  test("export_file keeps a .txt byte for byte, and its next version too", async () => {
+    f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
+    await grantScopes(f.db, f.org.id, f.agent.id, DRIVE);
+    const { runner } = await connectedComputer(f);
+    const ctx = await runCtx();
+    const kept = async (id: string) => {
+      const { content } = await getArtifact(f.artifactDeps, person(), f.org.id, id);
+      return content.kind === "file" ? content.text : content.kind;
+    };
+    const text = "first\n  second, indented\n# not a heading\n";
+    runner.files.set("out/notes.txt", bytesOf(text));
+    const out = await call(ctx, "export_file", { path: "out/notes.txt" });
+    expect(out.isError).toBeFalsy();
+    const { artifact } = out.data as { artifact: { id: string; title: string } };
+    expect(artifact.title).toBe("notes.txt");
+    expect(await kept(artifact.id)).toBe(text);
+    expect(out.content).toContain(fileLink(f.org.id, artifact.id));
+    runner.files.set("out/notes.txt", bytesOf(`${text}third\n`));
+    const next = await call(ctx, "export_file", { path: "out/notes.txt", artifact_id: artifact.id });
+    expect(next.content).toContain("version 2");
+    expect(await kept(artifact.id)).toBe(`${text}third\n`);
+  });
+
+  test("a .txt over a document says which tools change one", async () => {
+    f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
+    await grantScopes(f.db, f.org.id, f.agent.id, DRIVE);
+    const { runner } = await connectedComputer(f);
+    const ctx = await runCtx();
+    const { id } = await createArtifact(f.artifactDeps, person(), f.org.id, {
+      title: "Notes",
+      content: { kind: "document", markdown: "first" },
+    });
+    runner.files.set("out/notes.txt", bytesOf("second"));
+    const out = await call(ctx, "export_file", { path: "out/notes.txt", artifact_id: id });
+    expect(out.isError).toBe(true);
+    expect(out.content).toContain("edit_document");
+  });
+
   test("a channel that pushes: the bytes go to the upload URL, never through the tool result", async () => {
     f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
     const { runner } = await pushingComputer();
@@ -463,6 +611,27 @@ describe("upload_file", () => {
     expect(missing).toMatchObject({ isError: true });
     const failed = (await f.db.select().from(schema.artifactUploads)).find((u) => u.path === "docs/nope.pdf");
     expect(failed).toMatchObject({ status: "failed" });
+  });
+
+  test("a computer whose runner knows no parts gets the old limit and one request; an updated one the server's", async () => {
+    f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
+    const hub = f.machineHub;
+    if (!hub) throw new Error("no hub");
+    const push = async (protocol?: number) => {
+      const { paired, runner } = await connectedComputer(f, { push: async () => {}, protocol });
+      runner.files.set("a.bin", PNG);
+      const agent = { id: f.agent.id, handle: f.agent.handle, name: f.agent.name };
+      await createMachineSandboxProvider(hub, agent).pushFile?.(paired.machineId, "a.bin", {
+        url: "http://localhost:3000/api/machines/uploads/1",
+        uploadId: crypto.randomUUID(),
+        maxBytes: 10 * 1024 ** 3,
+      });
+      return runner.sent.find((s) => s.type === "request" && s.op === "push") as Record<string, unknown>;
+    };
+    const old = await push(PUSH_PARTS_PROTOCOL - 1);
+    expect(old.maxBytes).toBe(ARTIFACT_LIMITS.fileBytes);
+    expect(old).not.toHaveProperty("partSize");
+    expect(await push()).toMatchObject({ maxBytes: 10 * 1024 ** 3, partSize: UPLOAD_PART_BYTES });
   });
 
   test("an upload that landed before the link dropped (its answer lost) returns the file, never failed", async () => {

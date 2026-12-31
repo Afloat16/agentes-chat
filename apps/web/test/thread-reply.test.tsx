@@ -5,6 +5,7 @@ setupDom();
 
 import type { Message } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { reloadWouldCut } from "@/lib/app-version";
 import { ADA_ID, createFakeApi, ENG_ID, NOW, ORG_ID, seedDm, seedState } from "./fake-api";
 import { headerSearchBox, renderApp, screen, settle } from "./render";
 
@@ -55,7 +56,7 @@ describe("the thread in the URL", () => {
     await click(within(bar).getByRole("button", { name: "Responder" }));
     await settle(6);
     expect(searchOf(r)).toMatchObject({ thread: "m-1", reply: true });
-    await click(within(panel()).getByRole("button", { name: "Fechar a thread" }));
+    await click(within(panel()).getByRole("button", { name: "Fechar painel" }));
     await settle(6);
     expect(searchOf(r).thread).toBeUndefined();
     expect(screen().queryByRole("complementary", { name: "Thread" })).toBeNull();
@@ -71,7 +72,7 @@ describe("the thread in the URL", () => {
     await renderApp(URL_OF("?thread=m-1&tm=t-2"), { api: createFakeApi(seeded()) });
     await settle(10);
     expect(panel().textContent).toContain("e o refresh?");
-    expect(row("t-2").className).toContain("ac-msg--focus");
+    expect(row("t-2").hasAttribute("data-message-focus")).toBe(true);
   });
 
   test("a thread that isn't there closes calmly and leaves no way back to it", async () => {
@@ -129,7 +130,15 @@ describe("Responder inside a thread", () => {
   test("the bar names who, and the message goes out with the original", async () => {
     const { state } = await open();
     await replyTo("t-1");
-    expect(panel().querySelector(".composer-quote")?.textContent).toContain("Respondendo a Ada");
+    const bar = panel().querySelector(".composer-quote") as HTMLElement;
+    // The card it is once sent, which goes to the original too.
+    const answered = within(bar).getByRole("button", { name: /^Respondendo a Ada\. o token expira em 15 minutos/ });
+    expect(answered.textContent).toBe("Adao token expira em 15 minutos");
+    expect(row("t-1").hasAttribute("data-message-focus")).toBe(false);
+    await click(answered);
+    expect(row("t-1").hasAttribute("data-message-focus")).toBe(true);
+    // A reload would forget whom it answers.
+    expect(reloadWouldCut()).toBe(true);
     expect(document.activeElement).toBe(box());
     await act(async () => fireEvent.change(box(), { target: { value: "quanto tempo?" } }));
     await click(within(panel()).getByRole("button", { name: "Enviar" }));
@@ -141,7 +150,7 @@ describe("Responder inside a thread", () => {
     });
     expect(panel().querySelector(".composer-quote")).toBeNull();
     const quote = within(panel()).getByRole("button", { name: /Resposta a Ada: o token expira/ });
-    expect(quote.textContent).toContain("@Ada");
+    expect(quote.textContent).toContain("Ada");
     expect(quote.querySelector(".ac-avatar")).toBeTruthy();
   });
 
@@ -157,6 +166,26 @@ describe("Responder inside a thread", () => {
     await esc(box());
     await settle(6);
     expect(screen().queryByRole("complementary", { name: "Thread" })).toBeNull();
+  });
+
+  test("the bar follows the message it answers: deleted meanwhile, its words leave and what I typed stays", async () => {
+    const { state, sockets } = await open();
+    const socket = sockets.last();
+    await act(async () => socket.open());
+    await act(async () => socket.push({ type: "subscribed", channelId: ENG_ID }));
+    await replyTo("t-1");
+    await act(async () => fireEvent.change(box(), { target: { value: "ainda vale?" } }));
+    state.messages = state.messages.filter((m) => m.id !== "t-1");
+    const event = { type: "message.deleted", channelId: ENG_ID, messageId: "t-1", threadId: "m-1" };
+    await act(async () => socket.push({ type: "event", channelId: ENG_ID, event } as never));
+    await settle(6);
+    expect(panel().querySelector(".composer-quote")?.textContent).toBe("Mensagem original apagada");
+    expect(box().value).toBe("ainda vale?");
+    // Sent all the same: the row on its way, and what is left of it once refused, has none of those words either.
+    await act(async () => fireEvent.keyDown(box(), { key: "Enter" }));
+    await settle(6);
+    expect(panel().textContent).toContain("ainda vale?");
+    expect(panel().textContent).not.toContain("o token expira");
   });
 
   test("× drops it and the next message is a plain one", async () => {
@@ -181,9 +210,9 @@ describe("Responder inside a thread", () => {
       },
     };
     await open(seeded([inThread("t-3", "quanto tempo?", 20, { type: "person", id: "u-walter" }, quoted)]));
-    expect(row("t-1").className).not.toContain("ac-msg--focus");
+    expect(row("t-1").hasAttribute("data-message-focus")).toBe(false);
     await click(within(row("t-3")).getByRole("button", { name: /Resposta a Ada/ }));
-    expect(row("t-1").className).toContain("ac-msg--focus");
+    expect(row("t-1").hasAttribute("data-message-focus")).toBe(true);
   });
 
   test("an original this view doesn't hold says it isn't available, and the person stays where they were", async () => {
@@ -232,7 +261,7 @@ describe("Responder inside a thread", () => {
     await click(screen().getByRole("button", { name: /Resposta a Ada/ }));
     await settle(8);
     expect(searchOf(r)).toMatchObject({ thread: "m-1", tm: "t-1" });
-    expect(row("t-1").className).toContain("ac-msg--focus");
+    expect(row("t-1").hasAttribute("data-message-focus")).toBe(true);
   });
 
   test("a reply never groups under the row before it: its face stands under the quote", async () => {
@@ -275,41 +304,6 @@ describe("Responder inside a thread", () => {
     await click(within(panel()).getByRole("button", { name: "Enviar" }));
     await settle(8);
     expect(document.body.textContent).toContain("A mensagem que você estava respondendo não está mais aqui.");
-  });
-
-  test("answering a mission's plan and a message are one at a time: the words go to the one on the composer", async () => {
-    const state = seeded();
-    const api = createFakeApi(state);
-    const mission = await api.missions.create(ORG_ID, {
-      agentId: ADA_ID,
-      goal: "Fotos",
-      title: "Fotos",
-      channelId: ENG_ID,
-    });
-    api.missions.get = async () => ({ ...mission, status: "proposed", canAct: true });
-    state.messages.push(
-      inThread(
-        "t-3",
-        "o plano",
-        25,
-        { type: "agent", id: ADA_ID },
-        {
-          missionPlan: { missionId: mission.id, title: "Fotos", goal: "Fotos", computer: "mac", executor: "claude" },
-        },
-      ),
-    );
-    await renderApp(URL_OF("?thread=m-1"), { api });
-    await settle(10);
-    const pill = () => panel().querySelector(".composer-reply");
-    const change = () => within(panel()).getByRole("button", { name: "Mudar algo" });
-    await replyTo("t-1");
-    await click(change());
-    await settle(2);
-    expect(panel().querySelector(".composer-quote")).toBeNull();
-    expect(pill()).toBeTruthy();
-    await replyTo("t-1");
-    expect(panel().querySelector(".composer-quote")).toBeTruthy();
-    expect(pill()).toBeNull();
   });
 
   test("an archived thread has no composer, so no Responder", async () => {

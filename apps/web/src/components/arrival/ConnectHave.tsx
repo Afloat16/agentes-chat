@@ -11,15 +11,15 @@ import {
 } from "@agenteschat/client/lib/ai-accounts";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { type PlanChoice, planOfAccount } from "@agenteschat/client/lib/no-ai";
-import { roomWord } from "@agenteschat/client/lib/plan-usage";
 import { keyLine } from "@agenteschat/client/lib/providers";
 import { Icon, InlineName, ProviderLogo, planState, Radio, RadioGroup } from "@agenteschat/ui";
 import { sortHave } from "@agenteschat/ui/plan-state";
 import type { TFunction } from "i18next";
-import { type CSSProperties, Fragment, type ReactNode, useId, useState } from "react";
+import { Fragment, type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useRenameAccount } from "@/hooks/useRenameAccount";
 import { planWord } from "@/lib/plan-usage";
+import { PlanRoom } from "../ai/PlanRoom";
 import "./arrival.css";
 
 /** A row's id in the list: an account's or a key's. */
@@ -27,8 +27,8 @@ export const haveId = (r: ExistingAi) => (r.kind === "key" ? `key:${r.key.id}` :
 
 /**
  * One row of what the person already has, as the list draws it: an account, a key, or (the agent's "Quem pensa") any
- * other way it thinks. The list orders and groups these; the row puts the radio, the mark, the name and how full the
- * plan is on one line, then a line about it and its state in words.
+ * other way it thinks. The list orders and groups these; the row puts the radio, the mark, the name and how much of its
+ * plan is used on one line, then a line about it.
  */
 export interface HaveItem {
   id: string;
@@ -44,7 +44,7 @@ export interface HaveItem {
   mark: ReactNode;
   /** Its plan's limits; null where nothing says (a key). */
   usage: PlanUsage | null;
-  /** Its state in words over the plan's own (`planWord`): someone else's says when it is fine too. */
+  /** What it says of itself in words, over its plan's going on into paid usage. */
   word?: string | null;
   /** It can't be picked. */
   off?: boolean;
@@ -63,9 +63,13 @@ export interface HaveItem {
   free?: boolean;
 }
 
-/** How much of its plan an item has used, and whether it is near or at its limit; null where nothing says. */
-const roomOf = (usage: PlanUsage | null) => (usage ? planState(usage) : null);
-const limited = (i: Pick<HaveItem, "usage">) => roomOf(i.usage)?.state === "limited";
+/**
+ * How much of its plan an item has used, and whether it is near or at its limit; null where nothing says. Someone
+ * else's plan (`mine` false) is at its limit with its windows full: their paid usage isn't the viewer's to spend.
+ */
+const roomOf = (usage: PlanUsage | null, mine: boolean) => (usage ? planState(usage, Date.now(), mine) : null);
+const itemRoom = (i: Pick<HaveItem, "usage" | "group">) => roomOf(i.usage, i.group.key === "mine");
+const limited = (i: Pick<HaveItem, "usage" | "group">) => itemRoom(i)?.state === "limited";
 
 type Rankable = Pick<HaveItem, "usage" | "off" | "signIn" | "isKey" | "free">;
 
@@ -128,7 +132,6 @@ export const haveMark = (maker: string | undefined) =>
 /** What the person already has (`ExistingAi`), as the list's rows. */
 function itemOf(
   t: TFunction,
-  locale: string,
   r: ExistingAi,
   agentName: string,
   dims: (choice: PlanChoice) => boolean,
@@ -158,7 +161,6 @@ function itemOf(
     whose: a.mine ? t("connectAi.chat.yours") : group.label,
     group,
     mark: haveMark(a.provider ?? a.kind),
-    ...(a.mine ? {} : { word: roomWord(t, locale, roomOf(a.usage)) }),
     ...rankOf(r, dims),
   };
 }
@@ -190,7 +192,7 @@ export function HaveRow({
   const dom = useId();
   const [renaming, setRenaming] = useState(false);
   const off = disabled || item.off === true;
-  const state = roomOf(item.usage);
+  const state = itemRoom(item);
   // Among mixed owners an account's own line still tells it apart (an email, whose it is); a key says whose.
   const about = whose && (item.isKey || !item.about) ? item.whose : item.about;
   const shownWord =
@@ -198,10 +200,9 @@ export function HaveRow({
       ? word
       : item.word !== undefined
         ? item.word
-        : item.usage
+        : state?.paid
           ? planWord(t, i18n.language, item.usage)
           : null;
-  const used = state ? Math.min(100, Math.round(state.used)) : 0;
   if (renaming && item.rename) return <RenameRow item={item} onDone={() => setRenaming(false)} />;
   const body = (
     <>
@@ -235,18 +236,7 @@ export function HaveRow({
           </span>
         )}
       </span>
-      {state && (
-        // Only the bar is hidden: how full the plan is stays read with the row, since the rows are sorted and picked
-        // by room (ADR 0032, addendum).
-        <span className="arrival-have__room" data-plan={state.state}>
-          <span className="arrival-have__meter" aria-hidden="true">
-            <i style={{ "--used": `${used}%` } as CSSProperties} />
-          </span>
-          <span className="arrival-have__pct">
-            {new Intl.NumberFormat(i18n.language, { style: "percent" }).format(used / 100)}
-          </span>
-        </span>
-      )}
+      <PlanRoom usage={item.usage} />
     </>
   );
   if (still) {
@@ -308,22 +298,6 @@ function RenameRow({ item, onDone }: { item: HaveItem; onDone: () => void }) {
           />
         </span>
         {item.about && <span className="arrival-have__line">{item.about}</span>}
-      </span>
-    </div>
-  );
-}
-
-/**
- * A plan that can't be picked now, with why and its way out (`why`). Only its mark and name are dimmed: the reason
- * and its link stay readable.
- */
-export function HaveOffRow({ item, why }: { item: Pick<HaveItem, "title" | "mark">; why: ReactNode }) {
-  return (
-    <div className="arrival-have__row" data-disabled="" data-why="">
-      {item.mark}
-      <span className="arrival-have__text">
-        <span className="arrival-have__title">{item.title}</span>
-        <span className="arrival-have__why">{why}</span>
       </span>
     </div>
   );
@@ -444,7 +418,7 @@ export function HaveList({
           found.length > 0 ? (
             found.map((i) => row(i, true))
           ) : (
-            <p className="arrival-have__none">{t("connectAi.chat.none")}</p>
+            <p className="arrival-have__none">{t("common.noMatch", { q: query.trim() })}</p>
           )
         ) : (
           grouped
@@ -517,9 +491,9 @@ export function ConnectHave({
   /** A pick acts at once (no confirm at the foot): the rows are buttons (`HaveList`). */
   acts?: boolean;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const rename = useRenameAccount();
-  const items = pickable(rows).map((r) => itemOf(t, i18n.language, r, agentName, dims, rename));
+  const items = pickable(rows).map((r) => itemOf(t, r, agentName, dims, rename));
   return (
     <HaveList
       items={items}

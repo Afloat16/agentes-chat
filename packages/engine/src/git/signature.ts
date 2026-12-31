@@ -1,12 +1,12 @@
-import { and, asc, type Database, type Executor, eq, schema } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, schema } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
 import { getAgentCached } from "../agents";
 import { accountablePerson, runAuthorityById } from "../authority";
-import { emailLocale } from "../email";
 import { getMembership } from "../organizations";
+import { workspaceLocale } from "../requester";
 import type { GitHubHttp } from "./github-app";
 
-const { accounts, organizationMembers, organizationSettings, users } = schema;
+const { accounts, organizationSettings, users } = schema;
 
 /**
  * What an agent writes on GitHub says whose agent it is (ADR 0156): every body ends with one line naming the agent and
@@ -102,24 +102,15 @@ async function personBehind(db: Database, ctx: { orgId: string; runId?: string }
   return null;
 }
 
-/** The workspace's language for what agents sign: its first owner's, as the workspace's computer is named. */
-async function workspaceLocale(db: Database, orgId: string) {
-  const [owner] = await db
-    .select({ locale: users.locale })
-    .from(organizationMembers)
-    .innerJoin(users, eq(users.id, organizationMembers.userId))
-    .where(and(eq(organizationMembers.orgId, orgId), eq(organizationMembers.role, "owner")))
-    .orderBy(asc(organizationMembers.createdAt))
-    .limit(1);
-  return emailLocale(owner?.locale);
-}
-
 const logins = new Map<string, { login: string | null; at: number }>();
 const LOGIN_TTL_MS = 24 * 3600_000;
 const MISS_TTL_MS = 10 * 60_000;
 
+/** What GitHub just said of an account (its own sign-in): no lookup for a day. */
+export const rememberGitHubLogin = (id: string, login: string) => logins.set(id, { login, at: Date.now() });
+
 /** A GitHub account's login by its id (`GET /user/{id}`), cached for a day; null when GitHub didn't say. */
-async function githubLogin(http: GitHubHttp, id: string, token?: string | null) {
+export async function githubLogin(http: GitHubHttp, id: string, token?: string | null) {
   const known = logins.get(id);
   if (known && Date.now() - known.at < (known.login ? LOGIN_TTL_MS : MISS_TTL_MS)) return known.login;
   const res = await http

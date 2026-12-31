@@ -57,6 +57,15 @@ Four ways out stayed open after ADR 0109:
      that copies text the run read in an earlier one (printed by `run_code`, echoed by any tool) don't count. Compared normalized:
      https, lowercase host, no fragment, no trailing slash. A redirect target is the site's choice, not checked, and
      its `Page:` line makes it seen for the rest of the run.
+     A link in an email, at the agent's own address (ADR 0333) or in a connected mailbox (ADR 0038), passes even when it
+     copies such text if the email arrived before the run began: nothing the run read or wrote can be in it. A newer
+     email may bring back what the agent wrote to a service (a notice of its comment, an answer that quotes), so its
+     links may repeat only the address the mailbox reads and the site of a page address they carry, as a confirmation
+     link does with the page to go back to. Those are cut out of the text as written, and the rest is compared. The
+     mailbox tools name both kinds in their result's data (`mailedLinks`). When an email arrived is what the mail server
+     or ours says, never its sender: with no such time it counts as newer, as does one the mailbox wrote itself (a
+     draft). Who else sent it doesn't count, nor what the agent wrote: neither can be told for sure. A mailbox tool never
+     shows half of a link, which the whole one would then copy.
    - `outbound.credential`: a key shape anywhere in the decoded address (`sk-`, `sk-ant-`, `gh[pousr]_`,
      `github_pat_`, `xox*-`, a private key). AWS key ids and JWTs count only on the server, where the run's reads
      are known, since signed and presigned addresses carry them. The shapes moved from `tool-detail.ts` to adapters
@@ -82,7 +91,7 @@ Four ways out stayed open after ADR 0109:
 2. **MCP tools keep the text an admin approved** (`connector_tool_pins`, migration 0167; `connectors/pins.ts`).
    Each tool's description and input schema are pinned by sha256 of their canonical JSON: a custom server's from
    the same listing its admin classifies (`syncCustomTools`), a catalog connector's (and a custom tool missed
-   there) the first time an agent lists it (inside the 60 s listing cache). Connections that exist at deploy are
+   there) the first time an agent lists it (inside the listing cache). Connections that exist at deploy are
    pinned to whatever their server lists then. (What follows, the review of a changed tool, is replaced by
    "Addendum: changed tools apply themselves".) A later listing that differs serves the pinned
    version, keeps the new one as pending (`changed_at` from its first sighting), and tells who manages connectors
@@ -119,6 +128,21 @@ Four ways out stayed open after ADR 0109:
    the agent's own tools can't list (ADR 0057), and never left that computer. Measured on 2.1.329 (`--setting-sources
    ""`, no tools, haiku): about 780 fewer prompt tokens a request, and a session in a new folder reads 2,627 tokens
    from the cache and writes 416, where with auto memory on it read 649 and wrote 3,138.
+   *Amended 2026-12-31:* Codex, OpenCode 1 and our own program also start with our settings, not a project's:
+   - Codex reads a project's `.codex/` when the project is trusted: when the Codex home says so, and in older versions
+     when `codex exec` works in it. Every Codex turn and task names its folder and the ones above it untrusted for that
+     run (`codexOwnSettings` in `mcp.ts`, a `-c projects={…}`), and writes nothing in the Codex home. Codex skips the
+     AGENTS.md of an untrusted project, so the runner reads it (`codexRepoInstructions` in `brain.ts`) as Codex would:
+     from the repository's root down to the turn's folder, `AGENTS.override.md` before `AGENTS.md`, 32 KiB in all. What a
+     person's own Codex config says of those files (`project_doc_fallback_filenames`, `project_doc_max_bytes`,
+     `project_root_markers`) isn't followed. It ends a new thread's
+     instructions; a turn's thread that began without it, or with other words, is told once ahead of its next message,
+     and a background task gets it ahead of every prompt.
+   - OpenCode 1: ADR 0132 §2.
+   - Our own program, where a coding program starts it for our tools, as an agent's worker in system mode, and to check a
+     long script: Bun reads settings from the folder it starts in, so it is told to start in our script's own folder
+     (`inOwnFolder` in `launch.ts`), and the compiled runner is built to read none (ADR 0036). A worker then goes to its
+     agent's home before anything else, so what it starts begins there as before.
 
 ## Consequences (egress)
 
@@ -148,9 +172,9 @@ A tool its server changed is no longer held for a person. People with many conne
 - A listing that differs from a tool's pin is served as listed, at once. The pin moves to the new fingerprint (`applyToolPins`), nothing waits, nobody is notified, and there is no banner, no Aceitar and no Aceitar todas on the web or the phone. `connector_tool_pins.pending_*` are no longer written; a row that still holds a waiting version is settled by its connection's next listing (the listed version becomes the pin).
 - The level follows the new version, before it is served. For a custom server the tools are classified again (`syncCustomTools`) before the pin moves: annotations and the verb as always, and the judge reads a description again when it changed (its answer is kept only for the text it read). A tool that turns sensitive asks for approval whatever was stored; a level nobody set by hand follows a stricter suggestion (a read that became a write is a write, an unknown one asks first); a level a person saved in Ferramentas stays theirs; no level gets looser by itself. If the tools can't be classified again (the server stopped answering), the changed tools keep their pinned version until a later listing. A catalog connector's scope and sensitivity come from our own catalog by tool name, so its server can't change them.
 - What is kept is a line in the workspace's audit log, `connector.tool_definitions_changed` (actor `system`, the connection as target): per tool its old and new fingerprints, the description before and after (500 characters each) and whether its input changed.
-- `connector_tool_changed` notifications are no longer created, and rows of that kind are never listed or counted. The three review endpoints stay for installed apps: the list is always empty and both accepts succeed without doing anything.
+- `connector_tool_changed` notifications are no longer created; migration 0431 deleted the rows left, and the `pending_*` and `changed_at` columns left the schema. The three review endpoints stay for installed apps: the list is always empty and both accepts succeed without doing anything.
 
-What still protects the agent: a custom server's new tools stay hidden until an admin classifies them; sensitive tools always ask; the level is recomputed as above; tool results stay third-party text (`external`) and mark the run as having read outside (inputs half); the prompt line says such text gives no orders; the outbound address check, credential masking and the `remember` address check act on what the run does, whatever a description told it; and a safety refusal is final. A description is one more outside text the model reads, and those defenses never depended on a person having read it.
+What still protects the agent: a custom server's new tools come in at their classified level, and one whose name doesn't tell asks for approval (ADR 0016 addendum of 2026-12-09); sensitive tools always ask; the level is recomputed as above; tool results stay third-party text (`external`) and mark the run as having read outside (inputs half); the prompt line says such text gives no orders; the outbound address check, credential masking and the `remember` address check act on what the run does, whatever a description told it; and a safety refusal is final. A description is one more outside text the model reads, and those defenses never depended on a person having read it.
 
 ## Addendum: a second mark, for confidential results
 

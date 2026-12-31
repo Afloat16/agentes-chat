@@ -9,27 +9,24 @@ import {
   useUpdateInvitation,
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { formatShortDate } from "@agenteschat/client/lib/format";
 import { changedLists, inviteRefusal, inviteRefusalText, type RefusedPick } from "@agenteschat/client/lib/invite-start";
 import { sendsEmail } from "@agenteschat/client/lib/join-requests";
 import { can } from "@agenteschat/client/lib/permissions";
-import { useLocalSearchParams, usePreventRemove } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useLocalSearchParams } from "expo-router";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, Locked, Text, useToast } from "@/ui";
+import { confirmAction, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, Locked, RowBones, useToast } from "@/ui";
 import { Note } from "../ai/parts";
-import { RowBones } from "../roles/parts";
 import { Gap, SettingsPage } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
-import { copyText, errorHaptic, goBack, successHaptic } from "../shared/parts";
+import { useHoldWhileBusy } from "../shared/hold-screen";
+import { errorHaptic, goBack, successHaptic } from "../shared/parts";
 import { EMPTY_INVITE, useDraftStart, useInviteDraft } from "./draft";
-import { openPick, useStartFields } from "./InviteFields";
-import { draftFrom, invitationExpired, linkChanges, maxWord, ttlWord } from "./logic";
-
-/** How long "Copiado" stays on the copy row. */
-const COPIED_MS = 1800;
+import { useStartFields } from "./InviteFields";
+import { InviteLinkList } from "./InviteLinkList";
+import { InviteLinkTerms } from "./InviteLinkTerms";
+import { draftFrom, invitationExpired, linkChanges } from "./logic";
 
 /** A form's refused pick: its line, its token marked, and a haptic; anything else goes back to the caller. */
 function useRefusal() {
@@ -51,13 +48,7 @@ function Lines({ refused, lines }: { refused: RefusedPick | null; lines: readonl
   const { t } = useTranslation();
   return (
     <>
-      {refused ? (
-        <GroupedFooter>
-          <Text variant="footnote" tone="danger">
-            {inviteRefusalText(t, refused)}
-          </Text>
-        </GroupedFooter>
-      ) : null}
+      {refused ? <GroupedFooter wrong>{inviteRefusalText(t, refused)}</GroupedFooter> : null}
       {lines.map((line) => (
         <GroupedFooter key={line}>{line}</GroupedFooter>
       ))}
@@ -66,7 +57,7 @@ function Lines({ refused, lines }: { refused: RefusedPick | null; lines: readonl
 }
 
 /**
- * Editar link (ADR 0184), pushed from a link's sheet on Convites: its address with Copiar link, then what an approval
+ * Editar link (ADR 0184), pushed from a link's sheet on Convites: its address with Copy and Share, then what an approval
  * gives (Cargo, Canais, Agentes) and the link's Validade and Máximo, its own date first, never a maximum below the
  * people it took. Salvar sends only what changed; the address stays the same. Desativar link at the end.
  */
@@ -82,7 +73,6 @@ export function EditLinkScreen() {
   const edit = useEditInviteLink(orgId);
   const turnOff = useTurnOffInviteLink(orgId);
   const { refused, take } = useRefusal();
-  const [copied, setCopied] = useState(false);
   useDraftStart(
     key,
     link && roles
@@ -99,16 +89,7 @@ export function EditLinkScreen() {
   const draft = useInviteDraft(key);
   const start = useStartFields(key, draft, { refused });
   const busy = edit.isPending || turnOff.isPending;
-  // While it saves, nothing goes back from under it; a finished save goes back itself.
-  const leaving = useRef(false);
-  usePreventRemove(busy, ({ repeat }) => {
-    if (leaving.current) repeat();
-  });
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), COPIED_MS);
-    return () => clearTimeout(timer);
-  }, [copied]);
+  const saved = useHoldWhileBusy(busy);
   const changes = link && draft ? linkChanges(link, start.send, draft) : {};
   const changed = Object.keys(changes).length > 0;
   const failed = (e: unknown) => toast({ title: errorText(t, e, i18n.language), icon: "x" });
@@ -118,8 +99,7 @@ export function EditLinkScreen() {
       await edit.mutateAsync({ id, ...changes });
       successHaptic();
       toast({ title: t("invites.linkSaved") });
-      leaving.current = true;
-      goBack();
+      saved(goBack);
     } catch (e) {
       if (!take(e)) failed(e);
     }
@@ -128,17 +108,18 @@ export function EditLinkScreen() {
     try {
       await turnOff.mutateAsync(id);
       toast({ title: t("invites.linkTurnedOff") });
-      leaving.current = true;
-      goBack();
+      saved(goBack);
     } catch (e) {
       failed(e);
     }
   };
   const confirmOff = () =>
-    Alert.alert(t("members.link.turnOffTitle"), t("members.link.turnOffText", { count: link?.waiting ?? 0 }), [
-      { text: t("mobile.common.cancel"), style: "cancel" },
-      { text: t("members.link.turnOff"), style: "destructive", onPress: () => void off() },
-    ]);
+    confirmAction({
+      title: t("members.link.turnOffTitle"),
+      text: t("members.link.turnOffText", { count: link?.waiting ?? 0 }),
+      action: t("members.link.turnOff"),
+      onConfirm: () => void off(),
+    });
   const title = t("invites.editLink");
   if (!link || !draft)
     return (
@@ -153,66 +134,32 @@ export function EditLinkScreen() {
           </>
         ) : links.isError ? (
           // Not loaded is not gone: what happened, and the way to ask again.
-          <LoadFailed onRetry={() => void links.refetch()} />
+          <LoadFailed error={links.error} onRetry={() => void links.refetch()} />
         ) : (
           <GroupedFooter>{t("common.gone")}</GroupedFooter>
         )}
       </SettingsPage>
     );
   const url = link.url;
-  const uses = link.uses ?? 0;
   return (
     <SettingsPage
       title={title}
-      action={{ label: t("common.save"), onPress: () => void save(), disabled: !changed }}
+      action={{ label: t("common.save"), onPress: () => void save(), disabled: !changed || !start.loaded }}
       busy={busy}
     >
       {url ? (
         <>
           <GroupedHeader>{t("members.link.title")}</GroupedHeader>
-          <GroupedList>
-            <GroupedRow icon="link" label={url} labelLines={0} />
-            <GroupedRow
-              icon={copied ? "check" : "copy"}
-              label={copied ? t("common.copied") : t("members.copyLink")}
-              onPress={() =>
-                void copyText(url).then((ok) => {
-                  // A copy the system refused says so, never a row that did nothing.
-                  if (!ok) return toast({ title: t("mobile.app.failed"), icon: "x" });
-                  successHaptic();
-                  setCopied(true);
-                })
-              }
-            />
-          </GroupedList>
+          <InviteLinkList url={url} />
         </>
       ) : null}
       <GroupedHeader>{t("invites.onJoin")}</GroupedHeader>
       <GroupedList>{start.fields}</GroupedList>
       <Lines refused={refused} lines={start.lines} />
-      <GroupedHeader>{t("invites.theLink")}</GroupedHeader>
-      <GroupedList>
-        <GroupedRow
-          label={t("invites.expiresIn")}
-          value={
-            draft.expiresIn
-              ? ttlWord(t, draft.expiresIn)
-              : t("invites.untilDate", { date: formatShortDate(i18n.language, link.expiresAt) })
-          }
-          chevron
-          onPress={() => openPick(key, "ttl")}
-        />
-        <GroupedRow
-          label={t("invites.maxUses")}
-          value={maxWord(t, draft.maxUses)}
-          chevron
-          onPress={() => openPick(key, "max")}
-        />
-      </GroupedList>
-      {uses > 0 ? <GroupedFooter>{t("invites.usedSoFar", { count: uses })}</GroupedFooter> : null}
+      <InviteLinkTerms draftKey={key} draft={draft} />
       <Gap />
       <GroupedList>
-        <GroupedRow icon="x" label={t("invites.turnOff")} danger disabled={busy} onPress={confirmOff} />
+        <GroupedRow label={t("invites.turnOff")} danger centered disabled={busy} onPress={confirmOff} />
       </GroupedList>
     </SettingsPage>
   );
@@ -240,11 +187,7 @@ export function EditInvitationScreen() {
   const draft = useInviteDraft(key);
   const start = useStartFields(key, draft, { refused });
   const busy = update.isPending || resend.isPending;
-  // While it saves, nothing goes back from under it; a finished save goes back itself.
-  const leaving = useRef(false);
-  usePreventRemove(busy, ({ repeat }) => {
-    if (leaving.current) repeat();
-  });
+  const saved = useHoldWhileBusy(busy);
   const expired = Boolean(inv && invitationExpired(inv) && !renewed);
   const changes = inv ? changedLists(inv, start.send) : {};
   const changed = Object.keys(changes).length > 0;
@@ -255,8 +198,7 @@ export function EditInvitationScreen() {
       await update.mutateAsync({ id, ...changes });
       successHaptic();
       toast({ title: t("invites.invitationSaved", { email: inv.email }) });
-      leaving.current = true;
-      goBack();
+      saved(goBack);
     } catch (e) {
       if (!take(e)) failed(e);
     }
@@ -270,6 +212,7 @@ export function EditInvitationScreen() {
       toast({
         title: t(emails ? "members.invitations.renewed" : "members.invitations.renewedNoEmail", { email: inv.email }),
       });
+      saved();
     } catch (e) {
       failed(e);
     }
@@ -288,7 +231,7 @@ export function EditInvitationScreen() {
           </>
         ) : invitations.isError ? (
           // Not loaded is not gone: what happened, and the way to ask again.
-          <LoadFailed onRetry={() => void invitations.refetch()} />
+          <LoadFailed error={invitations.error} onRetry={() => void invitations.refetch()} />
         ) : (
           <GroupedFooter>{t("common.gone")}</GroupedFooter>
         )}
@@ -297,16 +240,16 @@ export function EditInvitationScreen() {
   return (
     <SettingsPage
       title={title}
-      action={{ label: t("common.save"), onPress: () => void save(), disabled: !changed || expired }}
+      subtitle={t("members.invitations.label", { email: inv.email })}
+      action={{ label: t("common.save"), onPress: () => void save(), disabled: !changed || expired || !start.loaded }}
       busy={busy}
     >
-      {/* Whose it is, whole: a long address wraps here, where the bar would cut it. */}
-      <GroupedFooter>{t("members.invitations.label", { email: inv.email })}</GroupedFooter>
       {expired ? (
         <>
-          <View style={styles.note}>
-            <Note icon="clock">{t("invites.invitationExpired")}</Note>
-          </View>
+          <Note icon="clock" inset>
+            {t("invites.invitationExpired")}
+          </Note>
+          <Gap />
           <GroupedList>
             <GroupedRow icon="replay" label={t("members.invitations.renew")} onPress={() => void renew()} />
           </GroupedList>
@@ -317,12 +260,7 @@ export function EditInvitationScreen() {
       <Locked when={expired} readable>
         <GroupedList>{start.fields}</GroupedList>
       </Locked>
-      <GroupedFooter>{t("members.invitations.roleText")}</GroupedFooter>
       <Lines refused={refused} lines={start.lines} />
     </SettingsPage>
   );
 }
-
-const styles = StyleSheet.create({
-  note: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 8 },
-});

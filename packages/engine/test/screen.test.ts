@@ -15,6 +15,8 @@ import {
   landedElsewhere,
   locateOnImage,
   observeSnapshot,
+  PLATFORM_CAP,
+  PlatformCapRefusedError,
   pageKey,
   resolveTarget,
   runPlan,
@@ -22,11 +24,13 @@ import {
   type ScreenActOutcome,
   type ScreenImage,
   type ScreenObservation,
+  type ScreenStep,
   type ScreenSurface,
   screenDigest,
   screenOverview,
   screenRef,
 } from "../src";
+import { JevOffError } from "../src/jev-off";
 
 const ids = { orgId: "o", agentId: "a", runId: "r" };
 
@@ -399,14 +403,11 @@ describe("checks", () => {
       return keys.includes("L301") ? { choice: "L301", probabilities: { L301: 0.9 } } : "none";
     });
     const found = await findInPage({ judge, ...ids, question: "the total", observation: page });
-    // Windows of 200 lines, each its own request (Jev reads 32k tokens per question), all asked at once.
-    expect(judge.calls.map((c) => Object.keys(c.questions))).toEqual([
-      ["answers", "where"],
-      ["answers", "where"],
-      ["answers", "where"],
-    ]);
+    // Windows of 200 lines, each its own request (Jev reads 32k tokens per question). The one with the question's
+    // words goes first and answers it: the other two are never asked.
+    expect(judge.calls.map((c) => Object.keys(c.questions))).toEqual([["answers", "where"]]);
     expect(found.answered).toBe("yes");
-    expect(found.searched).toBeUndefined();
+    expect(found.searched).toEqual({ lines: 200, of: 450 });
     expect(found.text.split("\n")).toEqual([
       "- paragraph: line 298",
       "- paragraph: line 299",
@@ -417,10 +418,14 @@ describe("checks", () => {
       "- paragraph: line 304",
     ]);
     const no = createFakeJudge((kind, id) => (kind === "screen_find" && id === "answers" ? 0.02 : "none"));
-    expect((await findInPage({ judge: no, ...ids, question: "the total", observation: page })).answered).toBe("no");
+    const none = await findInPage({ judge: no, ...ids, question: "the total", observation: page });
+    // It doesn't answer there: the other windows go too, and the whole page was searched.
+    expect(no.calls).toHaveLength(3);
+    expect(none.answered).toBe("no");
+    expect(none.searched).toBeUndefined();
   });
 
-  test("find on a long page: every request small enough for Jev; past 12 windows, those with the question's words", async () => {
+  test("find on a long page: every request small enough for Jev; past 6 windows, those with the question's words", async () => {
     const lines = Array.from(
       { length: 3000 },
       (_, i) => `- paragraph: line ${i + 1} ${"of a long report ".repeat(i % 7)}`,
@@ -434,14 +439,17 @@ describe("checks", () => {
       return keys.includes("L2901") ? { choice: "L2901", probabilities: { L2901: 0.9 } } : "none";
     });
     const found = await findInPage({ judge, ...ids, question: "the total", observation: page });
-    expect(judge.calls).toHaveLength(12);
-    // Jev reads at most 32k tokens per question: no request comes near it (a token is ~3 characters or more).
-    for (const c of judge.calls) {
-      expect(JSON.stringify(c.state).length + JSON.stringify(c.questions).length).toBeLessThan(45_000);
-    }
+    expect(judge.calls).toHaveLength(1);
     expect(found).toMatchObject({ answered: "yes", searched: { of: 3000 } });
     expect(found.searched?.lines).toBeLessThan(3000);
     expect(found.text).toContain('- row "Total R$ 42,00"');
+    const no = createFakeJudge((kind, id) => (kind === "screen_find" && id === "answers" ? 0.02 : "none"));
+    await findInPage({ judge: no, ...ids, question: "the total", observation: page });
+    expect(no.calls).toHaveLength(6);
+    // Jev reads at most 32k tokens per question: no request comes near it (a token is ~3 characters or more).
+    for (const c of no.calls) {
+      expect(JSON.stringify(c.state).length + JSON.stringify(c.questions).length).toBeLessThan(45_000);
+    }
   });
 
   test("a dismiss is taken only when the judge is sure", async () => {
@@ -500,6 +508,50 @@ const PAGES = {
 };
 
 describe("plans", () => {
+  test("past the platform AI with the workspace's key refusing the small model, a check and a match by words say so", async () => {
+    const refused = new PlatformCapRefusedError("claude-haiku-5-5", "Model blocked by guardrail");
+    const capped: Judge = { name: "jev", ask: () => Promise.reject(refused) };
+    // A check after a click: the agent reads why, never the provider's raw error.
+    const checked = await runPlan({ judge: capped, ...ids, surface: fakeSurface(PAGES, "login"), scope: "a" }, [
+      { do: "click", target: "Sign in", expect: "the dashboard shows" },
+    ]);
+    const said = formatPlanReport(checked).summary;
+    expect(said).toContain("used up its platform AI for the month");
+    expect(said).toContain(
+      "refused the small model that decides in its place (claude-haiku-5-5): Model blocked by guardrail",
+    );
+    expect(said).toContain("Tell the person");
+    // A match by words: the same, beside what works without a judge.
+    const matched = await runPlan({ judge: capped, ...ids, surface: fakeSurface(PAGES, "login"), scope: "a" }, [
+      { do: "click", target: "the sign in control" },
+    ]);
+    expect(formatPlanReport(matched).summary).toContain(
+      `couldn't match "the sign in control" to an element by its words here (${refused.message}): give its number`,
+    );
+    // Jev refused with no key refusal behind it: the cap in words, never the bare code.
+    const jevOnly: Judge = { name: "jev", ask: () => Promise.reject(new Error(PLATFORM_CAP)) };
+    const r = await resolveTarget({
+      judge: jevOnly,
+      ...ids,
+      observation: login(),
+      scope: "a",
+      target: "the sign in control",
+      use: "click",
+    });
+    expect(r).toMatchObject({
+      found: false,
+      reason: "unjudged",
+      why: expect.stringContaining("platform AI for the month"),
+    });
+    // And a check it refused says the same.
+    const unchecked = await runPlan({ judge: jevOnly, ...ids, surface: fakeSurface(PAGES, "login"), scope: "a" }, [
+      { do: "click", target: "Sign in", expect: "the dashboard shows" },
+    ]);
+    const why = formatPlanReport(unchecked).summary;
+    expect(why).toContain("used up its platform AI for the month");
+    expect(why).not.toContain(PLATFORM_CAP);
+  });
+
   test("a sign-in across two pages in one call; each target found on the page as it is then", async () => {
     const judge = createFakeJudge((kind, _id, state) => {
       if (kind !== "screen_check") return undefined;
@@ -710,6 +762,27 @@ describe("plans", () => {
     expect(text.summary).not.toContain("[ref=e21]");
   });
 
+  test("a server with no judge: words on the screen check a step, and a read brings the text and goes on", async () => {
+    const off: Judge = { name: "jev", ask: () => Promise.reject(new JevOffError()) };
+    const run = (steps: ScreenStep[]) =>
+      runPlan({ judge: off, ...ids, surface: fakeSurface(PAGES, "login"), scope: "a", expectGraceMs: 0 }, steps);
+    const whole = await run([
+      { do: "read", find: "how to sign in" },
+      { do: "click", target: "Sign in", expect: "Dashboard" },
+      { do: "read", find: "where the orders are" },
+    ]);
+    expect(whole.stopped).toBeUndefined();
+    const text = formatPlanReport(whole);
+    expect(text.summary).toContain('✓ "Dashboard"');
+    expect(text.screen).toContain('The page\'s text, to find "where the orders are" in:\n- heading "Dashboard"');
+    // Words of its own nobody here can judge: it learns which check always works.
+    const own = await run([{ do: "click", target: "Sign in", expect: "the person is signed in" }]);
+    expect(formatPlanReport(own).summary).toContain("text the screen shows, in quotes");
+    // In quotes and not there: said so, with no judge to ask.
+    const missing = await run([{ do: "click", target: "Sign in", expect: '"Order saved"' }]);
+    expect(formatPlanReport(missing).summary).toContain("the page doesn't show");
+  });
+
   test("a person taking over stops the plan before the next step", async () => {
     const surface = fakeSurface(PAGES, "login");
     let steps = 0;
@@ -752,6 +825,17 @@ describe("plans", () => {
       { do: "click", target: "the chart's settings gear" },
     ]);
     expect(blind.stopped?.reason).toContain("couldn't find");
+
+    // Text typed at a bare point may sit in another box (a chat's message box): no Enter right after it.
+    const typed = fakeSurface(PAGES, "home");
+    const spot = await runPlan({ judge, ...ids, surface: { ...withImage, ...typed }, scope: "a", vision: true }, [
+      { do: "fill", target: "the search box", text: "4411-2093" },
+      { do: "wait", seconds: 0.3 },
+      { do: "press", key: "Enter" },
+    ]);
+    expect(typed.actions.map((a) => a.kind)).toEqual(["fill", "pause"]);
+    expect(spot.steps.map((s) => s.status)).toEqual(["done", "done", "failed"]);
+    expect(spot.stopped?.reason).toContain("press Enter in its own step");
   });
 
   test("a target missing from a look kept from before is looked for again on the page as it is now", async () => {
@@ -829,7 +913,7 @@ describe("the judge with images", () => {
       })
       .catch(() => null);
     expect(sent[1]?.headers["TypeSafe-Danger-Zone-Images"]).toBeUndefined();
-    expect(sent[1]?.body.model).toBe("jev-latest");
+    expect(sent[1]?.body.model).toBe("jev-1.16.0");
     expect(sent[1]?.body.assets).toBeUndefined();
   });
 
@@ -845,5 +929,33 @@ describe("the judge with images", () => {
     await expect(
       judge.ask({ ...ids, kind: "screen_locate", state: {}, questions: { where: { type: "box", instructions: "x" } } }),
     ).rejects.toThrow("images and boxes need Jev");
+  });
+});
+
+test("a remembered target lets its screen's text go", async () => {
+  const cache = createTargetCache();
+  const shelf = '- text "A shelf of maps"\n';
+  const chars = 400_000;
+  const remember = (i: number) => {
+    const text = `- form "Loan ${i} of the town library"\n  - button "Renew the loan number ${i}" [ref=e1]\n${shelf.repeat(chars / shelf.length)}`;
+    const [button] = observeSnapshot({ text }).elements;
+    if (button) cache.set(`target ${i}`, { role: button.role, name: button.name, context: button.context });
+  };
+  const outsideCells = async () => {
+    for (let i = 0; i < 4; i++) {
+      await Bun.sleep(10);
+      Bun.gc(true);
+    }
+    return process.memoryUsage().external;
+  };
+  remember(40);
+  const before = await outsideCells();
+  for (let i = 0; i < 40; i++) remember(i);
+  // Whole texts still in memory, of the 40 read.
+  expect(((await outsideCells()) - before) / chars).toBeLessThan(10);
+  expect(cache.get("target 7")).toEqual({
+    role: "button",
+    name: "Renew the loan number 7",
+    context: ['form "Loan 7 of the town library"'],
   });
 });

@@ -1,18 +1,29 @@
 import { SCREEN_KINDS } from "@agenteschat/adapters";
 import {
+  type AdminAsk,
+  agentCallsOn,
   askAdmins,
+  askToTalk,
+  decideTalkAsk,
   listNotifications,
   markAllNotificationsDone,
   markAllNotificationsRead,
   markNotificationDone,
   markNotificationRead,
   NOTICE_CATEGORIES,
+  NOTICE_LEVELS,
   NOTIFICATION_FILTERS,
   NOTIFICATION_KINDS,
+  type NoticeCategory,
+  type NoticePrefsView,
   noticePrefsView,
+  noticeSplits,
   notificationCounts,
+  setNoticeFrom,
+  setNoticeLevel,
   setNoticePref,
   snoozeNotification,
+  talkAsksIn,
 } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
 import { ApprovalOrigin } from "./approvals";
@@ -42,7 +53,8 @@ export const NotificationSource = z.object({
     .optional()
     .openapi({ description: "`change_request`: the proposal to decide (`POST …/proposals/{id}/accept`)." }),
   action: z.string().optional().openapi({
-    description: "`change_request` of a right hand's card (`messageId`, `GET …/action-cards/{messageId}`): its action.",
+    description:
+      "`change_request` of a right hand's card (`messageId`, `GET …/action-cards/{messageId}`): its action. `team_proposal`, `connect_app` and `install_skill` are answered on the card in the conversation; `label` is the app or the skill, `latest.agents` how many agents.",
   }),
   screen: z.enum(SCREEN_KINDS).optional(),
   agentId: z
@@ -68,6 +80,15 @@ export const NotificationSource = z.object({
     .string()
     .optional()
     .openapi({ description: "`plan_lent`: the plan's account (`POST …/ai-accounts/{id}/take-back`)." }),
+  requestId: z.string().optional().openapi({
+    description: "`device.access_request`, `device.join_request`: the request; `talk_request`: the talk ask to decide.",
+  }),
+  mailThreadId: z.string().optional().openapi({
+    description: "`mail_unanswered` of one conversation: which, in the email of the agent `agentId`.",
+  }),
+  connector: z.string().optional().openapi({
+    description: "`admin_ask` to connect a service: its id in the connectors catalog, or a server's address.",
+  }),
   label: z.string().optional(),
 });
 
@@ -94,13 +115,29 @@ const Notification = z
         .object({ done: z.number().int(), total: z.number().int(), failedAt: z.number().int().optional() })
         .optional(),
       suggestions: z.array(z.string()).optional(),
+      context: z.string().optional().openapi({
+        description: "`agent_question`: the message its run posted just before asking (markdown), what it refers to.",
+      }),
+      email: z
+        .object({
+          question: z.string(),
+          emailLine: z.string().optional(),
+          emailFrom: z.string().optional(),
+          emailSubject: z.string().optional(),
+          why: z.string().optional(),
+        })
+        .optional()
+        .openapi({
+          description:
+            "`agent_question` asked for an email, which `text` leads with in one line: the question alone, who wrote the email, its subject and the agent's reason.",
+        }),
       expiresAt: z.string().optional(),
       round: z.number().int().optional(),
       rounds: z.number().int().optional(),
-      reason: z
-        .string()
-        .optional()
-        .openapi({ description: "`routine_paused`: why it paused; `routine_failed`: its run's code (both coded)." }),
+      reason: z.string().optional().openapi({
+        description:
+          "`routine_paused`: why it paused; `routine_failed`: its run's code; `routine_stalled`: `waiting_ai` when the agent's AI can't run on its computer (all coded).",
+      }),
       detail: z.string().optional().openapi({
         description:
           "`widget_failed` with `missing_credential`: why its agent has no AI (`no_key`, `not_signed_in`, `plan_not_shared`…, coded).",
@@ -114,6 +151,9 @@ const Notification = z
         .openapi({ description: "`join_request`: the first two people who asked, in the order they asked." }),
       diskUse: z.number().optional().openapi({ description: "`computer_disk_full`: the share of the disk in use." }),
       diskFreeGb: z.number().optional().openapi({ description: "`computer_disk_full`: the GB left on it." }),
+      storage: z.boolean().optional().openapi({
+        description: "`computer_disk_full`: the workspace's own Cloud computer, whose disk Settings › Storage shows.",
+      }),
       since: z
         .string()
         .optional()
@@ -123,6 +163,11 @@ const Notification = z
         .int()
         .optional()
         .openapi({ description: "`computer_down`, `computer_back`: the runs that waited for the computer." }),
+      agents: z
+        .number()
+        .int()
+        .optional()
+        .openapi({ description: "`change_request` of a team's card: how many agents it proposes." }),
       calls: z.number().int().optional().openapi({
         description: "`computer_down`, `computer_back`: the webhook calls its agents' routines took meanwhile.",
       }),
@@ -141,8 +186,27 @@ const Notification = z
         .openapi({ description: "`run_failed`: every run the row stands for, failed for one cause close together." }),
       plan: z.string().optional().openapi({
         description:
-          "`run_failed` on a computer brain: the plan's name its cause names; `plan_lent`, `plan_model_dropped`: the plan's.",
+          "`run_failed` on a computer brain: the plan's name its cause names; `plan_lent`, `plan_model_dropped`, `plan_near_limit`, `routine_waiting_plan`: the plan's.",
       }),
+      resetsAt: z.string().optional().openapi({
+        description:
+          "`routine_waiting_plan`, `plan_near_limit`: when the plan's limit resets (ISO), when the plan said.",
+      }),
+      provider: z
+        .string()
+        .optional()
+        .openapi({ description: "`plan_near_limit`: its coding plan's id, else its CLI's (`zai`, `claude_code`)." }),
+      window: z.string().optional().openapi({
+        description:
+          "`plan_near_limit`: the limit almost full (`seven_day`, `seven_day_opus`, `seven_day_sonnet`, `monthly`).",
+      }),
+      percent: z.number().optional().openapi({
+        description: "`usage_limit`: the share of the person's limit used; `plan_near_limit`: of the plan's.",
+      }),
+      routineIds: z
+        .array(z.string())
+        .optional()
+        .openapi({ description: "`routine_waiting_plan`: the routines that wait, which `count` counts." }),
       nowModel: z.string().optional().openapi({
         description: "`plan_model_dropped`: the model the agent's turns run now (`title`: the one that left).",
       }),
@@ -177,14 +241,66 @@ const Counts = z.object({
 });
 const NotificationParams = OrgParams.extend({ notificationId: z.uuid() });
 
-const NoticeCategory = z.enum(NOTICE_CATEGORIES).openapi({
+const TalkAsk = z
+  .object({
+    id: z.uuid(),
+    agentId: z.uuid(),
+    channelId: z.uuid(),
+    messageId: z.uuid(),
+    requesterUserId: z.string(),
+    status: z.enum(["pending", "once", "always", "denied"]),
+    decidedByUserId: z.string().nullable(),
+    sentTo: z.array(z.string()).openapi({ description: "On the requester's own asks: whom it was sent to." }),
+    canDecide: z.boolean(),
+    createdAt: z.string(),
+  })
+  .openapi("TalkAsk");
+
+const NoticeCategorySchema = z.enum(NOTICE_CATEGORIES).openapi({
   description:
-    "`waiting` (approvals, questions, help in the browser, anything waiting on you), `replies` (an agent's answer to you), `mentions` (mentions and DMs), `threads`, `tasks`, `routines` (missions and routines that stopped or failed), `computers`, `reactions`.",
+    "`waiting` (approvals, questions, help in the browser, anything waiting on you), `waitingEmail` (the email about approvals still waiting, no device's), `replies` (an agent's answer to you), `mentions` (people's mentions), `directMessages` (people's DMs and missed calls), `agentMentions` (agents' mentions), `agentMessages` (agents' DMs), `routineReports` (what a routine delivers, in a mention or a DM), `agentCalls` (no notification: whether an agent may ring you, in a call, when something is urgent; off, only when you ask), `threads`, `tasks`, `routines` (missions and routines that stopped or failed), `computers`, `reactions`.",
 });
+const NoticeFromSchema = z
+  .object({
+    allPeople: z.boolean().openapi({ description: "Everyone here, whatever `roleIds` and `userIds` say." }),
+    allAgents: z.boolean().openapi({ description: "Every agent, whatever `agentIds` says." }),
+    roleIds: z.array(z.uuid()).max(500),
+    userIds: z.array(z.string().max(100)).max(2_000),
+    agentIds: z.array(z.uuid()).max(2_000),
+  })
+  .openapi("NoticeFrom");
 const NoticePrefs = z.object({
-  categories: z.array(z.object({ id: NoticeCategory, on: z.boolean() })),
+  categories: z.array(z.object({ id: NoticeCategorySchema, on: z.boolean() })),
+  level: z
+    .enum([...NOTICE_LEVELS, "chosen"])
+    .nullable()
+    .openapi({
+      description:
+        "What the choices add up to: `people` (what people say to you), `agents` (people and agents, the defaults), `all`, or `chosen` (only what the ones in `from` send you); null when they are a mix of your own. What waits on you notifies in every one.",
+    }),
+  from: NoticeFromSchema.nullable().openapi({
+    description:
+      "The people, roles and agents you picked by name. It decides while `level` is `chosen`; under another level it is only kept for you to go back to. Null when you never picked any.",
+  }),
   phones: z.number().int().openapi({ description: "Your phones that get pushes (the phone app)." }),
 });
+/** The first `all` whose apps have words for a category that came later: the settings of others would show its key. */
+const SINCE: Partial<Record<NoticeCategory, 1 | 2 | 3>> = {
+  waitingEmail: 1,
+  agentMentions: 1,
+  agentCalls: 2,
+  directMessages: 3,
+  agentMessages: 3,
+  routineReports: 3,
+};
+const AllQuery = z.object({
+  all: z.enum(["1", "2", "3"]).optional().openapi({
+    description:
+      "`3`: every category, `agentCalls` where agents may call people. `2`: without `directMessages`, `agentMessages` and `routineReports`, which `mentions` and `agentMentions` then switch. `1`: without `agentCalls` either. Absent: nor `waitingEmail` and `agentMentions`. Older apps have no words for those.",
+  }),
+});
+type All = "1" | "2" | "3" | undefined;
+const known = (id: NoticeCategory, all: All) => (SINCE[id] ?? 0) <= Number(all ?? 0);
 
 /**
  * The person's inbox: mentions, thread replies, DMs, agents' questions,
@@ -197,6 +313,19 @@ export function notificationRoutes(deps: AppDeps) {
   const app = createAppRouter(deps);
   app.use("/organizations/*", requireSession(deps.auth));
   const nd = { db, pubsub: adapters.pubsub };
+  /** What this app shows: `waitingEmail` only where the server sends email, `agentCalls` where agents may call. */
+  const shownPrefs = async (view: NoticePrefsView, orgId: string, all: All): Promise<NoticePrefsView> => {
+    const calls = known("agentCalls", all) && deps.extras?.calls;
+    const agentCalls = calls && (await agentCallsOn(calls, orgId));
+    return {
+      ...view,
+      categories: view.categories.filter(({ id }) =>
+        id === "agentCalls"
+          ? agentCalls
+          : known(id, all) && (id !== "waitingEmail" || adapters.email.delivers === true),
+      ),
+    };
+  };
 
   app.openapi(
     createRoute({
@@ -343,12 +472,13 @@ export function notificationRoutes(deps: AppDeps) {
       summary: "What reaches my devices as a notification in this workspace",
       description:
         "Per category, on or off (ADR 0071 §8): pushes to the phone app and browsers, and the desktop app's banners. The inbox keeps everything either way.",
-      request: { params: OrgParams },
+      request: { params: OrgParams, query: AllQuery },
       responses: { 200: json(NoticePrefs), ...errors },
     }),
     async (c) => {
       const { orgId } = c.req.valid("param");
-      return c.json(await noticePrefsView(db, orgId, c.get("user").id), 200);
+      const view = await noticePrefsView(db, orgId, c.get("user").id);
+      return c.json(await shownPrefs(view, orgId, c.req.valid("query").all), 200);
     },
   );
 
@@ -358,14 +488,35 @@ export function notificationRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/notification-prefs",
       tags,
       security,
-      summary: "Turn one category of notifications on or off for me in this workspace",
-      request: { params: OrgParams, body: body(z.object({ category: NoticeCategory, on: z.boolean() })) },
+      summary:
+        "Turn one category of notifications on or off for me in this workspace, or set how much notifies or whose do",
+      request: {
+        params: OrgParams,
+        query: AllQuery,
+        body: body(
+          z.union([
+            z.object({ category: NoticeCategorySchema, on: z.boolean() }),
+            z.object({ level: z.enum(NOTICE_LEVELS) }),
+            z.object({ from: NoticeFromSchema }),
+          ]),
+        ),
+      },
       responses: { 200: json(NoticePrefs), ...errors },
     }),
     async (c) => {
       const { orgId } = c.req.valid("param");
-      const { category, on } = c.req.valid("json");
-      return c.json(await setNoticePref(db, orgId, c.get("user").id, category, on), 200);
+      const input = c.req.valid("json");
+      const { all } = c.req.valid("query");
+      const userId = c.get("user").id;
+      if ("level" in input)
+        return c.json(await shownPrefs(await setNoticeLevel(db, orgId, userId, input.level), orgId, all), 200);
+      if ("from" in input)
+        return c.json(await shownPrefs(await setNoticeFrom(db, orgId, userId, input.from), orgId, all), 200);
+      const { category, on } = input;
+      // An app from before a category was split shows one switch for all of it: it has no other to quiet the rest.
+      for (const split of noticeSplits(category, (c) => known(c, all)))
+        await setNoticePref(db, orgId, userId, split, on);
+      return c.json(await shownPrefs(await setNoticePref(db, orgId, userId, category, on), orgId, all), 200);
     },
   );
 
@@ -377,7 +528,7 @@ export function notificationRoutes(deps: AppDeps) {
       security,
       summary: '"Pedir a um admin": an inbox row for whoever may do it, which does it or opens where it is done',
       description:
-        "`channel_agent` (`channelId`, `agentId`): who manages channels, an Adicionar on the row, done once the agent is added. `create_agents`: who gives roles. `webhook` (`provider`): who sets up connectors. `voice`: the server's owner, to choose what turns voice into text (Settings › Voice). Refused: `admin_ask.self` (409) to someone who may do it.",
+        "`channel_agent` (`channelId`, `agentId`): who manages channels, an Adicionar on the row, done once the agent is added. `create_agents`: who gives roles. `webhook` (`provider`): who sets up connectors. `voice`: the server's owner, to choose what turns voice into text (Settings › Voice). `connector` (`messageId`, or `connector`): who manages connectors, to connect what an agent's Connect card names, or a service by its id in the catalog or its address; done once it is connected. Refused: `admin_ask.self` (409) to someone who may do it.",
       request: {
         params: OrgParams,
         body: body(
@@ -386,12 +537,80 @@ export function notificationRoutes(deps: AppDeps) {
             z.object({ what: z.literal("create_agents") }),
             z.object({ what: z.literal("webhook"), provider: z.enum(["github", "sentry"]) }),
             z.object({ what: z.literal("voice") }),
+            z.object({
+              what: z.literal("connector"),
+              messageId: z.uuid().optional(),
+              connector: z.string().min(1).max(1000).optional(),
+            }),
+            z.object({ what: z.literal("agent_ai"), agentId: z.uuid() }),
           ]),
         ),
       },
       responses: { 200: json(z.object({ sent: z.number().int() })), ...errors },
     }),
-    async (c) => c.json(await askAdmins(nd, c.get("user").id, c.req.valid("param").orgId, c.req.valid("json")), 200),
+    async (c) => {
+      const body = c.req.valid("json");
+      const ask: AdminAsk =
+        body.what !== "connector"
+          ? body
+          : body.messageId
+            ? { what: "connector", messageId: body.messageId }
+            : { what: "connector", connector: body.connector ?? "" };
+      return c.json(await askAdmins(nd, c.get("user").id, c.req.valid("param").orgId, ask), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/organizations/{orgId}/channels/{channelId}/talk-asks",
+      tags,
+      security,
+      summary: '"Pedir para falar" in a conversation: my own asks, and the waiting ones I may decide',
+      request: { params: OrgParams.extend({ channelId: z.uuid() }) },
+      responses: { 200: json(z.object({ asks: z.array(TalkAsk) })), ...errors },
+    }),
+    async (c) => {
+      const { orgId, channelId } = c.req.valid("param");
+      return c.json({ asks: await talkAsksIn(nd, c.get("user").id, orgId, channelId) }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/talk-asks",
+      tags,
+      security,
+      summary:
+        '"Pedir para falar": ask who looks after an agent my message named (or any here, if it named none), which doesn\'t answer me, to let it',
+      description:
+        "Sent to the agent's owner (else who manages it) as a waiting inbox row. Refused: `talk_ask.not_yours` (403), `talk_ask.talks`, `talk_ask.not_here`, `talk_ask.not_audience` (their roles or this channel), `audience.plan_owner_only`, `talk_ask.nobody` (409). Asking again returns the same ask.",
+      request: { params: OrgParams, body: body(z.object({ messageId: z.uuid(), agentId: z.uuid() })) },
+      responses: { 200: json(TalkAsk), ...errors },
+    }),
+    async (c) => c.json(await askToTalk(nd, c.get("user").id, c.req.valid("param").orgId, c.req.valid("json")), 200),
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/talk-asks/{askId}/decide",
+      tags,
+      security,
+      summary: "Decide a talk ask: answer this once, always (after adding them to who talks to it), or not now",
+      description:
+        "Who owns or manages the agent. `once` and `always` start the agent's run on the message. Refused: `talk_ask.not_decider` (403), `talk_ask.decided`, `talk_ask.not_added`, `talk_ask.not_here`, `talk_ask.kept_out` (the requester's roles or this channel), `audience.plan_owner_only` (409).",
+      request: {
+        params: OrgParams.extend({ askId: z.uuid() }),
+        body: body(z.object({ decision: z.enum(["once", "always", "denied"]) })),
+      },
+      responses: { 200: json(TalkAsk), ...errors },
+    }),
+    async (c) => {
+      const { orgId, askId } = c.req.valid("param");
+      return c.json(await decideTalkAsk(nd, c.get("user").id, orgId, askId, c.req.valid("json").decision), 200);
+    },
   );
 
   return app;

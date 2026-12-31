@@ -3,6 +3,7 @@ import { useAgentGroups, useApprovals, useProposeChannelMove, useRoutines } from
 import { ownerValueOf, ownsAgentAs, roleOfOwnerValue } from "@agenteschat/client/lib/agent-owner";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { RIGHT_HAND_DEFAULT } from "@agenteschat/client/lib/right-hand";
 import {
   mapColumns,
   mayReportTo,
@@ -11,7 +12,7 @@ import {
   supervisors,
 } from "@agenteschat/client/lib/team-views";
 import { excerpt } from "@agenteschat/client/lib/text";
-import { Button, EmptyState, HintLine, Icon, RoleMark } from "@agenteschat/ui";
+import { Button, codeAndBold, EmptyState, Icon, InfoHint, RoleMark } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type DragEvent, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -21,7 +22,7 @@ import { lookOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
 import { useWhen } from "@/pages/RoutinesPage";
 import { useSetReportsTo } from "./ReportsTo";
-import { ChannelName, useTeamLookups } from "./shared";
+import { ChannelName, PersonRole, useTeamLookups } from "./shared";
 
 /** "What it does" on a card: its instructions' first line, in whole sentences while they fit. */
 const SUMMARY_MAX = 120;
@@ -231,7 +232,7 @@ export function TeamMap({ team }: { team: Team }) {
       {
         onError: (e) => toast.show(errorText(t, e), "error"),
         onSuccess: (r) =>
-          toast.show(t("team.map.proposed", { name: look.lodi?.name ?? "" }), "success", {
+          toast.show(t("team.map.proposed", { name: look.lodi?.name ?? RIGHT_HAND_DEFAULT.name }), "success", {
             label: t("team.map.open"),
             run: () =>
               void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId: org.id, agentId: r.rightHandId } }),
@@ -293,11 +294,13 @@ export function TeamMap({ team }: { team: Team }) {
   const seen = new Set<string>();
   return (
     <section className="team-map" aria-label={t("team.view.map")}>
-      <p className="muted team-map__lead">
-        <HintLine name={t("common.about", { label: t("team.view.map") })} hint={t("team.map.lead")}>
-          {t("team.map.short")}
-        </HintLine>
-      </p>
+      {lines.some((l) => l.kind === "ask") && (
+        <span className="team-map__legend">
+          <InfoHint name={t("common.about", { label: t("team.view.map") })} side="left">
+            {t("team.map.asked")}
+          </InfoHint>
+        </span>
+      )}
       <div className="team-map__canvas" ref={box}>
         <svg className="team-map__lines" aria-hidden="true">
           {lines.map((l) => (
@@ -325,7 +328,7 @@ export function TeamMap({ team }: { team: Team }) {
                   <PersonAvatar id={id} name={m?.name ?? ""} size="sm" presence />
                   <span className="team-node__text">
                     <b className="ac-captop">{m?.name}</b>
-                    <span className="muted">{m ? t(`roles.${m.role}`) : ""}</span>
+                    {m && <PersonRole member={m} />}
                   </span>
                 </span>
               );
@@ -442,10 +445,12 @@ export function TeamMap({ team }: { team: Team }) {
           </Link>
         )}
       </div>
-      <p className="team-map__hint muted">
-        <Icon name="arrowRight" size={14} />
-        {t("team.map.hint", { name: look.lodi?.name ?? "" })}
-      </p>
+      {look.lodi && (
+        <p className="team-map__hint ac-iconline muted">
+          <Icon name="arrowRight" size={14} />
+          <span>{t("team.map.hint", { name: look.lodi.name })}</span>
+        </p>
+      )}
     </section>
   );
 }
@@ -504,8 +509,9 @@ function MapCard({
           {routines.slice(0, CARD_ROUTINES).map((r) => (
             <li key={r.id} className="ac-iconline">
               <Icon name="routines" size={14} />
+              {/* Its name, then when it runs, as a department's card says them. */}
               <span>
-                {when(r)} · {r.name}
+                {r.name} · {codeAndBold(when(r))}
               </span>
             </li>
           ))}

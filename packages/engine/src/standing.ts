@@ -1,17 +1,19 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, type Executor, eq, isNotNull, ne, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, isNotNull, ne, type SQL, schema, sql } from "@agenteschat/db";
 import { en } from "@agenteschat/i18n/en";
 import { enqueueAccountContact } from "./account-contacts";
 import { recordAudit } from "./audit";
 import { profileIdOfKey } from "./browser/profiles";
-import { caches } from "./cache";
+import { caches, STANDING_CACHE_MS } from "./cache";
 import { ForbiddenError } from "./errors";
 import { publishOrgEvent } from "./events";
 import type { Judge } from "./judge";
 import type { MachineHub } from "./machine-hub";
 import { notifyAgentHold, notifyOrgStanding, resolveAgentHold } from "./notification-producers";
 import { enqueue } from "./outbox";
+import { productEvent, productEventsOn } from "./product-events";
 import { RIGHT_HAND } from "./right-hand";
+import { surfaceOn } from "./surfaces/config";
 import { unlinkAllFor } from "./surfaces/links";
 import { isAgentesCloud } from "./telemetry";
 
@@ -122,6 +124,8 @@ const ON_HOLD = "This workspace is on hold: ";
 const SUSPENDED = "This workspace is suspended: ";
 const DELETING = "This workspace is being deleted.";
 const AGENT_PAUSED = "This agent is paused for now.";
+/** An admin's pause (`AgentsPausedError`): words of its own, never a hold's. */
+const AGENTS_PAUSED = "An admin paused all agents in this workspace.";
 /** On agentes.chat Cloud, followed by the hold's kind: a run keeps it in its error, so its line names the kind. */
 const AGENT_HELD = "This agent is paused: ";
 
@@ -155,6 +159,8 @@ export function standingErrorDetail(error: string): { errorCode: string; errorPa
     const errorParams = cloudNotices ? { ...values, cloud: "true" } : values;
     return Object.keys(errorParams).length > 0 ? { errorCode, errorParams } : { errorCode };
   };
+  // The workspace's own switch: nothing of the operator's to contest.
+  if (error === AGENTS_PAUSED) return { errorCode: "run.org_agents_paused" };
   if (error === AGENT_PAUSED) return told("run.agent_paused");
   if (error.startsWith(AGENT_HELD)) return told("run.agent_paused", { kind: error.slice(AGENT_HELD.length) });
   // Nothing to contest: an owner deleted it.
@@ -198,6 +204,20 @@ export class AgentHeldError extends ForbiddenError {
   }
 }
 
+/**
+ * An agent's work refused because an admin of the workspace paused all of them (`org.agents_paused`, 403), since when.
+ * Never the operator's: a hold is `OrgPausedError`, which comes first.
+ */
+export class AgentsPausedError extends ForbiddenError {
+  /** Like `OrgPausedError`: a job that hits it fails at once. */
+  readonly retryable = false;
+
+  constructor(readonly since: Date) {
+    super(AGENTS_PAUSED, "org.agents_paused");
+    this.name = "AgentsPausedError";
+  }
+}
+
 /** Work refused because an owner is deleting the workspace (`org.deleting`, 403), with `dueAt` while it's ahead. */
 export class OrgDeletingError extends ForbiddenError {
   /** Like `OrgPausedError`: a job that hits it fails at once. */
@@ -235,6 +255,9 @@ export function workRefusal(standing: WorkspaceStanding | undefined): OrgPausedE
   return new OrgPausedError(standing);
 }
 
+/** Whether a standing alone, held or suspended, keeps the workspace's agents from working. */
+export const stopsWork = (state: StandingState) => state !== "active";
+
 /** `closedRefusal` in SQL, for queries over `organizations`: suspended, or being deleted. */
 export const closedOrg = sql<boolean>`(${organizations.standing} = 'suspended'
   or ${organizations.deletionDueAt} is not null)`;
@@ -261,13 +284,56 @@ export const heldOrg = sql<boolean>`(${organizations.standing} = 'suspended' or 
 /** A workspace that waits for its first plan: a person owns one at a time (ADR 0079 §2). */
 export const waitsForPlan = (s: WorkspaceStanding) => isBillingHold(s) && s.reason === "payment" && !s.deletionDueAt;
 
-/** A workspace's standing, cached 5 s per process. An unknown id reads as active: what needs the row fails on its own. */
-export async function orgStanding(db: Executor, orgId: string): Promise<WorkspaceStanding> {
-  return (await caches.standing.getOrLoad(`${orgId}:`, async () => {
-    const [row] = await db.select(STANDING_COLUMNS).from(organizations).where(eq(organizations.id, orgId));
-    return row ?? ACTIVE;
-  })) as WorkspaceStanding;
+/**
+ * `workRefusal`, sparing a workspace that only waits for its first plan: its onboarding connects the person's own AI
+ * app and takes the first agents it proposes before Checkout (ADR 0119 addendum of 2026-11-26, ADR 0264). Every other
+ * refusal stands: a suspension, a deletion, an unpaid or ended plan, any hold that isn't billing's.
+ */
+export function workRefusalBeforePlan(
+  standing: WorkspaceStanding | undefined,
+): OrgPausedError | OrgDeletingError | null {
+  return standing && waitsForPlan(standing) ? null : workRefusal(standing);
 }
+
+/** The standing and the people's own pause, one read for both. */
+const orgGate = async (db: Executor, orgId: string) =>
+  (await caches.standing.getOrLoad(`${orgId}:`, async () => {
+    const [row] = await db
+      .select({ standing: STANDING_COLUMNS, agentsPausedAt: organizations.agentsPausedAt })
+      .from(organizations)
+      .where(eq(organizations.id, orgId));
+    return row ?? { standing: ACTIVE, agentsPausedAt: null };
+  })) as { standing: WorkspaceStanding; agentsPausedAt: Date | null };
+
+/** A workspace's standing, cached 5 s per process. An unknown id reads as active: what needs the row fails on its own. */
+export const orgStanding = async (db: Executor, orgId: string): Promise<WorkspaceStanding> =>
+  (await orgGate(db, orgId)).standing;
+
+/** Why an admin's pause refuses the agents' work now, or null while they go on: read with the standing, cached like it. */
+export async function pauseRefusal(db: Executor, orgId: string): Promise<AgentsPausedError | null> {
+  const { agentsPausedAt } = await orgGate(db, orgId);
+  return agentsPausedAt ? new AgentsPausedError(agentsPausedAt) : null;
+}
+
+/** Throws `pauseRefusal`: for a person's press that would start an agent's work again (Try again, Continue). */
+export async function assertAgentsOn(db: Executor, orgId: string) {
+  const paused = await pauseRefusal(db, orgId);
+  if (paused) throw paused;
+}
+
+/** `pauseRefusal` in SQL, for queries over `organizations` that start agents' work: no admin paused them. */
+export const agentsOn = sql<boolean>`${organizations.agentsPausedAt} is null`;
+
+/**
+ * `standingRefusal` in SQL, for queries over `organizations` and `agents`: the code a routine's slot passes with, null
+ * while the agent may work. `anyway`: an admin's pause doesn't hold it (`operatorRefusal`).
+ */
+export const heldSlotSql = (anyway: SQL) => sql<string | null>`(case
+  when ${organizations.standing} = 'suspended' then 'org_suspended'
+  when ${organizations.deletionDueAt} is not null then 'org_deleting'
+  when ${organizations.standing} <> 'active' then 'org_paused'
+  when ${agents.operatorHoldAt} is not null then 'agent_paused'
+  when ${organizations.agentsPausedAt} is not null and not ${anyway} then 'org_paused' end)`;
 
 /** The billing hold work is refused for here, or null: a workspace being deleted is closed for that, not for its plan. */
 export async function billingHold(db: Executor, orgId: string): Promise<BillingHold | null> {
@@ -292,22 +358,40 @@ async function agentHold(db: Executor, orgId: string, agentId: string): Promise<
   })) as { reason: string | null } | null;
 }
 
-/** Why work in this workspace (by this agent, when given) is refused now, or null while it may go on. */
+/**
+ * Why work in this workspace (by this agent, when given) is refused now, or null while it may go on. An admin's pause
+ * refuses an agent's work only: with no agent given (a person's search, a call between people) it says nothing.
+ */
 export async function standingRefusal(
   db: Executor,
   orgId: string,
   agentId?: string | null,
+): Promise<OrgPausedError | OrgDeletingError | AgentHeldError | AgentsPausedError | null> {
+  return (await operatorRefusal(db, orgId, agentId)) ?? (agentId ? pauseRefusal(db, orgId) : null);
+}
+
+/**
+ * `standingRefusal` without an admin's pause, for what a person does themselves on an agent's computer (its desktop, a
+ * terminal, its browser): the pause stops the agents, never the people.
+ */
+export async function operatorRefusal(
+  db: Executor,
+  orgId: string,
+  agentId?: string | null,
 ): Promise<OrgPausedError | OrgDeletingError | AgentHeldError | null> {
-  const refusal = workRefusal(await orgStanding(db, orgId));
+  const [standing, hold] = await Promise.all([orgStanding(db, orgId), agentId ? agentHold(db, orgId, agentId) : null]);
+  const refusal = workRefusal(standing);
   if (refusal) return refusal;
-  const hold = agentId ? await agentHold(db, orgId, agentId) : null;
   if (!hold) return null;
   return new AgentHeldError(cloudNotices ? agentHoldKind(hold.reason) : undefined);
 }
 
-/** Throws `standingRefusal`'s refusal: the workspace isn't active or is being deleted, or the agent given is held. */
-export async function assertCanWork(db: Executor, orgId: string, agentId?: string | null) {
-  const refusal = await standingRefusal(db, orgId, agentId);
+/**
+ * Throws `standingRefusal`'s refusal: the workspace isn't active or is being deleted, or the agent given is held or
+ * paused with all the others. `whilePaused`: an admin's pause doesn't refuse it (`operatorRefusal`).
+ */
+export async function assertCanWork(db: Executor, orgId: string, agentId?: string | null, whilePaused = false) {
+  const refusal = await (whilePaused ? operatorRefusal : standingRefusal)(db, orgId, agentId);
   if (refusal) throw refusal;
 }
 
@@ -367,14 +451,29 @@ export async function setOrgStanding(
 export const TEAM_HELLO_JOB = "team.hello";
 
 /**
+ * Looks whether a workspace's first deliveries can fire now (`fireFirstDeliveries` in first-delivery.ts, ADR 0264
+ * addendum). Kept here beside the hello so lifting a billing hold queues it without importing the onboarding.
+ */
+export const FIRST_DELIVERY_JOB = "first_delivery.check";
+
+/**
+ * Tells the workspace's people on the outside chat that its plan started, and answers the message each had kept
+ * there (`surfacePlanStarted` in surfaces/deliveries.ts). Kept here beside the hello for the same reason.
+ */
+export const SURFACE_PLAN_JOB = "surface.plan_started";
+
+/**
  * Puts the billing service's hold on a workspace, moves it to another code, or lifts it (`null`), through the same
- * write as `setOrgStanding`. Lifting the first plan's hold queues the team's hello. A suspension or any other hold is never replaced nor lifted from here: `applied` false,
+ * write as `setOrgStanding`. Lifting the first plan's hold queues the team's hello; lifting any of them looks at the
+ * first deliveries waiting (`FIRST_DELIVERY_JOB`). A suspension or any other hold is never replaced nor lifted from here: `applied` false,
  * as when it is already so. Null when there is no such workspace.
  */
 export async function setBillingHold(
   deps: StandingDeps,
   orgId: string,
   hold: BillingHold | null,
+  /** `payer`: the account that paid, when the billing service knows it (product analytics' `plan_started`). */
+  opts: { payer?: string | null } = {},
 ): Promise<{ applied: boolean; standing: OrgStanding } | null> {
   const done = await deps.db.transaction(async (tx) => {
     const [before] = await lockStanding(tx, orgId);
@@ -388,6 +487,19 @@ export async function setBillingHold(
         payload: { how: "paid" },
         dedupeKey: `${TEAM_HELLO_JOB}:${orgId}`,
       });
+    // The work its people's first deliveries waited for can start now (the first plan, above all): looked at at once,
+    // not at the sweep's next turn.
+    if (written && hold === null) await enqueue(tx, { orgId, kind: FIRST_DELIVERY_JOB, payload: {}, maxAttempts: 3 });
+    // Once: a line said twice is worse than none, and the page they paid on already said it. Run only once every
+    // process's cached standing has seen the lift, or the answer it restarts meets the hold again.
+    if (written && hold === null && surfaceOn())
+      await enqueue(tx, {
+        orgId,
+        kind: SURFACE_PLAN_JOB,
+        payload: { first: before.reason === "payment" },
+        maxAttempts: 1,
+        runAt: new Date(Date.now() + STANDING_CACHE_MS + 1_000),
+      });
     return { before, written };
   });
   if (!done) return null;
@@ -395,6 +507,21 @@ export async function setBillingHold(
   // A first plan is a start, not a return: the person paying just saw it, and nobody else is in yet to tell.
   const firstPlan = hold === null && done.before.reason === "payment";
   await standingWritten(deps, orgId, done.written, { notify: !firstPlan });
+  // Product analytics: the workspace's first plan, under the member who paid for it when the billing service (who lifts
+  // it) says who, else its first owner.
+  if (firstPlan && productEventsOn()) {
+    const m = schema.organizationMembers;
+    const memberOf = (who: SQL) =>
+      deps.db
+        .select({ userId: m.userId })
+        .from(m)
+        .where(and(eq(m.orgId, orgId), who))
+        .orderBy(m.createdAt)
+        .limit(1);
+    const [buyer] = opts.payer ? await memberOf(eq(m.userId, opts.payer)) : [];
+    const [owner] = buyer ? [buyer] : await memberOf(eq(m.role, "owner"));
+    await productEvent(deps.db, { orgId, userId: owner?.userId, event: "plan_started", once: orgId });
+  }
   return { applied: true, standing: done.written.after };
 }
 

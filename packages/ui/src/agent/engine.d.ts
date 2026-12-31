@@ -30,6 +30,8 @@ export interface Pose {
   squash?: number;
   /** A passing expression that replaces the eye style. */
   expression?: Expression;
+  /** Speaking: 0..1, how much the eyes swell with the voice. */
+  pulse?: number;
 }
 
 export interface BodyFrame {
@@ -41,10 +43,11 @@ export interface BodyFrame {
 }
 
 export interface DrawAgentOptions {
-  color?: AgentColorName;
+  color?: AgentColorName | SkyPair;
   eyes?: EyeStyle;
   pose?: Pose;
   cells?: number;
+  overlap?: number;
   deep?: boolean;
   progress?: number;
   withEyes?: boolean;
@@ -110,20 +113,30 @@ export function hsvToHex(h: number, s: number, v: number): string;
 export function luminance(hex: string): number;
 export function contrastOf(a: string, b: string): number;
 export function mentionTone(color?: AgentColorName | string, dark?: boolean): { background: string; ink: string };
+export function actionTone(color?: AgentColorName | string | SkyPair): string;
 export function customGradient(hex: string): [string, string];
 export function nearestPreset(color: string): AgentColorName;
 export function pickerStart(color?: string): string;
 export function gradientOf(color?: AgentColorName | string | SkyPair): [string, string];
 export function bodyTones(color?: AgentColorName | string | SkyPair, deep?: boolean): string[];
-export function spriteBody(color?: AgentColorName | string): string;
+export function spriteBody(color?: AgentColorName | string | SkyPair): string;
 export function ditherCells(px: number): number;
 export function inBody(u: number, v: number): boolean;
 export function bodyPath(x?: number, y?: number, s?: number): string;
 export function toneAt(x: number, y: number, n: number, turn?: [number, number]): number;
+export function blockToneAt(x: number, y: number, nx: number, ny: number): number;
 export function bodySvg(color: AgentColorName | string | SkyPair | undefined, n: number, deep?: boolean): string;
 export function eyeShapes(style?: EyeStyle | string, pose?: Pose): EyeShape[];
 export function drawEyes(ctx: Ctx2D, x: number, y: number, s: number, shapes: EyeShape[], color?: string): void;
 export function drawAgent(ctx: Ctx2D, x: number, y: number, s: number, opts?: DrawAgentOptions): void;
+export function drawBlock(
+  ctx: Ctx2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  opts?: { color?: AgentColorName | string; eyes?: EyeStyle | string; corners?: number[] },
+): void;
 export function spriteGrid(n?: number, style?: EyeStyle | string): string[];
 
 export type AccessoryName =
@@ -139,11 +152,15 @@ export type AccessoryName =
   | "flower"
   | "scarf";
 export const ACCESSORY_PALETTE: Record<string, string>;
+/** An accessory letter's color, on a light ground or a dark one. */
+export function accessoryInk(ch: string, dark?: boolean): string;
 /** Lowercase accessory letters that are a 2-tone checker of two palette letters. */
 export const ACCESSORY_CHECK: Record<string, [string, string]>;
 export const ACCESSORIES: Record<AccessoryName, { ox: number; oy: number; rows: string[] }>;
 export const ACCESSORY_NAMES: ["none", ...AccessoryName[]];
 export const ACCESSORY_REACH: { top: number; left: number; right: number; bottom: number };
+/** How far one accessory reaches above the body, in body fractions (0 for none): room for what sits over it. */
+export function accessoryTop(name?: string): number;
 export function drawAccessory(
   ctx: Ctx2D,
   s: number,
@@ -151,8 +168,32 @@ export function drawAccessory(
   frame?: BodyFrame,
   t?: number,
   active?: boolean,
+  dark?: boolean,
+  /** A sleeping agent's zz drawn over it, their cells (`sleepCells`) and ink: a part close to that ink keeps clear. */
+  zz?: { cells: [number, number][]; ink: string },
 ): void;
 /** Where each z of `drawSleep` starts (its top-left cell), on the body's 16×16 grid; each is 3 wide and 4 tall. */
 export const SLEEP_SPOTS: [number, number][];
 export function drawSleep(ctx: Ctx2D, s: number, frame: BodyFrame | undefined, color: string, t?: number): void;
+/** The cells `drawSleep` fills at `t` (both z's without it), each [x, y] of its top-left corner on the body's grid. */
+export function sleepCells(t?: number): [number, number][];
 export function sleepPose(t?: number, seed?: number): Pose;
+
+export type CallGesture = "nod" | "shake" | "wave" | "inhale";
+export const GESTURE_SECONDS: Record<CallGesture, number>;
+export function gesturePose(
+  kind: CallGesture,
+  e: number,
+  amp?: number,
+): { turn: [number, number]; squash: number; hop: number; expression?: Expression } | null;
+export function levelSquash(level: number): number;
+export function followLevel(prev: number, next: number, dtMs: number): number;
+export function callPose(
+  base: Pose,
+  on?: {
+    gaze?: readonly [number, number] | null;
+    level?: number;
+    gesture?: { kind: CallGesture; elapsed: number; amp?: number } | null;
+    still?: boolean;
+  },
+): { pose: Pose; hop: number };

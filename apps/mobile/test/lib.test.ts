@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ApiError } from "@agenteschat/client";
 import { readDeleteResponse } from "../src/features/account/result";
-import { preflightMissing } from "../src/features/me/logic";
 import {
   accountFailed,
   chooseOrg,
@@ -11,6 +9,7 @@ import {
   openOrgs,
   pushOpens,
   serverDownOf,
+  stillDown,
 } from "../src/lib/org-choice";
 import { photoSource } from "../src/lib/photo";
 import {
@@ -25,7 +24,7 @@ import {
   readPushData,
   systemToken,
 } from "../src/lib/push-payload";
-import { connectPlan, currentServer, savedServer } from "../src/lib/server-choice";
+import { connectPlan, currentServer, movedSaved, savedServer } from "../src/lib/server-choice";
 import { createSocketFactory } from "../src/lib/socket";
 import { ICON_NAMES } from "../src/ui/icons.data";
 
@@ -72,6 +71,13 @@ describe("push payload", () => {
     expect(
       deviceBody({ token: apns, platform: "ios", locale: "en", appId: "chat.agentes.app", sharedWith: ["u2", "u3"] }),
     ).toEqual({ token: apns, platform: "ios", locale: "en", appId: "chat.agentes.app", sharedWith: ["u2", "u3"] });
+    // Signed in to another account or server: its pushes say which workspace they are from.
+    expect(deviceBody({ token: "t", platform: "android", locale: "en", elsewhere: true })).toEqual({
+      token: "t",
+      platform: "android",
+      locale: "en",
+      elsewhere: true,
+    });
     expect(devicePath("fcm:APA91b a")).toBe("/api/app/push/devices/fcm%3AAPA91b%20a");
   });
   test("the iPhone build's profile says its app and Apple's push environment", () => {
@@ -109,7 +115,8 @@ describe("push payload", () => {
   test("the system's push token is the token string, nothing else", () => {
     const fromAndroid = { type: "android", data: "fcm:APA91b-token" };
     expect(systemToken(fromAndroid)).toBe("fcm:APA91b-token");
-    expect(systemToken({ type: "ios", data: "0a1b".repeat(16) })).toBe("0a1b".repeat(16));
+    const fromIos = { type: "ios", data: "0a1b".repeat(16) };
+    expect(systemToken(fromIos)).toBe("0a1b".repeat(16));
     expect(systemToken({ data: "" })).toBeNull();
     expect(systemToken({ data: { endpoint: "https://push.example" } })).toBeNull();
     expect(systemToken({ data: "x".repeat(2049) })).toBeNull();
@@ -177,11 +184,6 @@ describe("account deletion", () => {
   test("anything else failed", async () => {
     expect(await readDeleteResponse(res(500, "oops"))).toEqual({ ok: false, reason: "failed", status: 500 });
   });
-  test("a server from before the preflight: deleting falls back to what it always did, only its 404 says so", () => {
-    expect(preflightMissing(new ApiError(404, "not_found", "Not found"))).toBe(true);
-    expect(preflightMissing(new ApiError(500, "http_500", "oops"))).toBe(false);
-    expect(preflightMissing(new Error("offline"))).toBe(false);
-  });
 });
 
 test("the WebSocket carries the cookie and the app header", () => {
@@ -203,10 +205,16 @@ test("the WebSocket carries the cookie and the app header", () => {
   expect(made[0]).toEqual({
     url: "wss://agentes.chat/api/ws?orgId=o1",
     protocols: undefined,
-    options: { headers: { "X-Agentes-Client": "mobile", Cookie: "better-auth.session_token=abc" } },
+    options: {
+      headers: {
+        "X-Agentes-Client": "mobile",
+        "X-Agentes-Sharing": "1",
+        Cookie: "better-auth.session_token=abc",
+      },
+    },
   });
   createSocketFactory(() => "", FakeSocket)("wss://x");
-  expect(made[1]?.options).toEqual({ headers: { "X-Agentes-Client": "mobile" } });
+  expect(made[1]?.options).toEqual({ headers: { "X-Agentes-Client": "mobile", "X-Agentes-Sharing": "1" } });
 });
 
 test("organization choice: remembered if still a member, else the first", () => {
@@ -293,6 +301,17 @@ test("a server that can't be opened gets its own screen, never the first run", (
   expect(serverDownOf(false, false, { ok: false, problem: "unreachable" })).toBeNull();
 });
 
+test("a server asked again goes on with what was said of it until it has an answer", () => {
+  expect(stillDown(null, null, false)).toBeNull();
+  // The first failure is said at once, and its reason once it's known.
+  expect(stillDown(null, "unreachable", false)).toBe("unreachable");
+  expect(stillDown("unreachable", "certificate", true)).toBe("certificate");
+  // Asked again, then failed again with the reason still to come: the last word.
+  expect(stillDown("certificate", null, false)).toBe("certificate");
+  expect(stillDown("certificate", "unreachable", false)).toBe("certificate");
+  expect(stillDown("certificate", "unreachable", true)).toBe("unreachable");
+});
+
 test("every icon of the design is there", () => {
   const required =
     "home chat agent bell search plus send back more check x clock shield wait hash chev right image file camera mic target list reply copy pin eyeoff moon sun globe out code server mail chart pen doc sparkle smile laptop archive circle pause flag info".split(
@@ -325,6 +344,30 @@ describe("person photo", () => {
 });
 
 describe("choosing a server", () => {
+  test("a server that moved to another port of its name keeps every place, session and account on it", () => {
+    const old = "https://box.tail1234.ts.net:8443";
+    const now = "https://box.tail1234.ts.net";
+    const other = "https://chat.example.com";
+    const moved = movedSaved(
+      {
+        place: `${old}#a1`,
+        signedIn: [old, `${old}#a1`, other],
+        prefixes: { [old]: "p0", [`${old}#a1`]: "p1", [other]: "p2" },
+        accounts: { [`${old}#a1`]: { id: "u1" }, [other]: { id: "u2" } },
+      },
+      old,
+      now,
+    );
+    expect(moved).toEqual({
+      place: `${now}#a1`,
+      signedIn: [now, `${now}#a1`, other],
+      prefixes: { [now]: "p0", [`${now}#a1`]: "p1", [other]: "p2" },
+      accounts: { [`${now}#a1`]: { id: "u1" }, [other]: { id: "u2" } },
+    });
+    // A server whose address only starts like the old one stays where it is.
+    expect(movedSaved({ place: `${old}0`, signedIn: [], prefixes: {}, accounts: {} }, old, now).place).toBe(`${old}0`);
+  });
+
   const cloud = "https://app.agentes.chat";
   const box = "https://box.tail1234.ts.net";
 

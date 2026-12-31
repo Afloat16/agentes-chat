@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { ApiError } from "@agenteschat/client";
+import { signInRefusalText } from "@agenteschat/client/lib/errors";
 import { createHumanCheck, withHumanCheck } from "@agenteschat/client/lib/human-check";
 import appConfig from "../../app.config";
 import {
@@ -16,6 +17,7 @@ import {
   loadsAgain,
   lookUpFailureText,
   lookUpStep,
+  passwordlessWay,
   refusalOf,
   refusalText,
   signUpClosed,
@@ -104,7 +106,8 @@ describe("the check's WebView", () => {
     expect(read('{"type":"error","code":300030}')).toEqual({ type: "error", code: "300030" });
     // The script's own failure carries no code.
     expect(read('{"type":"error"}')).toEqual({ type: "error" });
-    for (const type of ["expired", "interactive", "done"]) expect(read(JSON.stringify({ type }))).toEqual({ type });
+    for (const type of ["expired", "interactive", "done"] as const)
+      expect(read(JSON.stringify({ type }))).toEqual({ type });
     for (const junk of [
       "",
       "not json",
@@ -258,7 +261,7 @@ describe("refusals in the phone's words", () => {
     const pt = await translator("pt-BR");
     const en = await translator("en");
     expect(socialReturnText(pt, { error: null }, false, true)).toBe(
-      "O login não terminou. Tente de novo ou use seu email.",
+      "O login não terminou. Tente de novo ou use seu e-mail.",
     );
     expect(socialReturnText(en, {}, false, true)).toBe("Sign-in didn't finish. Try again or use your email.");
     expect(socialReturnText(en, { error: null }, true, true)).toBeNull();
@@ -267,11 +270,32 @@ describe("refusals in the phone's words", () => {
     );
   });
 
+  test("a browser sign-in cancelled shows nothing; one refused in the browser says why in the web's words", async () => {
+    const en = await translator("en");
+    // The browser closed with nothing back, or the person said no at Google or GitHub.
+    expect(socialReturnText(en, { error: null, refused: null }, false, true)).toBeNull();
+    expect(socialReturnText(en, { error: null, refused: "access_denied" }, false, true)).toBeNull();
+    // Refused at the callback: the reason the web's sign-in page gives for the same code.
+    for (const code of ["account_not_linked", "state_mismatch", "unknown_reason"])
+      expect(socialReturnText(en, { error: null, refused: code }, false, true)).toBe(signInRefusalText(en, code, true));
+    expect(socialReturnText(en, { error: null, refused: "state_mismatch" }, false, true)).not.toBe(
+      en("mobile.auth.social.unfinished"),
+    );
+    // A server that didn't say: as before.
+    expect(socialReturnText(en, { error: null, refused: undefined }, false, true)).toBe(
+      en("mobile.auth.social.unfinished"),
+    );
+  });
+
   test("a social sign-in refused in the web's words: an unconfirmed password account, a closed sign-up, an invitation", async () => {
     const pt = await translator("pt-BR");
     const unconfirmed = { status: 401, code: "OAUTH_LINK_ERROR", message: "account not linked" };
     expect(socialRefusalText(pt, unconfirmed, true)).toBe(
       "Este e-mail já tem uma conta com senha que ainda não foi confirmada. Entre com a senha ou crie uma nova pelo e-mail.",
+    );
+    // Apple's answer on an account with two-step sign-in it isn't linked to (ADR 0352).
+    expect(socialRefusalText(pt, { code: "two_step.link_first", message: "" }, true)).toContain(
+      "depois vincule este login em Sua conta",
     );
     // A server that sends no email never confirmed it: only the password signs in.
     expect(socialRefusalText(pt, unconfirmed, false)).toBe(
@@ -368,6 +392,14 @@ describe("an early-access link on the phone", () => {
       pathname: "/sign-up",
       params: {},
     });
+  });
+
+  test("a linked account offers a usable provider, email, or the existing phone scanner", () => {
+    expect(passwordlessWay(["github"], ["github"], true)).toBe("provider");
+    expect(passwordlessWay(["github"], [], true)).toBe("email");
+    expect(passwordlessWay(["github"], [], false)).toBe("scan");
+    expect(passwordlessWay([], [], true)).toBe("email");
+    expect(passwordlessWay([], [], false)).toBe("desktop");
   });
 
   test("after the lookup, an expired link says so, as on the web; without one, sign-up is closed", () => {

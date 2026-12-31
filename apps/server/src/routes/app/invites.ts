@@ -139,10 +139,6 @@ const JoinRequest = z.object({
       "A code proved the address, or a confirmed account with it asked. False only on a server without email, " +
       "or for a request typed before codes.",
   }),
-  confirmed: z.boolean().openapi({
-    deprecated: true,
-    description: "Approving lets an account in at once. Read `verified` instead.",
-  }),
   suggestedBy: z.string().nullable().openapi({
     description: "The member who suggested this person (their name, ADR 0090): no link, no proof.",
   }),
@@ -596,7 +592,9 @@ export function inviteRoutes(deps: AppDeps) {
       },
       responses: {
         200: json(z.object({ verified: z.literal(true) })),
-        429: errorResponse("Too many checks from here (`join.rate_limited`)"),
+        429: errorResponse(
+          "Too many checks from here (`join.rate_limited`), or one for the address under way (`rate_limited`)",
+        ),
         ...errors,
       },
     }),
@@ -649,7 +647,10 @@ export function inviteRoutes(deps: AppDeps) {
       responses: {
         200: json(Asked, "Already waiting"),
         201: json(Asked, "Sent"),
-        429: errorResponse("Too many requests (`join.rate_limited` from here, `join.link_busy` through the link)"),
+        429: errorResponse(
+          "Too many requests (`join.rate_limited` from here, `join.link_busy` through the link), or a check of the " +
+            "address's code under way (`rate_limited`)",
+        ),
         ...errors,
       },
     }),
@@ -746,8 +747,11 @@ export function inviteRoutes(deps: AppDeps) {
       method: "post",
       path: "/invitations/{token}/request-new",
       tags,
-      summary: "Ask whoever invited you for a new invitation (the old one expired)",
-      description: "Email invitations only: an invitation link answers 404.",
+      summary: "Tell whoever invited you that the invitation expired, or that there is no room left",
+      description:
+        "Public: the token is the proof. An expired email invitation asks for a new one (once), one to a full " +
+        "workspace for a seat and a link that took all its people for more room (once a day each). 404 for a link " +
+        "turned off or run out, 409 for an invitation or a link that still works.",
       request: { params: Token },
       responses: { 204: noContent[204], ...errors },
     }),

@@ -29,7 +29,7 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { devicePlanName } from "@agenteschat/client/lib/no-ai";
 import { type ReactNode, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LayoutAnimationConfig, LinearTransition } from "react-native-reanimated";
 import {
   Button,
@@ -39,26 +39,28 @@ import {
   GroupedList,
   GroupedRow,
   Icon,
+  IconButton,
   type IconName,
   PressScale,
   SHEET_X,
+  SheetTitle,
   SkeletonList,
   Text,
   useReducedMotion,
   useToast,
 } from "@/ui";
+import { BadgedBarButton } from "@/ui/headerActions";
 import { router } from "@/ui/navigation";
 import { useComputerSays, useWatchableComputer } from "../chat/DmComputerButton";
-import { openComputer } from "../computer/AgentComputerRow";
+import { openComputer } from "../computer/open";
 import { StatusLine } from "../devices/parts";
 import { useDeviceMutation, useDevices } from "../devices/queries";
 import { chooseAction } from "../settings/parts";
 import { AgentFace, OpensAgent } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useMeId, useNow, useOrgId } from "../shared/hooks";
-import { SheetTitle } from "../shared/PromptForm";
 import { useSheet } from "../shared/SheetHost";
-import { useStopper } from "../task-manager/hooks";
+import { useStopper, useTasksToday } from "../task-manager/hooks";
 import { StopButton } from "../task-manager/parts";
 import { machineOfAgents, queuePlace } from "./logic";
 
@@ -83,7 +85,8 @@ export function useOpenQueue() {
 
 /**
  * The conversation bar's way into the line while turns wait for the computer: the waiting icon with how many wait.
- * The bar sits outside the screen's sheet host, so the screen opens the sheet (`onPress`).
+ * The bar sits outside the screen's sheet host, so the screen opens the sheet (`onPress`). On Android it is one of the
+ * bar's icon buttons with the count in Material 3's badge on its icon (`BadgedBarButton`).
  */
 export function QueueButton({
   queue,
@@ -99,12 +102,19 @@ export function QueueButton({
 }) {
   const { t } = useTranslation();
   const c = useColors();
+  const label = says ? `${queueButtonText(t, queue)}, ${says}` : queueButtonText(t, queue);
+  if (Platform.OS === "android")
+    return (
+      <BadgedBarButton count={queue.waiting.length} max={99}>
+        <IconButton icon={icon} label={label} onPress={onPress} />
+      </BadgedBarButton>
+    );
   return (
     <PressScale
       to={0.9}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={says ? `${queueButtonText(t, queue)}, ${says}` : queueButtonText(t, queue)}
+      accessibilityLabel={label}
       hitSlop={4}
       style={styles.button}
     >
@@ -125,8 +135,8 @@ export function DmQueueButton({ agentId, ...props }: { agentId: string; queue: C
 /**
  * A computer's line, as on the web's dialog: how full it is and when the next starts, "Working now" (every turn
  * running: what for, where, for how long, the time left) and "In line" (the order, who asked, the estimated start;
- * my own request marked "You go first"), and the rule that keeps it. What a turn is for, never its content; a row
- * opens its task and stops it for who may.
+ * my own request marked, "You go first" at the head of the line), and the rule that keeps it. What a turn is for,
+ * never its content; a row opens its task and stops it for who may.
  */
 export function QueueSheet({ machineId, computer }: { machineId: string; computer?: OpenComputerProps }) {
   const { t } = useTranslation();
@@ -136,11 +146,23 @@ export function QueueSheet({ machineId, computer }: { machineId: string; compute
   const q = useMachineQueue(orgId, machineId);
   const now = useNow(30_000);
   const words = useQueueWords();
-  const { stopping, stop } = useStopper();
+  const { stopping, stopTask } = useStopper();
+  const tasks = useTasksToday();
   const sheet = useSheet();
   const act: RowActions = {
     stopping,
-    stop: (runId) => stop([runId], undefined, true),
+    // The line doesn't say whether a turn asked other agents, which stop with it, nor its routine's name: the task
+    // manager's list does.
+    stop: async ({ runId, agentId, purpose }) => {
+      const list = tasks.data ?? (await tasks.refetch()).data;
+      const task = list?.tasks.find((x) => x.runId === runId);
+      // This line also knows a routine's run that works in a conversation, which that list takes for any other.
+      const routines = purpose.kind === "routine" && !task?.background;
+      stopTask(
+        routines ? { runId, background: true, helpers: task?.helpers } : (task ?? { runId, background: false }),
+        words.agentName(agentId),
+      );
+    },
     open: (runId) => {
       sheet.close();
       router.push(`/task-manager/${runId}` as const);
@@ -149,7 +171,7 @@ export function QueueSheet({ machineId, computer }: { machineId: string; compute
   const reduced = useReducedMotion();
   if (!q.data) {
     return q.isError ? (
-      <LoadFailed onRetry={() => void q.refetch()} />
+      <LoadFailed error={q.error} onRetry={() => void q.refetch()} />
     ) : (
       // Loading: the line's own rows (a face and two lines), at the sheet's edges as a list's rows, never a spinner.
       <View style={styles.bleed}>
@@ -164,9 +186,11 @@ export function QueueSheet({ machineId, computer }: { machineId: string; compute
   const motion = reduced ? {} : { entering: ROW_IN, exiting: ROW_OUT, layout: LinearTransition };
   return (
     <>
-      <View accessible accessibilityRole="header" accessibilityLabel={t("queue.label", { name: q.data.name })}>
-        <SheetTitle title={q.data.name} subtitle={queueStatusText(t, view, q.data)} />
-      </View>
+      <SheetTitle
+        title={q.data.name}
+        subtitle={queueStatusText(t, view, q.data)}
+        label={`${t("queue.label", { name: q.data.name })}, ${queueStatusText(t, view, q.data)}`}
+      />
       <View style={styles.group}>
         {/* What fills the computer now beside the head, as "In line" says when all of it starts: on a line of its own
             it read as a loose sentence over the rows. */}
@@ -324,7 +348,7 @@ type Words = ReturnType<typeof useQueueWords>;
 /** What a row does for who may: opens its task, stops it. */
 interface RowActions {
   stopping: ReadonlySet<string>;
-  stop: (runId: string) => void;
+  stop: (row: QueueWorking | QueueWaiting) => Promise<void>;
   open: (runId: string) => void;
 }
 
@@ -353,7 +377,7 @@ function ActiveLine({
   act,
   children,
 }: {
-  row: { runId: string; canStop?: boolean };
+  row: QueueWorking | QueueWaiting;
   act: RowActions;
   children: ReactNode;
 }) {
@@ -367,7 +391,7 @@ function ActiveLine({
             compact
             label={t("taskManager.actions.stop")}
             stopping={act.stopping.has(row.runId)}
-            onPress={() => act.stop(row.runId)}
+            onPress={() => void act.stop(row)}
           />
         </View>
       ) : null}
@@ -393,6 +417,7 @@ function WorkingRow({
     <ActiveLine row={w} act={act}>
       <QueueLine
         agentId={w.agentId}
+        working
         position={null}
         name={words.agentName(w.agentId)}
         line={`${words.line(w)} · ${elapsed}`}
@@ -425,7 +450,7 @@ function WaitingRow({
         line={words.line(w)}
         time={queueStartText(t, w, words.names.agent, now)}
         mine={w.mine}
-        first={w.mine && w.people}
+        first={w.mine && w.people && w.position === 1}
         onOpen={w.canOpen ? () => act.open(w.runId) : undefined}
       />
     </ActiveLine>
@@ -434,10 +459,12 @@ function WaitingRow({
 
 /**
  * One turn, two lines: the agent's face and name, its place in line ("1º") and the time, then what for and where
- * (wrapping). `mine` highlights my own request; `first` (waiting, a person waits on it) also says "You go first".
+ * (wrapping). `mine` highlights my own request; `first` (a person waits on it, at the head of the line) also says "You
+ * go first". `working`: the turn the computer runs now, its face in its aura (ADR 0084 §26).
  */
 export function QueueLine({
   agentId,
+  working = false,
   position,
   name,
   line,
@@ -447,6 +474,7 @@ export function QueueLine({
   onOpen,
 }: {
   agentId: string;
+  working?: boolean;
   position: number | null;
   name: string;
   line: string;
@@ -462,7 +490,7 @@ export function QueueLine({
   return (
     <View style={[styles.row, mine && { backgroundColor: c.sunken }]}>
       <OpensAgent agentId={agentId}>
-        <AgentFace agentId={agentId} size={20} live={false} />
+        <AgentFace agentId={agentId} size={20} live={false} mode={working ? "run" : "idle"} />
       </OpensAgent>
       <Pressable
         style={styles.text}
