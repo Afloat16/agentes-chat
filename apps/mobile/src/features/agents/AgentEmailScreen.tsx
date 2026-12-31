@@ -249,13 +249,17 @@ export function AgentEmailScreen({ id, from = "inbox" }: { id: string; from?: Em
   // What is on its way to the server, by conversation: one that is marked isn't marked again until it is there, and one
   // that is moved is off the list at once, and back if the server refuses.
   const [going, setGoing] = useState<ReadonlyMap<string, "mark" | "move">>(new Map());
+  // The same by now, for a menu that was opened before: it keeps the `going` of then.
+  const [goingNow] = useState(() => new Set<string>());
   const threads = useMemo(
     () => list.data?.pages.flatMap((p) => p.threads).filter((thread) => going.get(thread.id) !== "move") ?? [],
     [list.data, going],
   );
   const during = async (thread: string, what: "mark" | "move", done: Promise<unknown>) => {
+    goingNow.add(thread);
     setGoing((now) => new Map(now).set(thread, what));
     await done;
+    goingNow.delete(thread);
     setGoing((now) => new Map([...now].filter(([one, its]) => one !== thread || its !== what)));
   };
   const motion = useReducedMotion() ? null : AMONG_OTHERS;
@@ -338,7 +342,7 @@ export function AgentEmailScreen({ id, from = "inbox" }: { id: string; from?: Em
     folder === "inbox" && !search && first ? asksLine(t, first, agent.name, (s) => quotedSubject(t, s)) : null;
 
   const mark = (thread: AgentEmailThread) => {
-    if (going.has(thread.id)) return;
+    if (goingNow.has(thread.id)) return;
     const done = thread.unread
       ? markRead.mutateAsync({ id: thread.id, asOf: first?.asOf })
       : markUnread.mutateAsync(thread.id);

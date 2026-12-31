@@ -363,6 +363,28 @@ describe("its email", () => {
     expect(words()).not.toContain("Moved to Spam");
   });
 
+  test("a menu opened while a mark is on its way still does what is picked once the mark is there", async () => {
+    let answers = () => {};
+    const { state } = await open((mail) => {
+      two(mail);
+      const { markRead } = mail.client;
+      mail.client.markRead = async (...args) => {
+        await markRead(...args);
+        await new Promise<void>((done) => {
+          answers = done;
+        });
+      };
+    });
+    await swipe(`Unread, ${LIN}`, "right");
+    await pressAction(LIN, "More options");
+    await tell(answers);
+    await press("Mark as unread");
+    expect(asked(state, "agentEmail.markRead").map((args) => args.slice(2, 4))).toEqual([
+      ["th-2", true],
+      ["th-2", false],
+    ]);
+  });
+
   test("rows moved to Spam stay off the list, whatever is done next and however slowly the list is read", async () => {
     const MAYA = "\u2068Maya\u2069";
     const three = (mail: Mail) => {
