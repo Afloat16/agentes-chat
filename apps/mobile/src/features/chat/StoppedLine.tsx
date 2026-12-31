@@ -1,18 +1,21 @@
-import { type Message, useAiAccounts } from "@agenteschat/client";
+import { type Message, type RunAccount, useAiAccounts } from "@agenteschat/client";
 import { managesAgent, seesDetails } from "@agenteschat/client/lib/audience";
 import { mayPickModel } from "@agenteschat/client/lib/brain-picker";
-import { type StoppedNotice, stopLine, stopperOf } from "@agenteschat/client/lib/notices";
+import { type StoppedNotice, stopLine, stopperName, stopperOf } from "@agenteschat/client/lib/notices";
 import { modelStandInKey } from "@agenteschat/client/lib/plan-usage";
 import { planOf } from "@agenteschat/client/lib/plans";
 import type { ReactNode } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { useOrg } from "@/providers/org";
 import { EventPill, EventPillAction, PixelStop } from "@/ui";
 import { openAgentAi } from "../ai/AgentAiScreen";
 import { openKeyForAll } from "../ai/AgentSetupScreen";
+import { withAgentFaces } from "../shared/Face";
 import { useColors, useWhen } from "../shared/hooks";
+import { AccountRefText } from "./AccountRef";
 import { eventRowFrame } from "./logic";
+import { useChipLine } from "./look";
 import { useRowDirectory, useRowMeId } from "./row-data";
 import { useStoppedRun } from "./stopped-runs";
 
@@ -25,6 +28,7 @@ import { useStoppedRun } from "./stopped-runs";
  */
 export function StopPill({
   agent,
+  agentId,
   notice,
   at,
   byUserId,
@@ -34,6 +38,8 @@ export function StopPill({
 }: {
   /** The agent's name, as the sentence says it ("You stopped Ada"). */
   agent: string;
+  /** The stopped agent, for its face; none under its own reply, which has it. */
+  agentId?: string | null;
   /** The `run_stopped` notice the agent got: who, their name, the reason. */
   notice?: StoppedNotice | null;
   /** When the stop came (the notice's time). */
@@ -53,18 +59,26 @@ export function StopPill({
   const by = notice?.byUserId || byUserId || null;
   const stopper = stopperOf({ byUserId: by, byAgentId: notice?.byAgentId || byAgentId }, meId);
   const reason = notice?.reason;
-  const sentence =
-    stopLine(t, agent, stopper, {
-      agent: (id) => notice?.byAgentName || dir.nameOf({ type: "agent", id }),
-      person: (id) => notice?.byName || dir.nameOf({ type: "person", id }),
-    }) ?? fallback;
+  const names = {
+    agent: (id: string) => notice?.byAgentName || dir.nameOf({ type: "agent", id }),
+    person: (id: string) => notice?.byName || dir.nameOf({ type: "person", id }),
+  };
+  const named = [
+    {
+      name: stopperName(stopper, names) ?? "",
+      agentId: stopper?.kind === "agent" ? stopper.agentId : null,
+      personId: stopper?.kind === "person" ? stopper.userId : null,
+    },
+    { name: agent, agentId },
+  ];
+  const line = useChipLine("small");
   return (
     <EventPill
       mark={<PixelStop size={12} color={c.faint} moving={false} />}
       time={at ? when.time(at) : undefined}
       actions={cont}
     >
-      {sentence}
+      {withAgentFaces(stopLine(t, agent, stopper, names) ?? fallback, named, line)}
       {reason ? ` · ${t("taskManager.stopped.reason", { reason })}` : null}
     </EventPill>
   );
@@ -82,7 +96,13 @@ export function StoppedLine({ message, notice, gap }: { message: Message; notice
   const agent = dir.nameOf(message.author) || t("channel.unknownAgent");
   return (
     <View style={eventRowFrame(gap)}>
-      <StopPill agent={agent} notice={notice} at={message.createdAt} fallback={t("mobile.chat.stopped.plain")} />
+      <StopPill
+        agent={agent}
+        agentId={message.author.type === "agent" ? message.author.id : null}
+        notice={notice}
+        at={message.createdAt}
+        fallback={t("mobile.chat.stopped.plain")}
+      />
     </View>
   );
 }
@@ -109,6 +129,18 @@ export function SpeedFallbackLine({ message }: { message: Message }) {
 /** Under a reply that thought on another computer because the agent's own was full or away (`meta.spilled`). */
 export function SpilledLine({ text }: { text: string }) {
   return <EventPill mark="laptop">{text}</EventPill>;
+}
+
+/**
+ * Under a reply whose run went on with another AI account at its plan's limit (`meta.wentOn`): that account, pressable
+ * for its card.
+ */
+export function WentOnLine({ account }: { account: RunAccount }) {
+  return (
+    <EventPill mark="swap">
+      <Trans i18nKey="accountSwitch.wentOn" components={{ to: <AccountRefText account={account} /> }} />
+    </EventPill>
+  );
 }
 
 /**

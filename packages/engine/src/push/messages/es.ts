@@ -17,6 +17,7 @@ export const strings: Partial<PushStrings> = {
   callIncomingBody: "Toca para contestar.",
   callMissedTitle: (a) => `Llamada perdida de ${a}`,
   callMissedBody: "Toca para devolver la llamada.",
+  callUrgent: (reason) => `Urgente: ${reason}`,
   missionStoppedTitle: "Una misión se detuvo",
   routineFailedTitle: "Una rutina no terminó",
   runFailedTitle: (a) => `${a} no pudo terminar`,
@@ -31,6 +32,7 @@ export const strings: Partial<PushStrings> = {
   routineStalledBody: (c) => `Se ejecuta cuando ${c} vuelva.`,
   routinesStalledTitle: (n) => `${n} rutinas esperan su computadora`,
   routinesStalledBody: (c) => `Se ejecutan cuando ${c} vuelva.`,
+  routinesWaitingPlanTitle: (n) => `${n} rutinas esperan a que su plan se renueve`,
   routineWaitingPlanTitle: "Una rutina espera a que su plan se renueve",
   routineWaitingPlanBody: "Se ejecuta cuando el plan se renueve.",
   planResetUnknownTitle: (p) => `${p} no dijo cuándo se renueva su límite`,
@@ -105,13 +107,15 @@ export const strings: Partial<PushStrings> = {
   deviceFolderTitle: (a, f, d) => (f ? `${a} pide ${f} en tu ${d}` : `${a} pide una carpeta en tu ${d}`),
   deviceFolderBody: "Permítelo en la app de ese ordenador.",
   adminAskTitle: (a, what, l) =>
-    what === "voice"
-      ? `${a} te pide activar los mensajes de voz`
-      : what === "channel_agent"
-        ? `${a} te pide añadir un agente a #${l}`
-        : what === "create_agents"
-          ? `${a} pide poder crear agentes`
-          : `${a} te pide configurar el webhook de ${l} para rutinas`,
+    what === "agent_ai"
+      ? `${a} pide una IA para ${l}, que ahora no puede responder`
+      : what === "voice"
+        ? `${a} te pide activar los mensajes de voz`
+        : what === "channel_agent"
+          ? `${a} te pide añadir un agente a #${l}`
+          : what === "create_agents"
+            ? `${a} pide poder crear agentes`
+            : `${a} te pide configurar el webhook de ${l} para rutinas`,
   deviceWaitingTitle: (p, d) => `El agente de ${p} está esperando tu ${d}`,
   deviceWaitingBody: "Empieza cuando vuelva.",
   teamWeekReady: "Tu semana del equipo está lista",

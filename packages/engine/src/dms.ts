@@ -1,6 +1,19 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, desc, type Executor, eq, inArray, isNull, ne, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  type Database,
+  desc,
+  type Executor,
+  eq,
+  inArray,
+  isNull,
+  ne,
+  planOnce,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import type { Agent } from "./agents";
+import { answersAppSql } from "./app-answers";
 import { audienceError, canTalkTo, managesAgent, speakerOf } from "./audience";
 import { caches } from "./cache";
 import { wordsOf } from "./confidential";
@@ -8,16 +21,17 @@ import { getChannelCached } from "./context";
 import { sha256 } from "./crypto";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent, publishPlaceVisited, publishUserEvent } from "./events";
-import { followsThreadSql, threadReadAtSql } from "./follows";
+import { FOLLOW_NOT_CHOSEN, followsThreadSql, threadReadAtSql } from "./follows";
 import { landedAfterSql } from "./message-place";
 import { type PreviewMeta, previewMediaKind, previewMeta, readableBody } from "./message-preview";
 import { agentsTalkSql, quietNoticeSql } from "./notices";
 import { readConversationNotifications, resolveNotifications, unaskedGroup } from "./notifications";
 import { can, getMembership, type Membership, requirePermission } from "./organizations";
+import { requireContact } from "./person-blocks";
 import { isRightHand } from "./right-hand";
 import { accountInUse, closedRefusal } from "./standing";
 
-const { channels, channelMembers, channelReads, messages, agents, users, organizationMembers } = schema;
+const { channels, channelMembers, channelReads, messages, agents, users, organizationMembers, threadFollows } = schema;
 
 export type DmTarget = { userId: string } | { agentId: string };
 
@@ -43,23 +57,29 @@ export function noDmRefusal(
   );
 }
 
-/** `noDmRefusal` for a message a person writes in a channel: thrown in their DM with an agent, nothing elsewhere. */
+/**
+ * Refuses what a person writes in a DM that takes nothing from them: with someone who blocked them or they blocked, with
+ * an archived agent (nobody would answer) and with an agent their roles don't write to (`noDmRefusal`). Nothing elsewhere.
+ */
 export async function requireDmWriter(
   db: Executor,
   orgId: string,
   membership: Pick<Membership, "permissions">,
   channel: { kind: string; dmKey: string | null },
 ) {
-  if (channel.kind !== "dm" || can(membership, "dm_agents")) return;
+  if (channel.kind !== "dm") return;
+  const [first, second] = dmPeople(channel.dmKey);
+  if (first && second) await requireContact(db, orgId, first, second);
   const agentId = (channel.dmKey ?? "")
     .split("|")
     .find((p) => p.startsWith("a:"))
     ?.slice(2);
   if (!agentId) return;
   const [agent] = await db
-    .select({ id: agents.id, name: agents.name, builtin: agents.builtin })
+    .select({ id: agents.id, name: agents.name, builtin: agents.builtin, archivedAt: agents.archivedAt })
     .from(agents)
     .where(and(eq(agents.orgId, orgId), eq(agents.id, agentId)));
+  if (agent?.archivedAt) throw new ForbiddenError("This agent was archived", "dm.agent_archived");
   const refusal = agent && noDmRefusal(membership, agent);
   if (refusal) throw refusal;
 }
@@ -146,12 +166,14 @@ export async function openDm(
   actorId: string,
   orgId: string,
   target: DmTarget,
-  options: { pubsub?: PubSub } = {},
+  /** `archived`: the one they already have with an archived agent opens too, to read (`requireDmWriter`). */
+  options: { pubsub?: PubSub; archived?: boolean } = {},
 ) {
   const membership = await requirePermission(db, actorId, orgId, "post");
   let other: string;
   let blockedAgent: Agent | null = null;
   let noDm: ForbiddenError | null = null;
+  let away = false;
   if ("userId" in target) {
     if (target.userId === actorId) throw new ValidationError("Pick someone else");
     if (!(await getMembership(db, target.userId, orgId)))
@@ -161,13 +183,20 @@ export async function openDm(
     const [agent] = await db
       .select()
       .from(agents)
-      .where(and(eq(agents.id, target.agentId), eq(agents.orgId, orgId), isNull(agents.archivedAt)));
+      .where(
+        and(
+          eq(agents.id, target.agentId),
+          eq(agents.orgId, orgId),
+          isNull(options.archived ? agents.deletedAt : agents.archivedAt),
+        ),
+      );
     if (!agent) throw new NotFoundError("Agent not found");
     // Who manages the agent opens it anyway (its composer says why it won't answer and offers to let them in); a
     // private agent stays closed to who merely holds "Editar qualquer agente" (ADR 0085 addendum of 2026-11-17).
     if (!canTalkTo(agent, actorId, speakerOf(membership)) && !managesAgent(agent, actorId, membership))
       blockedAgent = agent;
     noDm = noDmRefusal(membership, agent);
+    away = agent.archivedAt !== null;
     other = `a:${target.agentId}`;
   }
   const dmKey = keyOf([`u:${actorId}`, other]);
@@ -179,6 +208,7 @@ export async function openDm(
         .where(and(eq(channels.orgId, orgId), eq(channels.dmKey, dmKey)))
     )[0];
   const found = await existing();
+  if (!found && away) throw new NotFoundError("Agent not found");
   // Being deleted, the workspace opens the DMs it has as they are, bringing nobody back, and starts none (ADR 0088 §7).
   const closed = closedRefusal(membership.standing);
   if (closed) {
@@ -272,6 +302,15 @@ export async function openPersonAgentDm(db: Executor, orgId: string, userId: str
 /** The DM key of a conversation between a person and an agent. */
 export const personAgentDmKey = (userId: string, agentId: string) => keyOf([`u:${userId}`, `a:${agentId}`]);
 
+/** The DM two people have already, if any: never opened for them here. */
+export const peopleDmOf = (db: Executor, orgId: string, a: string, b: string) =>
+  db
+    .select({ id: channels.id, kind: channels.kind })
+    .from(channels)
+    .where(
+      and(eq(channels.orgId, orgId), eq(channels.dmKey, keyOf([`u:${a}`, `u:${b}`])), isNull(channels.archivedAt)),
+    );
+
 /** The DM key of a conversation between two agents (`ask_agent`, ADR 0034): no person in it. */
 export const agentDmKey = (a: string, b: string) => keyOf([`a:${a}`, `a:${b}`]);
 
@@ -341,6 +380,8 @@ export interface DmSummary {
     mediaKind: "gif" | "sticker" | "voice" | null;
     createdAt: Date;
     authorType: string;
+    /** Who wrote it: in an agent's DM, not always that agent (a colleague's report of handed work). */
+    authorId: string | null;
     /** Written by the reader: the lists say "You:" before it. */
     mine: boolean;
   } | null;
@@ -386,6 +427,7 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
       createdAt: messages.createdAt,
       authorType: messages.authorType,
       authorUserId: messages.authorUserId,
+      authorAgentId: messages.authorAgentId,
     })
     .from(messages)
     .where(
@@ -438,8 +480,9 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
         createdAt: newest.createdAt,
         authorType: newest.authorType,
         authorUserId: newest.authorUserId,
+        authorAgentId: newest.authorAgentId,
       })
-      .from(sql`unnest(${`{${ids.join(",")}}`}::uuid[]) as dm(id)`)
+      .from(planOnce(sql`unnest(${`{${ids.join(",")}}`}::uuid[]) as dm(id)`))
       .crossJoinLateral(newest),
     // Every DM's unread count in one query (each against my own read of it, or the beginning where I never read it),
     // not one query per DM: the list is read on every app load, and has a DM per agent and per person.
@@ -460,8 +503,9 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
           sql`(${messages.threadId} is null or ((${actorId} = any(${messages.mentionedUserIds})
               or ${followsThreadSql(orgId, actorId, sql`${messages.threadId}`)})
             and ${landedAfterSql(messages, threadReadAtSql(orgId, actorId, sql`${messages.threadId}`))}))`,
-          // Nor one more unread (ADR 0091): it is silent.
+          // Nor one more unread (ADR 0091): it is silent, as what my own AI app asked for and reads is for me (ADR 0071).
           sql`${messages.meta}->>'mediaAfter' is null`,
+          sql`not ${answersAppSql(sql`${messages.meta}`, actorId)}`,
         ),
       )
       .groupBy(messages.channelId),
@@ -493,6 +537,7 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
                 mediaKind: previewMediaKind(m.body, m.meta as Record<string, unknown> | null),
                 createdAt: m.createdAt,
                 authorType: m.authorType,
+                authorId: m.authorAgentId ?? m.authorUserId,
                 mine: m.authorUserId === actorId,
               }
             : null,
@@ -570,7 +615,8 @@ export async function markChannelUnread(
       and(eq(channelMembers.orgId, orgId), eq(channelMembers.channelId, channelId), eq(channelMembers.userId, actorId)),
     );
   if (!member) throw new NotFoundError("Channel not found");
-  // A message the unread counts count (`listChannels`, `listDms`): on the timeline, not mine, no notice, no media after.
+  // A message the unread counts count (`listChannels`, `listDms`): on the timeline, not mine, no notice, no media after,
+  // no answer to my own AI app.
   const [newest] = await db
     .select({ createdAt: messages.createdAt })
     .from(messages)
@@ -583,6 +629,7 @@ export async function markChannelUnread(
         sql`(${messages.authorUserId} is null or ${messages.authorUserId} <> ${actorId})`,
         sql`not ${quietNoticeSql(sql`${messages.meta}`)}`,
         sql`${messages.meta}->>'mediaAfter' is null`,
+        sql`not ${answersAppSql(sql`${messages.meta}`, actorId)}`,
       ),
     )
     .orderBy(desc(messages.createdAt))
@@ -607,7 +654,8 @@ export async function markChannelUnread(
 }
 
 /**
- * Mutes (or unmutes) a channel for me: it never looks unread to me, though a mention of me still counts. My other
+ * Mutes (or unmutes) a channel for me: it never looks unread to me, though a mention of me still counts, and nothing
+ * said there alerts my devices (`mutedPlaceSql`), its threads included but for one I follow after muting. My other
  * devices hear `channel.muted`. Not a DM: its lists count every unread message, muted or not.
  */
 export async function setChannelMuted(
@@ -627,11 +675,31 @@ export async function setChannelMuted(
     );
   if (!member) throw new NotFoundError("Channel not found");
   if (member.kind === "dm") throw new ValidationError("Only a channel can be muted", "channel.mute_dm");
-  // Never read yet: the new row reads from my joining (listChannels' fallback), so muting marks nothing read.
-  await db
-    .insert(channelReads)
-    .values({ orgId, channelId, userId: actorId, muted, lastReadAt: member.joinedAt })
-    .onConflictDoUpdate({ target: [channelReads.channelId, channelReads.userId], set: { muted } });
+  await db.transaction(async (tx) => {
+    const [before] = await tx
+      .select({ muted: channelReads.muted })
+      .from(channelReads)
+      .where(and(eq(channelReads.channelId, channelId), eq(channelReads.userId, actorId)))
+      .for("update");
+    // Never read yet: the new row reads from my joining (listChannels' fallback), so muting marks nothing read.
+    await tx
+      .insert(channelReads)
+      .values({ orgId, channelId, userId: actorId, muted, lastReadAt: member.joinedAt })
+      .onConflictDoUpdate({ target: [channelReads.channelId, channelReads.userId], set: { muted } });
+    if (!muted || before?.muted) return;
+    // The threads I followed until now go quiet with it: I follow them still, and one I follow from here on alerts.
+    await tx
+      .update(threadFollows)
+      .set({ updatedAt: FOLLOW_NOT_CHOSEN })
+      .where(
+        and(
+          eq(threadFollows.orgId, orgId),
+          eq(threadFollows.channelId, channelId),
+          eq(threadFollows.userId, actorId),
+          eq(threadFollows.following, true),
+        ),
+      );
+  });
   await publishUserEvent(pubsub, orgId, actorId, { type: "channel.muted", channelId, muted });
 }
 

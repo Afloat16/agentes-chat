@@ -47,9 +47,9 @@ test("Threads: while picking, a place's box picks its threads at once, and a row
 
   // Nothing picked: no place's box yet.
   expect(document.querySelector(".threads-group__all")).toBeNull();
-  // The row holds the keyboard: its box is what shows in the face's place (`:has(:focus-visible)` in threads.css).
+  // The row holds the keyboard: its box is what shows in the face's place (`:focus-within` in threads.css).
   const css = await Bun.file(new URL("../src/pages/threads.css", import.meta.url)).text();
-  expect(css).toContain(".thread-row:has(:focus-visible) .thread-row__check");
+  expect(css).toContain(".thread-row:focus-within .thread-row__check");
 
   await act(async () => fireEvent.click(screen().getByRole("checkbox", { name: "Selecionar Almoço de sexta" })));
   const eng = screen().getByRole("region", { name: "#eng" });
@@ -98,13 +98,17 @@ async function threadWithWork() {
     await act(async () => fireEvent.click(screen().getByRole("checkbox", { name: "Selecionar Deploy da sexta" })));
     const bar = screen().getByRole("toolbar", { name: "Threads selecionadas" });
     await act(async () => fireEvent.click(within(bar).getByRole("button", { name: action })));
-    return screen().getByRole("dialog", { name: "1 thread tem trabalho rodando" });
+    return screen().getByRole("dialog", { name: "Ainda tem trabalho rodando aqui" });
   };
   return { ask, stops, current: () => api.threads.get(ORG_ID, thread.id) };
 }
 
-test("Threads: closing one whose agent waits on an answer asks about its work first and can leave it running", async () => {
+test("Threads: closing one whose agent waits on an answer asks about its work first: Cancel leaves it open, and it can close with the work running", async () => {
   const { ask, stops, current } = await threadWithWork();
+  const asked = await ask(/^Fechar/);
+  await act(async () => fireEvent.click(within(asked).getByRole("button", { name: "Cancelar" })));
+  expect(screen().queryByRole("dialog")).toBeNull();
+  expect((await current()).state).toBe("open");
   const dialog = await ask(/^Fechar/);
   await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Deixar terminar e fechar" })));
   await settle(4);

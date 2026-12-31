@@ -9,9 +9,10 @@ import { type Judge, type JudgeGroup, startJudgmentState } from "./judge";
 import { queueLiveActivityRun } from "./live-activity-queue";
 import { requirePermission } from "./organizations";
 import { type OutOfOffice, officeOf } from "./out-of-office";
-import { rightHandId } from "./right-hand";
-import { routineSeer } from "./routines";
-import { runState } from "./run-state";
+import { isRightHand, rightHandId } from "./right-hand";
+import { routineBriefOf } from "./routine-brief";
+import { agentSeer } from "./routines";
+import { AGENTS_PAUSED_WAIT, runState } from "./run-state";
 import { outageParkedSql } from "./runs";
 import { toolGroupKey } from "./tools/directory";
 import type { ToolContext, ToolDefinition, ToolSource } from "./tools/types";
@@ -127,7 +128,7 @@ const WAITING = ["waiting_approval", "waiting_input"] as const;
 
 /**
  * Every agent's presence and written status, for a member of the organization, with its work as they may read it
- * (`agentWorkFor`). An agent hidden from them (the agents list's rule, `routineSeer`) keeps its presence and its
+ * (`agentWorkFor`). An agent hidden from them (the agents list's rule, `agentSeer`) keeps its presence and its
  * work's state, but not its line or where it works, which can name a routine, task or channel.
  */
 export async function agentStatuses(
@@ -141,7 +142,7 @@ export async function agentStatuses(
     caches.orgReads.getOrLoad(`${orgId}:statuses`, () => loadAgentStatuses(db, orgId, now)) as Promise<
       AgentStatusView[]
     >,
-    routineSeer(db, orgId, actorId),
+    agentSeer(db, orgId, actorId),
     agentWorkFor(db, actorId, orgId, new Date(now.getTime() - AGENT_HEARTBEAT_FRESH_MS)),
     caches.orgReads.getOrLoad(`${orgId}:right-hand`, () => rightHandId(db, orgId)) as Promise<string | null>,
     pendingReturns(db, actorId, orgId),
@@ -150,9 +151,7 @@ export async function agentStatuses(
   return list.map((s) => {
     const w = work.get(s.agentId) ?? later.get(s.agentId) ?? null;
     const seen = s.agentId === rightHand ? rightHandFor(s, w) : s;
-    return sees({ agentId: s.agentId, createdByUserId: null })
-      ? { ...seen, work: w }
-      : { ...seen, status: null, work: w && bareWork(w) };
+    return sees(s.agentId) ? { ...seen, work: w } : { ...seen, status: null, work: w && bareWork(w) };
   });
 }
 
@@ -280,6 +279,7 @@ export async function loadAgentStatuses(
     [...works.values()].flat().map((w) => w.channelId),
   );
   const ms = now.getTime();
+  const rightHands = new Set(list.filter(isRightHand).map((a) => a.id));
   // A running run without a recent heartbeat lost its worker: it doesn't count (recovery takes it within a minute).
   const alive = open
     .filter(
@@ -291,9 +291,13 @@ export async function loadAgentStatuses(
     .map((r) =>
       r.status === "running" && r.waitingMachineId ? { ...r, status: "waiting_input" as const, waitCode: "busy" } : r,
     )
+    // Paused with every other agent, it says nothing of this one: the task manager says who paused them.
+    .filter((r) => r.waitCode !== AGENTS_PAUSED_WAIT)
     // Parked on a sign-in's limit while its agent has room on another: it goes on there (`wakeLimitWaitsElsewhere`), so
-    // it says nothing of the agent, which answers meanwhile.
+    // it says nothing of the agent, which answers meanwhile. Nor does the right hand's: its plans are each person's, so
+    // it still answers everyone else (its own plan at its limit is `office`'s).
     .filter((r) => {
+      if (r.catchUp === "plan_limit" && rightHands.has(r.agentId)) return false;
       const room = office.roomOn.get(r.agentId);
       return !(room && r.catchUp === "plan_limit" && r.waitKey !== room);
     });
@@ -320,7 +324,7 @@ export async function loadAgentStatuses(
       // Parked on a provider outage it waits on nobody: its line says the provider is down for as long as it is.
       status = waits.outage || ms - waits.updatedAt.getTime() < AGENT_WAIT_LINE_MS ? waitLine(waits) : null;
     }
-    const mine = works.get(a.id) ?? [];
+    const mine = (works.get(a.id) ?? []).filter((w) => w.state !== "agents_paused");
     // Precedence: its own words > its background works > a conversation run's line > what a run waits on.
     if (mine.length > 0 && stored?.line.by !== "self") status = workLine(mine, publicIds);
     const heavy =
@@ -621,7 +625,13 @@ export async function statusCandidates(
   ]);
   // A line is read by the whole workspace: a title or a name shows only where everyone may see it (a public channel;
   // a task with no channel is the workspace's).
-  const channelIds = [run.channelId, issue?.channelId, mission?.channelId].filter((id): id is string => Boolean(id));
+  const brief = routineBriefOf(trigger?.meta);
+  // A firing runs in the routine's own room, so what counts is where it reports. A message tagged with a routine
+  // outside a firing already sits there.
+  const reportsTo = brief?.deliverTo.channelId ?? run.channelId;
+  const channelIds = [run.channelId, issue?.channelId, mission?.channelId, reportsTo].filter((id): id is string =>
+    Boolean(id),
+  );
   const publicChannels = new Map(
     (
       await db
@@ -641,7 +651,10 @@ export async function statusCandidates(
     out.push({ kind: "mission", subject: mission.title, text: `Working on the mission "${mission.title}"` });
   }
   const routine = (trigger?.meta as { routine?: { name?: unknown } } | undefined)?.routine;
-  if (typeof routine?.name === "string" && routine.name) {
+  // A widget's routine carries the widget's title, and its board or draft may be closed to who reads the line: never
+  // named. A Drive file's reports to no conversation anyone chose: it is named as in Rotinas.
+  const named = !brief?.widget && (brief?.toDrive || publicChannels.has(reportsTo));
+  if (named && typeof routine?.name === "string" && routine.name) {
     out.push({ kind: "routine", subject: routine.name, text: `Running the routine "${routine.name}"` });
   }
   // Where it answers, only a public channel by name; a DM or a private channel says nothing worth a line.
@@ -697,7 +710,7 @@ export function statusQuestions(candidates: StatusCandidate[]) {
         "A quick answer from what it already knows, no tools",
         "A few short steps: one search, one file or one lookup",
         "Several minutes of work: research, code, a report or many steps",
-        "Long work that goes on in the background: a deploy, a big analysis, a mission",
+        "Long work that goes on in the background: a deploy, a big analysis, a long build",
       ],
     },
   };
@@ -971,6 +984,9 @@ export function createSetStatusToolSource(deps: { pubsub?: PubSub } = {}): ToolS
         .slice(0, AGENT_STATUS_TEXT_MAX);
       const icon = statusIconOf(typeof input.icon === "string" ? input.icon : null);
       const minutes = typeof input.minutes === "number" ? Math.min(input.minutes, AGENT_STATUS_MAX_MS / 60_000) : null;
+      // Shown while its run lives or until its end: a background task has no run.
+      if (text && !minutes && !ctx.runId)
+        return { content: "Nothing shown: in a background task, give `minutes` too.", isError: true };
       const now = new Date();
       await ctx.db
         .update(agents)

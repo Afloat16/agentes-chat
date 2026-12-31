@@ -65,7 +65,8 @@ credential, its own name on its messages, and the permissions an admin gave it, 
   everyone (`runAsker` names the run's asker `app:<id>`, nobody's id): a plan kept for its owner or a few people never
   serves outsiders, at the run's start or when the chain moves to another account.
 - It joins only a run that its own app's message started (`mayJoin` and the insert's steering both check it): never
-  a person's run in progress, never another app's.
+  a person's run in progress, never another app's. Nor one that waits on a question or a decision: it gets a run of
+  its own (`postAsApp`, ADR 0008, addendum of 2026-12-28).
 - Its root is `{ kind: "app", appId }` and its run is unattended with reason `app`. That run is fed by outside text
   exactly like a run a routine's reading woke (`fedByRoutine`): it replies where it is, reads only what ADR 0252
   lets it (beyond its conversation and the web, a person approves), never sends a credential, and every write to a connected service or a mail send asks a person, whose approval goes to the
@@ -85,14 +86,18 @@ credential, its own name on its messages, and the permissions an admin gave it, 
   scheme: `GET /channels`, `POST /messages` (`channel_id`, `text` up to 8,000 characters, `thread_id`, `sender`,
   `idempotency_key`: the same key from the same app in the same channel within a day returns the message it posted),
   `GET /messages?after=<id>&channel_id=&limit=` (oldest first, after a message id, UUIDv7 order; each agent reply
-  carries `in_reply_to`, its run's trigger; notices, confidential threads and deleted messages never show).
+  carries `in_reply_to`, its run's trigger; notices, confidential threads, deleted messages and what is for the
+  team only, below, never show).
 - **`/mcp`** with the same token: three tools, `list_channels`, `post_message`, `read_messages`, never a person's;
   text others wrote comes back fenced as `untrusted_text`.
 - **Limits**, per app: 120 calls a minute and 1,000 per 10 minutes, 30 posts a minute and 200 per 10 minutes (no
   day window since 2026-12-21, ADR 0119 addendum); a token that names no app, 30 a minute per address. Past them: 429 with `Retry-After` (`-32013` on `/mcp`). A paused, suspended or
   deleting workspace refuses every call.
 - **Webhook**: an agent's message where the app reads queues `integration_app.deliver` in the message's own insert
-  (transactional outbox), never for a notice, a confidential thread or an empty body. The delivery is a `POST` of
+  (transactional outbox), never for a notice, a confidential thread or an empty body. Nor for what is for the team
+  only: a card that asks someone there for an approval, a secret or an action, or that waits for a computer or phone,
+  and what an app's run says as it pauses to wait for the team or a device, unless it leads to a question
+  (`meta.pauseLead`). The delivery is a `POST` of
   `{ type: "message.created", app_id, message }` signed with Standard Webhooks (`webhook-id`, `webhook-timestamp`,
   `webhook-signature: v1,<base64 HMAC-SHA256>`), through `outboundFetch` (the address checked and pinned at connect
   time, no redirects, 10 s). A 2xx is done; a network failure, 408, 429 or 5xx is tried again by the outbox (8 tries);

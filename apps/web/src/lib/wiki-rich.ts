@@ -1,4 +1,5 @@
 import {
+  calloutOf,
   INLINE,
   type MdRangedBlock,
   parseMarkdown,
@@ -31,15 +32,6 @@ export interface RichDoc {
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
-const CALLOUT = /^\[!([\w-]+)\][+-]?\s*(.*)$/i;
-/** Obsidian's callout kinds in the reader's three looks (the same rule as `Markdown`). */
-const calloutLook = (kind: string) =>
-  /^(warning|caution|attention|danger|error|bug|failure|fail|missing|important)$/.test(kind)
-    ? "warning"
-    : /^(tip|hint|success|check|done)$/.test(kind)
-      ? "tip"
-      : "note";
 
 /** A link to another page: kept whole while editing (one piece the caret steps over). */
 export const wikiLinkHtml = (title: string, label: string) =>
@@ -99,7 +91,11 @@ function itemsHtml(b: Extract<MdRangedBlock, { type: "list" }>, from: number, to
     let end = j + 1;
     while (end < to && level(end) > depth) end++;
     const list = b.nest?.[j + 1]?.ordered ? "ol" : "ul";
-    const kids = end > j + 1 ? `<${list}>${itemsHtml(b, j + 1, end, depth + 1)}</${list}>` : "";
+    const start = b.nest?.[j + 1]?.start;
+    const kids =
+      end > j + 1
+        ? `<${list}${start !== undefined ? ` start="${start}"` : ""}>${itemsHtml(b, j + 1, end, depth + 1)}</${list}>`
+        : "";
     out += itemHtml(b.items[j] ?? "", kids);
     j = end;
   }
@@ -120,14 +116,13 @@ function blockHtml(b: MdRangedBlock, at: number, breaks: boolean): string {
     case "list":
       return tag(b.ordered ? "ol" : "ul", itemsHtml(b, 0, b.items.length, 0), b.start ? ` start="${b.start}"` : "");
     case "quote": {
-      const callout = (b.lines[0] ?? "").match(CALLOUT);
+      const callout = calloutOf(b.lines[0] ?? "");
       if (callout) {
-        const kind = (callout[1] ?? "note").toLowerCase();
         const body = b.lines.slice(1).join(" ").trim();
         return tag(
           "aside",
-          `<b class="md__callout-title">${inlineHtml(callout[2] ?? "")}</b><span class="md__callout-body">${inlineHtml(body)}</span>`,
-          ` class="md__callout" data-kind="${calloutLook(kind)}" data-callout="${esc(kind)}"`,
+          `<b class="md__callout-title">${inlineHtml(callout.title)}</b><span class="md__callout-body">${inlineHtml(body)}</span>`,
+          ` class="md__callout" data-kind="${callout.look}" data-callout="${esc(callout.kind)}"`,
         );
       }
       return tag("blockquote", inlineHtml(b.text));
@@ -264,8 +259,8 @@ function inlineOf(n: Node, br: string): string {
   return inner;
 }
 
-/** A cell's text: one line, and no "|" that would split the row. */
-const cell = (el: Element | undefined) => (el ? inlineMarkdown(el).trim().replace(/\|/g, "∣") : "");
+/** A cell's text: one line, each "|" escaped so it doesn't split the row. */
+const cell = (el: Element | undefined) => (el ? inlineMarkdown(el).trim().replaceAll("|", "\\|") : "");
 
 function tableMarkdown(table: HTMLTableElement): string {
   const rows = Array.from(table.rows);

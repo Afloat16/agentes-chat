@@ -108,6 +108,19 @@ describe("an offline computer: the notice", () => {
     expect(dialog.textContent).not.toContain("Dá para voltar");
   });
 
+  test("many agents wait: two by name and how many more, with four faces", async () => {
+    const data = outages();
+    const [first] = data.outages[0]?.agents ?? [];
+    for (const name of ["Bento", "Dora", "Enzo", "Gil", "Hugo", "Iris", "Joel"])
+      if (first) data.outages[0]?.agents.push({ ...first, agentId: `a-${name}`, name });
+    const { api } = setup(data);
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(8);
+    const notice = screen().getByRole("region", { name: "Computadores desconectados" });
+    expect(notice.textContent).toContain("Ada, Atlas e mais 7 esperam por ele");
+    expect(notice.querySelectorAll(".outage__crew > *")).toHaveLength(4);
+  });
+
   test("the Cloud's computer stopped answering: it is looked after, and there is no other computer to switch to", async () => {
     const data = outages();
     const first = data.outages[0];
@@ -182,6 +195,8 @@ describe("Trocar o computador", () => {
     await settle(2);
     const dialog = screen().getByRole("dialog", { name: "Trocar o computador" });
     const group = within(dialog).getByRole("radiogroup", { name: "Novo computador" });
+    // Cards, whose chosen one has its outline: the plain list marks it by a faint fill alone.
+    expect(group.classList.contains("ac-optlist--list")).toBe(false);
     const rows = within(group).getAllByRole("radio");
     const row = (name: string) => rows.find((r) => r.textContent?.includes(name)) as HTMLElement;
     expect(row("MacBook Pro do Walter").getAttribute("aria-checked")).toBe("true");

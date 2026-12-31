@@ -52,6 +52,7 @@ import {
   CardHeader,
   ComputerIcon,
   DialogBody,
+  Disclosure,
   Field,
   Icon,
   InfoHint,
@@ -66,6 +67,7 @@ import {
 } from "@agenteschat/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ErrorState, LoadingLine } from "@/components/Loading";
 import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
 import { useIsThisMac } from "@/components/ThisMac";
@@ -76,6 +78,7 @@ import { useToast } from "@/lib/toast";
 import { FlowFooter, type FlowProps } from "./flow";
 import { DevicePortrait } from "./parts";
 import { useDevices, useUpdatePhone, useWifiPairing } from "./queries";
+import { SettingRowDrawing } from "./SettingRowDrawing";
 import { ShareSwitch } from "./ShareSwitch";
 import { Step } from "./Step";
 
@@ -128,26 +131,6 @@ export function WifiIphoneOffer({ host, card = false }: { host: ComputerDevice; 
 
 /** While a phone flow is open, the list is asked every 2 s too: the phone may show up between events. */
 const PHONE_POLL_MS = 2000;
-
-/** A tiny drawing of the phone's own setting row, the row to find ringed: a tap count or its switch. */
-function SettingRowDrawing({ title, sub, taps }: { title: string; sub: string; taps?: number }) {
-  return (
-    <div className="dv-setting" role="img" aria-label={title}>
-      <span className="dv-setting__text">
-        <b>{title}</b>
-        <small>{sub}</small>
-      </span>
-      {taps ? (
-        <span className="dv-setting__tap">
-          <Icon name="pointer" size={14} />
-          {taps}×
-        </span>
-      ) : (
-        <span className="dv-setting__switch" data-on="" />
-      )}
-    </div>
-  );
-}
 
 /**
  * Android's own "Allow USB debugging?" prompt, drawn in the app's language with Android's own words for it (we can
@@ -587,7 +570,13 @@ export function AndroidFlow({
   return (
     <>
       <DialogBody className="dv-android">
-        {hosts.length === 0 && way === "cable" ? (
+        {!devices.data ? (
+          devices.isError ? (
+            <ErrorState error={devices.error} onRetry={() => void devices.refetch()} />
+          ) : (
+            <LoadingLine width={240} />
+          )
+        ) : hosts.length === 0 && way === "cable" ? (
           <NeedsComputer text={t("devices.android.noComputer")} onConnect={onConnectComputer} />
         ) : (
           // The computer and the way span the body on every tab, so switching ways never moves them; a QR sits
@@ -918,8 +907,9 @@ export function IphoneFlow({
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const devices = useDevices(org.id, PHONE_POLL_MS);
+  // Its first steps read the Mac's Xcode and Apple Account, which the server tells only who may manage that Mac.
   const macs = (devices.data?.devices ?? [])
-    .filter((d) => d.machineKind !== "managed" && computerKind(d.os) === "mac")
+    .filter((d) => d.mayManage && computerKind(d.os) === "mac")
     .sort(onlineFirst);
   const [picked, setPicked] = useState<string | null>(hostId);
   const mac = pickHost(macs, picked, me.user.id);
@@ -934,7 +924,7 @@ export function IphoneFlow({
   const toast = useToast();
   // The Mac fixes its own Xcode: in use and licensed (`select`), or the support files for a newer iOS (`update`).
   const fixKind = blocked ? "select" : reason === "xcode_too_old" && phone?.osVersion ? "update" : null;
-  const mayFix = !!mac?.mayManage && mac.status.kind !== "offline";
+  const mayFix = !!mac && mac.status.kind !== "offline";
   const xfix = useXcodeFix(org.id, mac?.id ?? null, at === "xcode" && !!fixKind && mayFix);
   const [terminal, setTerminal] = useState(false);
   const fix = xfix.view?.fix;
@@ -1159,11 +1149,42 @@ export function IphoneFlow({
       <span>{t("devices.iphone.noMacNote")}</span>
     </span>
   );
+  const step = (s: IphoneStep) => (
+    <Step
+      key={s}
+      state={states[s]}
+      title={s === "xcode" && blocked ? t("devices.iphone.xcodeBlockedTitle") : t(`devices.iphone.steps.${s}`)}
+      text={text[s]}
+    >
+      {s === at && (more[s] || stalled || (looking && plugged)) ? (
+        <>
+          {more[s]}
+          {(stalled || (looking && plugged)) && s !== "developerMode" && (
+            <p className="dv-step__stall ac-iconline small" role="status">
+              <Icon name="info" size={14} />
+              <span>{t(`devices.iphone.stall.${s}`, { mac: macName })}</span>
+            </p>
+          )}
+        </>
+      ) : null}
+    </Step>
+  );
+  // Done in a row from the start: folded once there are two. Every step after the first one ahead keeps its place.
+  const first = IPHONE_STEPS.findIndex((s) => states[s] !== "done");
+  const until = first < 0 ? IPHONE_STEPS.length : first;
+  const done = until > 1 ? IPHONE_STEPS.slice(0, until) : [];
+  const ahead = IPHONE_STEPS.slice(done.length);
   return (
     <>
       <DialogBody>
         <p className="small muted">{t("devices.iphone.lead")}</p>
-        {macs.length === 0 ? (
+        {!devices.data ? (
+          devices.isError ? (
+            <ErrorState error={devices.error} onRetry={() => void devices.refetch()} />
+          ) : (
+            <LoadingLine width={240} />
+          )
+        ) : macs.length === 0 ? (
           <NeedsComputer text={t("devices.iphone.noMac")} onConnect={onConnectComputer} />
         ) : (
           <>
@@ -1176,30 +1197,17 @@ export function IphoneFlow({
                 <span>{t("devices.android.hostOffline", { computer: mac.name })}</span>
               </p>
             ) : (
-              <ol className="dv-steps">
-                {IPHONE_STEPS.map((s) => (
-                  <Step
-                    key={s}
-                    state={states[s]}
-                    title={
-                      s === "xcode" && blocked ? t("devices.iphone.xcodeBlockedTitle") : t(`devices.iphone.steps.${s}`)
-                    }
-                    text={text[s]}
-                  >
-                    {s === at && (more[s] || stalled || (looking && plugged)) ? (
-                      <>
-                        {more[s]}
-                        {(stalled || (looking && plugged)) && s !== "developerMode" && (
-                          <p className="dv-step__stall ac-iconline small" role="status">
-                            <Icon name="info" size={14} />
-                            <span>{t(`devices.iphone.stall.${s}`, { mac: macName })}</span>
-                          </p>
-                        )}
-                      </>
-                    ) : null}
-                  </Step>
-                ))}
-              </ol>
+              <>
+                {/* What is done waits behind one line; the list starts at the step that is up. */}
+                {done.length > 1 && (
+                  <Disclosure summary={t("missions.sessions.done", { count: done.length })}>
+                    <ol className="dv-steps">{done.map(step)}</ol>
+                  </Disclosure>
+                )}
+                <ol className="dv-steps" style={{ counterReset: `dv-step ${done.length}` }}>
+                  {ahead.map(step)}
+                </ol>
+              </>
             )}
             {ready && phone && (
               <p className="setup-progress setup-progress--line ac-iconline" role="status">

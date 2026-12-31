@@ -2,14 +2,17 @@ import type {
   Agent,
   AppNotification,
   Approval,
+  EndedTask,
   ManagedTask,
   Message,
   Mission,
   MissionDecision,
+  TaskWait,
   ThreadInfo,
   WorkView,
 } from "@agenteschat/client";
 import { resources } from "@agenteschat/i18n";
+import type { AppLocale } from "@agenteschat/i18n/locale";
 import i18next, { type TFunction } from "i18next";
 import { featureKeysEn } from "../../src/features/i18n/keys.en";
 import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
@@ -18,7 +21,7 @@ import { withMobileKeys } from "../../src/i18n/merge";
 /** Small builders for the screens' pure logic (only the fields each test cares about change). */
 
 /** The app's `t` in one language: the shared strings with the phone's own, as the app merges them. */
-export async function translator(lng: "pt-BR" | "en"): Promise<TFunction> {
+export async function translator(lng: AppLocale): Promise<TFunction> {
   const i18n = i18next.createInstance();
   await i18n.init({
     lng,
@@ -209,6 +212,39 @@ export const longWork = (over: Partial<WorkView> = {}): WorkView => ({
   errorCode: null,
   ...over,
 });
+
+/** A task a lack of credit stopped, which the reader may continue. */
+export const creditStop = (over: Partial<EndedTask> = {}): EndedTask => ({
+  runId: "e1",
+  agentId: "a1",
+  channelId: "c1",
+  channelKind: "channel",
+  channelName: "eng",
+  threadId: null,
+  status: "failed",
+  label: "Check the invoices",
+  background: false,
+  routine: null,
+  startedAt: new Date().toISOString(),
+  finishedAt: new Date().toISOString(),
+  stoppedBy: null,
+  stopped: "credit",
+  canContinue: true,
+  ...over,
+});
+
+/** What a task waits on while an admin has every agent paused. */
+export const pausedWithAllWait: TaskWait = {
+  code: "agents_paused",
+  key: null,
+  plan: null,
+  model: null,
+  scope: null,
+  percent: null,
+  window: null,
+  resetsAt: null,
+  canContinue: false,
+};
 
 /** A task an agent is at now, in the task manager. */
 export const managedTask = (over: Partial<ManagedTask> = {}): ManagedTask => ({

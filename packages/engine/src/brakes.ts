@@ -3,6 +3,7 @@ import type { PubSub } from "@agenteschat/adapters";
 import { PERMISSION_TOOL } from "@agenteschat/adapters";
 import { and, type Database, desc, type Executor, eq, gt, inArray, isNull, or, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
+import { BARE_LINK, LINK_END } from "@agenteschat/tokens/link-end";
 import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
 import { accountablePerson, messagePrincipal, messageRoot, type RunAuthority, runPrincipal } from "./authority";
 import {
@@ -21,6 +22,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from ".
 import { publishMessageCreated } from "./events";
 import { cutText } from "./format";
 import type { Judge } from "./judge";
+import { snippetOf } from "./message-preview";
 import { insertMessage, type Message, messageView } from "./messages";
 import { requireActiveMembership } from "./organizations";
 import { enqueue } from "./outbox";
@@ -57,7 +59,8 @@ export function endsAsking(text: string): boolean {
   if (!last) return false;
   return ASKS_AT_END.test(last.replace(/\uFE0F/g, ""));
 }
-const ASKS_AT_END = /\?[\s"'»”’)*_~\p{Extended_Pictographic}]*$/u;
+/** Japanese and Chinese end a question with "？", Arabic with "؟". */
+const ASKS_AT_END = /[?？؟][\s"'»”’」』）)*_~\p{Extended_Pictographic}]*$/u;
 
 /**
  * A reply that ends asking (`endsAsking`), split into what leads to its question and the question: the last sentence
@@ -68,8 +71,10 @@ export function splitLastQuestion(text: string): { lead: string; question: strin
   const body = text.trimEnd();
   const lineStart = body.lastIndexOf("\n") + 1;
   const line = body.slice(lineStart);
-  // Its last sentence starts after the last ". ", "! " or "? " before the line's final question mark.
-  const breaks = [...line.slice(0, line.lastIndexOf("?")).matchAll(/[.!?…]["'»”’)*_]*\s+/g)];
+  // Its last sentence starts after the last ". ", "! " or "? " before the line's final question mark; Japanese and
+  // Chinese put no space after theirs.
+  const mark = Math.max(line.lastIndexOf("?"), line.lastIndexOf("？"), line.lastIndexOf("؟"));
+  const breaks = [...line.slice(0, mark).matchAll(/[.!?؟…]["'»”’)*_]*\s+|[。！？]["'»”’」』）)*_]*\s*/g)];
   const last = breaks.at(-1);
   const at = lineStart + (last ? (last.index ?? 0) + last[0].length : 0);
   const lifted = body
@@ -455,13 +460,13 @@ const ITEM_PATH = /\/[^/]*\d[^/]*(?:\/|$)/;
  */
 export function signatureOf(body: string): { key: string; title: string; alert: boolean } | null {
   const text = body.replace(/```[\s\S]*?```/g, " ");
-  const url = /https?:\/\/[^\s)>\]]+/i.exec(text)?.[0];
+  const url = new RegExp(`https?:\\/\\/[^\\s)>\\]${LINK_END}]+`, "i").exec(text)?.[0];
   const first =
     text
       .split("\n")
       .map((l) =>
         l
-          .replace(/https?:\/\/\S+/g, "")
+          .replace(new RegExp(`${BARE_LINK}[${LINK_END}]*`, "g"), "")
           .replace(/@[\w-]+/g, "")
           .replace(/[*_`#>]/g, "")
           .trim(),
@@ -481,7 +486,7 @@ export function signatureOf(body: string): { key: string; title: string; alert: 
   if (!basis) return null;
   return {
     key: createHash("sha256").update(basis).digest("hex").slice(0, 32),
-    title: cutText(unmention(first || url || ""), 200),
+    title: snippetOf(unmention(first || url || ""), 200),
     alert: item || FAILURE_LINE.test(first),
   };
 }
@@ -646,7 +651,7 @@ async function brakeOne(
         kind,
         // A wake that is no alert is no try at an item: an alert about the same one never counts it.
         signature: kind === "wake" && !sig?.alert ? null : (sig?.key ?? null),
-        title: sig?.title ?? cutText(unmention(message.body), 200),
+        title: sig?.title ?? snippetOf(unmention(message.body), 200),
         channelId: at.channelId,
         messageId: message.id,
         runId: extra.runId ?? null,

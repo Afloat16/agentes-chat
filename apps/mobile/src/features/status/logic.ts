@@ -4,6 +4,7 @@ import {
   type AgentFace,
   type AgentLineShown,
   type AgentStatusIcon,
+  agentFaceWord,
   clearsText,
   type UntilChoice,
   untilFor,
@@ -101,6 +102,40 @@ export function dmAgentLine(
   const text = single ? work.subject : line.text;
   return text ? { lead: `${face} · `, icon: line.icon, text } : face;
 }
+
+/**
+ * What a DM's header says under an agent's name (ADR 0084, addendum of 2026-12-22): only what its face can't. Its own
+ * line (`set_status`), and why no answer comes now: it waits for you, it is out of office, it has no AI. Never that it
+ * is free nor what it is doing: its badge, its aura and the conversation's own working line say those.
+ */
+export function agentHeaderLine(
+  t: TFunction,
+  a: { presence: AgentFace; line: AgentLineShown | null; status: { status: AgentStatusLine | null } | undefined },
+): StatusWords | undefined {
+  const own = a.status?.status ?? null;
+  if (a.presence === "waiting" || a.presence === "out" || a.presence === "offline") {
+    const face = agentFaceWord(t, a.presence);
+    return a.line ? dmAgentLine(t, a.presence, face, a.line, own) : face;
+  }
+  return a.line && own?.by === "self" ? { lead: "", icon: a.line.icon, text: a.line.text } : undefined;
+}
+
+/** An agent's line: in its own words (`own`), or the one the server picked for its run ("Coding"). */
+export interface AgentSays {
+  text: string;
+  own: boolean;
+}
+
+export const saysOf = (
+  a: { line: AgentLineShown | null; status: { status: AgentStatusLine | null } | undefined } | null,
+): AgentSays | null => (a?.line ? { text: a.line.text, own: a.status?.status?.by === "self" } : null);
+
+/**
+ * What an agent at work is on, in the words that say the most: its own, the name of its work (`named`), then the line
+ * picked for its run. Null: nothing says.
+ */
+export const doingWords = (says: AgentSays | null, named: string | null): string | null =>
+  says?.own ? says.text : (named ?? says?.text ?? null);
 
 /** The line as words alone: what a screen reader says and what a changed line is told apart by. */
 export const wordsOf = (w: StatusWords): string => (typeof w === "string" ? w : `${w.lead}${w.text}`);

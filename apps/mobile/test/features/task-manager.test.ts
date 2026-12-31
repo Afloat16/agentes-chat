@@ -322,12 +322,12 @@ describe("a computer's line (ADR 0128)", () => {
   const now = Date.parse("2026-11-02T14:00:00.000Z");
   const full = { machineId: "m1", position: 2, of: 3, people: false, estimatedStartAt: null };
 
-  test("a task waiting its turn says one line, whatever holds it, its place or its estimate", async () => {
+  test("a task waiting its turn says its place, and the first in line that it starts soon, whatever its estimate", async () => {
     const t = await translator("pt-BR");
     const inLine = task({ runId: "r1", status: "waiting_input", held: "computer_busy", line: full });
     const words = (x: ManagedTask) => taskStateWords(t, "pt-BR", x, rowState(x, NONE), now);
     const one = { state: "Na fila · começa em seguida", next: null };
-    expect(words(inLine)).toEqual(one);
+    expect(words(inLine)).toEqual({ state: "Na fila · 2º", next: null });
     expect(words({ ...inLine, line: null })).toEqual(one);
     expect(words({ ...inLine, line: { ...full, position: 1, estimatedStartAt: "2026-11-02T14:03:00.000Z" } })).toEqual(
       one,
@@ -339,7 +339,7 @@ describe("a computer's line (ADR 0128)", () => {
     const t = await translator("pt-BR");
     const mac = { id: "m1", name: "Mac" };
     const row = (x: ManagedTask, stopping = NONE) => heldRow(t, x, rowState(x, stopping));
-    const usage = { icon: "chart", label: "Ver uso", href: "/usage" };
+    const usage = { icon: "chart", label: "Ver uso", href: "/usage" } as const;
     expect(row(task({ runId: "p", status: "waiting_input", held: "plan", machine: mac }))).toEqual(usage);
     expect(row(task({ runId: "b", status: "waiting_input", held: "budget" }))).toEqual(usage);
     expect(row(task({ runId: "o", status: "waiting_input", held: "computer_offline", machine: mac }))).toEqual({
@@ -394,7 +394,7 @@ describe("why a task waits", () => {
     const paused = routine("r1", true);
     expect(taskStateWords(t, "pt-BR", paused, rowState(paused, NONE), now)).toEqual({
       state: "Pausada: plano a 95% da semana",
-      next: "Volta sáb às 18:00",
+      next: "Volta sáb\u00a0às\u00a018:00",
     });
   });
 
@@ -403,7 +403,7 @@ describe("why a task waits", () => {
     const [group] = taskWaitGroups([routine("r1", true), routine("r2", false)]);
     if (!group) throw new Error("no group");
     expect(taskWaitGroupText(t, "pt-BR", group, now)).toBe(
-      "2 rotinas pausadas: o plano do Claude está em 95% da semana e volta sáb às 18:00. O restante fica para as conversas.",
+      "2 rotinas pausadas: o plano do Claude está em 95% da semana e volta sáb\u00a0às\u00a018:00. O restante fica para as conversas.",
     );
     expect(group.continuable).toEqual(["r1"]);
   });

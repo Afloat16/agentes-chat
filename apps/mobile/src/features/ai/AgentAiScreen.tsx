@@ -1,17 +1,9 @@
 import type { AgentBrain, BrainScope, MachineAccount } from "@agenteschat/client";
-import {
-  keys,
-  useAgentBrain,
-  useAiAccounts,
-  useAiChoice,
-  useAiStatus,
-  useApi,
-  useMachines,
-  useModels,
-} from "@agenteschat/client";
+import { keys, useAgentBrain, useAiAccounts, useAiChoice, useApi, useMachines, useModels } from "@agenteschat/client";
 import { CLI_OF_BRAIN } from "@agenteschat/client/lib/activity";
 import {
   accountChoices,
+  accountInChain,
   accountInLine,
   accountSub,
   limitOrderText,
@@ -22,42 +14,33 @@ import {
 } from "@agenteschat/client/lib/ai-accounts";
 import { type AiChoice, type AiChoiceRow, giveBackLogin, loginHolders } from "@agenteschat/client/lib/ai-choice";
 import { brainLine, thinksWith } from "@agenteschat/client/lib/brain";
-import { advancedContents, effortLevelsFor, viewSpeedFits } from "@agenteschat/client/lib/brain-advanced";
+import { advancedContents, effortLevelsFor } from "@agenteschat/client/lib/brain-advanced";
 import { computerNameOf } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { firstName, namesText } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { aiChoiceOf, aiStateOf, planOfAccount, planOfKind } from "@agenteschat/client/lib/no-ai";
+import { aiChoiceOf, planOfAccount, planOfKind } from "@agenteschat/client/lib/no-ai";
 import { modelLimitText } from "@agenteschat/client/lib/plan-usage";
 import { brainMissingHint, brainPlan, geminiPersonal, isPlanId, planFreeHint } from "@agenteschat/client/lib/plans";
 import { apiModelName, apiProviderOf, isAuto, providerLabel } from "@agenteschat/client/lib/providers";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { limitOffers, planState } from "@agenteschat/ui/plan-state";
 import { useQueryClient } from "@tanstack/react-query";
-import { useIsFocused } from "expo-router";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, ScrollView, StyleSheet, View } from "react-native";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
-  Glass,
+  Dock,
+  type DockShape,
+  GROUPED_ROW,
   GroupedFooter,
   GroupedHeader,
   GroupedList,
   GroupedRow,
-  insetPastFold,
-  motion,
   ProviderLogo,
-  padPastFold,
-  RefreshControl,
-  SCREEN_X,
   SkeletonList,
   Text,
-  useFoldRoom,
-  useReducedMotion,
-  useTheme,
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
@@ -66,14 +49,11 @@ import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useMeId, usePullRefresh } from "../shared/hooks";
 import { changesAgentAi } from "../shared/owner";
-import { PushedHeader } from "../shared/parts";
+import { PaperScreen } from "../shared/PaperScreen";
 import { AgentAccountPicker } from "./AgentAccountPicker";
-import { openAgentAddAccount } from "./AgentAddAccountScreen";
 import { openAgentAdvanced } from "./AgentAdvancedScreen";
 import { AiChoiceFields } from "./AiChoice";
-import { agentAiHref, agentSignInHref } from "./brain-flow";
 import { CliFetchNote } from "./CliFetchNote";
-import { answerOnce } from "./connect-flow";
 import { EffortRow, useEffortChoice } from "./EffortRow";
 import { choiceText } from "./hub";
 import {
@@ -105,12 +85,11 @@ import { useSaveBrain } from "./useSaveBrain";
  * An agent's AI on the phone (the web's "Quem pensa", ADR 0059; ADR 0032, addendum of 2026-12-10), from "Pensa com"
  * on its profile: the agent with the AI it thinks with on its corner, over what thinks in one sentence ("Opus 5.5 pelo
  * Claude"). The active account opens a sheet with the plan logins and workspace keys. Choosing a row previews the
- * selection. A single confirmation applies it, with Undo in a toast. Sign-in and Add account open their own steps.
- * Then the model and the effort, and “Mais opções” (ADR 0086: context, who it answers, using the same AI in
- * other agents). Whoever may change its AI opens it (its owner, by name or by role, and who manages it:
- * `changesAgentAi`); only its owner picks an account or lets other people talk to it on the plan (`canUsePlans`). A
- * notice about the agent opens it at the step it asked for (`brain-flow.ts`), the message answered once the agent can
- * think.
+ * selection. A single confirmation applies it, with Undo in a toast. Signing in and adding an AI are the one flow's
+ * (`openConnectAi`), over this screen. Then the model and the effort, and “Mais opções” (ADR 0086: context, who it
+ * answers, using the same AI in other agents). Whoever may change its AI opens it (its owner, by name or by role, and
+ * who manages it: `changesAgentAi`); only its owner picks an account or lets other people talk to it on the plan
+ * (`canUsePlans`).
  */
 
 /** The computer's own sign-in's row (no account of its own). */
@@ -142,45 +121,18 @@ interface Switched {
 }
 
 /** Opens an agent's AI. */
-export const openAgentAi = (agentId: string) => router.push(agentAiHref(agentId) as never);
-
-/**
- * The message a notice opened this screen from (`from`), answered once the agent can think, as the web's
- * `useAnswerOnceConnected`: an account picked here, or one a step over it connected. Only after it was seen without
- * an AI here, so a screen opened on an agent that already thinks answers nothing; once per message with Connect's own
- * answer (`answerOnce`).
- */
-function useAnswerOnceReady(agentId: string, from: string | undefined) {
-  const api = useApi();
-  const { orgId } = useOrg();
-  const state = aiStateOf(useAiStatus(orgId, from !== undefined).data, agentId);
-  const waited = useRef(false);
-  useEffect(() => {
-    if (!from || state === undefined) return;
-    if (state === "no_ai") waited.current = true;
-    else if (waited.current) answerOnce(from, (id) => api.chat.answerNow(orgId, id));
-  }, [from, state, api, orgId]);
-}
+export const openAgentAi = (agentId: string) => router.push(`/agent-ai/${agentId}` as never);
 
 /** Opens an agent's model, from its AI. `scope`: which of the right hand's two AIs (its own by default). */
 export const openAgentModel = (agentId: string, scope?: BrainScope) =>
   router.push(`/agent-model/${agentId}${scope ? `?scope=${scope}` : ""}` as never);
 
-interface AgentAiProps {
-  agentId: string;
-  /** The message a notice opened it from: answered once the agent can think. */
-  from?: string;
-  /** Opened under a step adding an account (a notice's key or plan): the new one is said against what it has now. */
-  adding?: boolean;
-}
-
-export function AgentAiScreen(props: AgentAiProps) {
+export function AgentAiScreen({ agentId }: { agentId: string }) {
   const dir = useDirectory();
   const meId = useMeId();
   // Whoever may not change its AI loads none of it (its accounts, its keys): what it thinks with, and the lock.
-  if (!changesAgentAi(dir.memberById, meId, dir.agentById.get(props.agentId)))
-    return <AgentAiLocked agentId={props.agentId} />;
-  return <AgentAiPage {...props} />;
+  if (!changesAgentAi(dir.memberById, meId, dir.agentById.get(agentId))) return <AgentAiLocked agentId={agentId} />;
+  return <AgentAiPage agentId={agentId} />;
 }
 
 /** The agent, the AI it thinks with on its corner, then what thinks in one sentence. */
@@ -215,32 +167,24 @@ function AgentAiHero({ agentId }: { agentId: string }) {
 
 function AgentAiLocked({ agentId }: { agentId: string }) {
   const { t } = useTranslation();
-  const c = useColors();
-  const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-      <PushedHeader title={t("mobile.intentAgents.thinks")} solid={false} grouped />
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={[styles.in, { paddingBottom: insets.bottom + 24 }]}
-      >
+    <PaperScreen title={t("mobile.intentAgents.thinks")}>
+      <View style={styles.in}>
         <AgentAiHero agentId={agentId} />
         <Note icon="lock" inset>
           {t("agentPage.lock.admins")}
         </Note>
-      </ScrollView>
-    </View>
+      </View>
+    </PaperScreen>
   );
 }
 
-function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps) {
+function AgentAiPage({ agentId }: { agentId: string }) {
   const { t, i18n } = useTranslation();
   const { orgId, org } = useOrg();
   const hold = usePlanHold(orgId, org);
   const api = useApi();
-  const c = useColors();
   const toast = useToast();
-  const insets = useSafeAreaInsets();
   const dir = useDirectory();
   const meId = useMeId();
   const agent = dir.agentById.get(agentId);
@@ -255,7 +199,6 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
   const choice = useAiChoice(orgId, { kind: "agent", agentId });
   const { pending, save } = useSaveBrain(agentId);
   const qc = useQueryClient();
-  const focused = useIsFocused();
   const [switched, setSwitched] = useState<Switched | null>(null);
   // The toast can outlive the render that made it. Only the last saved switch can be undone.
   const latest = useRef<Switched | null>(null);
@@ -263,16 +206,6 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
   const [switching, setSwitching] = useState(false);
   // Preview the confirmed choice while it saves, including the read of a login’s current holders.
   const [tapped, setTapped] = useState<AccountSelection | null>(null);
-  // "Add account" opened: what it had and the account it left, so the one a sign-in brings is said on coming back.
-  const adding = useRef<{
-    before: PreviousBrain;
-    left: MachineAccount | undefined;
-    keyId: string | null;
-    undoTo: AiChoice | null;
-  } | null>(null);
-  // Opened under a notice's step: armed with what it has once that loads (`adding`).
-  const armed = useRef(addingNow);
-  useAnswerOnceReady(agentId, allowed ? from : undefined);
   // Looking at the plan: its usage is looked up again (it comes back as `machine.updated`).
   useEffect(() => {
     void api.machines.refreshAccountUsage(orgId).catch(() => undefined);
@@ -312,7 +245,6 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
     if (changing.current) return;
     changing.current = true;
     setSwitching(true);
-    adding.current = null;
     try {
       await work();
     } catch (error) {
@@ -384,81 +316,21 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
         missed: [],
       });
     });
-  // "Add account", or a row's own sign-in: its screen over this one; coming back with the account a sign-in brought
-  // (or a key saved for it), the change is said here.
-  const arm = () => {
-    const before = hadNow();
-    if (!before || !view || changing.current) return false;
-    adding.current = {
-      before,
-      left: current,
-      keyId: view.keyId ?? null,
-      undoTo: beforeKeyChange(choice.current, agent?.hasCredential),
-    };
-    return true;
-  };
-  const startAdd = () => {
-    if (arm()) openAgentAddAccount(agentId, from);
-  };
-  /** At its limit with nothing to go on with: one more account of its AI, signed in for this agent to think with now. */
-  const addNow = () => {
-    if (!kind || !arm()) return;
-    const plan = current ? planOfAccount(current) : planOfKind(kind);
-    router.push(agentSignInHref(agentId, { plan, from }) as never);
-  };
-  /** A row's sign-in, for this agent: that login signed in again, or one more login of its account. */
-  const signIn = (a: MachineAccount, how: "again" | "also") => {
-    if (changing.current || (how === "also" && !arm())) return;
-    router.push(
-      agentSignInHref(agentId, {
-        plan: planOfAccount(a),
-        ...(how === "again" ? { again: a.id } : a.email ? { email: a.email } : {}),
-        from,
-      }) as never,
-    );
-  };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when what it has first loads
-  useEffect(() => {
-    if (armed.current && view && arm()) armed.current = false;
-  }, [view !== undefined]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the account, brain or key it thinks with changes
-  useEffect(() => {
-    const was = adding.current;
-    if (!focused || !was || !view) return;
-    // A key saved for it: on the API now, or on another of the workspace's keys. Else an account a sign-in brought.
-    const key = view.brain === "model" && (was.before.brain !== "model" || (view.keyId ?? null) !== was.keyId);
-    const account = view.brain !== "model" && (view.brain !== was.before.brain || view.account !== was.before.account);
-    if (!account && !key) return;
-    adding.current = null;
-    if (key) {
-      const label = choice.selected?.apiKey?.label ?? t("mobile.aiHub.choice.key");
-      announce({
-        line: [name, label].filter(Boolean).join(" · "),
-        said: "",
-        before: was.before,
-        team: [],
-        from: "",
-        others: [],
-        missed: [],
-        ...(was.undoTo ? { undoTo: was.undoTo } : { undoable: false }),
-      });
-      return;
-    }
-    const now = view.accounts.find((x) => x.id === view.account);
-    const said = now ? accountInLine(t, now) : "";
-    announce({
-      line: [name, said].filter(Boolean).join(" · "),
-      said,
-      before: was.before,
-      target: { brain: view.brain, account: view.account },
-      team: teamOn(was.left, now),
-      from: was.left ? accountInLine(t, was.left) : "",
-      others: [],
-      missed: [],
+  /** One more AI, starting with this agent; `spare`, for nobody yet: next in the order at the limit. */
+  const addOne = (spare = false) =>
+    openConnectAi({
+      add: "1",
+      agentId,
+      ...(kind ? { plan: current ? planOfAccount(current) : planOfKind(kind) } : {}),
+      ...(spare ? { spare: "1" } : {}),
     });
-  }, [focused, view?.account, view?.brain, view?.keyId]);
+  /** A row's sign-in, for this agent: that login signed in again, or one more login of its account. */
+  const signIn = (a: MachineAccount, how: "again" | "also") =>
+    openConnectAi(
+      how === "again" ? { again: a.id } : { agentId, plan: planOfAccount(a), ...(a.email ? { email: a.email } : {}) },
+    );
   const refreshAgents = () => {
-    for (const key of [keys.agents(orgId), keys.aiAccounts(orgId), keys.aiStatus(orgId)])
+    for (const key of [keys.agents(orgId), keys.aiAccounts(orgId), keys.credentials(orgId)])
       void qc.invalidateQueries({ queryKey: key });
   };
   // The optional team action stays available after the toast leaves, as long as this account is still selected.
@@ -496,8 +368,6 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
       const restored = await save(
         before.brain === "model" ? { brain: "model", effort: before.effort } : before,
         null,
-        undefined,
-        undefined,
         giveBack,
       );
       if (!restored) return;
@@ -542,8 +412,8 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
     chain.next === null || signedOut || waits
       ? null
       : chain.goesOnWith
-        ? t("agentPage.work.brain.limit.now", { account: accountInLine(t, chain.goesOnWith) })
-        : limitOrderText(t, chain.next);
+        ? t("agentPage.work.brain.limit.now", { account: accountInChain(t, chain.goesOnWith, kind) })
+        : limitOrderText(t, chain.next, kind);
   const ownRow = view !== undefined && kind !== null && ownSignInListed(view, row, kind);
   const choices = view ? accountChoices(accounts, [view.account]) : [];
   const adds = allowed && view?.canManageAccounts === true;
@@ -657,21 +527,14 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
           ? t("aiAccounts.page.newKey")
           : signInAgain
             ? t("agentPage.work.brain.signInAgain")
-            : t("agentPage.work.brain.addAccount"),
-        onPress: () => (signInAgain && current ? signIn(current, "again") : startAdd()),
+            : t("aiFlow.title"),
+        onPress: () => (signInAgain && current ? signIn(current, "again") : openConnectAi({ add: "1", agentId })),
       }
     : null;
 
   return (
-    <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-      <PushedHeader title={t("mobile.intentAgents.thinks")} solid={false} grouped />
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        {...(allowed
-          ? { refreshControl: <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} /> }
-          : {})}
-        contentContainerStyle={[styles.in, { paddingBottom: insets.bottom + 24 }]}
-      >
+    <PaperScreen title={t("mobile.intentAgents.thinks")} pull={allowed ? pull : undefined}>
+      <View style={styles.in}>
         <AgentAiHero agentId={agentId} />
         {hold ? <PlanHoldNote org={org} inset /> : null}
         {view?.computer?.machineId && view.brain !== "model" ? (
@@ -684,7 +547,7 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
         ) : brain.isPending ? (
           <SkeletonList rows={3} />
         ) : !view ? (
-          <LoadFailed onRetry={() => void brain.refetch()} />
+          <LoadFailed error={brain.error} onRetry={() => void brain.refetch()} />
         ) : (
           <>
             {/* Where it goes at its limit is read on a tap: the rows say what it thinks with now. */}
@@ -722,27 +585,19 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
               <>
                 <Gap />
                 <GroupedList>
-                  <GroupedRow
-                    icon="plus"
-                    label={t("usageCard.addAccount")}
-                    onPress={() =>
-                      waits
-                        ? addNow()
-                        : openConnectAi({
-                            plan: planOfKind(kind),
-                            more: "1",
-                            ...(view?.computer ? { machine: view.computer.machineId } : {}),
-                          })
-                    }
-                  />
+                  <GroupedRow icon="plus" label={t("usageCard.addAccount")} onPress={() => addOne(!waits)} />
                 </GroupedList>
               </>
             ) : null}
-            {/* Modelo and Esforço: the one choice every picker shares (`AiChoiceFields`), with something to think. */}
+            {/* Modelo, Esforço and Velocidade: the one choice every picker shares (`AiChoiceFields`), with something to think. */}
             {choice.selected ? (
               <>
                 <Gap />
-                <AiChoiceFields target={{ kind: "agent", agentId }} parts={["model", "effort"]} disabled={switching} />
+                <AiChoiceFields
+                  target={{ kind: "agent", agentId }}
+                  parts={["model", "effort", "speed"]}
+                  disabled={switching}
+                />
                 {modelLimit || model?.needs ? (
                   <GroupedFooter>
                     {[modelLimit, model?.needs ? t(`brain.modelHow.${model.needs}`) : null].filter(Boolean).join("\n")}
@@ -759,14 +614,12 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
                 sub={advancedContents(t, {
                   kind: view.brain,
                   autoModel: isAuto(view.brain === "model" ? agent?.model : view.effectiveModel),
-                  speed: viewSpeedFits(view),
                 })}
                 chevron
                 onPress={() => openAgentAdvanced(agentId)}
               />
               {followUp && followUp.team.length > 0 ? (
                 <GroupedRow
-                  accent
                   label={t("agentPage.work.brain.v2.alsoSwitch")}
                   sub={t("agentPage.work.brain.v2.alsoUses", {
                     count: followUp.team.length,
@@ -794,110 +647,63 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
             ) : null}
           </>
         )}
-      </ScrollView>
-    </View>
+      </View>
+    </PaperScreen>
   );
 }
 
 /** The agent's face over what it thinks with, the AI's mark on its corner. */
 const HERO_FACE = 76;
 
-/** How far the dock travels to leave the screen, past its own height. */
-const DOCK_OUT = 28;
 /**
- * Android docks the effort in Material 3's bottom bar (16 at its sides, 12 over it and under it, the bars' tone, across
- * the screen's foot) instead of a capsule floating over the list.
- */
-const DOCKED = Platform.OS === "android";
-/** Between the list's last row and the effort's bar over it. */
-const DOCK_CLEAR = 16;
-
-/**
- * The effort, floating over the model list in the thumb's reach, whatever is scrolled under it (on Android docked in
- * the bottom bar across the screen's foot, `DOCKED`). It slides away with "Automático", which picks the effort too.
- * Folded like a book, it keeps to the half past the fold, so it never sits across the curve (ADR 0212).
+ * The effort of the model picked, in the glass at the page's foot (`Dock`): in the thumb's reach, whatever is scrolled
+ * under it. It leaves with "Automático", which picks the effort too. `onHeight`: how tall its row is, with the letters
+ * as large as the person has them.
  */
 function EffortDock({
   agentId,
   scope,
   shown,
+  height,
   onHeight,
 }: {
   agentId: string;
-  scope?: BrainScope;
+  scope: BrainScope | undefined;
   shown: boolean;
+  height: number;
   onHeight: (h: number) => void;
 }) {
-  const { colors, shadows } = useTheme();
-  const reduced = useReducedMotion();
-  const insets = useSafeAreaInsets();
-  const foldSide = useFoldRoom();
   const dir = useDirectory();
   const { orgId } = useOrg();
   const view = useAgentBrain(orgId, agentId, true, false, scope).data;
   const effort = useEffortChoice(agentId, view?.effort, scope);
   const catalog = useModels().data?.models;
-  const out = useSharedValue(shown ? 0 : 1);
-  const height = useSharedValue(0);
-  // A drawer's slide (`motion.sheet`); with reduced motion it is simply there or gone.
-  useEffect(() => {
-    out.set(reduced ? (shown ? 0 : 1) : withSpring(shown ? 0 : 1, motion.sheet));
-  }, [shown, reduced, out]);
-  const slid = useAnimatedStyle(() => ({
-    transform: [{ translateY: out.get() * (height.get() + insets.bottom + DOCK_OUT) }],
-  }));
-  const row = (
-    <EffortRow
-      value={effort.value}
-      onChange={effort.change}
-      levels={
-        view
-          ? effortLevelsFor(
-              view.brain,
-              view.brain === "model" ? dir.agentById.get(agentId)?.model : view.effectiveModel,
-              view.options,
-              { catalog, provider: view.accounts.find((a) => a.id === view.account)?.provider },
-            )
-          : []
+  const levels = view
+    ? effortLevelsFor(
+        view.brain,
+        view.brain === "model" ? dir.agentById.get(agentId)?.model : view.effectiveModel,
+        view.options,
+        { catalog, provider: view.accounts.find((a) => a.id === view.account)?.provider },
+      )
+    : [];
+  const shape: DockShape | null = shown
+    ? {
+        key: "effort",
+        height,
+        content: (
+          <View onLayout={(e) => onHeight(Math.round(e.nativeEvent.layout.height))}>
+            <EffortRow
+              value={effort.value}
+              onChange={effort.change}
+              levels={levels}
+              kind={view?.brain}
+              disabled={view?.canEdit !== true}
+            />
+          </View>
+        ),
       }
-      kind={view?.brain}
-      disabled={view?.canEdit !== true}
-    />
-  );
-  return (
-    <Animated.View
-      pointerEvents={shown ? "auto" : "none"}
-      accessibilityElementsHidden={!shown}
-      importantForAccessibility={shown ? "auto" : "no-hide-descendants"}
-      onLayout={(e) => {
-        height.set(e.nativeEvent.layout.height);
-        onHeight(e.nativeEvent.layout.height);
-      }}
-      style={[
-        ...(DOCKED
-          ? [
-              styles.docked,
-              // A card's surface in both themes: the bars' tone was a band in dark and the page's own gray in light.
-              { paddingBottom: insets.bottom + 12, backgroundColor: colors.raised },
-              foldSide && padPastFold(foldSide, SCREEN_X),
-            ]
-          : [
-              styles.dock,
-              { bottom: insets.bottom + 8, boxShadow: shadows.e2 },
-              foldSide && insetPastFold(foldSide, SCREEN_X),
-            ]),
-        slid,
-      ]}
-    >
-      {DOCKED ? (
-        row
-      ) : (
-        <Glass liquid intensity={70} style={[styles.dockGlass, { borderColor: colors.line2 }]}>
-          {row}
-        </Glass>
-      )}
-    </Animated.View>
-  );
+    : null;
+  return <Dock shape={shape} />;
 }
 
 /**
@@ -907,8 +713,6 @@ function EffortDock({
 export function AgentModelScreen({ agentId, scope }: { agentId: string; scope?: BrainScope }) {
   const { t } = useTranslation();
   const { orgId } = useOrg();
-  const c = useColors();
-  const insets = useSafeAreaInsets();
   const dir = useDirectory();
   const g = agentGrammar(dir.agentById.get(agentId)?.name ?? "");
   const brain = useAgentBrain(orgId, agentId, true, false, scope);
@@ -932,25 +736,24 @@ export function AgentModelScreen({ agentId, scope }: { agentId: string; scope?: 
   const mark = (plan && view?.accounts.find((a) => a.id === view.account)?.provider) || (view?.brain ?? "");
   const hasModels = view !== undefined && view.brain !== "model";
   const fixed = hasModels && !isAuto(picked ?? view.effectiveModel);
-  const [dock, setDock] = useState(0);
+  const [dock, setDock] = useState<number>(GROUPED_ROW.minHeight);
   return (
-    <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-      <PushedHeader title={t("agentPage.work.brain.planModel")} solid={false} grouped />
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
-        // The list's end clears the effort over it: the floating capsule's room (iOS), or the docked bar's whole height
-        // (Android, the navigation bar's inset in it).
-        contentContainerStyle={[
-          styles.in,
-          { paddingBottom: fixed && DOCKED ? dock + DOCK_CLEAR : insets.bottom + 24 + (fixed ? dock : 0) },
-        ]}
-      >
+    <PaperScreen
+      title={t("agentPage.work.brain.planModel")}
+      pull={pull}
+      dockHeight={fixed ? dock : 0}
+      dock={
+        hasModels ? (
+          <EffortDock agentId={agentId} scope={scope} shown={fixed} height={dock} onHeight={setDock} />
+        ) : undefined
+      }
+    >
+      <View style={styles.in}>
         {brain.isPending ? (
           <SkeletonList rows={4} />
         ) : !view || view.brain === "model" ? (
           // An agent on an API key has no plan's models to pick here: what opened this can't be shown, as a failed load.
-          <LoadFailed onRetry={() => void brain.refetch()} />
+          <LoadFailed error={brain.error} onRetry={() => void brain.refetch()} />
         ) : (
           modelSections(rows).map((s) => (
             <Fragment key={s.maker ?? ""}>
@@ -967,7 +770,7 @@ export function AgentModelScreen({ agentId, scope }: { agentId: string; scope?: 
                       {...(r.note ? { hint: { name: t("common.about", { label: r.label }), text: r.note } } : {})}
                       {...(isAuto(r.value)
                         ? { icon: "sparkle" as const }
-                        : { leading: <ProviderLogo id={r.maker ?? mark} size="row" /> })}
+                        : { logo: <ProviderLogo id={r.maker ?? mark} size="row" /> })}
                       checked={checked}
                       disabled={!view.canEdit}
                       onPress={() => {
@@ -992,29 +795,15 @@ export function AgentModelScreen({ agentId, scope }: { agentId: string; scope?: 
             {freeHint}
           </Note>
         ) : null}
-      </ScrollView>
-      {hasModels ? <EffortDock agentId={agentId} scope={scope} shown={fixed} onHeight={setDock} /> : null}
-    </View>
+      </View>
+    </PaperScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  in: { paddingHorizontal: 16, paddingTop: 8 },
+  in: { paddingHorizontal: 16 },
   hero: { alignItems: "center", gap: 12, paddingTop: 8, paddingBottom: 4 },
   center: { textAlign: "center" },
   // The AI's mark on the face's corner, ringed in the page's gray so it reads apart from the face.
   badge: { position: "absolute", right: -6, bottom: -6, padding: 4, borderRadius: 12 },
-  // Floating over the list on the screen's own sides, as everything else on it.
-  dock: { position: "absolute", left: SCREEN_X, right: SCREEN_X, borderRadius: 28 },
-  dockGlass: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 10,
-    borderRadius: 28,
-    borderWidth: StyleSheet.hairlineWidth,
-    overflow: "hidden",
-  },
-  // Android's docked bar across the screen's foot (its bottom room, the navigation bar's inset and 12, set inline).
-  docked: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: SCREEN_X, paddingTop: 12 },
 });

@@ -112,19 +112,31 @@ export function useStepText(active: boolean, steps: string[]) {
 
 /**
  * A friendly line and one action: "Tentar de novo", unless what it loads is gone or its workspace is being deleted,
- * which no try changes.
+ * which no try changes. `message`: the place's own words for the failure. `retrying`: a new try runs, where the failure
+ * stays up meanwhile instead of giving its place to a skeleton.
  */
-export function ErrorState({ error, onRetry }: { error?: unknown; onRetry?: () => void }) {
+export function ErrorState({
+  error,
+  message: own,
+  onRetry,
+  retrying,
+}: {
+  error?: unknown;
+  message?: string;
+  onRetry?: () => void;
+  retrying?: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const gone = isGone(error);
   const final = gone || errorCode(error) === "org.deleting";
   // A query's `error` is null when it holds none: nothing to read, so the load just failed.
   const message =
-    error == null
+    own ??
+    (error == null
       ? t("common.loadFailed")
       : gone
         ? (knownErrorText(t, error, i18n.language) ?? t("common.gone"))
-        : errorText(t, error, i18n.language);
+        : errorText(t, error, i18n.language));
   return (
     // The dashed box of a notice in a frame, on a page too (`error-state`: the geometry rule `pagebox` lets it be).
     <EmptyState
@@ -132,7 +144,7 @@ export function ErrorState({ error, onRetry }: { error?: unknown; onRetry?: () =
       className="error-state"
       actions={
         onRetry && !final ? (
-          <Button size="sm" onClick={onRetry}>
+          <Button size="sm" loading={retrying} onClick={onRetry}>
             {t("common.retry")}
           </Button>
         ) : undefined

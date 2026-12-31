@@ -17,6 +17,7 @@ export const strings: Partial<PushStrings> = {
   callIncomingBody: "Tippe, um anzunehmen.",
   callMissedTitle: (a) => `Verpasster Anruf von ${a}`,
   callMissedBody: "Tippe, um zurückzurufen.",
+  callUrgent: (reason) => `Dringend: ${reason}`,
   missionStoppedTitle: "Eine Mission wurde gestoppt",
   routineFailedTitle: "Eine Routine wurde nicht fertig",
   runFailedTitle: (a) => `${a} konnte nicht fertig werden`,
@@ -32,6 +33,7 @@ export const strings: Partial<PushStrings> = {
   routineStalledBody: (c) => `Sie läuft, sobald ${c} wieder da ist.`,
   routinesStalledTitle: (n) => `${n} Routinen warten auf ihren Computer`,
   routinesStalledBody: (c) => `Sie laufen, sobald ${c} wieder da ist.`,
+  routinesWaitingPlanTitle: (n) => `${n} Routinen warten, bis ihr Abo-Limit zurückgesetzt wird`,
   routineWaitingPlanTitle: "Eine Routine wartet, bis ihr Abo-Limit zurückgesetzt wird",
   routineWaitingPlanBody: "Sie läuft, sobald das Limit zurückgesetzt ist.",
   planResetUnknownTitle: (p) => `${p} hat nicht gesagt, wann das Limit zurückgesetzt wird`,
@@ -107,13 +109,15 @@ export const strings: Partial<PushStrings> = {
     f ? `${a} bittet um ${f} auf deinem ${d}` : `${a} bittet um einen Ordner auf deinem ${d}`,
   deviceFolderBody: "Erlaube ihn in der App auf dem Computer.",
   adminAskTitle: (a, what, l) =>
-    what === "voice"
-      ? `${a} bittet dich, Sprachnachrichten einzuschalten`
-      : what === "channel_agent"
-        ? `${a} bittet dich, einen Agenten zu #${l} hinzuzufügen`
-        : what === "create_agents"
-          ? `${a} möchte Agenten erstellen dürfen`
-          : `${a} bittet dich, den ${l}-Webhook für Routinen einzurichten`,
+    what === "agent_ai"
+      ? `${a} bittet um eine KI für ${l}: Antworten geht gerade nicht`
+      : what === "voice"
+        ? `${a} bittet dich, Sprachnachrichten einzuschalten`
+        : what === "channel_agent"
+          ? `${a} bittet dich, einen Agenten zu #${l} hinzuzufügen`
+          : what === "create_agents"
+            ? `${a} möchte Agenten erstellen dürfen`
+            : `${a} bittet dich, den ${l}-Webhook für Routinen einzurichten`,
   deviceWaitingTitle: (p, d) => `Der Agent von ${p} wartet auf dein ${d}`,
   deviceWaitingBody: "Er startet, sobald es zurück ist.",
   teamWeekReady: "Die Woche deines Teams ist fertig",

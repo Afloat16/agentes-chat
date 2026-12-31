@@ -4,6 +4,8 @@
 - Date: 2026-12-21
 - Supersedes part of [0317](0317-routine-scripts.md) §3 for failed reads in shadow and early widget repairs.
 - Extends [0056](0056-operator-api-and-external-provisioning.md) with script progress and result codes.
+- Superseded in part by [0330](0330-routine-scripts-judged-by-result.md): the early repair is a conversation's too, and
+  a script that was never compared may be offered again.
 
 ## Context
 

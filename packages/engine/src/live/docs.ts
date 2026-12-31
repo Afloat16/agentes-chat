@@ -146,8 +146,14 @@ export interface LiveDeps extends ArtifactDeps {
   log: LiveLog;
   now?: () => Date;
   timing?: Partial<LiveTiming>;
-  /** An agent's run came into a file (`here`) or left it, in this process: a call it is in shows the file. */
-  onAgentHere?(input: { orgId: string; fileId: string; agentId: string; here: boolean }): Promise<unknown>;
+  /** An agent's run came into a file (`here`) or left it, in this process: the call it works for shows the file. */
+  onAgentHere?(input: {
+    orgId: string;
+    fileId: string;
+    agentId: string;
+    runId: string;
+    here: boolean;
+  }): Promise<unknown>;
 }
 
 /** A person's socket as a document sees it. */
@@ -304,6 +310,7 @@ interface Hosted {
 interface AgentHere {
   orgId: string;
   fileId: string;
+  runId: string;
   clientId: number;
   user: PeerUser;
   state: PeerState;
@@ -800,7 +807,7 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
   }
 
   function agentHere(a: AgentHere, here: boolean) {
-    const told = deps.onAgentHere?.({ orgId: a.orgId, fileId: a.fileId, agentId: a.user.id, here });
+    const told = deps.onAgentHere?.({ orgId: a.orgId, fileId: a.fileId, agentId: a.user.id, runId: a.runId, here });
     if (!told) return;
     inBackground(
       told.catch((error: unknown) =>
@@ -835,7 +842,7 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
     }
     let a = list.get(clientId);
     if (!a) {
-      a = { orgId, fileId, clientId, user, state, clock: 0, until, held: 0, renew: null };
+      a = { orgId, fileId, runId: who.runId, clientId, user, state, clock: 0, until, held: 0, renew: null };
       list.set(clientId, a);
       agentHere(a, true);
     }

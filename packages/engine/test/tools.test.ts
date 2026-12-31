@@ -138,6 +138,29 @@ describe("Tool Gateway", () => {
     expect(steps.filter((s) => s.kind === "tool_result")).toHaveLength(5);
   });
 
+  test("a call of what one source alone gives waits for no other source, and any other call finds its own", async () => {
+    f = await setup();
+    const gh = fakeGithub();
+    let answers: (tools: ToolDefinition[]) => void = () => {};
+    let gives = [...gh.tools];
+    const tools = createToolGateway({
+      sources: [
+        { name: "slow", tools: () => new Promise((resolve) => (answers = resolve)) },
+        { name: "github", serves: ["github_get_pr"], tools: async () => gives },
+      ],
+    });
+    const ctx = await ctxOf(f);
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "github:pr.read" }]);
+    const read = () =>
+      tools.invoke(ctx, { toolUseId: crypto.randomUUID(), name: "github_get_pr", input: { repo: "a/b", pr: 7 } });
+    expect(await read()).toMatchObject({ output: { content: "github_get_pr ok: a/b#7" } });
+    // Not its to give any more: the others are asked, as for any name.
+    gives = [];
+    const gone = read();
+    while (!(await Promise.race([gone, Bun.sleep(5)]))) answers([]);
+    expect(await gone).toMatchObject({ output: { isError: true, content: "Unknown tool github_get_pr" } });
+  });
+
   test("a query the database refuses: the agent reads the database's words and code, never the SQL or its values", async () => {
     f = await setup();
     const ctx = await ctxOf(f);
@@ -430,6 +453,51 @@ describe("Tool Gateway", () => {
     ]);
   });
 
+  test("a connected app's write with no answer in time says it may have happened; a read and a refusal don't", async () => {
+    f = await setup();
+    const throwing = (name: string, scope: string, code: number, external = true): ToolDefinition => ({
+      name,
+      description: name,
+      inputSchema: { type: "object" },
+      scope,
+      ...(external ? { external: true } : {}),
+      execute: async () => {
+        throw Object.assign(new Error("Request timed out"), { code });
+      },
+    });
+    const tools = createToolGateway({
+      sources: [
+        {
+          name: "t",
+          tools: async () => [
+            throwing("send_report", "acme.write", -32001),
+            throwing("list_reports", "acme.read", -32001),
+            throwing("list_mine", "custom:c1:read", 504),
+            throwing("send_refused", "acme.write", 403),
+            throwing("own_tool", "acme.write", -32001, false),
+          ],
+        },
+      ],
+    });
+    const ctx = await ctxOf(f);
+    const scopes = ["acme.write", "acme.read", "custom:c1:read"];
+    await grantScopes(
+      f.db,
+      f.org.id,
+      f.agent.id,
+      scopes.map((scope) => ({ connectionId: null, scope })),
+    );
+    const unsure = async (name: string) => {
+      const r = await tools.invoke(ctx, { toolUseId: `tu_${name}`, name, input: {} });
+      const said = r.type === "result" ? r.output.content : "";
+      expect(said).toContain("Request timed out");
+      return said.includes("it may have happened");
+    };
+    expect(await unsure("send_report")).toBe(true);
+    for (const name of ["list_reports", "list_mine", "send_refused", "own_tool"])
+      expect(await unsure(name)).toBe(false);
+  });
+
   test("external tool output is wrapped as external_data after the cap; internal output is not", async () => {
     f = await setup();
     const reply = { text: "" };
@@ -456,11 +524,26 @@ describe("Tool Gateway", () => {
     );
     expect(await content("list_notes")).toBe(reply.text);
 
+    // What people read under the run hides a key in a connected app's answer; the agent that asked for it has it.
+    reply.text = "Staging login: password=not-a-real-password";
+    expect(await content("acme_read_ticket")).toContain("not-a-real-password");
+    await content("list_notes");
+    const kept = (await f.db.select().from(schema.agentRunSteps))
+      .filter((s) => s.kind === "tool_result")
+      .map((s) => s.data as { name: string; content: string })
+      .filter((d) => d.content.includes("Staging"));
+    expect(kept.map((d) => [d.name, d.content.includes("not-a-real-password")]).sort()).toEqual([
+      ["acme_read_ticket", false],
+      ["list_notes", true],
+    ]);
+
     reply.text = "x".repeat(60_000);
     const long = await content("acme_read_ticket");
     expect(long.startsWith('<external_data source="acme_read_ticket">\n')).toBe(true);
-    expect(long.endsWith("\n[truncated]\n</external_data>")).toBe(true);
-    expect(long.length).toBeLessThan(50_100);
+    expect(long).toEndWith(
+      "x\n[truncated: 10000 more characters. Ask for less (a filter, fewer items) or the next page]\n</external_data>",
+    );
+    expect(long.length).toBeLessThan(50_200);
     expect(wrapExternal("a", "b")).toBe('<external_data source="a">\nb\n</external_data>');
   });
 });
@@ -604,6 +687,44 @@ describe("approval flow (end to end)", () => {
     expect(results).toEqual(["orders_slow ok", "orders_quick ok", "orders_write ok"]);
     const steps = await f.db.select().from(schema.agentRunSteps);
     expect(steps.filter((s) => s.kind === "tool_result")).toHaveLength(3);
+  });
+
+  test("a turn reads up to ten web pages at the same time, a connected app four", async () => {
+    let running = 0;
+    let most = 0;
+    const tool = (name: string, scope: string): ToolDefinition => ({
+      name,
+      description: `${name} (fake)`,
+      scope,
+      inputSchema: { type: "object" },
+      execute: async () => {
+        most = Math.max(most, ++running);
+        await Bun.sleep(30);
+        running--;
+        return { content: "ok" };
+      },
+    });
+    let ask = "web_fetch";
+    f = await setup({
+      toolSources: [
+        { name: "fake-reads", tools: async () => [tool("web_fetch", ""), tool("list_orders", "orders:list.read")] },
+      ],
+      reply: (req) => {
+        const last = req.messages.at(-1);
+        if (typeof last?.content !== "string" && last?.content.some((b) => b.type === "tool_result"))
+          return { chunks: ["Done."] };
+        return { chunks: ["Looking."], toolUses: Array.from({ length: 12 }, () => ({ name: ask, input: {} })) };
+      },
+    });
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "orders:list.read" }]);
+    await post(f, "@dev read them");
+    await drainOutbox(f.db, f.handlers);
+    expect(most).toBe(10);
+    ask = "list_orders";
+    most = 0;
+    await post(f, "@dev and the orders");
+    await drainOutbox(f.db, f.handlers);
+    expect(most).toBe(4);
   });
 
   test("meta.work names each app once: a connector's many tools or the browser's leave room for the next apps", async () => {
@@ -794,15 +915,36 @@ describe("approval flow (end to end)", () => {
     const decidedEvents = events.filter((e) => e.type === "approval.decided");
     expect(decidedEvents).toHaveLength(2);
     expect(decidedEvents[1]).toMatchObject({ approval: { status: "approved", result: { ok: true } } });
-    // A list shows no trail, so it reads none of its runs' steps: only one approval's details do.
-    const listed = await issuedBy(() => listApprovals(f.db, f.owner.id, f.org.id, { status: "decided" }));
-    expect(listed.filter((query) => query.includes('"agent_run_steps"'))).toEqual([]);
+    // A list shows no trail, so it reads the steps of no approval's run: only one approval's details do.
+    const readingTrails = async (read: () => Promise<unknown>) => {
+      const of: unknown[] = [];
+      const issued = await issuedBy(read, (query, params) => {
+        for (const [, n] of query.matchAll(/cross join lateral \(select s\.data[^;]*?where a\.id = any\(\$(\d+)/g))
+          of.push(params[Number(n) - 1]);
+      });
+      return { issued, of };
+    };
+    const { issued: listed, of } = await readingTrails(() =>
+      listApprovals(f.db, f.owner.id, f.org.id, { status: "decided" }),
+    );
+    expect(of).toEqual(["{}"]);
     const [ran] = await listApprovals(f.db, f.owner.id, f.org.id, { status: "decided" });
     expect(ran?.executedAt).not.toBeNull();
     expect(ran).toMatchObject({ why: WHY, issue: null });
     // The turns before its step, never the one after it.
+    expect((await readingTrails(() => getApproval(f.db, f.owner.id, f.org.id, ran?.id ?? ""))).of).toContain(
+      `{${ran?.id}}`,
+    );
     const detail = await getApproval(f.db, f.owner.id, f.org.id, ran?.id ?? "");
     expect(detail.trail?.map((s) => s.text)).toEqual(["Let me look at the PR.", "Tests pass, merging."]);
+    // A credential it quoted in a turn isn't shown there; the step keeps what was written.
+    const key = `sk-ant-${"a1B2".repeat(8)}`;
+    await f.db
+      .update(schema.agentRunSteps)
+      .set({ data: { turn: 1, narration: `Merging with ${key}.` } })
+      .where(sql`${schema.agentRunSteps.data}->>'narration' = 'Tests pass, merging.'`);
+    const quoted = await getApproval(f.db, f.owner.id, f.org.id, ran?.id ?? "");
+    expect(quoted.trail?.map((s) => s.text)).toEqual(["Let me look at the PR.", "Merging with ••••."]);
     // The message its run answers, to open in its conversation; a list reads no messages for it.
     expect(detail.trigger).toMatchObject({
       channelId: f.general.id,

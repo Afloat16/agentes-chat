@@ -17,6 +17,7 @@ export const strings: Partial<PushStrings> = {
   callIncomingBody: "点按接听",
   callMissedTitle: (a) => `来自 ${a} 的未接来电`,
   callMissedBody: "点按回拨",
+  callUrgent: (reason) => `紧急：${reason}`,
   missionStoppedTitle: "一个专项任务已停止",
   routineFailedTitle: "一项例行工作没有完成",
   runFailedTitle: (a) => `${a} 没能完成`,
@@ -31,6 +32,7 @@ export const strings: Partial<PushStrings> = {
   routineStalledBody: (c) => `${c} 恢复后就会运行。`,
   routinesStalledTitle: (n) => `${n} 项例行工作在等它们的电脑`,
   routinesStalledBody: (c) => `${c} 恢复后就会运行。`,
+  routinesWaitingPlanTitle: (n) => `${n} 项例行工作在等套餐额度重置`,
   routineWaitingPlanTitle: "一项例行工作在等套餐额度重置",
   routineWaitingPlanBody: "套餐额度重置后就会运行。",
   planResetUnknownTitle: (p) => `${p} 没有说明额度何时重置`,
@@ -105,13 +107,15 @@ export const strings: Partial<PushStrings> = {
   deviceFolderTitle: (a, f, d) => (f ? `${a} 请你在你的 ${d} 上开放 ${f}` : `${a} 请你在你的 ${d} 上开放一个文件夹`),
   deviceFolderBody: "在那台电脑的 App 里允许它。",
   adminAskTitle: (a, what, l) =>
-    what === "voice"
-      ? `${a} 请你开启语音消息`
-      : what === "channel_agent"
-        ? `${a} 请你把一个智能体加入 #${l}`
-        : what === "create_agents"
-          ? `${a} 请求获得创建智能体的权限`
-          : `${a} 请你为例行任务设置 ${l} webhook`,
+    what === "agent_ai"
+      ? `${a} 请你给现在无法回答的 ${l} 配一个 AI`
+      : what === "voice"
+        ? `${a} 请你开启语音消息`
+        : what === "channel_agent"
+          ? `${a} 请你把一个智能体加入 #${l}`
+          : what === "create_agents"
+            ? `${a} 请求获得创建智能体的权限`
+            : `${a} 请你为例行任务设置 ${l} webhook`,
   deviceWaitingTitle: (p, d) => `${p} 的智能体正在等待你的 ${d}`,
   deviceWaitingBody: "它回来后就会开始。",
   teamWeekReady: "你的团队周报已准备好",

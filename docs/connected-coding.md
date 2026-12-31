@@ -6,6 +6,7 @@ For example, “@ada use T3 Code to fix the cart total in Shop and test the chan
 when more than one target or project fits, or before substituting another app.
 
 A new request in the main chat gets its own thread. A request inside an existing discussion stays there.
+A thread can hold several sessions.
 The agent sends a brief to the selected project. The coding app owns the checkout, tools and coding session.
 People who can read the conversation can see the project name, progress, questions, result and links. Pick a
 conversation with the right audience and keep credentials out of the brief.
@@ -23,7 +24,12 @@ opens a chat with the selected agent.
    and paste the MCP URL.
    A person who manages apps connects it for the team. If the team already has a connection, open it
    under **Settings → Apps** to share it with more agents without signing in again.
-3. Authorize supervised work in T3 Code. Check which agents can use the connection and the access each
+3. Approve **Full access** in T3 Code. That is the most a thread can be given, not how each one runs: the
+   connection's **Default thread permission** decides that, and it starts at **Auto**. If an AI has
+   no Auto, or you approved less access, the thread runs in **Auto-accept edits** or, if T3 Code refuses that too, in
+   **Supervised**. Auto never opens a thread with more freedom than Auto. Only a connection set to **Full access** falls
+   back to T3 Code's own default, within the access you approved. Choose **Supervised** in the connection to be asked
+   every time. Check which agents can use the connection and the access each
    one has. The team connection can initially include every agent. Limit it to those who need it.
    Under **Review access**, verify the tools below. Start with approval for changes.
 4. Optionally set a default model in T3 Code for the project or the environment. The project's choice
@@ -36,17 +42,22 @@ opens a chat with the selected agent.
 | Tool | Access | Purpose |
 | --- | --- | --- |
 | `t3_project_list` | Read | Choose a project |
-| `t3_thread_read` | Read | Get the result, outstanding questions and pull request |
-| `t3_thread_launch` | Approval or write | Start a supervised thread in a worktree |
+| `t3_thread_read` | Read | Get the result, outstanding questions, pull request and what the session did, step by step |
+| `t3_thread_launch` | Approval or write | Start a thread in a worktree, in the connection's default thread permission |
 | `t3_thread_send` | Approval or write | Continue in that thread |
 | `t3_thread_interrupt` | Approval or write | Request a stop |
 | `orchestrator_capabilities` | Optional read | Offer up to four available models when there is no default. Without this permission, enter `provider/model` in the answer. |
 | `t3_pending_request` | Optional write | Read and answer a single question in the thread |
+| `t3_thread_list` | Optional read | Offer your own sessions when you type `#` |
 | `t3_project_create` | Optional approval or write | Register an existing folder on this computer |
 | `t3_project_clone` | Optional approval or write | Clone a GitHub repository before registration. Requires `t3_project_create` too. |
 
 If you leave `t3_pending_request` off or require approval for it, answer in T3 Code. Native permission prompts and
 forms with several answers always stay there. Open the session from its details when T3 supplies a link.
+
+T3 Code refuses messages, answers and stops from here for a session with more access than the connection. That
+happens when someone switches a session from **Supervised** to another mode, such as **Full access**. Set it back to
+**Supervised** in T3 Code, or go on with it there. Its progress still shows here.
 
 Each launch requests a separate worktree. For a project with a Git remote, the base is the remote's default
 branch as recorded in the checkout (usually `origin/HEAD`). For a local project, the base is `HEAD`. If T3 Code
@@ -55,8 +66,9 @@ rejects the base, check that the reference resolves to a commit in the project o
 ## Connect Orca
 
 1. Open **App store → Development → Orca** and choose **Connect Orca** (**Connect** on mobile).
-   Pair the Mac or Linux computer running Orca. If it is already paired, check **Settings → Devices**.
-   Allow commands on the computer, enable code execution for the workspace and give the agent permission
+   Pair the Mac or Linux computer running Orca. If it is already paired, the dialog shows it with the one thing
+   missing: **Allow and connect** turns on commands there, and an Orca that isn't found can be installed. It ends by
+   itself once Orca is found. No folder is asked for. Also enable code execution for the workspace and give the agent permission
    to run code. Anyone who requests work on a separate paired device
    needs ongoing access under that device's sharing settings.
 2. Open a local Git repository in Orca. Keep Orca running under the same OS account as the runner, with a default
@@ -134,20 +146,32 @@ in the app and ask the agent to check again.
   computer. Use quotes around a path with spaces. Importing and starting work have separate permissions.
   If T3 Code cannot confirm a clone, check the folder before trying again.
 - In Orca, open the local repository on the paired computer first.
-- For a different project during an existing task, make a new request in the main conversation.
-  Follow-ups in the original thread stay with its coding session.
+- For a different project during an existing task, ask in the same thread. It opens a session of its own there, and
+  the first one goes on. One request can also name two projects: each gets its session.
 
 ## Request and follow work
 
 Try “@dev fix the coupon calculation in Shop, add a regression test and open a pull request.”
 Manage which repositories the connection can access in the coding app.
 
-- Approve the agent's request if prompted. The server tracks progress even when you close the chat.
-- The agent replies in the main chat and opens a thread under that message. The app logo sits next to
-  one action. Choose **Follow progress** while the agent works, **Reply in the thread** when a question
-  needs your answer or **View result** when the work is ready. Opening the thread sends no instructions
-  or approvals. In the thread header, **Ada via T3 Code** means Ada coordinates the work.
-  **Forwarded from T3 Code** marks an external question or result. Ada's own replies have no forwarding label.
+- Approve the agent's request if prompted. It names the session it starts, changes or stops. The server tracks progress
+  even when you close the chat.
+- The agent replies in the main chat with a card under its message. The card shows what the session does now, a
+  trace of all it did and what it waits for. A question can be answered on the card. When the work is ready, choose
+  **Review changes**.
+- Press the card to open the session, in a panel over the conversation on the web and on its own screen on the phone.
+  It holds what was said to and by the app, the files that changed, the checks and the pull request. Write in its
+  field to steer the work or to ask for another change.
+- The trace has one column per moment of work, however many days the session took. Press a column to go to it.
+  T3 Code tells its steps. For Orca and Maestri the card and the panel work the same without the trace.
+- Open a file to see its code. Point at a line (tap it on the phone) and write what should change there. The comment
+  goes to the session and stays under the line. T3 Code shows files from the first edit. Orca and Maestri show them
+  once there is a pull request.
+- **Merge** shows to whoever decides for the agent, when the agent may merge pull requests on GitHub. It waits
+  while checks run or after they fail.
+- The talk with your team and the agent stays in the thread, opened from the panel's header. There, **Ada via T3
+  Code** means Ada coordinates the work. **Forwarded from T3 Code** marks an external question or result. Ada's own
+  replies have no forwarding label.
   For example, Ada can answer “Why test without signing in?” in chat and pass “Yes, test both cases” to T3 Code.
 - In an agent’s direct messages, **Details → Open threads** sits below **Computer**. It lists up to three
   open discussions, including ordinary conversations, with pending requests first. Select **See all** to
@@ -156,12 +180,18 @@ Manage which repositories the connection can access in the coding app.
   even without an @mention. The agent can answer a question in chat or continue the same remote session.
   Address a teammate by mentioning them or replying to their message. Only the requester can instruct the
   agent to change the remote session. App permissions and approvals still apply.
-- For another change in parallel, return to the main conversation and ask there. Each task has a separate
-  thread, history and draft. Use the usual thread list to find previous work. Requests made inside an
-  existing discussion stay there. If several tasks share that discussion, mention the agent and name the task.
+- For new work, ask in the same thread, whether the first session ended or not. For example, “In another session,
+  export the receipts as PDF too.” It opens there with a card of its own, apart from the first. Asked in the main
+  conversation, it gets a separate thread, history and draft. Use the usual thread list to find previous work.
+- In a thread with several sessions, say which one a change is for. If your words don't tell, it goes to the newest.
+- The agent you ask can pass the work on to a colleague, such as a lead handing it to a developer. The session opens
+  where you asked, with the colleague's card, and its questions and results reach you there. Reply in its thread to go
+  on: the colleague hears you even without being in the channel. A task made for work passed on this way waits in
+  review while the session goes on. Close it when the result is good.
 - T3 Code and Orca threads open in the usual thread panel on the web. Closing the panel returns you to
   the conversation and its draft. Open **Coding details** in the thread header to see the project, open a
   linked session, copy a branch name or review a pull request. On the phone, use the thread menu.
+  A thread with several sessions has a plain header, and each session shows as its card: press the one you want.
   Each task in a shared discussion has its own details. Only available information appears. A requester
   with permission can see the connection or computer name.
 - Finishing a coding turn makes its result available in the thread. The discussion stays open for review.
@@ -173,16 +203,38 @@ Manage which repositories the connection can access in the coding app.
 - When work is active, you can let it finish or explicitly stop it before closing or archiving.
   If the coding app cannot confirm the stop, the conversation stays available. Check the session
   before trying again.
+- The pull request shown is the one T3 Code links to the session. Without one, a link in the session's answer counts
+  only when it is of the project's own repository.
 - A GitHub pull request link works on its own. To see merge and CI updates and the lines added and removed
   in the pull request, connect a workspace GitHub account, grant the agent pull request read access and
   include the repository. Checks and commit statuses need read
   permissions on GitHub. Missing evidence leaves CI unknown. Open pull requests are tracked for up to 14 days
-  from task creation. The monitor never merges a pull request.
+  from task creation. A pull request is only merged when someone presses **Merge**.
 - After a dropped connection, check the app and refresh. If the original launch could not be confirmed, look in
-  the coding app before starting again. A change of preference affects new requests. Existing sessions
-  stay on the original account or computer. To remove access, revoke the connector or the computer
+  the coding app first, then ask for it again in the same thread. A change of preference affects new requests.
+  Existing sessions stay on the original account or computer. To remove access, revoke the connector or the computer
   permission. Stop the worker before disconnecting if you want it to end.
 - Earlier sessions remain accessible from Code while open. Use chat for new work.
+
+## Name a session you started in T3 Code
+
+If you connected T3 Code to the workspace, type `#` and a few words of a session's title, then pick it under
+**Your T3 Code sessions**, below the channels. Nobody else sees that list. Sending the message shows that session, live, to the people
+and agents in the conversation, so choose a conversation that may read it. They can open it and see its steps, files
+and code. What another agent of the workspace asked for in that session stays out of it.
+
+An agent is the way in: `@` calls it, `#` says which session you mean.
+
+- “@ada is #new-checkout ready for review?” Ada reads the session and answers.
+- “@ada ask #new-checkout to add the tests.” Ada writes it to the session. When its turn ends, or it asks something,
+  Ada tells you here.
+
+Only your own message sends anything to your session: nobody else's, and nothing an agent read. When your message
+doesn't name the session (“yes, tell it that”), a card shows you the text first. You can also open the session and use
+the field at its foot.
+
+Other apps you connected are listed the same way when their server says it has sessions. If you build one, see
+[Offer your app's sessions with `#`](session-sources.md).
 
 ## Give a coding client access to agentes.chat
 

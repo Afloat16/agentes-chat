@@ -1,17 +1,26 @@
 import {
-  ApiError,
   cardsInto,
+  catchUpLatestTo,
   type Message,
   type MessagePin,
-  type ReplyRef,
+  readThreadBackTo,
   type SearchHit,
   type useApi,
+  useBlockedDm,
+  useSetWorkThread,
+  useTakesMessageChanges,
 } from "@agenteschat/client";
-import { canTalk } from "@agenteschat/client/lib/audience";
+import { canTalk, planKeepsOut, writesDm } from "@agenteschat/client/lib/audience";
+import { DEFAULT_TEXT_SIZE } from "@agenteschat/client/lib/chat-look";
+import { errorText, isGone } from "@agenteschat/client/lib/errors";
+import type { WorkMove } from "@agenteschat/client/lib/long-work";
+import { MISSIONS_RETIRED } from "@agenteschat/client/lib/missions-retired";
+import { can } from "@agenteschat/client/lib/permissions";
 import { useQueryClient } from "@tanstack/react-query";
-import { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigation } from "expo-router";
+import { type ComponentProps, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { useTranslation } from "react-i18next";
-import type { useToast } from "@/ui";
+import { SHEET_PICTURE, type useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { useChatOpener } from "../../chats/split";
 import { chatHref, consultationHref } from "../../links/logic";
@@ -21,15 +30,23 @@ import { Face, OpensAgent } from "../../shared/Face";
 import { ChannelTile } from "../../shared/parts";
 import type { useSheet } from "../../shared/SheetHost";
 import { usePresenceWord } from "../../status/hooks";
-import { PersonStatusCard } from "../../status/StatusCard";
+import { PersonStatus } from "../../status/PersonStatus";
 import { ConversationSwitcher } from "../ConversationSwitcher";
 import { ReactionPicker } from "../hold/ReactionPicker";
-import { pinTarget } from "../logic";
+import { mayBeCut, pinTarget, textOf } from "../logic";
 import { channelMembersHrefs } from "../members";
+import type { QuotedMessage } from "../OriginalCard";
 import { PinsSheet } from "../PinsSheet";
 import { ReturnsSheet } from "../Returns";
 import { SelectTextSheet } from "../SelectTextSheet";
-import { ChannelOptions, type ChannelOptionsOf, ThreadOptions, type ThreadOptionsOf } from "../sheets";
+import {
+  ChannelOptions,
+  type ChannelOptionsOf,
+  type MessageChanges,
+  ThreadOptions,
+  type ThreadOptionsOf,
+} from "../sheets";
+import { workHref } from "../WorkLine";
 import { useLatest } from "./hooks";
 import type { Row } from "./rows";
 import type { ChatData } from "./useChatData";
@@ -64,6 +81,9 @@ export function useConversationActions({
   quoteText,
   openNewMission,
   openRemind,
+  onEdit,
+  onDelete,
+  taking,
   follow,
   data,
 }: {
@@ -88,22 +108,28 @@ export function useConversationActions({
   personDm: string | null;
   leavePlace: () => void;
   /** A passage into the field as a quote of the message it comes from (`useChatSend`'s `quoteText`). */
-  quoteText: (passage: string, messageId: string) => void;
+  quoteText: (passage: string, message: Message) => void;
   openNewMission: (goal?: string, homeThreadId?: string | null) => void;
   openRemind: (input?: { text?: string; message?: Message }) => void;
-  follow: Pick<FollowEnd, "aimAt" | "letGo" | "listRef" | "movement" | "shownRows" | "toEnd">;
+  onEdit: (m: Message) => void;
+  onDelete: (m: Message) => void;
+  taking: RefObject<boolean>;
+  follow: Pick<FollowEnd, "aimAt" | "letGo" | "listRef" | "movement" | "openedMessages" | "shownRows" | "toEnd">;
   data: Pick<
     ChatData,
+    | "admin"
     | "channel"
     | "coding"
     | "dm"
     | "dmAgent"
+    | "dmFormer"
     | "dmAgentId"
     | "isThread"
     | "keepShown"
     | "member"
     | "mission"
     | "org"
+    | "rowLook"
     | "showAround"
     | "thread"
     | "threadMessages"
@@ -111,17 +137,20 @@ export function useConversationActions({
   >;
 }) {
   const qc = useQueryClient();
-  const { aimAt, letGo, listRef, movement, shownRows, toEnd } = follow;
+  const { aimAt, letGo, listRef, movement, openedMessages, shownRows, toEnd } = follow;
   const {
+    admin,
     channel,
     dm,
     dmAgent,
+    dmFormer,
     dmAgentId,
     isThread,
     keepShown,
     member,
     mission,
     org,
+    rowLook: { style, text },
     showAround,
     thread,
     threadMessages,
@@ -130,25 +159,61 @@ export function useConversationActions({
   // ── Holding a message, swiping it ──
   // "Responder" quotes the message above the field, in the conversation or the thread (the server keeps the quote in
   // the same place), wherever I can write.
-  const canMission = !mission && (Boolean(dm) || Boolean(channel));
+  const canMission = !MISSIONS_RETIRED && !mission && (Boolean(dm) || Boolean(channel));
   const canReply =
     member &&
     !org?.deletion &&
     (!isThread || thread.data?.state !== "archived") &&
     channel?.can?.post !== false &&
+    !dmFormer &&
     (!dmAgent || canTalk(dmAgent));
+  // Editing needs the field here, deleting only a place that is open: the server's rules (ADR 0336).
+  const takes = useTakesMessageChanges();
+  const open = takes && !org?.deletion && (!isThread || thread.data?.state !== "archived");
+  const blocked = useBlockedDm(orgId, channelId) !== null;
+  const canEdit =
+    takes &&
+    canReply &&
+    can(org, "post") &&
+    !blocked &&
+    (!dmAgent || (writesDm(org, dmAgent) && !planKeepsOut(dmAgent)));
+  const canDelete = open && (member || admin);
+  const kind = thread.data?.channelKind ?? (channel ? "channel" : "dm");
+  const changes = useMemo<MessageChanges>(
+    () => ({
+      administrator: admin,
+      kind,
+      ...(canEdit ? { onEdit, taking } : {}),
+      ...(canDelete ? { onDelete } : {}),
+    }),
+    [admin, kind, canEdit, canDelete, onEdit, onDelete, taking],
+  );
   // What a held message's menu works with (`HoldMenu`, built once a row is held, ADR 0310). What it calls keeps its
   // identity, reading the screen as it is when called.
   const onMission = useLatest((goal: string, rootId: string) => openNewMission(goal, rootId));
   const onRemind = useLatest((message: Message) => openRemind({ message }));
+  const navigation = useNavigation();
+  const moveWork = useSetWorkThread(orgId, channelId);
+  // The work goes on in the other place, and the screen follows it there unless the person left meanwhile.
+  const onMoveWork = useLatest(async (change: WorkMove) => {
+    if (moveWork.isPending) return;
+    try {
+      const { work } = await moveWork.mutateAsync(change);
+      if (!navigation.isFocused()) return;
+      if (work.threadId) router.push(workHref(work));
+      else router.dismissTo(workHref(work));
+    } catch (error) {
+      toast({ title: errorText(t, error), icon: "x" });
+    }
+  });
   // "Select text": its words in a sheet, to select as anywhere else; the system's menu over the passage quotes it,
   // where I can write, once the sheet is gone (the field takes the focus).
   const onSelectText = useLatest((m: Message) =>
     sheet.open(
       <SelectTextSheet
         message={m}
-        onClose={() => sheet.close()}
-        onQuote={canReply ? (passage) => sheet.close(() => quoteText(passage, m.id)) : undefined}
+        look={{ style, text: text ?? textOf(style, DEFAULT_TEXT_SIZE) }}
+        onQuote={canReply ? (passage) => sheet.close(() => quoteText(passage, m)) : undefined}
       />,
     ),
   );
@@ -164,6 +229,11 @@ export function useConversationActions({
   const [flashId, setFlashId] = useState<string | null>(null);
   // The target whose page was asked for, and whether it came.
   const [around, setAround] = useState<{ id: string; done: boolean } | null>(null);
+  // The message last gone to, and whether it came: a page asked for on the way to another one lands, or fails, with
+  // nothing.
+  const goingTo = useRef({ id: seek, landed: false });
+  if (seek) goingTo.current = { id: seek, landed: false };
+  else goingTo.current.landed = true;
   const seekReady = isThread ? threadMessages.isSuccess && !threadMessages.isPlaceholderData : top.isSuccess;
   const seekRefreshing = isThread ? threadMessages.isFetching : top.isFetching;
   useEffect(() => {
@@ -180,11 +250,16 @@ export function useConversationActions({
         void listRef.current?.scrollToIndex({ index, animated: false, ...aimAt(index, 0, "start") });
         return;
       }
+      // Whole: what was looked for may be past its cut.
+      const row = shownRows[index];
+      if (row?.kind === "message" && mayBeCut(row.message) && !openedMessages.has(seek)) openedMessages.open(seek);
       void listRef.current?.scrollToIndex({ index, ...movement, ...aimAt(index, 0.4, "start") });
       setFlashId(seek);
       return;
     }
+    const left = () => goingTo.current.id !== seek;
     const missing = (error?: unknown) => {
+      if (left() || goingTo.current.landed) return;
       setSeek(null);
       if (quietSeek.current === seek) {
         quietSeek.current = null;
@@ -193,7 +268,7 @@ export function useConversationActions({
         return;
       }
       // A page that didn't come says so: the message may well be there.
-      const gone = error === undefined || (error instanceof ApiError && error.status === 404);
+      const gone = error === undefined || isGone(error);
       toast({ title: gone ? t("channel.jumpMissing") : t("common.loadFailed"), icon: "x" });
     };
     // A page read around it that still doesn't show it: deleted or not visible.
@@ -205,13 +280,16 @@ export function useConversationActions({
     if (around?.id === seek) return;
     // A thread holds all of its thread: a message of the conversation outside it (a long work's report, posted where
     // it was asked) opens in the conversation, at it, and only one there is nowhere says it is gone.
-    if (isThread) {
+    if (threadId) {
       if (seekRefreshing) return;
       setAround({ id: seek, done: false });
-      api.chat
-        .messages(orgId, channelId, { around: seek, limit: 1 })
+      readThreadBackTo(qc, api, orgId, channelId, threadId, seek)
+        .then((read) => (read ? null : api.chat.messages(orgId, channelId, { around: seek, limit: 1 })))
         .then((page) => {
+          if (left()) return;
           setAround({ id: seek, done: true });
+          // Older in this thread than what it opened with: here now, and lit above.
+          if (!page) return;
           if (!page.some((m) => m.id === seek)) return missing();
           setSeek(null);
           router.push(chatHref(channelId, null, seek));
@@ -222,7 +300,14 @@ export function useConversationActions({
     setAround({ id: seek, done: false });
     api.chat
       .messages(orgId, channelId, { around: seek, limit: SEEK_PAGE, onCards: cardsInto(qc, orgId) })
-      .then((page) => {
+      .then(async (page) => {
+        await catchUpLatestTo(
+          qc,
+          orgId,
+          channelId,
+          page.find((m) => m.id === seek),
+        );
+        if (left()) return;
         showAround(page);
         setAround({ id: seek, done: true });
       })
@@ -234,6 +319,7 @@ export function useConversationActions({
     seekRefreshing,
     shownRows,
     isThread,
+    threadId,
     around,
     api,
     qc,
@@ -247,6 +333,7 @@ export function useConversationActions({
     t,
     toast,
     listRef,
+    openedMessages,
     toEnd,
   ]);
   useEffect(() => {
@@ -255,7 +342,7 @@ export function useConversationActions({
     return () => clearTimeout(timer);
   }, [flashId]);
   const onQuote = useCallback(
-    (reply: ReplyRef) => {
+    (reply: QuotedMessage) => {
       // A thread's reply isn't a row of the conversation: it is on the thread's screen.
       if (!isThread && reply.threadId) {
         router.push(chatHref(channelId, reply.threadId, reply.messageId));
@@ -353,13 +440,14 @@ export function useConversationActions({
           coding: data.coding,
           readOnly: !canReply,
           mission,
-          onMission: () => openNewMission("", info.id),
+          ...(MISSIONS_RETIRED ? {} : { onMission: () => openNewMission("", info.id) }),
           onPins: openPins,
         }
       : {
           kind: "conversation",
           channelId,
           agentId: dmAgentId,
+          personId: personDm,
           onPins: openPins,
           onMembers:
             channel && !dm
@@ -391,14 +479,15 @@ export function useConversationActions({
             leading={
               dm ? (
                 <OpensAgent agentId={dm.with.id}>
-                  <Face who={{ type: dm.with.type, id: dm.with.id }} size={36} live={false} />
+                  <Face who={{ type: dm.with.type, id: dm.with.id }} size={SHEET_PICTURE} live={false} />
                 </OpensAgent>
               ) : (
-                <ChannelTile channelId={channelId} />
+                <ChannelTile channelId={channelId} size={SHEET_PICTURE} />
               )
             }
             agentId={dmAgentId}
-            about={personDm ? <PersonStatusCard userId={personDm} /> : undefined}
+            personId={personDm}
+            about={personDm ? <PersonStatus userId={personDm} /> : undefined}
             onPins={openPins}
             onMembers={options.onMembers}
             onSearch={options.onSearch}
@@ -426,12 +515,14 @@ export function useConversationActions({
   return {
     canMission,
     canReply,
+    changes,
     flashId,
     goToPin,
     jumpToMessage,
     onHoldPill,
     onMission,
     onMoreReactions,
+    onMoveWork,
     onQuote,
     onRemind,
     onSelectText,

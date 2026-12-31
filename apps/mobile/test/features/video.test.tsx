@@ -3,6 +3,7 @@ import { ApiError } from "@agenteschat/client";
 import { focusManager, onlineManager, type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { act, fireEvent } from "../../../../packages/ui/node_modules/@testing-library/react";
+import { goTo } from "../native";
 import { ORG_ID, phone, press, pressable, settle, show, words } from "../render";
 
 /** The system's video player, as the app drives it: each one made, what it was told, and what it reports. */
@@ -211,7 +212,7 @@ async function videos(
   { viewer = false, slow = false, elsewhere = false, apart = false, unread = false, post = ++made } = {},
 ) {
   links.length = 0;
-  const files = names.map((title, i) => ({ id: `${post}-${i}`, title }));
+  const files = names.map((title, i) => ({ id: `${post}-${i}`, title, deleted: false }));
   const message = (
     <>
       {apart ? files.map((f) => <MessageFiles key={f.id} files={[f]} />) : <MessageFiles files={files} />}
@@ -306,6 +307,36 @@ test("a tap plays it in place, its cover over it until it draws, or a moment int
   await pass(1500);
   expect(covers()).toEqual([]);
   expect(reported).toEqual(["A video played with no frame drawn"]);
+});
+
+test("a tap on a video whose link has run out plays it from a new one; while it has life, from the one it holds", async () => {
+  const [id = ""] = await videos(["clip.mp4"]);
+  await press(/^Play/);
+  expect(live().map((p) => p.source.uri)).toEqual([`https://files.example.com/${id}?link=1`]);
+  await act(async () => voiceStarts());
+  await pass(10 * 60_000);
+  await press(/^Play/);
+  await settle(8);
+  expect(live().map((p) => p.source.uri)).toEqual([`https://files.example.com/${id}?link=2`]);
+  expect(live()[0]?.playing).toBe(true);
+});
+
+test("the app at the back lets a message's video go, never a glance away; it goes on from its moment", async () => {
+  await videos(["clip.mp4"]);
+  await press(/^Play/);
+  const [player] = live();
+  await says(player, "sourceLoad", { duration: 10 });
+  await plays(player, 4);
+  await act(async () => goTo({ app: "inactive" }));
+  await act(async () => goTo({ app: "active" }));
+  expect(live()).toEqual(player ? [player] : []);
+  await act(async () => goTo({ app: "background" }));
+  expect(live()).toEqual([]);
+  await act(async () => goTo({ app: "active" }));
+  expect(live()).toEqual([]);
+  await press(/^Play/);
+  await says(live()[0], "sourceLoad", { duration: 10 });
+  expect(live()[0]?.currentTime).toBe(4);
 });
 
 test("one thing plays at a time: a video stops a voice message, and gives way to one or to another video", async () => {

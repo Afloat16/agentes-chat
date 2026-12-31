@@ -583,6 +583,24 @@ describe("boxes as tall as their text", () => {
 });
 
 describe("Message", () => {
+  test("Edited ends the words of a row that shows no time, on their line; a file alone has it under", () => {
+    const edited = { label: "Editada", onOpen: () => {} };
+    const { container } = render(
+      <>
+        <Message author="Ana" time="agora" grouped edited={edited}>
+          <MessageText>duas notas</MessageText>
+        </Message>
+        <Message author="Ana" time="agora" grouped bare edited={edited}>
+          <p>nota.pdf</p>
+        </Message>
+      </>,
+    );
+    const rows = Array.from(container.querySelectorAll("article"));
+    expect(rows.map((r) => r.querySelectorAll(".ac-msg__edited").length)).toEqual([1, 1]);
+    expect(rows[0]?.querySelector(".ac-msg__text > .ac-msg__edited")).toBeTruthy();
+    expect(rows[1]?.querySelector(".ac-msg__foot > .ac-msg__edited")).toBeTruthy();
+  });
+
   test("streaming adds the cursor class and aria-busy; grouped hides the header visually", () => {
     const { container } = render(
       <>
@@ -1707,7 +1725,7 @@ describe("Message on touch", () => {
     (document.activeElement as HTMLElement).blur();
     expect(shows(true)).toBe(false);
     // A picker opened from the bar by a finger, then the dialog one opens.
-    hover(row);
+    const away = hover(row);
     html.setAttribute("data-pointer", "");
     bar.querySelector("button")?.setAttribute("aria-expanded", "true");
     expect(shows(true)).toBe(true);
@@ -1715,6 +1733,7 @@ describe("Message on touch", () => {
     expect(shows(true)).toBe(false);
     bar.setAttribute("data-open", "true");
     expect(shows(true)).toBe(true);
+    away();
     html.removeAttribute("data-pointer");
   });
 });
@@ -1774,6 +1793,41 @@ describe("text and faces that are never cut", () => {
     expect(agent?.getAttribute("data-kind")).toBe("agent");
     expect(agent?.classList.contains("ac-avatar--framed")).toBe(false);
     expect(initials?.classList.contains("ac-avatar--framed")).toBe(true);
+    // A `framed` stack leaves each agent as it stands alone: its tile, and the receipts' size with none.
+    const tiles = render(
+      <AvatarStack framed>
+        <Avatar name="Theo" size="sm" kind="agent" />
+        <Avatar name="Nina" size="xs" kind="agent" />
+      </AvatarStack>,
+    ).container;
+    expect(
+      Array.from(tiles.querySelectorAll(".ac-avatar"), (face) => face.classList.contains("ac-avatar--framed")),
+    ).toEqual([true, false]);
+    // At work, a face's aura is part of it: only the light counts, on both of its sides, and an idle face has none.
+    const undo = applyStyles(css);
+    try {
+      const mixed = render(
+        <AvatarStack>
+          <Avatar name="Nina" size="sm" kind="agent" running />
+          <Avatar name="Theo" size="sm" kind="agent" />
+          <Avatar name="Maya" size="sm" kind="agent" running />
+          <Avatar name="Otis" size="sm" kind="agent" running />
+        </AvatarStack>,
+      ).container;
+      const faces = [...mixed.querySelectorAll(".ac-avatar")];
+      const sides = faces.map((face) =>
+        ["start", "end"].map((side) => px(styleOf(face, `margin-inline-${side}`) || "0px")),
+      );
+      const light = px(styleOf(faces[0] as Element, "--aura-width"));
+      expect(sides).toEqual([
+        [0, light],
+        [-6, 0],
+        [light - 6, light],
+        [light - 6, 0],
+      ]);
+    } finally {
+      undo();
+    }
     const alone = render(<Avatar name="Marina Alves" size="sm" />).container;
     expect(alone.querySelector(".ac-avatar")?.textContent).toBe("MA");
   });

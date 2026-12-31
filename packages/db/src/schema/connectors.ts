@@ -22,6 +22,11 @@ import { channels } from "./chat";
 import { machines } from "./machines";
 import { organizations } from "./tenancy";
 
+export interface ConnectionResources {
+  adAccounts?: string[];
+  pages?: string[];
+}
+
 /**
  * A connection to a service or to an app paired through a computer (ADR 0323).
  * Service connections have tool grants. A pairing inherits the computer's access rules.
@@ -81,6 +86,11 @@ export const connectorConnections = pgTable(
     refreshingUntil: timestamp({ withTimezone: true }),
     /** Custom servers: the server's own icon, kept by us (`/api/app/connector-icons/…`); null = a monogram. */
     icon: text(),
+    /**
+     * A one-click server connected at an address of one's own (`McpPreset.address`): that preset's id, so its tool
+     * classes and sign-in follow it there (`presetOf`). Null: found by its address (`presetForServer`), if at all.
+     */
+    preset: text(),
     /** A service through Composio: its connected account (`ca_…`). */
     composioAccountId: text(),
     /**
@@ -100,16 +110,41 @@ export const connectorConnections = pgTable(
     instructions: text(),
     /** A server by address: agents granted its tools get `instructions` (who may change the connection turns it off). */
     useInstructions: boolean().notNull().default(true),
+    /**
+     * A coding app's connection (ADR 0320, addendum of 2026-12-26): how much the app does on its own in a session an
+     * agent starts through it, `ask`, `edits` (file edits accepted), `auto` (the default: the AI approves
+     * routine actions) or `full` (everything). Validated in code (`CODING_MODES`), read at each launch and narrowed to `ask` for an agent whose approvals level is
+     * `always`.
+     */
+    codingMode: text().$type<"ask" | "edits" | "auto" | "full">().notNull().default("auto"),
+    /**
+     * Meta Ads (ADR 0170): the ad accounts (`act_…`) and Pages its agents may use, checked on every call. Null, or a
+     * kind absent: all of them, the ones shared later too. The same account signed in again keeps it; after a
+     * disconnect it is all of them again.
+     */
+    resources: jsonb().$type<ConnectionResources>(),
     /** `active`, or `needs_reconnect` (a Composio account that stopped working: no tools until Reconectar). */
     status: text().notNull().default("active"),
     /** Why it needs reconnecting. */
     lastError: text(),
     createdByUserId: text().references(() => users.id, { onDelete: "set null" }),
     /**
+     * A custom server or a service through Composio: who last signed in to it, so whose account it now is
+     * (`created_by_user_id` stays who added it). Null on a row from before this column: `signedInBySql` asks the log.
+     */
+    signedInByUserId: text().references(() => users.id, { onDelete: "set null" }),
+    /**
      * A personal connection's person (the Vault's split, ADR 0144; ADR 0099 addendum): only they see its details and
      * give it to agents, and its tools serve only runs they are behind. Null: the team's. It leaves with them.
      */
     ownerUserId: text().references(() => users.id, { onDelete: "cascade" }),
+    /**
+     * Who a team connection is for (ADR 0350): everyone, or the people who hold one of these roles or are named here.
+     * Agents use it only for them, whoever gave it to the agent. A personal connection is its person's, whatever these say.
+     */
+    audienceEveryone: boolean().notNull().default(true),
+    audienceRoleIds: uuid().array().notNull().default([]),
+    audienceUserIds: text().array().notNull().default([]),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     revokedAt: timestamp({ withTimezone: true }),
@@ -168,11 +203,13 @@ export const oauthStates = pgTable(
     label: text(),
     /** "Reconectar": the connection whose sign-in this authorization replaces (null: a new account). */
     connectionId: uuid(),
+    /** A one-click server at an address of one's own: the preset the connection it makes keeps (`preset` there). */
+    preset: text(),
     /** A Composio sign-in: the connected account its Connect Link made, the only one the return may complete. */
     composioAccountId: text(),
     /** The connection it makes is its person's own (`user_id`), not the team's. */
     personal: boolean().notNull().default(false),
-    /** Optional restriction on the first grants of a new personal MCP account, carried across sign-in. */
+    /** The agents a new connection is for, carried across sign-in; null: every agent. */
     initialAgentIds: uuid().array(),
     /**
      * Where the provider sends the person back, when not `PUBLIC_URL`'s callback: the server's own loopback callback
@@ -284,6 +321,8 @@ export const customTools = pgTable(
     sensitive: boolean().notNull().default(false),
     /** A person set the level of an ambiguous tool (until then the apps mark it new). */
     confirmedAt: timestamp({ withTimezone: true }),
+    /** What the server says of its own sessions on the tool that lists them, to name one with `#` (ADR 0320). */
+    sessions: jsonb().$type<unknown>(),
   },
   (t) => [unique().on(t.connectionId, t.name), index().on(t.orgId)],
 );
@@ -509,6 +548,14 @@ export const telegramUpdates = pgTable(
     /** `message`, `edited`, `sent` (the bot's own) or `member` (the bot added, removed or made admin: `status`). */
     kind: text().notNull(),
     status: text(),
+    /**
+     * The file a message carried (a photo, document, video, audio or voice message): Telegram's `file_id`, which only
+     * this bot's token downloads (`getFile`), with its name, type and size, so `download_file` can fetch it later.
+     */
+    fileId: text(),
+    fileName: text(),
+    fileType: text(),
+    fileSize: bigint({ mode: "number" }),
     receivedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

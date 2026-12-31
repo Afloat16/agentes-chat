@@ -10,6 +10,7 @@ import {
   deviceFailure,
   errorText,
   hasWordsFor,
+  loginStartErrorText,
   noAnswer,
   oauthReturnText,
   saveErrorText,
@@ -141,6 +142,23 @@ describe("a computer that couldn't start an AI account's sign-in", () => {
       "common.ourSide {}",
     );
   });
+  test("a CLI that is missing, couldn't be fetched or gave no link says which, with its name and the computer's", () => {
+    const params = { program: "Codex", computer: "MacBook" };
+    for (const [code, key] of [
+      ["account.cli_missing", "errors.machine.signInCliMissing"],
+      ["account.cli_no_link", "errors.machine.signInNoLink"],
+      ["account.cli_offline", "connectAi.cliFetch.failed.offline"],
+      ["account.cli_hash_mismatch", "connectAi.cliFetch.failed.hash_mismatch"],
+      ["account.cli_no_build", "connectAi.cliFetch.failed.no_build"],
+      ["account.cli_disk_full", "connectAi.cliFetch.failed.disk_full"],
+      ["account.cli_not_fetched", "connectAi.cliFetch.failed.failed"],
+    ] as const) {
+      const said = loginStartErrorText(t, new ApiError(409, code, "x", params), "MacBook");
+      expect(said.split(" ")[0]).toBe(key);
+      expect(said).toContain('"program":"Codex"');
+      expect(said).toContain('"computer":"MacBook"');
+    }
+  });
   test("every language has both lines", () => {
     for (const lng of Object.keys(resources)) {
       const instance = i18next.createInstance();
@@ -234,7 +252,7 @@ describe("a failed request in the person's words (errorText)", () => {
   });
 
   test("a budget or a missing key in the person's words, naming the provider when the server does", () => {
-    expect(errorText(pt, new ApiError(402, "budget_exceeded", "This agent has used its monthly budget"))).toBe(
+    expect(errorText(pt, new ApiError(402, "budget_exceeded", "This agent has used their monthly budget"))).toBe(
       "agentPage.activity.errors.budget_exceeded",
     );
     const missing = "Add an API key for OpenAI in the workspace settings";
@@ -285,6 +303,9 @@ describe("a failed request in the person's words (errorText)", () => {
     expect(errorText(lang("en"), error)).toBe("That thing is busy right now.");
     expect(errorText(lang("pt-BR"), error)).toBe(ptBR.errors.said.conflict);
     expect(errorText(lang("pt-BR"), new ApiError(400, "thing.bad", "Bad thing"))).toBe(ptBR.errors.said.input);
+    const card = new ApiError(400, "card.not_applicable", "At most 5 agents");
+    expect(errorText(lang("pt-BR"), card)).toBe(ptBR.errors.said.card);
+    expect(errorText(lang("en"), card)).toBe("At most 5 agents");
     expect(errorText(lang("pt-BR"), new ApiError(404, "thing.gone", "No thing"))).toBe(ptBR.errors.said.gone);
     expect(errorText(lang("pt-BR"), new ApiError(503, "machine.busy", "Busy computer"))).toBe(
       ptBR.errors.said.computer,
@@ -344,6 +365,9 @@ describe("a failed request in the person's words (errorText)", () => {
     expect(errorText(lang("en"), refused("That column does not exist"))).toBe("That column does not exist");
     // Something gone says so plainly in English too: the server's "Agent not found" says nothing to do.
     expect(errorText(lang("en"), new ApiError(404, "not_found", "Agent not found"))).toBe(enStrings.errors.said.gone);
+    const noSuchRoute = new ApiError(404, "not_found", "Route not found");
+    expect(errorText(lang("en"), noSuchRoute)).toBe(enStrings.errors.said.oldServer);
+    expect(errorText(lang("pt-BR"), noSuchRoute)).toBe(ptBR.errors.said.oldServer);
   });
 
   test("Better Auth's refusals a person meets on sign-up say what happened, never the plain line", () => {
@@ -544,6 +568,14 @@ test("a provider refused this server's own OAuth app: what's wrong and who fixes
  * hit goes in `KNOWN` instead.
  */
 const PLAIN_LINE = new Set([
+  // An agent's own email (ADR 0333): the apps show it only to who edits the agent (`canEdit`).
+  "agent_mail.not_allowed",
+  // A yes to a request that has to be read first, from where it wasn't shown whole: the apps only offer it where it was.
+  "approval.read_first",
+  // A file changed between an email's card and its send: only the agent reads it, and asks again.
+  "artifact.changed_since",
+  // An agent's card refused by its values: the server's sentence in English, `errors.said.card` in any other language.
+  "card.not_applicable",
   // A right hand's catalog action on a server that didn't pass it what its screen needs: only the agent reads it, and
   // the app's own routes always pass it (`actionServices`).
   "action.no_service",
@@ -559,6 +591,8 @@ const PLAIN_LINE = new Set([
   "machine.own_mcp_vault_off",
   // Calls (ADR 0298): the apps offer a call only in a channel or a DM; the rest only the voice service meets, on its
   // own bridge routes.
+  "call.ai",
+  "call.hung_up",
   "call.not_here",
   "call.agent_not_in",
   "call.no_model",
@@ -568,6 +602,7 @@ const PLAIN_LINE = new Set([
   // A name an agent was asked aloud to invite: only the voice service meets these, and the agent says the line.
   "call.invitee_ambiguous",
   "call.invitee_not_found",
+  "call.not_named",
   "call.already_in",
   // Recording a call: the recorder and the voice service meet the token, upload, size and agent-computer codes on
   // their own routes; `recording.already` is adopted by the app as the live recording; a stopped one is gone from the
@@ -578,6 +613,22 @@ const PLAIN_LINE = new Set([
   "recording.not_uploading",
   "recording.token",
   "recording.too_large",
+  // Outside meetings (ADR 0298): the link and what is shown are asked through an agent, which says the refusal in its
+  // own words; the rest only the meeting's own page and the voice service meet.
+  "meeting.file_kind",
+  "meeting.link",
+  "meeting.media",
+  "meeting.no_controls",
+  "meeting.no_screen",
+  "meeting.not_recorded",
+  "meeting.not_shown",
+  "meeting.one_agent",
+  "meeting.outside",
+  "meeting.token",
+  "meeting.unknown",
+  "meeting.zoom",
+  // The apps offer connecting a Google account only where the server can (`MeetingGoogle.available`).
+  "meeting_google.off",
   // Calls' media signaling (`sfu` joins): the device's media engine acts on these (rebuilds, stops, or says the call
   // moved to the person's other device), and a failed join is worded by the apps' own media errors.
   "call.media_busy",
@@ -599,6 +650,7 @@ const PLAIN_LINE = new Set([
   "integration.color",
   "integration.no_webhook",
   "message.empty",
+  "message.forward_thread",
   "rate_limited",
   // A code session (ADR 0215): the apps start one only with words in the field and rename one only to a name, build
   // its git and file requests themselves, never offer removing who must stay, and retry only a failed worktree.
@@ -812,7 +864,12 @@ const PLAIN_LINE = new Set([
   "skill.auto_update_owner_gone",
   "skill.duplicate_path",
   "skill.no_dismissed_update",
+  // The apps let only who made a change take it back, and offer no access list on a personal skill.
+  "skill.not_author",
   "skill.nothing_to_undo",
+  "skill.personal_access",
+  // One list picks who approves: an agent or a role.
+  "skill.two_approvers",
   "speech_key_invalid",
   "stale_cursor",
   "start.channel_unknown",

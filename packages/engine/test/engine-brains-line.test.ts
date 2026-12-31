@@ -43,6 +43,7 @@ import {
   transitionRun,
 } from "../src";
 import { afterSteered } from "../src/steering";
+import { stepLine } from "../src/talker-snapshot";
 import {
   computerAgent,
   opening,
@@ -221,7 +222,12 @@ test("no room on the computer: nothing in the chat, the person's message says it
     .select()
     .from(schema.agentRunSteps)
     .where(eq(schema.agentRunSteps.runId, run?.id ?? ""));
-  expect(steps.filter((s) => s.data.reason === "brain_unavailable")).toHaveLength(1);
+  // Waiting its turn is no failure: a `context` step, never an `error` one.
+  const inLine = steps.filter((s) => s.data.reason === "brain_unavailable");
+  expect(inLine.map((s) => s.kind)).toEqual(["context"]);
+  // Nor does the fast reply hear of a problem, from this step or from the `error` one older runs kept.
+  expect(["context", "error"].map((kind) => stepLine(kind, inLine[0]?.data ?? {}))).toEqual([null, null]);
+  expect(stepLine("error", { reason: "brain_unavailable", code: "machine_offline" })).not.toBeNull();
 
   // Room: the turn runs and the answer comes.
   await drainOutbox(f.db, handlers, { now: new Date(Date.now() + 2 * COMPUTER_BUSY_RETRY_MS + 2_000) });
@@ -325,8 +331,11 @@ async function roomSince(fx: Fixture, runId: string, since: number) {
 const askAgain = (fx: Fixture, handlers: ReturnType<typeof createJobHandlers>) =>
   drainOutbox(fx.db, handlers, { now: new Date(Date.now() + COMPUTER_BUSY_RETRY_MS + 1_000), maxBatches: 3 });
 
-/** Another agent's turn went to this computer a moment ago (still running). */
-async function askedJustNow(fx: Fixture, machineId: string) {
+/**
+ * Another agent's turn went to this computer a moment ago (still running). `ahead`: that much later, for a test whose
+ * steps may take a slow machine longer than the moment lasts (`ROOM_ASK_SPACING_MS`).
+ */
+async function askedJustNow(fx: Fixture, machineId: string, ahead = 0) {
   const id = Bun.randomUUIDv7();
   await fx.db.insert(schema.agentRuns).values({
     orgId: fx.org.id,
@@ -338,7 +347,7 @@ async function askedJustNow(fx: Fixture, machineId: string) {
     hop: 2,
     status: "running",
     heartbeatAt: new Date(),
-    transcript: { roomAsk: { machineId, at: Date.now() } },
+    transcript: { roomAsk: { machineId, at: Date.now() + ahead } },
   });
 }
 
@@ -879,7 +888,7 @@ test("agents' turns on one computer start apart, parked in line (never handed to
     brains: { claude_code: () => brain },
     machines: { status: async (id) => statusOf(id) },
   });
-  await askedJustNow(f, machineId);
+  await askedJustNow(f, machineId, 60_000);
   const fromAgents = await secondRun(f, (await personMessage(f, "@dev revisa")).id, 2);
   await drainOutbox(f.db, handlers);
   const parked = await runById(f, fromAgents.id);
@@ -1321,6 +1330,53 @@ test("a Codex session whose folder is gone: a fresh session, once per run", asyn
   expect(seen).toHaveLength(2);
   expect(seen[1]?.session).toMatchObject({ resume: false, ownFolder: true });
   expect(f.provider.calls).toHaveLength(0);
+});
+
+const THRASHING = "Autocompact is thrashing: a file is too large.";
+
+test("a session too full for its work: the run goes on once in a fresh one, told what it did, and no turn returns to a full one", async () => {
+  f = await setup();
+  await computerAgent(f);
+  let fits = true;
+  const { brain, seen } = scriptedComputerBrain((n) =>
+    n === 1 && fits
+      ? [{ type: "done", text: "Pronto." }]
+      : [
+          {
+            type: "tool_call",
+            id: `read-${n}`,
+            name: "Bash",
+            input: { command: "cat dump.sql" },
+            executed: { content: "…" },
+          },
+          { type: "error", code: "claude_failed", message: THRASHING, retryable: false },
+        ],
+  );
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  await post(f, "@dev resume o dump");
+  await drainOutbox(f.db, handlers);
+  const [full, fresh] = seen as [BrainTurn, BrainTurn & { thisTurn?: string }];
+  expect(fresh.session?.id).not.toBe(full.session?.id);
+  expect(fresh.session?.resume).toBe(false);
+  expect(fresh.thisTurn).toContain("Your previous session filled up");
+  expect(fresh.thisTurn).toContain("cat dump.sql");
+  expect((await timeline(f)).map((m) => m.body)).toEqual(["@dev resume o dump", "Pronto."]);
+
+  // Full again in the fresh one: the run ends there, in plain words, and the next message starts another session.
+  fits = false;
+  await post(f, "@dev e agora o outro dump");
+  await drainOutbox(f.db, handlers);
+  expect(seen).toHaveLength(4);
+  const last = (await timeline(f)).at(-1);
+  expect(last?.meta.brainInterrupted).toBeTruthy();
+  expect(last?.body).not.toContain("/clear");
+  await post(f, "@dev tenta de novo");
+  await drainOutbox(f.db, handlers);
+  expect(seen.slice(0, 4).map((t) => t.session?.id)).not.toContain(seen[4]?.session?.id);
 });
 
 test("a model Codex's sign-in refuses: the turn goes again with no model in a fresh session, which later runs keep", async () => {

@@ -20,7 +20,7 @@ import {
 
 const { AgentAiScreen, AgentModelScreen } = await import("../../src/features/ai/AgentAiScreen");
 const { AgentAdvancedScreen } = await import("../../src/features/ai/AgentAdvancedScreen");
-const { default: AgentSetupRoute } = await import("../../app/(app)/(main,sheet)/agent-setup/[id]");
+const { default: AgentSetupRoute } = await import("../../app/(app)/(main)/agent-setup/[id]");
 const { AiChoiceFields } = await import("../../src/features/ai/AiChoice");
 const { EffortRow } = await import("../../src/features/ai/EffortRow");
 
@@ -44,8 +44,9 @@ const account = (id: string, over: Partial<AiAccounts["accounts"][number]> = {})
 });
 const FULL: PlanUsage = {
   windows: [{ kind: "five_hour", usedPercent: 100, resetsAt: new Date(Date.now() + 3_600_000).toISOString() }],
-  updatedAt: new Date().toISOString(),
-} as PlanUsage;
+  source: "probe",
+  at: new Date().toISOString(),
+};
 
 /** Atlas's own login, Ada's (made for her alone), one at its limit, and João's plan. */
 const ACCOUNTS = [
@@ -250,8 +251,7 @@ describe("Effort", () => {
     );
     expect(controls()[0]).toEndWith(", High");
     await press(/^Effort/);
-    const choices = controls();
-    expect(choices).toEqual(["Automatic", "Low", "Medium", "High"]);
+    expect(controls()).toEqual(["Automatic", "Low", "Medium", "High"]);
     await press("High");
     expect(saved).toEqual([]);
     await press(/^Effort/);
@@ -330,30 +330,39 @@ describe("Effort", () => {
   });
 });
 
-describe("More options", () => {
+describe("Speed", () => {
   const CODEX = { brain: "codex", account: null, model: null, effectiveModel: null } as const;
-  const speeds = () => controls().filter((c) => /^(Standard|Fast)/.test(c));
+  const speed = () => controls().find((c) => c.startsWith("Speed,"));
 
-  test("Speed is there where the model has one: saved at once by who may edit, read-only for anyone else", async () => {
-    const { state } = await draw(<AgentAdvancedScreen agentId={ATLAS_ID} />, CODEX);
-    expect(speeds()).toEqual(["Standard", "Fast"]);
-    await press("Fast");
-    expect(asked(state, "agents.setBrain").map((args) => args[2])).toEqual([{ speed: "fast" }]);
-
+  test("beside the model where it has one: Standard until picked, saved at once, and Undo puts it back", async () => {
+    const { state } = await draw(<AgentAiScreen agentId={ATLAS_ID} />, CODEX);
+    expect(speed()).toEndWith("Standard");
     // Fast spends the plan faster: said by the setting itself.
     await press("About Speed");
     expect(words()).toContain("uses the plan 2.5× as fast");
 
-    const fast = await draw(<AgentAdvancedScreen agentId={ATLAS_ID} />, { ...CODEX, speed: "fast" });
+    await press(/^Speed,/);
     await press("Fast");
-    expect(fast.saves()).toEqual([]);
-
-    await draw(<AgentAdvancedScreen agentId={ATLAS_ID} />, { ...CODEX, canEdit: false });
-    expect(speeds()).toEqual(["Standard (off)", "Fast (off)"]);
-    await draw(<AgentAdvancedScreen agentId={ATLAS_ID} />);
-    expect(speeds()).toEqual([]);
+    await until(() => expect(speed()).toEndWith("Fast"));
+    await press("Undo");
+    await until(() => expect(speed()).toEndWith("Standard"));
+    expect(asked(state, "agents.setBrain").map((args) => (args[2] as AgentBrainInput).speed)).toEqual([
+      "fast",
+      "standard",
+    ]);
   });
 
+  test("another setting leaves it as it is, and a model without it shows none", async () => {
+    const { state } = await draw(<AgentAiScreen agentId={ATLAS_ID} />, { ...CODEX, speed: "fast" });
+    await press(/^Effort,/);
+    await press("High");
+    expect(asked(state, "agents.setBrain")[0]?.[2]).not.toHaveProperty("speed");
+    await draw(<AgentAiScreen agentId={ATLAS_ID} />);
+    expect(speed()).toBeUndefined();
+  });
+});
+
+describe("More options", () => {
   test("the same AI goes to other agents from here, and the accounts are in the bar's menu", async () => {
     await draw(<AgentAdvancedScreen agentId={ATLAS_ID} />);
     await press(/^Use on other agents/);
@@ -370,14 +379,14 @@ describe("Use on other agents", () => {
   test("the autonomy goes along only while its switch is on, which says whose it is", async () => {
     for (const along of [true, false]) {
       const { state } = await open();
-      expect(words()).toContain("Doesn't ask, as on this agent. Off: each keeps its own.");
+      expect(words()).toContain("Never ask, as on this agent. Off: each keeps their own.");
       const toggle = () => pressable(/^Include the autonomy/)?.getAttribute("aria-checked");
       expect(toggle()).toBe("true");
       if (!along) {
         await press(/^Include the autonomy/);
         expect(toggle()).toBe("false");
       }
-      await press(/^All/);
+      await press(/^Select all/);
       await press(/^Use on/);
       const sent = asked(state, "agents.applySetup").map(([, input]) => input as { preview?: boolean; setup: object });
       const applied = sent.filter((s) => !s.preview);
@@ -395,6 +404,6 @@ describe("Use on other agents", () => {
     await open({ [ADA_ID]: { status: "skipped", autonomy: { from: "always", to: "never" } } });
     await press(/^Ada/);
     await press(/^Use on/);
-    expect(words()).toContain("1 agent changed only its autonomy.");
+    expect(words()).toContain("1 agent changed only their autonomy.");
   });
 });

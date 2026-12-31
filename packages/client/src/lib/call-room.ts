@@ -22,11 +22,14 @@ export const isAtWork = (activity: CallAgentActivity | null | undefined) =>
 
 /**
  * What a participant's tile shows beyond its tracks, from the call's media list (`CallMediaList.marks`, read with
- * `marksOf`). All but the hand are agents' alone (a person's camera and screen are their tracks).
+ * `marksOf`). A weak connection is a person's alone, all else but the hand agents' (a person's camera and screen are
+ * their tracks).
  */
 export interface CallMarks {
   /** A raised hand: when it went up (ms since the epoch), null while down. */
   hand: number | null;
+  /** Its connection has been poor for a while, or the room stopped hearing from its device: never for being silent. */
+  weak: boolean;
   /** Someone stopped it from speaking: it still listens and answers in the chat. */
   quiet: boolean;
   /** Its computer's screen shows in the call (the apps show its live view). */
@@ -37,7 +40,14 @@ export interface CallMarks {
   scene: string | null;
 }
 
-export const NO_MARKS: CallMarks = { hand: null, quiet: false, screen: false, camera: true, scene: null };
+export const NO_MARKS: CallMarks = {
+  hand: null,
+  weak: false,
+  quiet: false,
+  screen: false,
+  camera: true,
+  scene: null,
+};
 
 const SCENE = /^[a-z0-9_-]{1,64}$/;
 
@@ -47,6 +57,7 @@ export function marksOf(raw: unknown): CallMarks {
   const m = raw as Record<string, unknown>;
   return {
     hand: typeof m.hand === "number" && Number.isFinite(m.hand) && m.hand > 0 ? m.hand : null,
+    weak: m.weak === true,
     quiet: m.quiet === true,
     screen: m.screen === true,
     camera: m.camera !== false,
@@ -126,11 +137,14 @@ export const takenOut = (call: Pick<CallView, "participants">, me: string) =>
 export const seatHeld = (call: Pick<CallView, "participants">, me: string) =>
   call.participants.some((p) => callIdentity(p.kind, p.id) === me && p.state === "in");
 
-/** An agent's own presence in the live file on the call's stage: the one editing first, else the one looking. */
+/**
+ * The presence the stage follows in its live file: that agent's (null: any agent's), the one editing first, else the
+ * one looking.
+ */
 export function stageAgentPeer<P extends { user: { kind: string; id: string }; state: { mode?: string } }>(
   peers: readonly P[],
-  agentId: string,
+  agentId: string | null,
 ): P | null {
-  const its = peers.filter((p) => p.user.kind === "agent" && p.user.id === agentId);
+  const its = peers.filter((p) => p.user.kind === "agent" && (!agentId || p.user.id === agentId));
   return its.find((p) => p.state.mode === "editing") ?? its[0] ?? null;
 }

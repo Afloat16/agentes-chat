@@ -20,6 +20,7 @@ import {
   type DeviceTarget,
   deviceRoster,
   firstNames,
+  mayStillUseComputer,
   noteDeviceInUse,
   phoneAliases,
   phoneReasonText,
@@ -42,7 +43,7 @@ import { lineLocale } from "./requester";
 import { machineScope } from "./right-hand-seats";
 import type { ArtifactCapture } from "./run-tools";
 import { runnerUpdateWay } from "./runner-update";
-import { replyThreadOf } from "./runs";
+import { holderIdOf, replyThreadOf } from "./runs";
 import { SANDBOX_SCOPE, SandboxUnavailableError, truncateOutput, withConnectedMachine } from "./sandbox";
 import { sessionFolder, sessionPathOn, shownPath } from "./session-paths";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
@@ -182,11 +183,14 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
         "device.phone_missing",
       );
     const status = await hub.status(host.id);
-    if (!status?.online)
+    if (!status?.online) {
+      // Its phone may be all the person may use of it.
+      const seen = (await mayStillUseComputer(ctx, host.id)) ? ` (${seenAgo(host.lastSeenAt)})` : "";
       return refusal(
-        `${host.name} is offline (${seenAgo(host.lastSeenAt)}), so ${phone.name} on it can't be reached. ${waitHint(phone.name)}`,
+        `${host.name} is offline${seen}, so ${phone.name} on it can't be reached. ${waitHint(phone.name)}`,
         "device.offline",
       );
+    }
     if (status.paused)
       return refusal(pausedMessage(host.name, status.paused.until, status.paused.timezone), "device.paused");
     if (status.protocol < PHONES_PROTOCOL)
@@ -194,7 +198,7 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
         `The agentes app on ${host.name} is too old to reach phones. ${runnerUpdateWay(status)}`,
         "device.runner_outdated",
       );
-    const stopped = await phoneStoppedBy(ctx.db, ctx.orgId, phone.id, ctx.runId);
+    const stopped = await phoneStoppedBy(ctx.db, ctx.orgId, phone.id, holderIdOf(ctx));
     if (stopped) {
       const who = stopped.name.trim().split(/\s+/)[0] || stopped.name;
       return refusal(
@@ -262,7 +266,7 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
     label: string,
   ): Promise<MachineReplies[Op] | ToolOutput> {
     const hub = hubOf() as MachineCaller;
-    const holder = phoneHolder({ runId: ctx.runId, agentId: ctx.agentId, userId: r.requester, label });
+    const holder = phoneHolder({ runId: holderIdOf(ctx), agentId: ctx.agentId, userId: r.requester, label });
     try {
       const reply = await hub.call<Op>(r.host.id, {
         op,

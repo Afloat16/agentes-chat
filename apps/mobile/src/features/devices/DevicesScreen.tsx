@@ -13,6 +13,7 @@ import {
   deviceRows,
   phoneLine,
   rowLine,
+  shownStatus,
 } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { can } from "@agenteschat/client/lib/permissions";
@@ -30,12 +31,12 @@ import {
   type HeaderAction,
   type HeaderMenuItem,
   Locked,
+  RowBones,
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { openPage } from "../ai/parts";
 import { SetupWait } from "../computer/SetupWait";
-import { RowBones } from "../roles/parts";
 import { AgentComputers, HostComputerOff } from "../settings/ComputersScreen";
 import { chooseAction, Gap, SettingsPage } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
@@ -48,17 +49,22 @@ import { useDeviceMutation, useDevices } from "./queries";
 
 export const openComputer = (id: string) => router.push(`/settings/devices/${id}`);
 export const openPhone = (id: string) => router.push(`/settings/devices/phone/${id}`);
+const THIS_PHONE = Platform.OS === "ios" ? "/settings/devices/iphone-setup" : "/settings/devices/android-setup";
 /** This phone's own guide: Android's setup, or the iPhone's steps on the Mac. */
 export const openThisPhone = (machineId?: string) =>
   router.push({
-    pathname: Platform.OS === "ios" ? "/settings/devices/iphone-setup" : "/settings/devices/android-setup",
+    pathname: THIS_PHONE,
     params: machineId ? { machine: machineId } : {},
   });
+/** The computer that guide needs first: how to connect one, which comes back to the guide by itself. */
+export const openComputerForThisPhone = () =>
+  router.push({ pathname: "/settings/devices/connect", params: { kind: "app", phone: "1" } });
+export const backToThisPhone = () => router.dismissTo(THIS_PHONE);
 
 /**
  * Configurações › Dispositivos, as the web's: computers with the phones plugged into them nested under each (status
  * chip and words), the workspace's own computer first; the computers asking to join on top for whoever made their
- * link, with Let it join / Deny; Connect a device and this phone's own guide; which computer each agent uses.
+ * link, with Let it join / Refuse; Connect a device and this phone's own guide; which computer each agent uses.
  */
 export function DevicesScreen() {
   const { t, i18n } = useTranslation();
@@ -152,7 +158,7 @@ export function DevicesScreen() {
         </GroupedList>
       ) : list.isError && !list.data ? (
         // A list that didn't load is not an empty one: what happened, and the way to ask again.
-        <LoadFailed onRetry={() => void list.refetch()} />
+        <LoadFailed error={list.error} onRetry={() => void list.refetch()} />
       ) : (
         <DeviceList data={list.data} pairs={pairs} />
       )}
@@ -237,9 +243,8 @@ function DeviceList({ data, pairs }: { data: DevicesList | undefined; pairs: boo
                 key={d.id}
                 leading={<DevicePortrait computer={d} />}
                 label={name(d)}
-                labelLines={2}
                 sub={rowLine(computerKindText(t, d), access(d))}
-                below={<StatusLine status={d.status} />}
+                below={<StatusLine status={shownStatus(d)} />}
                 chevron
                 {...(childAfter(part, i) ? { tree: "host" as const } : {})}
                 onPress={() => openComputer(d.id)}
@@ -253,7 +258,6 @@ function DeviceList({ data, pairs }: { data: DevicesList | undefined; pairs: boo
                 key={p.id}
                 leading={<DevicePortrait phone={p} />}
                 label={p.name}
-                labelLines={2}
                 sub={rowLine(phoneLine(t, p), access(p, row.host)) || undefined}
                 below={<StatusLine status={p.status} hostName={row.host ? name(row.host) : null} />}
                 chevron
@@ -270,7 +274,6 @@ function DeviceList({ data, pairs }: { data: DevicesList | undefined; pairs: boo
               key={b.id}
               icon="globe"
               label={browserName(t, b, host)}
-              labelLines={2}
               sub={browserLine(t, b, browserAccess(data, b).length, row.nested ? null : host)}
               below={<StatusLine status={browserStatus(b)} />}
               chevron

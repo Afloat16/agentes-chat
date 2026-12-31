@@ -194,6 +194,23 @@ test("someone in a live call gets what isn't about it quietly: in Activity, with
   });
   expect(events.filter((e) => e.type === "notification.upserted").map((e) => e.alert)).toEqual([false, true, true]);
   expect(await pushes()).toBe(2);
+  // Held for a plan's reset, a push goes long after the call.
+  await notify(deps(), {
+    orgId: f.org.id,
+    userIds: [bia.id],
+    kind: "routine_waiting_plan",
+    groupKey: "quiet:plan",
+    actor: { type: "agent", id: f.agent.id },
+    source: {},
+    latest: { resetsAt: new Date(Date.now() + 3600_000).toISOString(), routineIds: ["deploys"] },
+  });
+  expect(events.filter((e) => e.type === "notification.upserted").map((e) => e.alert)).toEqual([
+    false,
+    true,
+    true,
+    false,
+  ]);
+  expect(await pushes()).toBe(3);
   // Out of the call, the next one rings and pushes again.
   await f.db.update(schema.callParticipants).set({ state: "left" }).where(eq(schema.callParticipants.callId, call.id));
   await notice("after");
@@ -201,9 +218,10 @@ test("someone in a live call gets what isn't about it quietly: in Activity, with
     false,
     true,
     true,
+    false,
     true,
   ]);
-  expect(await pushes()).toBeGreaterThan(0);
+  expect(await pushes()).toBe(4);
 });
 
 test("an agent's answer reaches the person who asked, merged per conversation; reading it there resolves it", async () => {
@@ -785,6 +803,8 @@ test("in a DM, a reminder and a routine's report reach the person, in their own 
   await say("Good morning!", { routine });
   const dms = (await inbox(f.owner.id)).items.filter((n) => n.kind === "dm");
   expect(dms.map((n) => n.latest.text).sort()).toEqual(["Good morning!", "call the bank"]);
+  // Only the report is a routine's, for whoever quiets those: the reminder is what they asked for.
+  expect(dms.filter((n) => n.latest.routine).map((n) => n.latest.text)).toEqual(["Good morning!"]);
   // The agent's replies in a DM are still the conversation itself.
   await say("Just talking", {});
   expect((await inbox(f.owner.id)).items.filter((n) => n.kind === "dm").length).toBe(2);

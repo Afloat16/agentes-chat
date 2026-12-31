@@ -2,7 +2,9 @@
 
 - Status: Accepted. Amended 2026-11-27: how the apps show the reply (a line per question, see "A click answers").
   Amended 2026-12-06: the card is drawn as an agent's question is, its options numbered (see "A card of choices" and
-  "Keyboard").
+  "Keyboard"). Amended 2026-12-25: a routine's message may carry a card (see the last addendum), and only someone the agent
+  answers may pick (see "Consequences"). Amended 2026-12-29: an answered card stays as it was, with the pick marked, and
+  the pick's message under it draws nothing (last addendum, which replaces what the 2026-12-20 one says of the apps).
 - Date: 2026-11-02
 - Extends: ADR 0113 (live blocks and polls), 0053 (`ask_user`), 0121 (owner decisions on long work, below)
 - Code: `packages/engine/src/blocks.ts` (`ask_choices`, `answerChoices`, `getChoices`, `choiceReplyText`), `artifacts.ts` (kind `choices`, `choicesText`, limits), `context.ts` (`ASK_CHOICES_LINE`, `PLAIN_WORDS_LINE`), `tools/run-policy.ts` (`HERE`), `access.ts`, `events.ts` (`choices.updated`); server `routes/app/artifacts.ts` (`GET …/choices/{id}`, `POST …/choices/{id}/answer`); client `lib/choices.ts`, `useChoices`, `useAnswerChoices`; web `components/blocks/ChoicesCard.tsx` (on `RequestCard`, `RequestChoices`); phone `features/blocks/ChoicesCard.tsx`; migration `0178_choice_cards.sql`
@@ -42,7 +44,7 @@ Approved as recommended:
 ## Consequences
 
 - An agent that ignores the line still writes its options as text. Nothing refuses that.
-- Anyone who can read the conversation may answer, as with `ask_user`. In a channel, the first person to click decides for everyone. The card shows who picked.
+- Anyone who can read the conversation and whom the agent answers may answer. In a channel, the first person to click decides for everyone. The card shows who picked. Someone the agent doesn't answer is refused with the reason, and the card stays open.
 - Closing a card is per reader and lasts for the session. It doesn't decline anything for the agent.
 - The pick is a normal message, so it starts a run the same way a typed answer would, and the agent reads it in its history.
 
@@ -71,3 +73,52 @@ If the next visible row already gives each question and answer in the person's o
 omit just that answered card from the agent's row. Preserve its words, other files, message actions and links.
 The card remains available on its own when either message falls outside the loaded history, another row
 intervenes, the answer is pending or edited, or the agent's message would be empty. Nothing changes in storage.
+
+## Addendum 2026-12-25 — a routine's message may carry a card
+
+A routine's run still has no `ask_choices` or `ask_user`: nobody is behind it and nobody reads its room. Its message
+could only list options as text, for the person to type one back. `hand_off` now takes `choices`, the same title and
+questions as `ask_choices`, without `go_on`:
+
+- The card is made in the conversation the routine reports to and goes on its message (`meta.artifacts`,
+  `meta.asksOnCard`). The run doesn't wait and ends as always.
+- A pick is the person's own message there, as with any card, so it wakes the agent in a run of theirs, with what they
+  may do. What the routine read never chooses for them: they read the option before it is sent as theirs.
+- Each run may leave a card, often with the same question. A pick on one that is no longer the last message there
+  quotes its report (`meta.replyTo`), so the agent and everyone else read what it is about. An older card stays open:
+  it asks about its own report, and nothing waits on it.
+- Any answer on the card, picked or written, keeps its report's outside mark (`meta.readOutside`, ADR 0117). It
+  decides, as theirs (it is not a relayed request, ADR 0250), but the message repeats the question and the option, which
+  the run may have copied from an email or a page: its words vouch for no address, teach nothing, and a change to how
+  agents work waits on its own card. A rule written there is not kept: the person says it in the conversation.
+- Such a message is one of its own, and what the routine says later the same day goes in a new one, never between the
+  words and the card.
+- Refused with `wake_me` (a note to the agent, not a message people read) and where the routine reports to a
+  confidential thread (ADR 0190). A report delivered for a run that never called `hand_off` carries none, and one that
+  could no longer be delivered leaves no card to answer.
+
+On every card, `ask_choices`' too, only the answers are the person's words, never the questions (`ownBody`, ADR 0250),
+as with `ask_user`: "Email the list to ops@example.com?" answered "no, never" gives nobody that address.
+
+## Addendum 2026-12-29 — an answered card stays where it was
+
+Answering replaced the card by a line of its own (a check, the question and the answer), or folded it to one: the
+conversation moved under the person at their own click, and a second check, the message's receipt, stood alone beside that
+line on hover. An answered card is now the same card, at the same height, on the web and the phone:
+
+- **Its question, its options and their order stay.** The chosen one wears the kit's chosen look (an ink outline on the
+  web, the ink fill on the phone, a tick in its key's place), the others go quiet, and none can be pressed. An answer in
+  one's own words stands where its field was, with the same tick.
+- **Who answered and when take the last line's place**, "Another answer"'s; under an answer in one's own words, the place
+  of its field's buttons. Back and Next still go through several questions, each with its own pick. The card opens on the step it was
+  answered on, and on the first one after a reload.
+- **The × puts away only a card that waits.** One put away comes back once someone answers it, since the pick's message
+  draws nothing under it. The × then goes and its room stays, so the question keeps its lines.
+- **It never folds**, however long: six options with three lines each are about 620 points, and a card that changed size
+  later would move whatever is read then.
+- **The pick's message draws nothing right under its card** (`pickedOnCardAbove`, `onCard` on the row): the card says it.
+  What hangs from the message still shows there: why its agent can't answer, its thread, its reactions. A link to it
+  leads to the card. What its author writes next shows their name again, as no row over it does. Away from its card
+  (other messages came between, its page isn't loaded, the card was deleted) the message is its own record, a line per
+  question with no check and no receipt mark beside it.
+- `ask_user`, a location and a secret keep their card the same way (ADR 0273, addendum of the same date).

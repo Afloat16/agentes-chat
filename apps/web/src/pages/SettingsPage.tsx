@@ -1,68 +1,62 @@
 import type { Credential, OrgSettings } from "@agenteschat/client";
 import {
-  useAddCredential,
+  useAiHub,
   useAuthConfig,
   useComposioUsage,
   useCredentials,
   useJoinRequests,
+  useLinksShown,
   usePlatformKey,
   useRemoveCredential,
   useRemoveCredentialCopies,
+  useRequireTwoStep,
   useRotateCredential,
   useServerTelemetry,
   useSetServerTelemetry,
   useSettings,
-  useSurfaceLinks,
+  useTwoStepPolicy,
   useUpdateSettings,
   useUsageReport,
   useWorkspaceUsesApi,
 } from "@agenteschat/client";
 import { selfHosted, showsAbout } from "@agenteschat/client/lib/about";
 import { keyRemovalText } from "@agenteschat/client/lib/ai-accounts";
+import { keyAgents } from "@agenteschat/client/lib/ai-hub";
+import { amountProblem, amountText, parseAmount } from "@agenteschat/client/lib/amounts";
 import { composioUsageText, showsComposioUsage } from "@agenteschat/client/lib/composio";
 import { settingsFrozen } from "@agenteschat/client/lib/deletion";
-import { CUSTOM_PROVIDER } from "@agenteschat/client/lib/endpoints";
 import { errorText, keyRefusal } from "@agenteschat/client/lib/errors";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
-import { formatShortDate, formatUsd, relativeTime } from "@agenteschat/client/lib/format";
+import { formatShortDate, formatUsd } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
-import { settingsSectionNameKey, settingsSectionTextKey } from "@agenteschat/client/lib/personal-view";
+import { settingsSectionNameKey } from "@agenteschat/client/lib/personal-view";
 import {
-  keyCopiesLine,
+  isProviderId,
+  keyFacts,
   keyLooksValid,
   keyName,
-  keyNamedAfterProvider,
-  type ProviderId,
-  providerGuess,
-  providerLabel,
   providerOf,
   shownKeys,
 } from "@agenteschat/client/lib/providers";
 import type { RoleTab } from "@agenteschat/client/lib/roles";
 import { settingsTabs } from "@agenteschat/client/lib/settings-nav";
-import { linksShown } from "@agenteschat/client/lib/surface-links";
-import { parseAmount } from "@agenteschat/client/lib/text";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
   Alert,
   Button,
   Card,
   CardHeader,
-  Chip,
   Dialog,
   DialogBody,
   DialogFooter,
   Field,
-  GroupHeading,
   Icon,
   Input,
-  List,
   Locked,
   MenuItem,
   MoreMenu,
   overLimit,
   PageHeader,
-  ProviderLogo,
   SettingNote,
   SettingRow,
   SettingRows,
@@ -74,23 +68,24 @@ import {
   useScrollSides,
 } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AboutSection } from "@/components/AboutSettings";
 import { AccountSection } from "@/components/AccountSettings";
+import { AgentEmailSettings } from "@/components/AgentEmailSettings";
 import { AgentsAccessSection } from "@/components/AgentsAccess";
 import { AiAppsSection } from "@/components/AiApps";
+import { AmountInput } from "@/components/AmountInput";
 import { AppearanceSection } from "@/components/AppearanceSettings";
 import { ApprovalsSection } from "@/components/ApprovalCover";
 import { WorkspaceApprovalsRow } from "@/components/ApprovalsLevelDialog";
 import { AppsDownloadSection } from "@/components/AppsDownload";
 import { AuditSection } from "@/components/Audit";
 import { AutoModelsRow } from "@/components/AutoModels";
-import { AiAccountsActions, AiAccountsTab } from "@/components/ai/AiHub";
+import { AiAccountsActions, AiAccountsTab, AiRow, UsesButton } from "@/components/ai/AiHub";
 import { EndpointForm } from "@/components/ai/EndpointForm";
 import { JevSection } from "@/components/ai/Jev";
 import { usePlanHold } from "@/components/ai/plan-hold";
-import { BillingLinkButton } from "@/components/BillingLinkButton";
 import { CaptchaRecoverySwitch } from "@/components/CaptchaSettings";
 import { ConnectorsSection } from "@/components/Connectors";
 import type { ConnectStart } from "@/components/devices/ConnectDialog";
@@ -98,8 +93,8 @@ import { DevicePage } from "@/components/devices/DevicePage";
 import { DevicesSection } from "@/components/devices/DevicesSection";
 import { ImportExportSection } from "@/components/ImportFlow";
 import { IntegrationAppsSection } from "@/components/IntegrationApps";
-import { BillingMeters } from "@/components/Limits";
-import { ErrorState, LoadingList } from "@/components/Loading";
+import { PlanAndBilling } from "@/components/Limits";
+import { ErrorState, LoadingCards, LoadingList } from "@/components/Loading";
 import { MediaSettingsSection } from "@/components/MediaSettings";
 import { useNavDrawer } from "@/components/NavDrawer";
 import { NoticePrefsSection } from "@/components/NoticePrefs";
@@ -107,9 +102,10 @@ import { useOrg } from "@/components/org-context";
 import { UsageTabs } from "@/components/PeopleUsage";
 import { ApiCard } from "@/components/PlanUsage";
 import { MyFace, OrgLogoDialog, OrgMark } from "@/components/ProfilePhoto";
-import { KeyMismatch, KeyRefused, KeySite, ProviderKeySelect } from "@/components/ProviderKey";
+import { KeyRefused, KeySite } from "@/components/ProviderKey";
 import { ReportProblem, useProblemReports } from "@/components/ReportProblem";
 import { RolesSection } from "@/components/roles/RolesSection";
+import { SettingsGroup } from "@/components/SettingsGroup";
 import { SettingsHeadActions, SettingsHeadSlot } from "@/components/SettingsHead";
 import { StorageSection } from "@/components/StorageSettings";
 import { LinkedAccountsSection } from "@/components/SurfaceLink";
@@ -121,8 +117,10 @@ import { AccentRow } from "@/components/WorkspaceAccent";
 import { WorkspaceDangerCard } from "@/components/WorkspaceDanger";
 import { WorkspaceModeDialog } from "@/components/WorkspaceModeDialog";
 import { ZoneSelect } from "@/components/ZoneSelect";
+import { useDirectory } from "@/hooks/useDirectory";
 import { usePersonalView } from "@/hooks/usePersonalView";
 import { useTextLimit } from "@/hooks/useTextLimit";
+import { useOpenParam } from "@/lib/open-param";
 import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
 import { fitSplit } from "@/lib/work-area";
@@ -136,6 +134,7 @@ import {
   settingsNavEntry,
   settingsNavModel,
   settingsShort,
+  type UsageTab,
 } from "./settings-sections";
 
 /**
@@ -163,6 +162,7 @@ function Settings({
   tab,
   create,
   service,
+  forAgentId,
 }: {
   /** The section a link names; none (`/settings`): Geral for who opens it, else their first one. */
   section?: SettingsSection;
@@ -181,8 +181,8 @@ function Settings({
   agent?: string;
   /** Orçamento e uso › Pessoas: the person whose month opens (a limit's notice). */
   person?: string;
-  /** IA e uso: Contas de IA opens in place of Uso (a link about the accounts, ADR 0296). */
-  usageTab?: "accounts";
+  /** IA e uso: the tab a link opens (Contas by default). */
+  usageTab?: UsageTab;
   /** Cargos › one cargo (its id, `everyone` or `owner`) and its tab (`/settings/roles/{role}?tab=`). */
   role?: string;
   tab?: RoleTab;
@@ -190,13 +190,13 @@ function Settings({
   create?: boolean;
   /** Conectores: the service whose page is open. */
   service?: string;
+  forAgentId?: string;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const server = useAuthConfig().data;
-  // Linked accounts, for an account some bridged surface lets link: while its list loads, only when it is the one open.
-  const links = useSurfaceLinks().data;
-  const linksOpen = links ? linksShown(links) : section === "links";
+  // Linked accounts, for who has anything there: until that is known, only when it is the one open.
+  const linksOpen = useLinksShown() ?? section === "links";
   const visible = SETTINGS_SECTIONS.filter((s) => s.allowed(org, server) && (s.id !== "links" || linksOpen));
   // A section a link names that this person can't open: their first one, their account, saying why. Opening the
   // settings with no section named has nothing to explain. Billing where no billing service runs, or Sobre and Voz on
@@ -207,12 +207,12 @@ function Settings({
     (section === "billing" && !server?.billingUrl) ||
     (section === "about" && !showsAbout(server)) ||
     (section === "voice" && !selfHosted(server)) ||
+    (section === "email" && !org.agentMail) ||
     section === "links";
   const refused = section && current !== section && !serverLacks ? section : null;
   // One short list of entries, each a page whose tabs are the sections it holds, every other section under Advanced
   // (a personal workspace's own short list, ADR 0159 §3). A section's own address marks its entry.
   const personal = isPersonal(org);
-  const opens = (id: SettingsSection) => visible.some((s) => s.id === id);
   // People joins a personal workspace's short list once someone else is a member (a family).
   const { others } = usePersonalView();
   const short = settingsShort(org, server, others);
@@ -222,14 +222,6 @@ function Settings({
   const marked = settingsNavEntry(current, open, short);
   const tabs = settingsTabs(marked, open, short).filter(isSettingsSection);
   const waiting = useJoinRequests(org.id, tabs.includes("invites")).data?.length ?? 0;
-  const inAdvanced = nav.advanced.some((s) => s.id === marked);
-  const [opened, setOpened] = useState(inAdvanced);
-  // A section of Advanced opened by its address (⌘K, a card, a notice) shows in the list in that same render (the
-  // strip centres its key then), and the list stays open after leaving it.
-  const advanced = opened || inAdvanced;
-  useEffect(() => {
-    if (inAdvanced) setOpened(true);
-  }, [inAdvanced]);
   const strip = useRef<HTMLDivElement>(null);
   const compact = useNavDrawer()?.compact ?? false;
   const [headActs, setHeadActs] = useState<HTMLElement | null>(null);
@@ -257,9 +249,6 @@ function Settings({
     </li>
   );
 
-  // Plan and billing stands on AI and usage's page: its own address opens that page at it, so the entry the list marks
-  // is the page shown.
-  const page = current === "billing" ? "usage" : current;
   const sections = (
     <>
       {current === "account" && <AccountSection />}
@@ -270,6 +259,7 @@ function Settings({
       {current === "approvals" && <ApprovalsSection />}
       {current === "apps" && <AiAppsSection />}
       {current === "general" && <GeneralSection />}
+      {current === "email" && <AgentEmailSettings />}
       {current === "members" && <MembersPage embedded />}
       {current === "invites" && <InvitesPage />}
       {current === "roles" && <RolesSection roleId={role} tab={tab} create={create} />}
@@ -287,20 +277,13 @@ function Settings({
           mail={mail}
           account={account}
           service={service}
+          forAgentId={forAgentId}
         />
       )}
       {current === "storage" && <StorageSection />}
       {current === "devices" && (device ? <DevicePage path={device} /> : <DevicesSection start={connect} />)}
-      {page === "usage" && (
-        <>
-          <UsageTabsSection person={person} opens={usageTab} />
-          {opens("billing") && (
-            <SettingsPart id="billing" here={current === "billing"}>
-              <BillingSection />
-            </SettingsPart>
-          )}
-        </>
-      )}
+      {current === "usage" && <UsageTabsSection person={person} opens={usageTab} />}
+      {current === "billing" && <PlanAndBilling />}
       {current === "import" && <ImportExportSection />}
       {current === "about" && <AboutSection />}
     </>
@@ -337,22 +320,13 @@ function Settings({
             <ul>{nav.main.map(link)}</ul>
           </div>
           {nav.advanced.length > 0 && (
-            <div className="settings__group">
-              <ul>
-                <li>
-                  <button
-                    type="button"
-                    className="settings__link"
-                    aria-expanded={advanced}
-                    onClick={() => setOpened(!advanced)}
-                  >
-                    <Icon name={advanced ? "chevronDown" : "chevronRight"} size={18} />
-                    {t("settings.advanced")}
-                  </button>
-                </li>
-                {advanced && nav.advanced.map(link)}
-              </ul>
-            </div>
+            <SettingsGroup
+              id="advanced"
+              title={t("settings.advanced")}
+              current={nav.advanced.some((s) => s.id === marked)}
+            >
+              {nav.advanced.map(link)}
+            </SettingsGroup>
           )}
           {/* In the desktop app with its own settings layer: This {{device}}'s sections, opened there (ADR 0265 §2). */}
           <ThisDeviceSettingsGroup />
@@ -361,12 +335,15 @@ function Settings({
       <div className="settings__body" data-scroll-restoration-id="settings-section">
         {refused && <Alert tone="neutral">{t("settings.notOpen", { section: sectionName(refused) })}</Alert>}
         {/* One header for every entry, its title first and then its tabs, so moving between entries moves neither;
-            a section's own actions go on it (`SettingsHeadActions`). */}
-        <PageHeader
-          level={2}
-          title={entryName(marked)}
-          actions={<span ref={setHeadActs} className="settings__head-acts ac-acts" />}
-        />
+            a section's own actions go on it (`SettingsHeadActions`). A role's page or a device's has its own title,
+            the way back over it. */}
+        {!((current === "roles" && role) || (current === "devices" && device)) && (
+          <PageHeader
+            level={2}
+            title={entryName(marked)}
+            actions={<span ref={setHeadActs} className="settings__head-acts ac-acts" />}
+          />
+        )}
         <SettingsHeadSlot.Provider value={headActs}>
           {tabs.length > 0 ? (
             <Tabs
@@ -394,82 +371,63 @@ function Settings({
 }
 
 /**
- * A section that stands on another one's page: Plan and billing on AI and usage, a card with its own title (a second
- * page title there read as two pages in one). Opened by its own address (`here`), the page opens at it.
- */
-function SettingsPart({ id, here, children }: { id: "billing"; here: boolean; children: ReactNode }) {
-  const part = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (!here) return;
-    // After the router has put the page's scroll where it keeps it.
-    const frame = requestAnimationFrame(() => part.current?.scrollIntoView?.({ block: "start" }));
-    return () => cancelAnimationFrame(frame);
-  }, [here]);
-  // Named by its card's title (`settings-part-<id>`).
-  return (
-    <section ref={part} className="settings__section settings__part" aria-labelledby={`settings-part-${id}`}>
-      {children}
-    </section>
-  );
-}
-
-/**
- * Plano e cobrança (ADR 0079): people and files against the plan's limits; the plan, card and invoices live on the
- * billing service, opened signed in.
- */
-function BillingSection() {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const title = t(settingsSectionNameKey(org, "billing"));
-  return (
-    <Card>
-      <CardHeader
-        id="settings-part-billing"
-        title={title}
-        hint={{ name: t("common.about", { label: title }), text: t(settingsSectionTextKey(org, "billing")) }}
-      />
-      <BillingMeters />
-      <div className="ac-acts">
-        <BillingLinkButton orgId={org.id} from="settings" variant="primary" icon="external">
-          {t("billing.open")}
-        </BillingLinkButton>
-      </div>
-    </Card>
-  );
-}
-
-/**
  * Geral: the org's rows, the context every agent reads, then a
  * tile per area with how it is now. Every change saves by itself: name on blur, zone on pick, context
  * while typing. In a personal workspace it is About you (ADR 0159 §3): the context first, in the person's words, then
  * the time zone, name, checks and mode, and no tiles.
  */
 function GeneralSection() {
-  const { t } = useTranslation();
   const { org } = useOrg();
   const settings = useSettings(org.id);
+  return (
+    <>
+      {settings.data ? (
+        <GeneralForm key={org.id} settings={settings.data} />
+      ) : settings.isError ? (
+        <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />
+      ) : (
+        <LoadingCards count={2} />
+      )}
+      {/* Once the form's place has its first answer, so the form never pushes these down. */}
+      {settings.isFetched && (
+        <>
+          <TeamMemoryCard />
+          <UsageStatisticsCard />
+          <ProblemReportCard />
+          {org.role === "owner" && !org.deletion && <WorkspaceDangerCard org={org} />}
+        </>
+      )}
+    </>
+  );
+}
+
+/**
+ * What the settings fill. Drawn only once they are here: each field saves by itself, so one typed in while empty would
+ * replace what the workspace has.
+ */
+function GeneralForm({ settings }: { settings: OrgSettings }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
   const update = useUpdateSettings(org.id);
+  const nameSave = useUpdateSettings(org.id);
+  const contextSave = useUpdateSettings(org.id);
   const editable = can(org, "configure");
   const personal = isPersonal(org);
-  const [name, setName] = useState("");
-  const [context, setContext] = useState("");
-  const [timezone, setTimezone] = useState("");
+  // Only what is typed here and not saved yet: an untouched field follows the settings, so leaving it never puts an old
+  // copy back over a change made elsewhere.
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [contextDraft, setContextDraft] = useState<string | null>(null);
+  const name = nameDraft ?? settings.name;
+  const context = contextDraft ?? settings.context;
+  // What the server is about to keep: undone back to the saved text while a save is on its way, that text goes too.
+  const contextKept = (contextSave.isPending ? contextSave.variables.context : undefined) ?? settings.context;
   const [logo, setLogo] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [saved, setSaved] = useState(false);
-  const loaded = useRef<string | null>(null);
   const contextTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const savedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const contextRef = useRef<HTMLTextAreaElement>(null);
   const contextLimit = useTextLimit(FIELD_LIMITS.workspaceContext);
-  // Filled once per org: a refetch after a save must not undo what is being typed.
-  useEffect(() => {
-    if (!settings.data || loaded.current === org.id) return;
-    loaded.current = org.id;
-    setName(settings.data.name);
-    setContext(settings.data.context);
-    setTimezone(settings.data.timezone);
-  }, [settings.data, org.id]);
   useEffect(
     () => () => {
       clearTimeout(contextTimer.current);
@@ -478,33 +436,38 @@ function GeneralSection() {
     [],
   );
 
-  const save = (patch: Partial<OrgSettings>) => {
+  const save = (patch: Partial<OrgSettings>, onSaved?: () => void, by = update) => {
     if (!editable) return;
-    update.mutate(patch, {
-      onSuccess: () => {
+    // Its promise, not `mutate`'s callbacks: those are dropped when another field is saved before the answer.
+    by.mutateAsync(patch).then(
+      () => {
+        onSaved?.();
         setSaved(true);
         clearTimeout(savedTimer.current);
         savedTimer.current = setTimeout(() => setSaved(false), 1800);
       },
-    });
+      () => {},
+    );
   };
   const saveName = () => {
     const next = name.trim();
-    if (!next) {
-      setName(settings.data?.name ?? "");
-      return;
-    }
-    if (next !== settings.data?.name) save({ name: next });
+    if (!next) return setNameDraft(null);
+    // Shown as saved while its save is on its way: the words stay until the answer, which may be a refusal.
+    if (next === settings.name) return nameSave.isPending ? undefined : setNameDraft(null);
+    save({ name: next }, () => setNameDraft((now) => (now === nameDraft ? null : now)), nameSave);
   };
+  const saveContext = (value: string) =>
+    save({ context: value }, () => setContextDraft((now) => (now === value ? null : now)), contextSave);
   const changeContext = (value: string) => {
-    setContext(value);
     clearTimeout(contextTimer.current);
+    if (!contextSave.isPending && value === settings.context) return setContextDraft(null);
+    setContextDraft(value);
     if (overLimit(value, contextLimit)) return;
-    contextTimer.current = setTimeout(() => save({ context: value }), 800);
+    contextTimer.current = setTimeout(() => saveContext(value), 800);
   };
   const flushContext = () => {
     clearTimeout(contextTimer.current);
-    if (settings.data && context !== settings.data.context && !overLimit(context, contextLimit)) save({ context });
+    if (context !== contextKept && !overLimit(context, contextLimit)) saveContext(context);
   };
   const addIdea = (label: string) => {
     const value = `${context.replace(/\s*$/, "")}${context.trim() ? "\n\n" : ""}${label}: `;
@@ -540,7 +503,7 @@ function GeneralSection() {
         id="set-name"
         spellCheck={false}
         value={name}
-        onChange={(e) => setName(e.target.value)}
+        onChange={(e) => setNameDraft(e.target.value)}
         onBlur={saveName}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur();
@@ -552,10 +515,9 @@ function GeneralSection() {
   const zoneRow = (
     <SettingRow title={t("settings.timezone")} hint={t("settings.timezoneHelp")}>
       <ZoneSelect
-        value={timezone || "UTC"}
+        value={settings.timezone || "UTC"}
         onChange={(zone) => {
-          setTimezone(zone);
-          if (zone !== settings.data?.timezone) save({ timezone: zone });
+          if (zone !== settings.timezone) save({ timezone: zone });
         }}
         disabled={!editable}
         aria-label={t("settings.timezone")}
@@ -566,9 +528,9 @@ function GeneralSection() {
     <SettingRow title={actionCheck} hint={t(modeKey(org, "settings.actionCheckHelp"))}>
       <Switch
         id="set-action-check"
-        checked={settings.data?.actionCheck ?? true}
+        checked={settings.actionCheck}
         onCheckedChange={(on) => save({ actionCheck: on })}
-        disabled={!editable || !settings.data}
+        disabled={!editable}
       />
     </SettingRow>
   ); // Who the workspace is for (ADR 0159 §4): the mode it is in now and, for who configures it, the switch to the other.
@@ -594,6 +556,7 @@ function GeneralSection() {
         {!personal && zoneRow}
         {checkRow}
         <WorkspaceApprovalsRow />
+        <RequireTwoStepRow />
         {modeRow}
         <CaptchaRecoverySwitch />
       </SettingRows>
@@ -653,19 +616,47 @@ function GeneralSection() {
       {personal ? contextCard : workspaceCard}
       {personal ? workspaceCard : contextCard}
 
-      <TeamMemoryCard />
-
-      <UsageStatisticsCard />
-      <ProblemReportCard />
-      {org.role === "owner" && !org.deletion && <WorkspaceDangerCard org={org} />}
       <OrgLogoDialog open={logo} onClose={() => setLogo(false)} />
       <WorkspaceModeDialog
         open={switching}
         to={personal ? "team" : "personal"}
         onClose={() => setSwitching(false)}
-        onSwitched={(next) => setName(next.name)}
+        onSwitched={() => setNameDraft(null)}
       />
     </>
+  );
+}
+
+/** An owner asks everybody here for two-step sign-in (ADR 0352): theirs first, which the switch opens until it is on. */
+function RequireTwoStepRow() {
+  const { t } = useTranslation();
+  const { org, me } = useOrg();
+  const owner = org.role === "owner" && me.user.twoStep !== undefined && !isPersonal(org);
+  const policy = useTwoStepPolicy(org.id, owner);
+  const save = useRequireTwoStep(org.id);
+  const [, setAccount] = useOpenParam("account");
+  if (!owner) return null;
+  const { required, missing } = policy.data ?? { required: false, missing: 0 };
+  return (
+    <SettingRow
+      id="set-two-step"
+      title={t("twoStep.required.setting")}
+      hint={t("twoStep.required.settingHelp")}
+      status={
+        !required && !me.user.twoStep
+          ? t("twoStep.required.yoursFirst")
+          : required && missing > 0
+            ? t("twoStep.required.missing", { count: missing })
+            : undefined
+      }
+    >
+      <Switch
+        checked={save.isPending ? save.variables : required}
+        disabled={save.isPending || !policy.data}
+        onCheckedChange={(on) => (on && !me.user.twoStep ? setAccount("two-step") : save.mutate(on))}
+        aria-label={t("twoStep.required.setting")}
+      />
+    </SettingRow>
   );
 }
 
@@ -715,7 +706,7 @@ function UsageStatisticsCard() {
             inApp && (
               <span>
                 <OpenThisMacButton section="server" focus="telemetry">
-                  {t("machines.thisMac.openServers")}
+                  {t("machines.thisMac.openApp")}
                 </OpenThisMacButton>
               </span>
             )
@@ -763,14 +754,16 @@ function ProblemReportCard() {
 }
 
 /**
- * The workspace's API keys, as the last group of "Contas de IA" (the account picker's "Chaves de API"): each key with
- * its default, its models (an endpoint's) and ⋯ (rotate, remove its copies, remove); "Adicionar chave" on the group's
- * line. With no key yet the group isn't there: the first one comes with "Adicionar conta", like a plan.
+ * The workspace's API keys in the list of "Contas" (`AiAccountsTab`), one row each: who uses it, its models (an
+ * endpoint's) and ⋯ (make it the default, rotate, remove its copies, remove). A new one comes with "Adicionar IA".
+ * Who doesn't manage them sees which there are.
  */
-function KeysGroup() {
-  const { t, i18n } = useTranslation();
+function KeyRows() {
+  const { t } = useTranslation();
   const { org } = useOrg();
   const allowed = can(org, "manage_credentials");
+  const { hub } = useAiHub(org.id);
+  const dir = useDirectory(org.id);
   const credentials = useCredentials(org.id, allowed);
   const settings = useSettings(org.id);
   const platform = usePlatformKey(org.id);
@@ -780,105 +773,66 @@ function KeysGroup() {
   const toast = useToast();
   const [dialog, setDialog] = useState<
     | null
-    | { type: "add" }
     | { type: "rotate"; cred: Credential }
     | { type: "remove"; cred: Credential }
     | { type: "copies"; cred: Credential }
     | { type: "models"; cred: Credential }
   >(null);
   const hold = usePlanHold();
-  if (!allowed) return null;
+  if (!allowed)
+    return (
+      <>
+        {hub?.keys.map((k) => (
+          <AiRow key={k.id} mark={k.provider} title={k.label} sub={keyFacts(t, k, k.isDefault)} />
+        ))}
+      </>
+    );
   const all = (credentials.data ?? []).filter((c) => !c.revokedAt);
   const live = shownKeys(credentials.data ?? []);
+  if (credentials.isError && !credentials.data)
+    return <ErrorState error={credentials.error} onRetry={() => void credentials.refetch()} />;
   if (live.length === 0) return null;
-  const label = t("aiHub.choice.groups.keys");
+  const usersOf = (c: Credential) => keyAgents(c, dir.agents);
   return (
-    <section aria-label={label}>
-      <GroupHeading
-        level={3}
-        title={label}
-        aside={
-          !hold && (
-            <Button variant="link" onClick={() => setDialog({ type: "add" })}>
-              {t("settings.addKey")}
-            </Button>
-          )
-        }
-      />
-      {platform.data && <p className="small muted">{t("settings.platformAvailable")}</p>}
-      {hold && <SettingNote icon="alert">{t("connectAi.key.closed")}</SettingNote>}
-      {live.length > 0 && (
-        <List className="key-list">
-          {live.map((c) => {
-            const isDefault = settings.data?.defaultCredentialId === c.id;
-            return (
-              <div key={c.id} className="ac-list__row key-row ac-mediarow ac-mediarow--row">
-                <span className="ac-mediarow__face">
-                  <ProviderLogo id={c.provider} size="sm" />
-                </span>
-                <span className="ac-mediarow__head">
-                  <b>{c.label}</b>
-                </span>
-                <span className="ac-mediarow__body small muted">
-                  <span>
-                    {c.endpoint
-                      ? `${c.endpoint.baseURL} · `
-                      : `${keyNamedAfterProvider(c) ? "" : `${providerLabel(c.provider)} · `}${t("settings.keyEndsIn", { hint: c.keyHint })} · `}
-                    <span style={{ whiteSpace: "nowrap" }}>
-                      {t("settings.keyAdded", { when: relativeTime(t, i18n.language, c.createdAt) })}
-                    </span>
-                    {c.copies ? (
-                      <>
-                        {" · "}
-                        <span style={{ whiteSpace: "nowrap" }}>{keyCopiesLine(t, c)}</span>
-                      </>
-                    ) : null}
-                  </span>
-                </span>
-                <span className="key-row__tail ac-mediarow__end ac-mediarow__end--wrap">
-                  {c.endpoint ? (
-                    <Button variant="link" onClick={() => setDialog({ type: "models", cred: c })}>
-                      {t("endpoint.models")}
-                    </Button>
-                  ) : isDefault ? (
-                    <Chip icon="check">{t("settings.default")}</Chip>
-                  ) : (
-                    <Button
-                      variant="link"
-                      disabled={updateSettings.isPending}
-                      loading={updateSettings.isPending}
-                      onClick={() => updateSettings.mutate({ defaultCredentialId: c.id })}
-                    >
-                      {t("settings.makeDefault")}
-                    </Button>
-                  )}
-                  <MoreMenu label={t("settings.keyMore", { label: c.label })}>
-                    {!hold && (
-                      <MenuItem icon="key" onSelect={() => setDialog({ type: "rotate", cred: c })}>
-                        {t("settings.rotate")}
-                      </MenuItem>
-                    )}
-                    {c.copies ? (
-                      <MenuItem icon="repeat" onSelect={() => setDialog({ type: "copies", cred: c })}>
-                        {t("settings.removeCopies")}
-                      </MenuItem>
-                    ) : null}
-                    <MenuItem icon="trash" danger onSelect={() => setDialog({ type: "remove", cred: c })}>
-                      {t("settings.remove")}
-                    </MenuItem>
-                  </MoreMenu>
-                </span>
-              </div>
-            );
-          })}
-        </List>
-      )}
-      {live.some((c) => c.provider === "openrouter") && <AutoModelsRow />}
-      <KeyDialog
-        mode={dialog?.type === "add" ? "add" : dialog?.type === "rotate" ? "rotate" : null}
-        cred={dialog && dialog.type !== "add" ? dialog.cred : undefined}
-        onClose={() => setDialog(null)}
-      />
+    <>
+      {live.map((c) => {
+        const isDefault = settings.data?.defaultCredentialId === c.id;
+        return (
+          <AiRow key={c.id} mark={c.provider} title={c.label} sub={keyFacts(t, c, isDefault)}>
+            <UsesButton source={{ key: c.id }} name={c.label} agentIds={usersOf(c).map((a) => a.id)} />
+            <MoreMenu label={t("settings.keyMore", { label: c.label })}>
+              {c.endpoint && (
+                <MenuItem icon="layers" onSelect={() => setDialog({ type: "models", cred: c })}>
+                  {t("endpoint.models")}
+                </MenuItem>
+              )}
+              {!c.endpoint && !isDefault && (
+                <MenuItem
+                  icon="check"
+                  disabled={updateSettings.isPending}
+                  onSelect={() => updateSettings.mutate({ defaultCredentialId: c.id })}
+                >
+                  {t("settings.makeDefault")}
+                </MenuItem>
+              )}
+              {!hold && (
+                <MenuItem icon="key" onSelect={() => setDialog({ type: "rotate", cred: c })}>
+                  {t("settings.rotate")}
+                </MenuItem>
+              )}
+              {c.copies ? (
+                <MenuItem icon="repeat" onSelect={() => setDialog({ type: "copies", cred: c })}>
+                  {t("settings.removeCopies")}
+                </MenuItem>
+              ) : null}
+              <MenuItem icon="trash" danger onSelect={() => setDialog({ type: "remove", cred: c })}>
+                {t("aiAccounts.page.disconnect")}
+              </MenuItem>
+            </MoreMenu>
+          </AiRow>
+        );
+      })}
+      <RotateKeyDialog cred={dialog?.type === "rotate" ? dialog.cred : undefined} onClose={() => setDialog(null)} />
       <Dialog
         open={dialog?.type === "models"}
         onOpenChange={(o) => !o && setDialog(null)}
@@ -897,8 +851,12 @@ function KeysGroup() {
       <Dialog
         open={dialog?.type === "remove"}
         onOpenChange={(o) => !o && setDialog(null)}
-        title={t("settings.removeTitle", { label: dialog?.type === "remove" ? dialog.cred.label : "" })}
-        description={dialog?.type === "remove" ? keyRemovalText(t, dialog.cred, all, platform.data === true) : ""}
+        title={t("aiAccounts.page.disconnectTitle", { label: dialog?.type === "remove" ? dialog.cred.label : "" })}
+        description={
+          dialog?.type === "remove"
+            ? keyRemovalText(t, { ...dialog.cred, usedBy: usersOf(dialog.cred) }, all, platform.data === true)
+            : ""
+        }
         closeLabel={t("common.close")}
         size="sm"
       >
@@ -913,7 +871,7 @@ function KeysGroup() {
               remove.mutate({ id: dialog.cred.id, purge: true, release: true }, { onSuccess: () => setDialog(null) });
             }}
           >
-            {t("settings.remove")}
+            {t("aiAccounts.page.disconnect")}
           </Button>
         </DialogFooter>
       </Dialog>
@@ -947,214 +905,120 @@ function KeysGroup() {
           </Button>
         </DialogFooter>
       </Dialog>
-    </section>
+    </>
   );
 }
 
-/**
- * Adds or rotates a key. The Connect dialog (`ConnectAi`) opens it to add one with the provider it
- * guessed, or the key a person pasted in the chat, and hears when it was saved (`onAdded`).
- */
-export function KeyDialog({
-  mode,
-  cred,
-  onClose,
-  provider: suggested,
-  apiKey: pasted,
-  title,
-  onAdded,
-}: {
-  mode: "add" | "rotate" | null;
-  cred: Credential | undefined;
-  onClose: () => void;
-  provider?: string;
-  apiKey?: string;
-  title?: string;
-  onAdded?: (cred: Credential) => void;
-}) {
+/** Under the list of AIs: that this server has a key of its own, the billing hold on keys and OpenRouter's models. */
+function KeyNotes() {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const allowed = can(org, "manage_credentials");
+  const credentials = useCredentials(org.id, allowed);
+  const platform = usePlatformKey(org.id);
+  const hold = usePlanHold();
+  const live = shownKeys(credentials.data ?? []);
+  if (!allowed || live.length === 0) return null;
+  const router = live.some((c) => c.provider === "openrouter");
+  if (!platform.data && !hold && !router) return null;
+  return (
+    <div>
+      {platform.data && <p className="small muted">{t("settings.platformAvailable")}</p>}
+      {hold && <SettingNote icon="alert">{t("connectAi.key.closed")}</SettingNote>}
+      {router && <AutoModelsRow />}
+    </div>
+  );
+}
+
+/** "Trocar a chave": the agents that use it go on with the new one at once. A new key comes with "Adicionar IA". */
+function RotateKeyDialog({ cred, onClose }: { cred: Credential | undefined; onClose: () => void }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const toast = useToast();
-  const add = useAddCredential(org.id, true);
   const rotate = useRotateCredential(org.id, true);
   const [refused, setRefused] = useState<ReturnType<typeof keyRefusal>>(null);
-  const failed = (e: unknown) => {
-    setRefused(keyRefusal(t, e));
-    if (!keyRefusal(t, e)) toast.show(errorText(t, e), "error");
-  };
-  const unchecked = (saved: Credential) => {
-    if (saved.check === "unchecked")
-      toast.show(t("connectAi.key.savedUnchecked", { provider: keyName(saved) }), "info");
-  };
-  const [label, setLabel] = useState("");
   const [apiKey, setApiKey] = useState("");
-  const [provider, setProvider] = useState<ProviderId>("anthropic");
-  // "Outro provedor" (ADR 0146): its own form instead of a key's.
-  const [custom, setCustom] = useState(false);
-  const [workspaceId, setWorkspaceId] = useState("");
   const [touched, setTouched] = useState(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset the form each time it opens
   useEffect(() => {
-    setLabel("");
-    setApiKey(pasted ?? "");
-    setWorkspaceId("");
-    setProvider(providerGuess(pasted, suggested ?? cred?.provider));
-    setCustom(mode === "add" && suggested === CUSTOM_PROVIDER);
+    setApiKey("");
     setTouched(false);
     setRefused(null);
-  }, [mode, cred]);
+  }, [cred]);
   // An endpoint's key (ADR 0146) has no published format: the server's 8-character floor is the whole check.
-  const endpointKey = cred?.provider === CUSTOM_PROVIDER;
-  const valid = endpointKey ? apiKey.trim().length >= 8 : keyLooksValid(provider, apiKey);
-  const error =
-    !touched || valid ? undefined : mode === "add" ? (
-      <KeyMismatch provider={provider} apiKey={apiKey} onPick={setProvider} />
-    ) : endpointKey ? (
-      t("settings.keyInvalid")
-    ) : (
-      t(`onboarding.keyInvalid.${provider}`)
-    );
-  const pending = add.isPending || rotate.isPending;
-  const providerSelect = (
-    <Field label={t("settings.provider")} id="key-provider">
-      <ProviderKeySelect
-        value={custom ? CUSTOM_PROVIDER : provider}
-        disabled={pending}
-        onChange={(v) => {
-          setCustom(v === CUSTOM_PROVIDER);
-          if (v !== CUSTOM_PROVIDER) setProvider(v);
-        }}
-      />
-    </Field>
-  );
+  const provider = cred && isProviderId(cred.provider) ? cred.provider : null;
+  const valid = provider ? keyLooksValid(provider, apiKey) : apiKey.trim().length >= 8;
+  const wrong = provider ? t(`onboarding.keyInvalid.${provider}`) : t("settings.keyInvalid");
   return (
     <Dialog
-      open={mode !== null}
+      open={cred !== undefined}
       onOpenChange={(o) => !o && onClose()}
-      title={
-        mode === "rotate"
-          ? t("settings.rotateTitle", { label: cred?.label ?? "" })
-          : (title ?? t("settings.addKeyTitle"))
-      }
-      description={mode === "rotate" ? t("settings.rotateHelp") : undefined}
+      title={t("settings.rotateTitle", { label: cred?.label ?? "" })}
+      description={t("settings.rotateHelp")}
       closeLabel={t("common.close")}
       size="sm"
     >
-      {custom && mode === "add" ? (
-        <EndpointForm
-          orgId={org.id}
-          lead={providerSelect}
-          onCancel={onClose}
-          onDone={(saved) => {
-            onAdded?.(saved);
-            onClose();
-          }}
-        />
-      ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            setTouched(true);
-            if (!valid) return;
-            setRefused(null);
-            if (mode === "rotate" && cred) {
-              rotate.mutate(
-                { id: cred.id, apiKey: apiKey.trim() },
-                {
-                  onError: failed,
-                  onSuccess: (saved) => {
-                    toast.show(t("settings.rotated"));
-                    unchecked(saved);
-                    onClose();
-                  },
-                },
-              );
-            } else {
-              add.mutate(
-                {
-                  provider,
-                  label: label.trim() || providerLabel(provider),
-                  apiKey: apiKey.trim(),
-                  ...(provider === "anthropic" && workspaceId.trim() ? { workspaceId: workspaceId.trim() } : {}),
-                },
-                {
-                  onError: failed,
-                  onSuccess: (saved) => {
-                    if (saved.reused) toast.show(t("settings.keyResaved"));
-                    unchecked(saved);
-                    onAdded?.(saved);
-                    onClose();
-                  },
-                },
-              );
-            }
-          }}
-        >
-          <Locked when={pending}>
-            <DialogBody>
-              {mode === "add" && providerSelect}
-              {mode === "add" && (
-                <Field label={t("settings.keyLabel")} id="key-label">
-                  <Input
-                    value={label}
-                    onChange={(e) => setLabel(e.target.value)}
-                    placeholder={t("settings.keyLabelPlaceholder", { provider: providerLabel(provider) })}
-                  />
-                </Field>
-              )}
-              <Field
-                label={t("settings.keyValue")}
-                id="key-value-set"
-                error={error}
-                example={endpointKey ? undefined : <KeySite provider={provider} />}
-              >
-                <Input
-                  type="password"
-                  autoComplete="off"
-                  placeholder={endpointKey ? undefined : providerOf(provider)?.placeholder}
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                />
-              </Field>
-              {refused && <KeyRefused refusal={refused} />}
-              {mode === "add" && provider === "anthropic" && (
-                <Field
-                  label={t("onboarding.anthropicWorkspace")}
-                  id="key-ws-set"
-                  hint={{
-                    name: t("common.about", { label: t("onboarding.anthropicWorkspace") }),
-                    text: t("onboarding.anthropicWorkspaceHelp"),
-                  }}
-                >
-                  <Input
-                    value={workspaceId}
-                    onChange={(e) => setWorkspaceId(e.target.value)}
-                    placeholder={t("settings.workspaceIdPlaceholder")}
-                    autoComplete="off"
-                  />
-                </Field>
-              )}
-            </DialogBody>
-          </Locked>
-          <DialogFooter>
-            <Button onClick={onClose} disabled={pending}>
-              {t("common.cancel")}
-            </Button>
-            <Button type="submit" variant="primary" loading={pending}>
-              {mode === "rotate" ? t("settings.rotate") : t("settings.saveKey")}
-            </Button>
-          </DialogFooter>
-        </form>
-      )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          setTouched(true);
+          if (!valid || !cred) return;
+          setRefused(null);
+          rotate.mutate(
+            { id: cred.id, apiKey: apiKey.trim() },
+            {
+              onError: (error) => {
+                const refusal = keyRefusal(t, error);
+                setRefused(refusal);
+                if (!refusal) toast.show(errorText(t, error), "error");
+              },
+              onSuccess: (saved) => {
+                toast.show(t("settings.rotated"));
+                if (saved.check === "unchecked")
+                  toast.show(t("connectAi.key.savedUnchecked", { provider: keyName(saved) }), "info");
+                onClose();
+              },
+            },
+          );
+        }}
+      >
+        <Locked when={rotate.isPending}>
+          <DialogBody>
+            <Field
+              label={t("settings.keyValue")}
+              id="key-value-set"
+              error={touched && !valid ? wrong : undefined}
+              example={provider ? <KeySite provider={provider} /> : undefined}
+            >
+              <Input
+                type="password"
+                autoComplete="off"
+                placeholder={provider ? providerOf(provider)?.placeholder : undefined}
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+              />
+            </Field>
+            {refused && <KeyRefused refusal={refused} />}
+          </DialogBody>
+        </Locked>
+        <DialogFooter>
+          <Button onClick={onClose} disabled={rotate.isPending}>
+            {t("common.cancel")}
+          </Button>
+          <Button type="submit" variant="primary" loading={rotate.isPending}>
+            {t("settings.rotate")}
+          </Button>
+        </DialogFooter>
+      </form>
     </Dialog>
   );
 }
 
 /**
- * IA e uso: Uso first (ADR 0296: whether the AI lasts until it renews, how much was used), with what bills per use and
- * Composio's calls under it where there are any; then the AI accounts (each one's limits and who used it in its detail).
+ * IA e uso: Contas first (every AI and who uses it), Agentes (each agent's AI), then Consumo (ADR 0296: whether the AI
+ * lasts until it renews, how much was used), with what bills per use and Composio's calls under it where there are any.
  */
-function UsageTabsSection({ person, opens }: { person?: string; opens?: "accounts" }) {
+function UsageTabsSection({ person, opens }: { person?: string; opens?: UsageTab }) {
   const { org } = useOrg();
   const usesApi = useWorkspaceUsesApi(org.id);
   const composio = useComposioUsage(org.id);
@@ -1167,7 +1031,7 @@ function UsageTabsSection({ person, opens }: { person?: string; opens?: "account
         {...(opens ? { opens } : {})}
         accounts={
           <>
-            <AiAccountsTab keys={<KeysGroup />} />
+            <AiAccountsTab keys={<KeyRows />} notes={<KeyNotes />} />
             <JevSection />
           </>
         }
@@ -1187,7 +1051,7 @@ function UsageSection() {
   const { org } = useOrg();
   const usesApi = useWorkspaceUsesApi(org.id);
   const allowed = can(org, "view_usage") && usesApi;
-  const report = useUsageReport(org.id, allowed);
+  const report = useUsageReport(org.id, allowed, true);
   // Calls, not money: every member sees them.
   const composio = useComposioUsage(org.id);
   return (
@@ -1242,10 +1106,9 @@ function DefaultBudgetCard() {
   const saved = settings.data?.defaultAgentBudgetUsd;
   const [value, setValue] = useState("");
   useEffect(() => {
-    if (saved !== undefined) setValue(new Intl.NumberFormat(i18n.language).format(saved));
+    if (saved !== undefined) setValue(amountText(i18n.language, saved));
   }, [saved, i18n.language]);
-  const amount = parseAmount(value);
-  const invalid = value.trim() !== "" && !(amount > 0);
+  const amount = parseAmount(value, i18n.language);
   const dirty = saved !== undefined && amount > 0 && amount !== saved;
   return (
     <Card aria-labelledby="sec-default-budget">
@@ -1270,12 +1133,12 @@ function DefaultBudgetCard() {
               name: t("common.about", { label: t("settings.defaultBudget") }),
               text: t("settings.defaultBudgetHelp"),
             }}
-            error={invalid ? t("agent.budgetInvalid") : undefined}
+            error={amountProblem(t, i18n.language, value)}
           >
-            <Input
-              inputMode="decimal"
+            <AmountInput
+              bare
               value={value}
-              onChange={(e) => setValue(e.target.value)}
+              onValueChange={setValue}
               readOnly={!editable}
               disabled={saved === undefined}
             />

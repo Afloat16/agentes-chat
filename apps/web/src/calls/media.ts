@@ -4,7 +4,9 @@ import {
   type CallAudio,
   callAudioOf,
   type MicTrouble,
+  micConstraints,
   type NoiseSuppression,
+  RAW_SOUND,
 } from "@agenteschat/client/lib/call-audio";
 import { CALL_BACKGROUND_KEY, type CallBackground, callBackgroundOf } from "@agenteschat/client/lib/call-backgrounds";
 import type { Caption, FaceEvent } from "@agenteschat/client/lib/call-faces";
@@ -18,7 +20,7 @@ import { createContext } from "react";
  * `CallProvider`'s `connect`.
  */
 
-export type CallMediaStatus = "reconnecting" | "connected" | "lost" | "gone" | "ended" | "removed" | "moved";
+export type CallMediaStatus = "reconnecting" | "connected" | "lost" | "gone" | "ended" | "removed" | "moved" | "away";
 
 export interface CallMediaHandlers {
   /** Everyone in the room now (me first), after any change. */
@@ -29,7 +31,7 @@ export interface CallMediaHandlers {
    * The media connection dropped and the library is bringing it back (`reconnecting`), or did (`connected`). Past its
    * own retries the room is `lost` (worth our own rejoin) or `gone` (deleted or closed: the call may have ended, or the
    * media server lost it). `removed`: dropped by the media server, either taken out or let go for my newer device.
-   * `moved`: my other device took my seat.
+   * `moved`: my other device took my seat. `away`: let go while this device slept, for longer than a drop reconnects.
    */
   status(status: CallMediaStatus): void;
   /** I am speaking (for idle auto-end). */
@@ -93,12 +95,16 @@ export interface CallMediaOptions {
   callId: string;
   /** Me, `u:<userId>`. */
   identity: string;
+  /** What the microphone gives is another meeting's sound, not a person: sent unprocessed (`RAW_SOUND`). */
+  rawSound?: boolean;
   /** `POST …/calls/{callId}/media` (signaling for an `sfu` join). */
   media(request: MediaRequest): Promise<MediaResponse>;
   /** A new join for this call (`POST …/calls/{callId}/token`): fresh ICE servers. */
   refresh?(): Promise<CallJoin>;
   /** Aborted once this device left: a join still connecting stops there, its microphone closed at once. */
   signal?: AbortSignal;
+  /** My microphone, opening since the call was asked for (`openMicEarly`); without it the media opens one itself. */
+  mic?: EarlyMic;
   /** My user events (`call.media`, `call.room` among them); returns the unsubscribe. */
   events(listener: (event: { type: string }) => void): () => void;
 }
@@ -131,6 +137,42 @@ export const screenShareSupported = () =>
 
 export const isMicBlocked = (error: unknown) =>
   error instanceof Error && (error.name === "NotAllowedError" || error.name === "SecurityError");
+
+/** A microphone from this device (null: the system's), closed at once when `signal` aborts, still opening or open. */
+export async function openMicTrack(
+  deviceId: string | null,
+  noise: NoiseSuppression,
+  signal?: AbortSignal,
+  rawSound = false,
+): Promise<MediaStreamTrack> {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { ...(rawSound ? RAW_SOUND : micConstraints(noise)), ...(deviceId ? { deviceId } : {}) },
+    });
+    const track = stream.getAudioTracks()[0];
+    if (!track) throw new CallMediaError("mic_blocked");
+    if (signal?.aborted) track.stop();
+    else signal?.addEventListener("abort", () => track.stop(), { once: true });
+    return track;
+  } catch (error) {
+    throw isMicBlocked(error) ? new CallMediaError("mic_blocked") : error;
+  }
+}
+
+/** A microphone and what it was opened with: the call's media takes it only while that is still what I chose. */
+export interface EarlyMic {
+  input: string | null;
+  noise: NoiseSuppression;
+  track: Promise<MediaStreamTrack>;
+}
+
+/** My microphone, opened while the server still starts the call. A failure is the media's to find when it takes it. */
+export function openMicEarly(signal: AbortSignal): EarlyMic {
+  const { input, noise } = savedAudio();
+  const track = openMicTrack(input, noise, signal);
+  track.catch(() => {});
+  return { input, noise, track };
+}
 
 /** The microphones as the system lists them; on the default, the call reopens it only when this changes. */
 export const micListKey = (devices: MediaDeviceInfo[]) =>

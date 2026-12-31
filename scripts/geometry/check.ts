@@ -14,7 +14,7 @@
  * needs no browser library.
  */
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { constants, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
 const HERE = import.meta.dir;
@@ -232,10 +232,10 @@ export function writeFrame(out: string, css: string, reverse: string) {
   for (const file of ["rules.js", "fixture-a.css", "fixture-b.css"]) copyFileSync(join(HERE, file), join(out, file));
   const links = (sheets: string[]) => sheets.map((href) => `<link rel="stylesheet" href="${href}">`).join("");
   // Layout only: no motion mid-measure, scrollbars don't take width differently per machine, and nothing is painted (a
-  // clear page is measured the same). The scrollbars' color stands still: the app sets it, inherited, on a scroller
-  // with the focus inside, and each focus restyled all it holds.
+  // clear page is measured the same). A long conversation's rows are all drawn: Chrome skips those off screen, at a
+  // placeholder's height, and laid them out again for each rule that asked where they are.
   const frame = (sheets: string[]) =>
-    `<!doctype html><html lang="pt-BR" data-theme="light" data-pointer><head><meta charset="utf-8">${links(sheets)}<style>*,*::before,*::after{animation:none!important;transition:none!important}html{opacity:0!important}*{--scroll-thumb:transparent!important}</style><script src="rules.js"></script></head><body></body></html>`;
+    `<!doctype html><html lang="pt-BR" data-theme="light" data-pointer><head><meta charset="utf-8">${links(sheets)}<style>*,*::before,*::after{animation:none!important;transition:none!important}html{opacity:0!important}.ac-msg{content-visibility:visible!important}</style><script src="rules.js"></script></head><body></body></html>`;
   writeFileSync(join(out, "frame.html"), frame([css, "fixture-a.css", "fixture-b.css"]));
   writeFileSync(join(out, "frame-rev.html"), frame(["fixture-b.css", "fixture-a.css", reverse]));
   return { url: `file://${join(out, "frame.html")}`, reverse: `file://${join(out, "frame-rev.html")}` };
@@ -253,6 +253,28 @@ const POINTER = {
   touch: "primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1",
 };
 
+/** Every Chrome `launch` started, by its profile. */
+const launched = new Map<string, { kill: (signal: number) => void }>();
+
+/** Whether a process still names one of those profiles: a Chrome, or a helper that outlives it. */
+function profilesInUse() {
+  const running = Bun.spawnSync(["ps", "-axww", "-o", "command"]).stdout.toString();
+  return [...launched.keys()].some((profile) => running.includes(profile));
+}
+
+/** A signal ends a script without its `finally`: its Chromes end here, and the profiles they would leave behind. */
+function endOnSignals() {
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP", "SIGALRM"] as const) {
+    process.on(signal, () => {
+      for (const chrome of launched.values()) chrome.kill(9);
+      // Its helpers end a moment after it, later on a busy machine, and write to the profile until then: 10 s at most.
+      for (let i = 0; i < 100 && profilesInUse(); i++) Bun.sleepSync(100);
+      for (const profile of launched.keys()) rmSync(profile, { recursive: true, force: true, maxRetries: 10 });
+      process.exit(128 + constants.signals[signal]);
+    });
+  }
+}
+
 /**
  * Headless Chrome with a mouse, or with a finger (`touch`): a phone's, whose tabs also turn touch emulation on for its
  * touch events and `navigator.maxTouchPoints`. `wholeFrames`: see its switch; only pictures compared pixel by pixel
@@ -265,8 +287,16 @@ export async function launch(bin: string, profile: string, touch = false, wholeF
       "--headless=new",
       `--blink-settings=${touch ? POINTER.touch : POINTER.mouse}`,
       "--remote-debugging-port=0",
+      // Nothing is said over it: Chrome ends itself when its debugging pipe closes, as this one does with this process,
+      // however it ends (SIGKILL too).
+      "--remote-debugging-pipe",
       `--user-data-dir=${profile}`,
       "--allow-file-access-from-files",
+      // Chrome on Linux downloads its hyphenation dictionaries a minute or two after it starts, and a page that asked
+      // before keeps going without them: of a screen's two tabs, one hyphenated a long name (`hyphens: auto`) and the
+      // other didn't, a line apart, which `cascadeorder` read as a tie between two sheets. Without the download, no
+      // page on Linux ever hyphenates.
+      "--disable-component-update",
       // Text advances as on every machine, not hinted to this one's pixels.
       "--font-render-hinting=none",
       "--hide-scrollbars",
@@ -285,8 +315,10 @@ export async function launch(bin: string, profile: string, touch = false, wholeF
       "--no-sandbox",
       "about:blank",
     ],
-    { stderr: "pipe", stdout: "ignore" },
+    { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] },
   );
+  if (!launched.size) endOnSignals();
+  launched.set(profile, chrome);
   let log = "";
   const reader = chrome.stderr.getReader();
   const decoder = new TextDecoder();
@@ -297,9 +329,18 @@ export async function launch(bin: string, profile: string, touch = false, wholeF
     log += decoder.decode(value);
     url = log.match(/ws:\/\/\S+/)?.[0];
   }
-  // Kept draining: a full stderr pipe would block Chrome mid-run (Linux runners log to it freely).
+  // Kept draining: a full stderr pipe would block Chrome mid-run (Linux runners log to it freely). Its last 40 lines
+  // stay, for a hang to print, less those of the desktop's message bus, which a runner has not and Chrome keeps trying.
   void (async () => {
-    while (!(await reader.read()).done);
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      const lines = (log + decoder.decode(value, { stream: true })).split("\n");
+      log = lines
+        .filter((line) => !line.includes(":ERROR:dbus/"))
+        .slice(-41)
+        .join("\n");
+    }
   })();
   const ws = new WebSocket(url);
   await new Promise((ok, fail) => {
@@ -327,7 +368,7 @@ export async function launch(bin: string, profile: string, touch = false, wholeF
   /** A DevTools event, from any tab, with the tab's session (`shifts.ts` counts each tab's requests in flight). */
   const on = (method: string, fn: (params: Record<string, unknown>, sessionId?: string) => void) =>
     listeners.set(method, [...(listeners.get(method) ?? []), fn]);
-  return { send, on, close: (signal?: number) => chrome.kill(signal), exited: chrome.exited };
+  return { send, on, stderr: () => log.trim(), close: (signal?: number) => chrome.kill(signal), exited: chrome.exited };
 }
 
 type Send = Awaited<ReturnType<typeof launch>>["send"];
@@ -349,16 +390,24 @@ export async function openTab(send: Send, url: string) {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? "evaluate failed");
     return r.result.value;
   };
-  for (let i = 0; i < 200 && !(await run<boolean>("document.readyState === 'complete' && !!window.geometry")); i++) {
-    await Bun.sleep(50);
-  }
+  const ready = async () => {
+    for (let i = 0; i < 200 && !(await run<boolean>("document.readyState === 'complete' && !!window.geometry")); i++)
+      await Bun.sleep(50);
+  };
+  await ready();
   const resize = async (width: number, height = HEIGHT) => {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
     // Below the desktop width a screen is on a phone, whose touch sizes the kit grows controls to. Turned off in this
     // live page, it leaves Chrome's own pointer, not `launch`'s mouse: on Linux's headless one, none and no hover.
     await send("Emulation.setTouchEmulationEnabled", { enabled: width < 640, maxTouchPoints: 1 }, sessionId);
   };
-  return { run, resize, send: (method: string, params: object = {}) => send(method, params, sessionId) };
+  /** The page anew, with `launch`'s own pointer, which `resize` took from it. */
+  const reload = async () => {
+    await run("delete window.geometry");
+    await send("Page.reload", {}, sessionId);
+    await ready();
+  };
+  return { run, resize, reload, send: (method: string, params: object = {}) => send(method, params, sessionId) };
 }
 
 /** What `rules.js` reports, each with a `bad-` offender and a `good-` twin in `fixture.html`. */
@@ -368,6 +417,7 @@ export const SELF_TESTED = [
   "pad",
   "clipped",
   "overlap",
+  "pressover",
   "wordwrap",
   "midword",
   "stub",
@@ -408,6 +458,7 @@ export const SELF_TESTED = [
   "loneprimary",
   "noticeact",
   "btngap",
+  "quietpad",
   "btnsplit",
   "toolheight",
   "factwrap",
@@ -421,6 +472,7 @@ export const SELF_TESTED = [
   "bleed",
   "stampout",
   "msgcard",
+  "emptycard",
   "tailface",
   "stampover",
   "msgaside",
@@ -428,14 +480,19 @@ export const SELF_TESTED = [
   "rowbadge",
   "pillstart",
   "pilljoin",
+  "ownedge",
   "strayend",
   "formfill",
   "imgsize",
   "nowrapmeta",
+  "contrast",
   "platein",
   "closebtn",
   "headplate",
+  "headmeet",
+  "sidehead",
   "headglyph",
+  "dockwidth",
   "cardbleed",
   "dialogshell",
   "pagebox",
@@ -447,21 +504,26 @@ export const SELF_TESTED = [
   "ratio",
   "tileface",
   "ghostedge",
+  "plateeven",
+  "platewords",
   "focusring",
   "covered",
   "band",
   "optheight",
   "tilefill",
   "tilerow",
+  "callstill",
+  "scrollthumb",
 ];
 
-/** Rules about a desktop layout only (panes floating beside the conversation, a toolbar's one row): a phone has none. */
-export const DESKTOP_ONLY = ["floating", "toolorder", "ghostedge"];
+/** Rules about a desktop layout only (panes beside the conversation, a toolbar's one row): a phone has none. `contrast` is
+ * read once, there. */
+export const DESKTOP_ONLY = ["floating", "toolorder", "ghostedge", "plateeven", "platewords", "headmeet", "contrast"];
 /**
- * Rules about a phone's layout only (a lone main button as wide as its card, a notice's action under its words): a
- * desktop keeps its own width and puts the action beside one line of words.
+ * Rules about a phone's layout only (a lone main button as wide as its card, a notice's action under its words, details
+ * over the whole screen): a desktop keeps its own width, puts the action beside one line of words and docks the details.
  */
-export const PHONE_ONLY = ["loneprimary", "noticeact"];
+export const PHONE_ONLY = ["loneprimary", "noticeact", "sidehead"];
 
 type Tab = Awaited<ReturnType<typeof openTab>>;
 
@@ -543,6 +605,40 @@ async function selfTest(tab: Tab, reverse: Tab) {
     (e: Error) => e.message,
   );
   if (!stopped.includes("RING_ROOM")) wrong.push("focusring let a ring longer than RING_ROOM through");
+  const far = '<div class="channel__messages"><div class="ac-msg" style="margin-top: 9000px"><p>Oi</p></div></div>';
+  await tab.run(`geometry.load(${JSON.stringify(far)})`);
+  if (!(await tab.run<boolean>('document.querySelector("p").checkVisibility({ contentVisibilityAuto: true })')))
+    wrong.push("a message far off the screen was not laid out");
+  // A conversation's thumb and those inside it are clear until the pointer or the keyboard is in it, and no message in it
+  // is given their color: one they inherit restyles every message on each Tab.
+  await tab.resize(WIDTHS[0] as number);
+  await tab.reload();
+  await tab.run(`geometry.load('<div class="channel__messages"><p>Oi</p><pre>oi</pre></div>')`);
+  const pointAt = (x: number, y: number) => tab.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  const thumbs = async (when: string, clear: boolean) => {
+    const [message, ...colors] = await tab.run<string[]>(
+      `[getComputedStyle(document.querySelector("p")).getPropertyValue("--scroll-thumb"), ...["div", "pre"].map((el) => getComputedStyle(document.body.querySelector(el), "::-webkit-scrollbar-thumb").backgroundColor)]`,
+    );
+    if (message || colors.some((color) => (color === "rgba(0, 0, 0, 0)") !== clear))
+      wrong.push(`thumbs of a conversation and a box in it ${when}: ${colors.join(" and ")}, a message's "${message}"`);
+  };
+  await pointAt(-1, -1);
+  await thumbs("at rest", true);
+  await pointAt(20, 10);
+  await thumbs("under the pointer", false);
+  await pointAt(-1, -1);
+  await tab.run('document.querySelector("pre").tabIndex = 0');
+  await tab.run('document.querySelector("pre").focus()');
+  await thumbs("with the focus a click left in it", true);
+  // The frame says a pointer is in use: off, the focus is the keyboard's. Back right after, for the screens this tab lays
+  // out next.
+  await tab.run('document.documentElement.removeAttribute("data-pointer")');
+  await thumbs("with the keyboard in it", false);
+  await tab.run('document.documentElement.setAttribute("data-pointer", "")');
+  // The pointer stays where it is left: over the window, the screens after this one would be drawn hovered in this tab
+  // and not in its twin.
+  if (await tab.run<boolean>('document.documentElement.matches(":hover")'))
+    wrong.push("the pointer was left over the window");
   if (wrong.length) throw new Error(`Self-test: ${wrong.join(", ")}`);
 }
 

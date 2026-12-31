@@ -21,6 +21,7 @@ import { NO_MCP_RESULT_FILES_ENV } from "./mcp";
 import { validateNetworkMark } from "./network-mark";
 import { agentId8 } from "./paths";
 import {
+  AGENT_CLIS,
   AGENT_DISK_TMP_ROOT,
   AGENT_RAM_ROOT,
   AGENT_TMP_POOL,
@@ -35,7 +36,7 @@ import {
   scopeOomPolicy,
   systemdBooted,
 } from "./service";
-import { joinShared, SHARED_BIN_ENV, SHARED_LINK, SHARED_ROOT, type SharedSpec } from "./shared-folder";
+import { joinShared, SHARED_BIN_ENV, SHARED_LINK, SHARED_ROOT, type SystemShared } from "./shared-folder";
 
 /**
  * System mode: every agent works as its own OS user, `ag-<first 8 of its id>`,
@@ -454,6 +455,17 @@ const parsePasswd = (text: string): PasswdEntry[] =>
     return name && /^\d+$/.test(uid) ? [{ name, uid: Number(uid), comment }] : [];
   });
 
+/**
+ * The listed users this computer has. A new system disk has none of them until each agent's next start (`ensure`):
+ * `agents.json` and the homes are kept, `/etc/passwd` isn't. All of them when the computer can't say.
+ */
+export function madeUsers(users: AgentUser[], run: RunCommand = runSync): AgentUser[] {
+  const passwd = run("getent", ["passwd"]);
+  if (passwd.code !== 0) return users;
+  const names = new Set(parsePasswd(passwd.output).map((e) => e.name));
+  return users.filter((u) => names.has(u.user));
+}
+
 function freeUid([first, last]: [number, number], used: Set<number>): number {
   for (let uid = first; uid <= last; uid++) if (!used.has(uid)) return uid;
   throw new RunnerError("internal", `No uid is left for a new agent user in ${first}-${last}`);
@@ -470,7 +482,7 @@ export class AgentUsers {
       run?: RunCommand;
       etc?: string;
       /** The computer's shared folder (ADR 0115), which every agent's user joins. */
-      shared?: Required<SharedSpec>;
+      shared?: SystemShared;
       log?: (line: string) => void;
     },
   ) {}
@@ -717,7 +729,7 @@ export function systemLauncher(
     // Its plugins' launchers ahead of their programs (its own home's too), so a plugin runs by its name. Here and not
     // in `agentEnv`: the containers service's command is hashed (`ensureContainers`), and a new one restarts every
     // agent's containers.
-    PATH: `${AGENT_PATH}:${home}/.local/bin:${home}/${PLUGIN_RUN}:${home}/${PLUGIN_BIN}`,
+    PATH: `${AGENT_CLIS}:${AGENT_PATH}:${home}/.local/bin:${home}/${PLUGIN_RUN}:${home}/${PLUGIN_BIN}`,
     ...(containers ? { CONTAINER_HOST: socket, DOCKER_HOST: docker ? dockerSocket(u.uid) : socket } : {}),
   };
   if (!systemd) return { prefix: command, env, home };
@@ -900,9 +912,12 @@ export function ensureContainers(u: AgentUser, run: RunCommand = runSync, etc = 
       return containersFailure(u.uid, result, run);
     // A failed unit stays loaded, and a new one can't take its name.
     run("systemctl", ["reset-failed", unit]);
-  } else if (["active", "activating", "reloading"].includes(state)) {
-    if (same) return null;
+  } else if (["active", "activating", "reloading", "deactivating"].includes(state)) {
+    if (same && state !== "deactivating") return null;
+    // It returns once the service has ended, one already told to end too: until then its name is taken.
     run("systemctl", ["stop", unit]);
+    // A stop that timed out leaves it failed, still holding the name.
+    run("systemctl", ["reset-failed", unit]);
   }
   const r = run(file, [`--description=${description}`, ...args]);
   return r.code === 0 ? null : `${file} failed (${r.code}): ${r.output.slice(0, 300)}`;
@@ -1391,6 +1406,12 @@ export class AccountUsers {
   carry(user: AccountUser, from: string, to: string) {
     const id = [`--reuid=${user.uid}`, `--regid=${user.gid}`, "--clear-groups", "--"];
     this.run(SETPRIV, [...id, "/bin/sh", "-c", CARRY_SESSION, "sh", path.dirname(to), from, to]);
+  }
+
+  /** A transcript Claude Code refused to resume, renamed beside itself (kept), as the sign-in's user. */
+  setAside(user: AccountUser, file: string) {
+    const id = [`--reuid=${user.uid}`, `--regid=${user.gid}`, "--clear-groups", "--"];
+    this.run(SETPRIV, [...id, "/bin/mv", "-f", "--", file, `${file}.refused`]);
   }
 
   /** The agent's CLIs on every sign-in stop (`stopAccountScopes`); nothing runs where there are no sign-ins. */

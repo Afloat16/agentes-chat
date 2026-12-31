@@ -174,6 +174,7 @@ describe("the week's card", () => {
   const acts = (state: FakeState) => asked(state, "orgs.actOnTeamWeek").map((args) => args[2]);
 
   const makesRoutine = /^A routine every day/;
+  const makesRoutineIn = /A routine every day/;
   const asksAgent = /^An agent for the questions/;
   const applies = /^Apply/;
 
@@ -182,7 +183,7 @@ describe("the week's card", () => {
     const { state } = await show(week(rows), { state: withProposal(proposal()) });
     // A fix is its review's to apply, what stopped is opened, a number is read: none of them is there to mark.
     expect(on().getAllByRole("checkbox").length).toBe(2);
-    await press("Apply all 2");
+    await press("Apply 2 suggestions");
     expect(acts(state).map((act) => (act as { rowId: string }).rowId)).toEqual(["routine", "questions"]);
     const one = await show(week(rows), { state: withProposal(proposal()) });
     await press(asksAgent);
@@ -200,8 +201,11 @@ describe("the week's card", () => {
     expect(acts(state)).toEqual([{ dismiss: true }]);
     await show(week([number, fix]), { state: withProposal(proposal()) });
     expect([offered(applies), offered("Not now")]).toEqual([false, false]);
-    await show(week([routine], { dismissedAt: at }), { state: withProposal() });
+    await show(week([routine, stuck, number], { dismissedAt: at }), { state: withProposal() });
     expect([offered(applies), offered("Not now")]).toEqual([false, false]);
+    // What it listed is still there to read, marked as put away, but for the reader's own number.
+    expect(words()).toMatch(makesRoutineIn);
+    expect(words().match(/Dismissed/g)).toHaveLength(2);
   });
 
   test.each(ENDINGS)(

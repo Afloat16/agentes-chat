@@ -7,6 +7,7 @@ import type { AgentAction, Message, Proposal } from "@agenteschat/client";
 import type { ChatPrefs } from "@agenteschat/client/lib/chat-look";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, type FakeState, ORG_ID, seedState, withChatPrefs } from "./fake-api";
+import type { fakeSockets } from "./fake-socket";
 import { offScreen, renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -55,6 +56,7 @@ const atlas = (id: string, patch: Partial<Proposal> = {}) =>
 const adaRole = (id: string, patch: Partial<Proposal> = {}) =>
   row(id, { target: { type: "agent_role", agentId: ADA_ID }, before: "Dev", after: "Revisora de código", ...patch });
 
+let socket: ReturnType<ReturnType<typeof fakeSockets>["last"]>;
 /** #eng with Atlas's reply carrying the card for `proposals` (`meta.memoryUpdates`), or what `reply` puts there. */
 async function openCard(
   proposals: Proposal[],
@@ -103,7 +105,7 @@ async function openCard(
   tweak(api);
   const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
   await settle(5);
-  const socket = r.sockets.last();
+  socket = r.sockets.last();
   await act(async () => socket.open());
   await settle(2);
   return state;
@@ -186,21 +188,71 @@ describe("a skill proposed in the chat", () => {
     const state = await openCard([skill("p-skill", { ...leftOut(), applicable: true })]);
     const b = bubble("Corrijo a skill relatorios?");
     expect(b.textContent).not.toContain("Não aplicado");
+    expect(b.textContent).not.toContain("Proposto depois de ler conteúdo de fora.");
     expect(
       within(b)
         .getAllByRole("button")
         .map((x) => x.textContent),
-    ).toEqual(["Fazer a mudança", "Descartar", "Ver a mudança"]);
+    ).toEqual(["Fazer a mudança", "Agora não", "Ver a mudança"]);
     await click(within(b).getByRole("button", { name: "Fazer a mudança" }));
     await settle(4);
     expect(state.calls.filter((c) => c.method === "proposals.accept").map((c) => c.args[1])).toEqual(["p-skill"]);
     expect(said()).toEqual(["Corrigi a skill relatorios"]);
   });
 
-  test("not made, and the viewer doesn't want it: Descartar refuses it, so it stops waiting on them", async () => {
+  test("proposed after reading outside content: the card warns the owner in one line, inline and docked", async () => {
+    const outside = skill("p-skill", {
+      askedAt: new Date().toISOString(),
+      applicable: true,
+      whyCode: "outside",
+      why: "Proposed after reading outside content.",
+    });
+    await openCard([outside]);
+    const b = bubble("Corrijo a skill relatorios?");
+    expect(words(b)).toBe("Conferir os totais.");
+    const note = within(b).getByText("Proposto depois de ler conteúdo de fora.");
+    expect(note.getAttribute("data-tone")).toBe("waiting");
+    const icon = note.querySelector("svg");
+    expect(icon?.getAttribute("aria-hidden")).toBe("true");
+    expect(icon?.getAttribute("aria-label")).toBeNull();
+    cleanup();
+    await openCard([outside], undefined, { prefs: { dockRequests: true }, seed: noApprovals });
+    const card = screen().getByRole("group", { name: "Corrijo a skill relatorios?" });
+    expect(card.closest(".rq-dock")).not.toBeNull();
+    expect(within(card).getByText("Proposto depois de ler conteúdo de fora.").getAttribute("data-tone")).toBe(
+      "waiting",
+    );
+    cleanup();
+    await openCard([skill("p-skill", { whyCode: "outside", why: "Proposed after reading outside content." })]);
+    expect(
+      within(bubble("Propus corrigir a skill relatorios"))
+        .getByText("Proposto depois de ler conteúdo de fora.")
+        .getAttribute("data-tone"),
+    ).toBe("waiting");
+    cleanup();
+    for (const decidedPatch of [
+      reviewed({ whyCode: "outside", why: "Proposed after reading outside content." }),
+      { ...leftOut(), whyCode: "outside" as const, why: "Proposed after reading outside content." },
+      {
+        ...reviewed(),
+        status: "undone" as const,
+        undoable: false,
+        undoneBy: { userId: "u-walter", name: "Walter" },
+        undoneAt: new Date().toISOString(),
+        whyCode: "outside" as const,
+        why: "Proposed after reading outside content.",
+      },
+    ]) {
+      await openCard([skill("p-skill", decidedPatch)]);
+      expect(screen().getByText("Proposto depois de ler conteúdo de fora.").getAttribute("data-tone")).toBeNull();
+      cleanup();
+    }
+  });
+
+  test("not made, and the viewer doesn't want it: Agora não refuses it, so it stops waiting on them", async () => {
     const state = await openCard([skill("p-skill", { ...leftOut(), applicable: true })]);
     const b = bubble("Corrijo a skill relatorios?");
-    await click(within(b).getByRole("button", { name: "Descartar" }));
+    await click(within(b).getByRole("button", { name: "Agora não" }));
     await settle(4);
     expect(state.calls.filter((c) => c.method === "proposals.refuse").map((c) => c.args[1])).toEqual(["p-skill"]);
     expect(state.calls.filter((c) => c.method === "proposals.accept")).toEqual([]);
@@ -292,6 +344,31 @@ describe("a change of an agent's setup and its receipt", () => {
     await click(within(b).getByRole("button", { name: "Desfazer" }));
     await settle(4);
     expect(undone(state)).toEqual(["p-role"]);
+  });
+
+  test("undone from its receipt somewhere else: the open card says so, with no Undo left on it", async () => {
+    const actions = [receipt("p-role")];
+    const state = await openCard([adaRole("p-role", reviewed())], undefined, { reply: { actions } });
+    expect(within(bubble("Mudei a função de Ada")).getByRole("button", { name: "Desfazer" })).toBeTruthy();
+    const undoneAt = new Date().toISOString();
+    const undoneBy = { userId: "u-joao", name: "João" };
+    Object.assign(state.proposals[0] as Proposal, { status: "undone", undoable: false, undoneBy, undoneAt });
+    await act(async () =>
+      socket.push({
+        type: "event",
+        channelId: ENG_ID,
+        event: {
+          type: "message.actions",
+          channelId: ENG_ID,
+          messageId: "msg-card",
+          threadId: null,
+          actions: actions.map((a) => ({ ...a, undoneAt, undoneByUserId: "u-joao" })),
+        },
+      }),
+    );
+    await settle(4);
+    expect(stands(bubbles()[0] as HTMLElement)).toBe("Desfeito por João");
+    expect(screen().queryByRole("button", { name: "Desfazer" })).toBeNull();
   });
 
   test("who may not read the change keeps the receipt's sentence, and nothing else", async () => {

@@ -660,6 +660,14 @@ describe("a routine's own job (routines.own_actions)", () => {
     expect((await routineRow(id))?.ownActions).toEqual(["SLACK_SEND_MESSAGE"]);
   });
 
+  test("a name and instructions, as models guess its fields, make the routine at the first call", async () => {
+    f = await setup();
+    const { gateway } = await world(f);
+    const asked = { name: "Nota", instructions: "Lembre a Ana de mandar a nota.", schedule: "0 9 * * 1" };
+    const out = answered(await invoke(gateway, await personRun(f), "create_routine", asked));
+    expect(out.content).toContain('"Nota" (active): Every week, Mon, at 09:00');
+  });
+
   test("an action outside its job still asks, alone or beside one of its own", async () => {
     f = await setup();
     const { mcp, gateway } = await world(f);
@@ -871,8 +879,16 @@ describe('"Sempre nesta rotina": a routine\'s card keeps its kind for that routi
       actions: ["GMAIL_SEND_EMAIL"],
       routineId: id,
     });
+    const waiting = async (routineId: string) => {
+      const call = { ...exec("GMAIL_SEND_EMAIL"), thought: `the next one of ${routineId}`, why: WHY };
+      return asked(await invoke(gateway, await routineRun(f, routineId), EXEC, call)).id;
+    };
+    const [same, others] = [await waiting(id), await waiting(other.id)];
 
     await decide(card.id);
+    // What this routine already waited on goes too; another routine's still waits.
+    const status = new Map((await f.db.select().from(schema.approvals)).map((a) => [a.id, a.status]));
+    expect([status.get(same), status.get(others)]).toEqual(["approved", "pending"]);
     expect((await routineRow(id))?.ownActions).toEqual(["SLACK_SEND_MESSAGE", "GMAIL_SEND_EMAIL"]);
     // No rule of the agent: "Aprovado sempre" stays as it was.
     expect(await f.db.select().from(schema.approvalRules)).toEqual([]);
@@ -950,6 +966,7 @@ describe('"Sempre nesta rotina": a routine\'s card keeps its kind for that routi
     ["a deploy", "VERCEL_CREATE_NEW_DEPLOYMENT"],
     ["a deletion", "SLACK_DELETE_MESSAGE"],
     ["a removal", "NOTION_REMOVE_PAGE"],
+    ["an overwrite", "GOOGLEDRIVE_UPLOAD_UPDATE_FILE"],
     ["a payment", "STRIPE_CREATE_PAYMENT_INTENT"],
     ["a refund", "STRIPE_CREATE_REFUND"],
   ])("never covers %s: its card offers the agent's Aprovar sempre, not the routine's", async (_kind, slug) => {

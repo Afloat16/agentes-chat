@@ -5,7 +5,10 @@
   Amended 2026-12-13: in a conversation a request is one more of the agent's messages, one width, no sky or face
   (addendum). Amended 2026-12-14: one anatomy for every request, its decision side by side (addendum), and its second
   round: a request reads its title first and is the agent's bubble itself in Bubbles, its decision halves of the card,
-  what a message is and the work behind it quiet on the name's line (addendum).
+  what a message is and the work behind it quiet on the name's line (addendum). Amended 2026-12-27 by ADR 0339: on the
+  phone a request's sheet says its details and its whole text in place, so `RequestScreens.tsx` and its two routes are
+  gone, and capsules are no longer only a request's two buttons. Amended 2026-12-29: an answered question, location or
+  secret keeps its whole card and its height (last addendum).
 - Date: 2026-12-01
 - Code: client `lib/approval-words.ts` (`approvalTitle`, `approvalDoing`, GitHub titles), `lib/approval-review.ts`
   (`approvalPlace`, `whereOnCard`, `approvalDetail`, `approvalChange`, `approvalWarning`), `lib/approval-kind.ts`
@@ -16,7 +19,7 @@
   `pages/ApprovalsPage.tsx`, `pages/ChannelPage.tsx` (`RequestHeadContext`); ui `components/Message.tsx` (`cardHead`);
   phone
   `features/chat/asks.tsx` (`AskCard`), `chat/cards.tsx`, `chat/SecretCard.tsx`, `approvals/ApprovalSheet.tsx`,
-  `approvals/RequestScreens.tsx` (routes `approval-details/[id]`, `approval-text/[id]`), `activity/ActivityScreen.tsx`,
+  `approvals/{RequestPaper,RequestDetails}.tsx`, `activity/ActivityScreen.tsx`,
   `shared/WaitingCard.tsx`, `ai/OfferApprovals.tsx`, `task-manager/TaskScreen.tsx`; tests
   `apps/web/test/approval-cards.test.tsx`, `vault.test.tsx`, `agent-proposal.test.tsx`, `apps/mobile/test/features/approval-review-phone.test.ts`,
   `approval-card-fold.test.ts`, `packages/client/test/approval-review.test.ts`
@@ -348,7 +351,7 @@ names nobody shows its time alone. The same on the web, the phone and an outside
 
 Code: `packages/client/src/lib/calendar.ts` (`proposalDetail`, `proposalConfirmText`, `proposalConfirmedText`), web
 `components/calendar/ProposalCard.tsx`, `pages/CalendarPage.tsx`, phone `features/ai/OfferCard.tsx`,
-`features/calendar/CalendarScreen.tsx`, `packages/engine/src/surfaces/questions.ts`; tests
+`features/calendar/EventBlock.tsx`, `packages/engine/src/surfaces/questions.ts`; tests
 `packages/client/test/calendar-lib.test.ts`, `apps/web/test/action-card.test.tsx`,
 `packages/engine/test/surfaces-questions.test.ts`.
 
@@ -384,3 +387,140 @@ existing approval rules. The hint for a one-time action does not apply.
 In a conversation the compact line pointing to the request above the composer keeps the action and its link
 together when they fit. When a live approval arrives before its message, the message takes over the same request.
 A slot belongs to that particular registration so a late detach cannot clear its replacement.
+
+## Addendum (2026-12-22): on the phone, one shape for a request and one card over the field
+
+On phones the card's decision had grown to three buttons in two rows of different widths (the main one on top, then
+the ⋯ and the other one), all small for the only thing the card asks. The requests over the message field were a dark
+sheet from side to side, with a bar of its own, that covered the conversation and could not be put away with a finger.
+Prototyped beside ChatGPT, Claude, Slack and the system's own alerts, filmed and approved, the phone reads:
+
+1. **Two buttons, always side by side.** The other choice, a key of the card, then the main action at the end, in ink:
+   44 tall with round ends, 8 from the card's edges and 8 apart. They are even halves while their words are short
+   (`evenHalves`: 13 letters, a Chinese, Japanese or Korean one counting as two). With longer words ("Segure para
+   aprovar") each is as wide as its words and the two share what is left. Each takes a line of its own only when both
+   don't fit one row at all (the largest text on a narrow phone). This replaces the sizes of §3 of the second round of
+   2026-12-14.
+2. **The card rounds with its buttons.** Its corner is theirs and the 8 between them (22 + 8 = 30, `REQUEST_RADIUS`),
+   its words 20 from its sides and 16 from its top (in Bubbles 14 and 12, the edge its bubbles' words share), and in a
+   run of bubbles the corner that joins its neighbour stays tight. A request's two buttons are the one place in the app
+   where a button is a capsule, since they are the conversation's one decision. Every other control keeps a corner of
+   30% of its height.
+3. **The ⋯ is at the end of the title's line**, on every card the person can decide, with the same entries, faint ones
+   included ("Aprovar sempre"), and the request's details last. This replaces its place in §1 of the addendum of
+   2026-12-16, which between two buttons made three. A touch on the card's words opens the details, so the chevron
+   that said so leaves where there is a ⋯.
+4. **The button says how it went.** The one pressed grows across the row and says it ("✓ Aprovado", "× Recusado") for
+   0.8 s, then the card's own line ("Aprovado por você · 16:25") takes its place with no change of height. No toast
+   repeats it, except for "Aprovar sempre", whose rule stays, and a failure. The touch is felt at the press, not when
+   the server answers. A decision that has to be held shakes its button once when the finger lifts too soon. The
+   result's check or cross is back before its line in the conversation too, on the words' edge, only the check in
+   color: this amends §6 of the second round of 2026-12-14.
+5. **Over the field a request is one floating card**, as wide as the field opens to, in the field's own material, 8
+   above it. It replaces the sheet of the addendum of 2026-12-18: no tray, no bar over a stack. In a room of several
+   agents the asking agent's face stands on its title's line. With more waiting, "1 de 2" is at that line's end and the
+   edge of the next card shows behind it, which comes forward once the first is answered. The answered one stays 0.9 s
+   to say how it went (`DOCK_STAYS`).
+6. **It can be put away.** Pulled down by its grabber (or by its words while nothing scrolls under the finger) it folds
+   to a round pill over the field with the agents' faces and the count, and a touch opens it again. Its words scroll
+   between the grabber and the decision, which stays in sight, up to 45% of what the keyboard leaves of the screen.
+7. **It follows the look of the conversation**: on a page the title is 17 on 23 and the quiet lines 15 on 21, in Bubbles
+   16 on 21 and 15 on 20, growing with the size the person picked.
+8. **Only the title's line gives up room.** What ends it (the ⋯, "1 de 2") stands on that line alone, and the lines under
+   it, where it acts and why, run the card's whole width.
+9. **A question reads the same way.** Its why stands right under it, as a request's does. Its choices are the answer, so
+   its last line holds what isn't one, both in quiet words: "Outra resposta" where the choices' words start and "Pular"
+   at the end. With no choices "Responder" is the main action and "Pular" the key beside it.
+10. **What a docked request leaves in the conversation is one quiet line**, what kind it is and what it asks with an
+    arrow down to it. Its icon, its two weights and its "Visualizar" made it louder than the message it is in.
+
+Web: the card there keeps the kit's small buttons with the ⋯ after them, and the dock over its composer. A pointer
+needs neither the size nor the gesture, and a small "Pular" is already quiet there.
+
+Code: phone `src/ui/button-sizes.ts` (`ask`, `evenHalves`), `ui/Decision.tsx` (`DecisionRow`, `useDecisionMade`),
+`ui/decision-context.ts`, `ui/HoldButton.tsx`, `ui/rhythm.ts` (`REQUEST_EDGES`), `features/shared/bubble-part.ts`
+(`REQUEST_RADIUS`, `requestCorners`), `features/chat/asks.tsx` (`AskCard`), `cards.tsx` (`WaitingGroup`,
+`DecidedGroup`), `AskDock.tsx`, `dock-motion.ts`, `ask-store.ts` (`DOCK_STAYS`), `features/approvals/ApprovalDecision.tsx`
+(`decisionMenu`), `parts.tsx` (`decisionHaptic`); tests `test/rhythm.test.ts`, `test/features/asks.test.ts`,
+`dock-motion.test.ts`, `approval-card-fold.test.ts`, `chat-bubble-cards.test.ts`, `chat-cards.test.ts`.
+
+## Addendum 2026-12-23: one width and one row of actions for every card in a conversation
+
+1. **One width.** A card in a message is at most `--msgcard-w` (tokens.css) wide, whatever it holds: requests,
+   proposals, packages, GitHub events, background work, missions. The dock over the composer kept that width until the
+   addendum of 2026-12-25. Content an agent made (a file, a chart, a table) keeps its own, `--msg-card-w`.
+2. **One row of actions.** `RequestFoot` holds the main action, one other, the rest behind the card's ⋯ and, last and
+   quiet, what puts the card away. The main one ends the row. The phone's cards say the same actions in the same order.
+3. **Two words for no.** "Refuse" answers a request for permission, "Not now" puts an offer away. "Skip" stays for a
+   question.
+4. **The name's line** reads the name, the time and then the tags, so the time keeps its place whatever tags a message
+   has.
+
+Code: `packages/ui` `styles/tokens.css`, `styles/components.css` (`.ac-msgcard`), `components/Message.tsx`; web
+`components/RequestCard.tsx` (`RequestFoot`), `request-card.css`, `request-dock.css`; phone `features/chat/asks.tsx`.
+
+## Addendum 2026-12-25: the web's dock follows the field, not a message's card
+
+The dock had taken the message cards' 440 (addendum of 2026-12-23, item 1). Under a wider composer it hung from the
+field's start, a box of its own with an empty half beside it.
+
+1. **Its width is the field's, less `--composer-side` on each side**, at every window size. A card in a message keeps
+   `--msgcard-w`.
+2. **What stands for a request elsewhere (its stub, the bar over the composer) reads without Markdown's marks**, on the
+   web and the phone, when it says the agent's own words.
+
+Code: web `components/request-dock.css`, `components/RequestCard.tsx`; phone `features/chat/asks.tsx`.
+
+## Addendum 2026-12-26: one line and its button share a row
+
+An offer to open a screen says one short step, and its button stood alone on a row under it: a card mostly empty.
+
+1. **A note that is one line** (an offer's reason, or a sentence, with no title over it) **ends that line with its
+   button**, the words centred on it, while both fit. When they don't, the button goes under the words: from their edge
+   on a wide screen, as wide as the card on a phone. The kit's action line, on the web and the phone.
+2. **A note with a title and a sentence, and every request to decide**, keep the row of actions under the words.
+3. **A note with no words** (an offer with no reason) **is as wide as its button** and the room around it, the one card
+   narrower than the others. On a phone the button fills the card, as in the cards over and under it. The geometry
+   check's `emptycard` holds this for every card in a message.
+
+Code: web `components/RequestCard.tsx` (`RequestNote`), `request-card.css` (`.rq__line`); phone
+`features/chat/asks.tsx` (`AskNote`), `ui/ActLine.ts` (`LONE_LINE`).
+
+## Addendum 2026-12-29: the phone's cards show the first lines of what goes out
+
+The phone's card said to whom an email goes and named its files, and none of its words: they were one touch on the
+card's own words away, with nothing saying so.
+
+1. **Where a request that writes a text is decided on the phone, its first lines show**: an email's subject and how it
+   starts, a connector's message, a post, a comment, a file's text, or what the agent says it will do. Three lines,
+   then "Read all", which opens the request's tray, as an email's subject past its two lines does. A short text shows
+   whole, with no such button: words that come after a long run of empty lines or a long address still count. A request
+   in a card of several shows two lines, its row being what opens it. A link reads as its name and the site it leads to
+   ("October (files.example.com)"), and "Read all" stands under a short text too when the action writes another one. A
+   task's card keeps an email's recipients when they are several.
+2. **A strip of the inbox that hasn't the room for them opens the request** instead of approving it, as it does for a
+   long reason. So does one whose action writes another text.
+3. **One to read first shows none of its words on a card**: they show only where all of them do. An action that writes
+   no text shows nothing more.
+
+Web: its card has "See details" in sight, which opens the whole text in place, and a post already shows on it.
+
+Code: client `lib/table.ts` (`linkedName`), `lib/approval-review.ts` (`writesSeveral`); phone
+`features/approvals/logic.ts` (`writtenWords`), `RequestLines.tsx`, `RequestCard.tsx`,
+`features/chat/cards.tsx`, `features/task-manager/TaskScreen.tsx`; test `test/features/approval-first-lines.test.tsx`.
+
+## Addendum (2026-12-29): an answered question, location or secret keeps its card
+
+These three (`KEEPS` in `RequestCard.tsx` and `asks.tsx`) no longer fold to a line or to their title once answered. The card
+stays at the height it was asked with, so nothing moves under the person who answers:
+
+1. The question, the agent's why and the choices stay, the chosen one marked in its place (ADR 0124, addendum of the same
+   date). Skipped, expired or taken back, every choice is quiet and none is marked.
+2. Who answered and when, or whom it waits for, stand on the buttons' own row. Someone who can't answer reads the same
+   choices while it waits, so the answer changes only that line for them too.
+3. A location says "Shared" on that row, with the place when the device named one, for whoever may read it.
+4. A secret never shows its value: a row of dots of one fixed length, whatever it is, or the Vault's entry that was
+   shared, marked among the ones offered. Declined or expired while on screen, its fields stay, empty and off, and are
+   gone the next time the card is drawn.
+
+An approval keeps its own decided card (point 3 of the 2026-12-03 addendum): it was never replaced by a line.

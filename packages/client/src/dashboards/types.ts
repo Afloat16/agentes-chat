@@ -8,8 +8,9 @@
 
 import type { CustomPress, CustomWidgetSpec } from "@agenteschat/ui/widgets/custom";
 import type { WidgetLook, WidgetLookInput } from "@agenteschat/ui/widgets/look";
+import type { HomeTile } from "../lib/home";
 
-export type { CustomPress, CustomWidgetSpec, WidgetLook, WidgetLookInput };
+export type { CustomPress, CustomWidgetSpec, HomeTile, WidgetLook, WidgetLookInput };
 
 export type WidgetKind =
   | "kpi"
@@ -142,13 +143,6 @@ export type DashboardAudience = "workspace" | "roles" | "private";
 /** Whoever sees it, only its owner and admins, or (besides them) whoever sees it and holds one of its edit roles. */
 export type DashboardEditPolicy = "viewers" | "owner" | "roles";
 
-export interface HomeTile {
-  key: "waiting" | "working";
-  position: number;
-  w: WidgetWidth;
-  h: WidgetHeight;
-}
-
 export interface DashboardOwner {
   kind: "person" | "agent";
   id: string;
@@ -211,6 +205,21 @@ export interface WidgetFailure {
   detail: string | null;
   /** With `failing` (it stopped after failing in a row): the code of the last of those failures (`detail` is its). */
   cause?: string;
+  /**
+   * What its last update was refused only for want of people's word, for a viewer who may give it ("Allow", ADR 0135):
+   * absent for anyone else. Older servers send none.
+   */
+  allow?: WidgetAllow[];
+}
+
+/** One tool of a connected app a failed widget's agent may use once allowed, as "Always approve" would keep it. */
+export interface WidgetAllow {
+  key: string;
+  app: string;
+  tool: string;
+  /** Only its queries proven read-only (SQL), of `target` (null: of the whole connection). */
+  reads: boolean;
+  target: string | null;
 }
 
 /**
@@ -281,7 +290,7 @@ export interface WidgetLastRun {
 
 export interface Dashboard extends DashboardSummary {
   widgets: Widget[];
-  /** Home only. */
+  /** Home only: Início's parts as their person left them (`homeParts`); empty while they never chose. */
   tiles: HomeTile[];
 }
 
@@ -385,6 +394,7 @@ export interface ShareDashboardInput {
 
 export interface DashboardLayoutInput {
   widgets: { id: string; position: number; w: WidgetWidth; h: WidgetHeight }[];
+  /** Home only: every part of Início, in order. */
   tiles?: HomeTile[];
 }
 

@@ -1,8 +1,9 @@
 import { execFile, spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { type AgentUser, networkPrefix, systemLauncher } from "./agent-users";
-import { bindCheckArgs, POLICY_NOT_IN_FORCE_EXIT, PolicyNotInForce } from "./browser-bind-check";
+import { bindCheckArgs, hasLoopback6, POLICY_NOT_IN_FORCE_EXIT, PolicyNotInForce } from "./browser-bind-check";
 import { browserBand, browserPortsForUid, checkEphemeralRange, EPHEMERAL_RANGE_FILE } from "./browser-ports";
+import { fullSlice, SliceFull } from "./full-slice";
 import { agentSlice, agentTmp, type RunCommand, systemdBooted } from "./service";
 
 /**
@@ -81,7 +82,7 @@ export function conflictingBrowserPorts(
   return [...conflicts].sort((a, b) => a - b);
 }
 
-/** Root's own listeners on 127.0.0.1 and ::1, for the probe to be refused by. */
+/** Root's own listeners on 127.0.0.1 and ::1, for the probe to be refused by; ::1's port is 0 when there is no ::1. */
 export interface Decoys {
   ports: [number, number];
   close(): void;
@@ -90,10 +91,16 @@ export interface Decoys {
 /**
  * Bound before `Bun.listen` returns. Whether root's event loop waits on the probe or serves on, the kernel completes
  * handshakes into the backlog: a rule that let the agent in shows as a completed connect.
+ *
+ * A computer with IPv6 off has no ::1: no decoy there, and the probe makes sure the agent finds none either. Any
+ * other failure to listen still refuses the launch.
  */
-export function rootDecoys(): Decoys {
+export function rootDecoys(
+  open = (hostname: string): { port: number; stop(force: boolean): void } =>
+    Bun.listen({ hostname, port: 0, socket: { data() {} } }),
+  loopback6 = hasLoopback6,
+): Decoys {
   if (typeof Bun === "undefined") throw new Error("System mode runs the runner on Bun");
-  const open = (hostname: string) => Bun.listen({ hostname, port: 0, socket: { data() {} } });
   const v4 = open("127.0.0.1");
   try {
     const v6 = open("::1");
@@ -105,6 +112,7 @@ export function rootDecoys(): Decoys {
       },
     };
   } catch (err) {
+    if (!loopback6()) return { ports: [v4.port, 0], close: () => v4.stop(true) };
     v4.stop(true);
     throw err;
   }
@@ -124,6 +132,7 @@ export interface BindPolicyOptions {
   decoys?: () => Decoys;
   /** `<device>:<inode>` of a folder, or null. */
   folderId?: (dir: string) => string | null;
+  fullSlice?: typeof fullSlice;
 }
 
 const folderId = (dir: string) => {
@@ -179,7 +188,8 @@ function* bindPolicySteps(user: AgentUser, opts: BindPolicyOptions): Steps<void>
 /**
  * Must run as root before this agent's worker can start or restart: the bind policy on its slice, then a probe in
  * it (`bind-check`, launched as every agent process is) that proves on this kernel what the agent may bind and
- * reach, and that its /tmp is its own. `PolicyNotInForce` when the kernel still enforces another policy there.
+ * reach, and that its /tmp is its own. `PolicyNotInForce` when the kernel still enforces another policy there,
+ * `SliceFull` when the slice has no room for the probe.
  */
 export function ensureBrowserBindPolicy(user: AgentUser, runner: string[], opts: BindPolicyOptions) {
   runSteps(bindCheckSteps(user, runner, opts), opts.run ?? runBounded);
@@ -281,6 +291,12 @@ function* bindCheckSteps(user: AgentUser, runner: string[], opts: BindPolicyOpti
     );
   }
   if (verified.code !== 0) {
+    // With no process left for it the check couldn't run: that says nothing about the isolation.
+    const full = (opts.fullSlice ?? fullSlice)(user.uid);
+    if (full) {
+      const said = verified.output.slice(0, 100);
+      throw new SliceFull(user.uid, full, `, so agent ${user.uid}'s isolation check couldn't run: ${said}`);
+    }
     throw new Error(`Agent ${user.uid}'s isolation doesn't hold in ${slice}: ${verified.output.slice(0, 300)}`);
   }
   const seen = /^tmp (\d+:\d+)$/m.exec(verified.output)?.[1];
@@ -373,7 +389,14 @@ export function prepareAgentsInBackground(
     limit = PREPARE_LANES,
     deadlineMs = PREPARE_DEADLINE_MS,
     signal = new AbortController().signal,
-  }: { limit?: number; deadlineMs?: number; signal?: AbortSignal } = {},
+    onFailed,
+  }: {
+    limit?: number;
+    deadlineMs?: number;
+    signal?: AbortSignal;
+    /** An agent's check said no (one that didn't end in time said nothing). */
+    onFailed?: (agentId: string, err: unknown) => void;
+  } = {},
 ): (agentId: string) => Promise<void> {
   const failed = (user: AgentUser, err: unknown) =>
     log(`couldn't prepare ${user.user}: ${err instanceof Error ? err.message : String(err)}`);
@@ -388,6 +411,7 @@ export function prepareAgentsInBackground(
       if (signal.aborted) return false;
       if (!retry && err instanceof PolicyNotInForce) return true;
       failed(user, err);
+      onFailed?.(user.id, err);
     }
     return false;
   };

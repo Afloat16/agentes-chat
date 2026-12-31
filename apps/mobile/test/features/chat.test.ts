@@ -4,6 +4,7 @@ import { withContinued } from "@agenteschat/client";
 import { activitySentence, barElapsed, barFaces, barWords, facesOf } from "@agenteschat/client/lib/activity";
 import { questionWaitsOn } from "@agenteschat/client/lib/agent-questions";
 import { runAround, runPosition } from "@agenteschat/client/lib/chat";
+import type { ChatStyle } from "@agenteschat/client/lib/chat-look";
 import { consultBlocksNearEnd, consultsForLine } from "@agenteschat/client/lib/consult-group";
 import { issueTakenOf, issueWorkOf } from "@agenteschat/client/lib/issues";
 import { isEventLine } from "@agenteschat/client/lib/notices";
@@ -29,6 +30,7 @@ import {
   eventLineOf,
   hangsUnder,
   hidesBody,
+  type Inline,
   type LineWords,
   leavingWords,
   lineFit,
@@ -93,7 +95,7 @@ describe("timeline", () => {
     expect(mergeTimeline([a, c], [[b, a]]).map((m) => m.id)).toEqual(["a", "b", "c"]);
   });
 
-  test("a direct choice reply shows the question once in a DM and inside the thread, in every chat style", () => {
+  test("a pick right under its card is said by the card, once, in a DM and inside the thread, in every chat style", () => {
     for (const threadId of [null, "thread"]) {
       const card = message({
         id: "card",
@@ -111,12 +113,19 @@ describe("timeline", () => {
         meta: { choiceReply: { id: "color", answers: [{ question: "Qual cor?", answer: "Verde" }] } },
       });
       for (const style of ["comfortable", "left", "bubbles", "compact"] as const) {
-        const first = (ms: Message[]) => buildRows(ms, undefined, style).find((r) => r.kind === "message");
-        expect(first([card, reply])).toMatchObject({ message: card, answeredChoiceId: "color" });
-        expect(first([card, message({ id: "other", threadId, createdAt: at(9.5) }), reply])).not.toHaveProperty(
-          "answeredChoiceId",
+        const picked = (ms: Message[]) =>
+          buildRows(ms, undefined, style).find((r) => r.kind === "message" && r.message.id === "answer");
+        expect(picked([card, reply])).toMatchObject({ onCard: true });
+        expect(picked([card, message({ id: "other", threadId, createdAt: at(9.5) }), reply])).not.toHaveProperty(
+          "onCard",
         );
-        expect(first([card])).not.toHaveProperty("answeredChoiceId");
+        expect(picked([reply])).not.toHaveProperty("onCard");
+        // It draws no name: what its author writes next shows theirs.
+        const next = message({ id: "next", threadId, createdAt: at(8) });
+        const grouped = (ms: Message[]) =>
+          buildRows(ms, undefined, style).find((r) => r.kind === "message" && r.message.id === "next");
+        expect(grouped([card, reply, next])).toMatchObject({ grouped: false });
+        expect(grouped([reply, next])).toMatchObject({ grouped: true });
       }
     }
   });
@@ -133,17 +142,22 @@ describe("timeline", () => {
     ]);
   });
 
-  test("same author within 5 minutes groups; a day starts a new group; cards stand alone", () => {
-    const rows = buildRows([
+  test("same author within 5 minutes groups, a request too; a day starts a new group; in compact a request stands alone", () => {
+    const messages = [
       message({ id: "1", createdAt: "2026-10-16T12:00:00.000Z" }),
       message({ id: "2", createdAt: "2026-10-17T12:00:00.000Z" }),
       message({ id: "3", createdAt: "2026-10-17T12:02:00.000Z" }),
       message({ id: "4", createdAt: "2026-10-17T12:03:00.000Z", meta: { approvalId: "ap1" } }),
       message({ id: "5", createdAt: "2026-10-17T12:04:00.000Z" }),
       message({ id: "6", createdAt: "2026-10-17T12:20:00.000Z" }),
-    ]);
-    const shape = rows.map((r) => (r.kind === "day" ? "day" : `${r.message.id}${r.grouped ? "+" : ""}`));
-    expect(shape).toEqual(["day", "1", "day", "2", "3+", "4", "5", "6"]);
+    ];
+    const shape = (style: ChatStyle) =>
+      buildRows(messages, undefined, style, false).map((r) =>
+        r.kind === "day" ? "day" : `${r.message.id}${r.grouped ? "+" : ""}`,
+      );
+    for (const style of ["comfortable", "left", "bubbles"] as const)
+      expect(shape(style)).toEqual(["day", "1", "day", "2", "3+", "4+", "5+", "6"]);
+    expect(shape("compact")).toEqual(["day", "1", "day", "2", "3+", "4", "5", "6"]);
   });
 
   test("a run of one author's rows: start, mid, end, and solo for one alone (my bubbles' corners and time)", () => {
@@ -680,11 +694,15 @@ describe("reactions", () => {
 
 describe("composer", () => {
   test("slash commands stay English identifiers", () => {
-    expect(parseSlash("/mission Página de preços nova")).toEqual({ command: "mission", arg: "Página de preços nova" });
+    expect(parseSlash("/remind Página de preços nova")).toEqual({ command: "remind", arg: "Página de preços nova" });
     expect(parseSlash("  /summary ")).toEqual({ command: "summary", arg: "" });
-    expect(parseSlash("/missão x")).toBeNull();
+    expect(parseSlash("/resumo x")).toBeNull();
     expect(parseSlash("/unknown")).toBeNull();
-    expect(parseSlash("oi /mission")).toBeNull();
+    expect(parseSlash("oi /summary")).toBeNull();
+  });
+  test("what drives a mission is a command only where there is one", () => {
+    expect(parseSlash("/pause", true)).toEqual({ command: "pause", arg: "" });
+    expect(parseSlash("/pause")).toBeNull();
   });
   test("a thread's title from its first words", () => {
     expect(threadTitleFrom("Achei a causa: o Google mudou o endereço de retorno.")).toBe(
@@ -752,6 +770,16 @@ describe("markdown", () => {
       { kind: "link", text: "https://github.com/acme/app/pull/76", href: "https://github.com/acme/app/pull/76" },
       { kind: "text", text: "." },
     ]);
+    for (const [before, address, after] of [
+      ["请看", "https://x.com/文档", "，然后回复。"],
+      ["資料は「", "https://x.com/a%EF%BC%8Cb", "」です。"],
+      ["문서는 ", "https://x.com/문서", ", 확인해 주세요."],
+    ])
+      expect(parseInline(`${before}${address}${after}`)).toEqual([
+        { kind: "text", text: before },
+        { kind: "link", text: address, href: address },
+        { kind: "text", text: after },
+      ]);
     expect(parseInline("(veja https://x.com/a_b_c)")).toEqual([
       { kind: "text", text: "(veja " },
       { kind: "link", text: "https://x.com/a_b_c", href: "https://x.com/a_b_c" },
@@ -762,6 +790,90 @@ describe("markdown", () => {
       { kind: "code", text: "https://y" },
     ]);
   });
+  test("links and code inside bold and italic read as they do outside", () => {
+    const href = "https://github.com/example/app/pull/12";
+    const linkIn = (kind: "bold" | "italic", text: string): Inline => ({
+      kind: "link",
+      text,
+      href,
+      words: [{ kind, text }],
+    });
+    expect(parseInline(`**The menu is in [#12](${href}), for @ada.**`)).toEqual([
+      { kind: "bold", text: "The menu is in " },
+      linkIn("bold", "#12"),
+      { kind: "bold", text: ", for " },
+      { kind: "mention", text: "@ada" },
+      { kind: "bold", text: "." },
+    ]);
+    for (const mark of ["*", "_"])
+      expect(parseInline(`${mark}see [the page](${href}) now${mark}`)).toEqual([
+        { kind: "italic", text: "see " },
+        linkIn("italic", "the page"),
+        { kind: "italic", text: " now" },
+      ]);
+    expect(parseInline("**run `bun test` first**")).toEqual([
+      { kind: "bold", text: "run " },
+      { kind: "code", text: "bun test", mark: "bold" },
+      { kind: "bold", text: " first" },
+    ]);
+    expect(parseInline(`**see _[this](${href}) page_**`)).toEqual([
+      { kind: "bold", text: "see " },
+      { kind: "link", text: "this", href, words: [{ kind: "boldItalic", text: "this" }] },
+      { kind: "boldItalic", text: " page" },
+    ]);
+    // An address as its own words, or bare, is a pill: no marks in it.
+    expect(parseInline(`**[${href}](${href})**`)).toEqual([{ kind: "link", text: href, href }]);
+    expect(parseInline(`**${href}.**`)).toEqual([
+      { kind: "link", text: href, href },
+      { kind: "bold", text: "." },
+    ]);
+  });
+  test("a link's own words carry marks, and open nothing else", () => {
+    const href = "https://example.com/a";
+    expect(parseInline(`[the **new** \`api\`](${href})`)).toEqual([
+      {
+        kind: "link",
+        text: "the new api",
+        href,
+        words: [
+          { kind: "text", text: "the " },
+          { kind: "bold", text: "new" },
+          { kind: "text", text: " " },
+          { kind: "code", text: "api" },
+        ],
+      },
+    ]);
+    expect(parseInline(`[@ada at https://example.com/b_c_d](${href})`)).toEqual([
+      { kind: "link", text: "@ada at https://example.com/b_c_d", href },
+    ]);
+    // Asterisks and underscores that mark nothing stay in the words, in a link, in italic and outside.
+    for (const typed of ["2*3*4 is 24", "use *args and **kwargs", "2 * 3 * 4", "a _ b _ c"]) {
+      expect(parseInline(`[${typed}](${href})`)).toEqual([{ kind: "link", text: typed, href }]);
+      expect(parseInline(typed)).toEqual([{ kind: "text", text: typed }]);
+    }
+    expect(parseInline("_2*3*4_")).toEqual([{ kind: "italic", text: "2*3*4" }]);
+    expect(parseInline("un**believ**able, (*so*)")).toEqual([
+      { kind: "text", text: "un" },
+      { kind: "bold", text: "believ" },
+      { kind: "text", text: "able, (" },
+      { kind: "italic", text: "so" },
+      { kind: "text", text: ")" },
+    ]);
+  });
+  test("inside bold, an unsafe address and an image are just their words; an unclosed mark stays as typed", () => {
+    expect(parseInline("**open [this](javascript:x) ![logo](https://example.com/l.png)**")).toEqual([
+      { kind: "bold", text: "open this logo" },
+    ]);
+    expect(parseInline("**see [docs](https://example.com)")).toEqual([
+      { kind: "text", text: "**see " },
+      { kind: "link", text: "docs", href: "https://example.com" },
+    ]);
+    expect(parseInline("**see [docs](https://example.com**")).toEqual([
+      { kind: "bold", text: "see [docs](" },
+      { kind: "link", text: "https://example.com", href: "https://example.com" },
+    ]);
+    expect(parseInline("**run `bun**")).toEqual([{ kind: "bold", text: "run `bun" }]);
+  });
   test("blocks: paragraphs, lists, headings, quotes, code", () => {
     const blocks = parseBlocks(
       "# Título\nLinha um\nlinha dois\n\n- item\n2. outro\n> citação\n```ts\nconst a = 1;\n```",
@@ -771,8 +883,21 @@ describe("markdown", () => {
     expect(blocks[3]).toMatchObject({ kind: "bullet", ordinal: "2" });
     expect(blocks[5]).toEqual({ kind: "code", lang: "ts", text: "const a = 1;" });
   });
+  test("blocks: mixed list markers keep nesting and reset numbering within each child list", () => {
+    const blocks = parseBlocks("- Backend\n  4. Start\n    - Deep\n  5. Check\n- Frontend\n  8. Finish");
+    expect(blocks.map((b) => b.kind === "bullet" && [b.inline[0]?.text, b.ordinal, b.depth ?? 0])).toEqual([
+      ["Backend", null, 0],
+      ["Start", "4", 1],
+      ["Deep", null, 2],
+      ["Check", "5", 1],
+      ["Frontend", null, 0],
+      ["Finish", "8", 1],
+    ]);
+  });
   test("blocks: consecutive quote lines are one quote, a bare > a paragraph break inside it", () => {
-    expect(blocksOf("> a\n>\n> b")).toEqual([{ kind: "quote", inline: [{ kind: "text", text: "a\n\nb" }] }]);
+    expect(blocksOf("> a\n>\n> b")).toEqual([
+      { kind: "quote", inline: [{ kind: "text", text: "a\n\nb" }], text: "a\n\nb" },
+    ]);
     expect(blocksOf(">\n> só\n>\nDepois.").map((b) => b.kind)).toEqual(["quote", "paragraph"]);
   });
   test("blocks: <details> is one collapsed block whose body stays Markdown; a fenced one is code (ADR 0147)", () => {
@@ -859,7 +984,7 @@ describe("an agent's question (ask_user)", () => {
     messageId: "m1",
     text: "Publico agora ou depois das 18h?",
     choices: ["Agora", "Depois das 18h", 3],
-    status: "open",
+    status: "open" as const,
     answer: null,
     answeredByUserId: null,
     answeredAt: null,
@@ -883,15 +1008,15 @@ describe("an agent's question (ask_user)", () => {
     // For one person: it keeps who, and waits on them alone.
     const forBia = questionOf({ question: { ...question, requestedForUserId: "bia" } });
     expect(forBia?.requestedForUserId).toBe("bia");
-    expect(questionWaitsOn(forBia ?? question, "bia")).toBe(true);
-    expect(questionWaitsOn(forBia ?? question, "ana")).toBe(false);
-    expect(questionWaitsOn(question, "ana")).toBe(true);
+    expect(questionWaitsOn(forBia ?? {}, "bia")).toBe(true);
+    expect(questionWaitsOn(forBia ?? {}, "ana")).toBe(false);
+    expect(questionWaitsOn({}, "ana")).toBe(true);
     expect(questionOf({ question: { id: "q", text: "" } })).toBeNull();
     expect(questionOf({})).toBeNull();
     expect(questionOf(undefined)).toBeNull();
   });
 
-  test("the question stands alone and its text is not repeated above the card", () => {
+  test("the question joins its agent's turn and its text is not repeated above the card", () => {
     const asked = message({
       id: "m1",
       author: { type: "agent", id: "dev" },
@@ -952,11 +1077,12 @@ describe("an agent's question (ask_user)", () => {
     expect(hidesBody(message({ id: "a3", author: { type: "agent", id: "dev" }, meta: { actionCard: paused } }))).toBe(
       false,
     );
-    const rows = buildRows([message({ id: "p", author: { type: "agent", id: "dev" }, createdAt: at(11) }), asked]);
-    expect(rows.filter((r) => r.kind === "message").map((r) => r.kind === "message" && r.grouped)).toEqual([
-      false,
-      false,
-    ]);
+    const words = message({ id: "p", author: { type: "agent", id: "dev" }, createdAt: at(11) });
+    const grouped = (style: ChatStyle) =>
+      buildRows([words, asked], undefined, style).flatMap((r) => (r.kind === "message" ? [r.grouped] : []));
+    // Under its agent's words it is the same turn, one name over both. Compact names it again.
+    expect(grouped("comfortable")).toEqual([false, true]);
+    expect(grouped("compact")).toEqual([false, false]);
   });
 });
 
@@ -1411,12 +1537,13 @@ describe("an agent's secret request (ADR 0027), as its card reads it", () => {
     removed: false,
   } as const;
 
-  test("its card stands alone, and its message's text isn't repeated above it", () => {
+  test("its message's text isn't repeated above its card, which has a header of its own only in compact", () => {
     const card = message({ id: "m1", author: { type: "agent", id: "theo" }, body: "Secret request: SHOP_PASSWORD" });
     const asked = { ...card, meta: { secretRequest: request } };
     expect(secretRequestOf(asked.meta)).toEqual(request);
     expect(hidesBody(asked)).toBe(true);
-    expect(standsAlone(asked)).toBe(true);
+    expect(standsAlone(asked, "compact")).toBe(true);
+    for (const style of ["comfortable", "left", "bubbles"] as const) expect(standsAlone(asked, style)).toBe(false);
     expect(hidesBody(card)).toBe(false);
     // Anything else under its name is no card.
     expect(secretRequestOf({ secretRequest: { ...request, target: { kind: "ssh" } } })).toBeNull();
@@ -1434,7 +1561,7 @@ describe("an agent's secret request (ADR 0027), as its card reads it", () => {
     expect(secretWhere(pt, request, "Theo")).toBe(
       "Só o navegador de Theo digita, em shop.example.com. Fica fora dos comandos de Theo.",
     );
-    expect(secretWhere(en, { ...request, name: "NPM_TOKEN", target: { kind: "env" } }, "Theo")).toBe(
+    expect(secretWhere(en, { ...request, target: { kind: "env" } }, "Theo")).toBe(
       "Goes to Theo's computer, for its commands.",
     );
     expect(secretWhere(pt, { ...request, target: { kind: "file", path: ".npmrc" } }, "Theo")).toBe(

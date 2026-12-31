@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ApiError } from "@agenteschat/client";
-import { seedDm } from "../../../web/test/fake-api";
+import { GENERAL_ID, seedDm } from "../../../web/test/fake-api";
 import {
   attach,
   draft,
@@ -24,6 +24,7 @@ import {
   controls,
   ENG_ID,
   type FakeState,
+  ORG_ID,
   on,
   press,
   pressable,
@@ -70,6 +71,7 @@ describe("a key in the words asks first, whatever they leave with", () => {
     expect(draft()).toStartWith("use");
     expect(draft()).not.toContain(KEY);
     await say(`use ${KEY}`);
+    await press("More options");
     await press("Send anyway");
     await pass();
     expect([sent(state), draft()]).toEqual([[`use ${KEY}`], ""]);
@@ -96,14 +98,30 @@ describe("a key in the words asks first, whatever they leave with", () => {
     await say(`hear this ${KEY}`);
     await pass(100);
     expect(words()).toContain(TITLE);
-    expect(voices.map((v) => v.text)).toEqual([undefined]);
+    expect(voices.map((v) => "text" in v)).toEqual([false]);
     await flickDown();
     expect(draft()).toBe(`hear this ${KEY}`);
   });
 });
 
+test("files not sent yet wait in their conversation while another is open", async () => {
+  const { state } = await openChat();
+  await attach("notes.txt");
+  await openChat({ state, channelId: GENERAL_ID });
+  expect(pressable("Remove notes.txt")).toBeNull();
+  let uploads: ReturnType<typeof holdUploads> = [];
+  await openChat({ state, keepFiles: true, server: (api) => (uploads = holdUploads(api)) });
+  await press("Send");
+  await pass();
+  await uploads[0]?.up();
+  await pass();
+  expect(post(state)).toMatchObject({ attachments: [expect.any(String)] });
+  expect(asked(state, "chat.post").at(-1)?.[1]).toBe(ENG_ID);
+  expect(pressable("Remove notes.txt")).toBeNull();
+});
+
 describe("what I send while my files go up", () => {
-  test("goes after them, in the order sent: words, more files, a GIF, a summary, what another app shared", async () => {
+  test("goes after them, in the order sent: words, more files, a GIF, what another app shared", async () => {
     let uploads: ReturnType<typeof holdUploads> = [];
     const { state } = await openChat({ server: (api) => (uploads = holdUploads(api)) });
     await attach("first.txt");
@@ -113,12 +131,9 @@ describe("what I send while my files go up", () => {
     await say("with the second");
     await press("Send a GIF or a sticker");
     await press("GIF: thank you");
-    await press("Attach and more");
-    await pass();
-    await press("Sum up the chat");
     handShare({ channelId: ENG_ID, files: [], text: "from another app" });
     await pass();
-    const order = ["with the first", "words behind", "with the second", "Sum up", "from another app"];
+    const order = ["with the first", "words behind", "with the second", "from another app"];
     inOrder(...order);
     expect([sent(state), uploads.map((u) => u.name)]).toEqual([[], ["first.txt"]]);
     let answer = () => {};
@@ -147,14 +162,7 @@ describe("what I send while my files go up", () => {
     inOrder(...order);
     await uploads[1]?.up();
     await pass(200);
-    expect(sent(state)).toEqual([
-      "with the first",
-      "words behind",
-      "with the second",
-      "",
-      "Sum up the chat for me: what happened while I was away?",
-      "from another app",
-    ]);
+    expect(sent(state)).toEqual(["with the first", "words behind", "with the second", "", "from another app"]);
     expect(post(state, 3).media).toMatchObject({ kind: "gif" });
     inOrder(...order);
   });
@@ -359,4 +367,24 @@ describe("a voice message with words and files", () => {
     await pass();
     expect(line()).toMatch(plan);
   });
+});
+
+test("Sum up the chat in a mission's thread shows where the mission stands, and sends nothing", async () => {
+  const { state } = await openChat({
+    threadId: "m-1",
+    server: (api) => {
+      const { summary, create } = api.missions;
+      const made = create(ORG_ID, { agentId: ADA_ID, channelId: ENG_ID, threadId: "m-1", goal: "Ship it" } as never);
+      api.missions.summary = async (...args) => {
+        await made;
+        return summary(...args);
+      };
+    },
+  });
+  await press("Attach and more");
+  await pass();
+  await press("Sum up the chat");
+  await pass();
+  expect(asked(state, "chat.post")).toEqual([]);
+  expect(words()).toContain("0 of 0 items done");
 });

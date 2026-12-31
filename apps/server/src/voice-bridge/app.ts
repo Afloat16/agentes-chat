@@ -1,34 +1,46 @@
 import {
+  applySeatEvent,
   applyVoiceEvents,
   type CallRoomEvent,
   type CallsEngine,
+  namedAgents,
+  outsideContext,
   recordingUpload,
   relayRoomEvents,
   safeEqual,
+  seatPeople,
+  toldToHide,
+  toldToLeave,
   type VoiceEvent,
   voiceChat,
   voiceContext,
   voiceControl,
   voiceHandoff,
+  voicePace,
   voiceReply,
+  voiceWarm,
   voiceWho,
+  type WhoDecision,
 } from "@agenteschat/engine";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { apiError, domainErrorResponse, errorResponse, routeOf, validationHook } from "../http/errors";
 import type { Logger } from "../logger";
 import { json } from "../routes/app/context";
 import {
+  unreadKinds,
   VoiceChat,
   VoiceContext,
   VoiceControl,
   VoiceEvents,
   VoiceHandoff,
+  VoiceKept,
   VoiceOk,
   VoicePosted,
   VoiceRecordingUpload,
   VoiceRecordingUploadUrl,
   VoiceReply,
   VoiceRoom,
+  VoiceWarm,
   VoiceWho,
   VoiceWhoAnswer,
 } from "./schemas";
@@ -41,7 +53,11 @@ const errors = {
   401: errorResponse("Missing or wrong bridge token"),
   403: errorResponse("Not allowed (`call.agent_not_in`, `call.speaker`)"),
   404: errorResponse("No such call (`call.not_found`)"),
-  409: errorResponse("The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`)"),
+  409: errorResponse(
+    "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`); the agent's own AI can't answer " +
+      "(`call.ai`, on `/reply` alone, before any word: `params.ai` is why, `params.say` the line to say for it, empty for " +
+      "none, `params.forYou` whether it is only for the speaker)",
+  ),
 };
 const body = <T extends z.ZodType>(schema: T) => ({ required: true, content: { "application/json": { schema } } });
 
@@ -77,13 +93,31 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       path: "/events",
       tags,
       summary: "What happened in calls: who came and went, agents' states, activity, what was said, rooms closed",
-      description: "Each event is safe to send twice. Up to 200 a request, applied in order.",
+      description:
+        "Each event is safe to send twice. Up to 200 a request, applied in order. One this server can't read is left out.",
       request: { body: body(VoiceEvents) },
       responses: { 200: json(VoiceOk), ...errors },
     }),
     async (c) => {
       const { events } = c.req.valid("json");
-      await applyVoiceEvents(calls, events as VoiceEvent[]);
+      const sent = (await c.req.json()) as { events: unknown[] };
+      if (events.length < sent.events.length)
+        log?.warn("voice events left out: this server can't read them", { kinds: unreadKinds(sent.events) });
+      await applyVoiceEvents(calls, events.filter((e) => !e.type.startsWith("seat")) as VoiceEvent[]);
+      // After what was said: a meeting's end closes its call, which its last words come before.
+      for (const event of events) {
+        if (event.type === "seat") {
+          await applySeatEvent(calls, event);
+          if (event.stats) log?.info("meeting guest", { ...event.stats, callId: event.callId });
+        } else if (event.type === "seat_people") {
+          // Counts alone, never who: they say whether people there can prove who they are, and what it costs them.
+          const seen = await seatPeople(calls, event);
+          if (seen) log?.info("meeting proof", seen);
+        } else if (event.type === "agent_state" && event.state === "left" && event.reason === "asked_to_leave")
+          await toldToLeave(calls, event);
+        else if (event.type === "media" && "identity" in event && event.screenAsked && event.screenOn === false)
+          await toldToHide(calls, event);
+      }
       // A line's numbers (an agent's voice, model, first audio and playout gaps; the media path's packets, loss,
       // jitter and round trip), for reading a glitch back by call and speaker: never its words.
       for (const event of events) {
@@ -139,7 +173,8 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
     async (c) => {
       const { callId } = c.req.valid("param");
       const { agentId } = c.req.valid("query");
-      return c.json(await voiceContext(calls, callId, agentId), 200);
+      const outside = await outsideContext(calls, callId, agentId);
+      return c.json(outside ?? (await voiceContext(calls, callId, agentId)), 200);
     },
   );
 
@@ -150,7 +185,10 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       tags,
       summary: "An agent's spoken answer, streamed as it is written",
       description:
-        'NDJSON: one `{"delta":"…"}` line per piece of text, then `{"done":true,"costNanoUsd":n}`; ' +
+        'NDJSON: one `{"delta":"…"}` line per piece of text, then `{"done":true,"costNanoUsd":n}` ' +
+        "(0 when the agent's own AI answered); " +
+        "the first also has `screen`: whether the agent's screen can show in the call now (as in its context, which " +
+        "a person's permission or switch may have changed since it joined); " +
         'a failure after the first line ends with `{"error":"<code>"}`. Refused before any line when the call ' +
         "isn't live, the agent isn't in it, or the workspace can't work now.",
       request: { body: body(VoiceReply) },
@@ -181,9 +219,13 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       const firstWord = new Promise<void>((resolve) => {
         spoke = resolve;
       });
-      const reply = voiceReply(calls, { ...input, signal: hangUp.signal }, (delta) => {
+      let first = true;
+      // Before the first word there is no stream to cancel yet: the request itself tells the service hung up.
+      const signal = AbortSignal.any([hangUp.signal, c.req.raw.signal]);
+      const reply = voiceReply(calls, { ...input, signal }, (delta, screen) => {
         spoke();
-        line({ delta });
+        line({ delta, ...(first ? { screen } : {}) });
+        first = false;
       });
       // A refusal before the first word (an ended call, an agent not in it, a held workspace) answers as an error.
       await Promise.race([firstWord, reply]);
@@ -206,27 +248,51 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
   api.openapi(
     createRoute({
       method: "post",
+      path: "/warm",
+      tags,
+      summary: "An agent will speak in the call, or no longer: its own AI is made ready, or let go",
+      description:
+        "Answered at once. An agent whose AI can't get ready is found out by its first answer (`call.ai`), never here.",
+      request: { body: body(VoiceWarm) },
+      responses: { 200: json(VoiceOk), ...errors },
+    }),
+    async (c) => {
+      await voiceWarm(calls, c.req.valid("json"));
+      return c.json({ ok: true as const }, 200);
+    },
+  );
+
+  api.openapi(
+    createRoute({
+      method: "post",
       path: "/who",
       tags,
       summary: "Which agents answer a person's turn, in order",
       description:
-        "The model `VOICE_WHO_MODEL` names reads the turn, what was said before it and who is in the call. Recorded " +
-        "as router usage. Answers 409 (`call.who_failed`) when it can't answer in time: nobody answers that turn.",
+        "An agent's own AI reads the turn, what was said before it and who is in the call, or a rule picks where none " +
+        "can (in an outside meeting, only an agent the turn calls). Where the switch leaves the workspace out, the model `VOICE_WHO_MODEL` names does, recorded as router " +
+        "usage. When it fails, can't be read or isn't in time, the one agent the turn calls or asks answers; with none, " +
+        "and in an outside meeting, it is 409 (`call.who_failed`): nobody answers that turn.",
       request: { body: body(VoiceWho) },
       responses: { 200: json(VoiceWhoAnswer), ...errors },
     }),
     async (c) => {
       const input = c.req.valid("json");
       const asked = performance.now();
-      const result = await voiceWho(calls, { ...input, signal: c.req.raw.signal });
-      // The pick behind a turn no agent answered: the judge's "nobody" from here, or a drop on the service's side.
-      log?.info("voice who", {
-        callId: input.callId,
-        answer: result.answer,
-        aside: "aside" in result ? result.aside : undefined,
-        reason: result.reason,
-        ms: Math.round(performance.now() - asked),
+      // The pick behind a turn no agent answered: the judge's "nobody" from here (no `failed`), a decision that failed,
+      // or a drop on the service's side. `named`: the turn says an agent's name.
+      const note = (picked: Partial<WhoDecision>) =>
+        log?.info("voice who", {
+          callId: input.callId,
+          ...picked,
+          named: namedAgents(input).length > 0,
+          ms: Math.round(performance.now() - asked),
+        });
+      const { failed, ...result } = await voiceWho(calls, { ...input, signal: c.req.raw.signal }).catch((error) => {
+        note({ answer: [], failed: String(error?.params?.why ?? error?.code ?? error?.name) });
+        throw error;
       });
+      note({ ...result, failed });
       return c.json(result, 200);
     },
   );
@@ -262,15 +328,17 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       path: "/control",
       tags,
       summary:
-        "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone, stop its work",
+        "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone, stop its work, keep its pace",
       description:
-        "Moves as the person who asked, with their permissions: a refusal (`recording.forbidden`, `call.invitee_not_found`, " +
-        "…) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off or work already over, is done.",
+        "Moves as the person who asked, with their permissions: a refusal (`recording.forbidden`, `call.invitee_not_found`, `call.not_named`, " +
+        "…) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off or work already over, is done. `pace` answers `kept`: false when who asked can't change the agent, so it holds for this call alone.",
       request: { body: body(VoiceControl) },
-      responses: { 200: json(VoiceOk), ...errors },
+      responses: { 200: json(z.union([VoiceOk, VoiceKept])), ...errors },
     }),
     async (c) => {
-      await voiceControl(calls, c.req.valid("json"));
+      const { action, pace, ...by } = c.req.valid("json");
+      if (action === "pace" && pace) return c.json({ kept: await voicePace(calls, { ...by, pace }) }, 200);
+      if (action !== "pace") await voiceControl(calls, { ...by, action });
       return c.json({ ok: true as const }, 200);
     },
   );

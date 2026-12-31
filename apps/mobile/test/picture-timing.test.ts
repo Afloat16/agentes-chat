@@ -63,7 +63,12 @@ test("the workspace's fixed ids are found in its fake, as the app builds it", as
 
 test("fixed ids swapped both ways, in a copy", () => {
   const to = new Map([["fixed", "real"]]);
-  const answer = { id: "fixed", list: ["fixed", "other"], byId: { fixed: 1 }, when: new Date(0) };
+  const answer = {
+    id: "fixed",
+    list: ["fixed", "other"],
+    byId: { fixed: 1 } as Record<string, number>,
+    when: new Date(0),
+  };
   const out = swapped(answer, to);
   expect(out).toEqual({ id: "real", list: ["real", "other"], byId: { real: 1 }, when: new Date(0) });
   expect(answer.id).toBe("fixed");

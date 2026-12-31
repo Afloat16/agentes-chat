@@ -9,12 +9,15 @@ export interface RealtimeEvent {
   [key: string]: unknown;
 }
 
+/** `id`: this one event's, the same in every instance; absent if an older instance published it. */
+export type EventHandler = (event: RealtimeEvent, id?: string) => void;
+
 export type Unsubscribe = () => void;
 
 export interface PubSub {
   publish(topic: string, event: RealtimeEvent): Promise<void>;
   /** Handlers run for events published by any instance, including this one. */
-  subscribe(topic: string, handler: (event: RealtimeEvent) => void): Unsubscribe;
+  subscribe(topic: string, handler: EventHandler): Unsubscribe;
   close?(): Promise<void>;
 }
 
@@ -84,10 +87,13 @@ export const liveTopic = (fileId: string) => `live:${fileId}`;
  */
 export const livePresenceTopic = "live-presence";
 
-function deliver(handlers: Set<(event: RealtimeEvent) => void> | undefined, event: RealtimeEvent) {
+/** Short: it travels in every NOTIFY. */
+const eventId = () => Math.random().toString(36).slice(2, 12);
+
+function deliver(handlers: Set<EventHandler> | undefined, event: RealtimeEvent, id?: string) {
   for (const handler of handlers ?? []) {
     try {
-      handler(event);
+      handler(event, id);
     } catch {
       // One broken subscriber must not stop the others.
     }
@@ -95,8 +101,8 @@ function deliver(handlers: Set<(event: RealtimeEvent) => void> | undefined, even
 }
 
 class Registry {
-  readonly topics = new Map<string, Set<(event: RealtimeEvent) => void>>();
-  add(topic: string, handler: (event: RealtimeEvent) => void): Unsubscribe {
+  readonly topics = new Map<string, Set<EventHandler>>();
+  add(topic: string, handler: EventHandler): Unsubscribe {
     let set = this.topics.get(topic);
     if (!set) {
       set = new Set();
@@ -115,7 +121,7 @@ export function createMemoryPubSub(): PubSub {
   const registry = new Registry();
   return {
     async publish(topic, event) {
-      deliver(registry.topics.get(topic), structuredClone(event));
+      deliver(registry.topics.get(topic), structuredClone(event), eventId());
     },
     subscribe: (topic, handler) => registry.add(topic, handler),
   };
@@ -211,6 +217,9 @@ export function topicOf(payload: string): string | null {
   return topic.includes("\\") ? null : topic;
 }
 
+/** `payload` with its event's id (`i`) last. Its few bytes fit between `MAX_NOTIFY_BYTES` and Postgres's own limit. */
+const withId = (payload: string) => `${payload.slice(0, -1)},"i":"${eventId()}"}`;
+
 class TimedOut extends Error {
   constructor(what: string, ms: number) {
     super(`${what} took longer than ${ms} ms`);
@@ -303,7 +312,8 @@ export async function createPostgresPubSub(
     if (full) lastFullResync = Date.now();
     deliver(registry.topics.get(listenResumedTopic), { type: "pubsub.resumed", full });
   };
-  // The heartbeat's numbers: the last one queued, the last one that went out (and when), the last one heard back.
+  // The heartbeat's numbers: the last one queued, the last one that went out (and when), the last one heard
+  // back or sent before the LISTEN was made again.
   let beatSeq = 0;
   let pendingBeat: number | null = null;
   let beatOut = 0;
@@ -326,11 +336,11 @@ export async function createPostgresPubSub(
         }
         let topic = "";
         try {
-          const { t, e } = JSON.parse(payload) as { t: string; e: RealtimeEvent };
+          const { t, i, e } = JSON.parse(payload) as { t: string; i?: string; e: RealtimeEvent };
           topic = t;
           if (t === HEARTBEAT_TOPIC) {
             if (e.replica === replica && typeof e.n === "number") beatHeard = Math.max(beatHeard, e.n);
-          } else if (t !== MISSED_TOPIC) deliver(registry.topics.get(t), e);
+          } else if (t !== MISSED_TOPIC) deliver(registry.topics.get(t), e, i);
         } catch {
           // Ignore malformed payloads from other software on the same channel.
         }
@@ -339,6 +349,8 @@ export async function createPostgresPubSub(
       () => {
         // postgres.js listening again once its connection came back: whatever was said meanwhile never came.
         if (!started || mine !== generation) return;
+        // The heartbeats sent before this LISTEN say nothing about it: only a later one unheard means it is deaf.
+        beatHeard = beatSeq;
         gap = true;
         broke("deaf", { reason: "listen_reconnected" });
       },
@@ -368,7 +380,9 @@ export async function createPostgresPubSub(
   };
   const pump = async () => {
     while (queue.length > 0 || pendingBeat !== null) {
-      const batch = queue.splice(0, MAX_BATCH);
+      const taken = queue.splice(0, MAX_BATCH);
+      // Postgres delivers equal payloads of one statement once; with an id each they no longer look equal to it.
+      const batch = (notifier.notifyMany ? [...new Set(taken)] : taken).map(withId);
       const beat = pendingBeat;
       pendingBeat = null;
       if (beat !== null) batch.push(JSON.stringify({ t: HEARTBEAT_TOPIC, e: { type: "heartbeat", replica, n: beat } }));

@@ -4,6 +4,7 @@ import { testConfig } from "@agenteschat/config";
 import { and, eq, schema } from "@agenteschat/db";
 import { applyBootSwitches } from "../src/start";
 import { browser, createTestServer, pairComputer, seedOrg, signUp, type TestServer } from "./harness";
+import { openMission } from "./open-mission";
 
 let t: TestServer;
 afterEach(() => t.close());
@@ -187,9 +188,10 @@ test("agent brain: defaults, who may, letting others talk to a plan, what the co
   const olderPatch = await audience("everyone", { acceptPlanTerms: true });
   expect(olderPatch.status).toBe(200);
   expect(((await olderPatch.json()) as { audienceMode: string }).audienceMode).toBe("everyone");
-  // Each change of who may talk to it is audited as such, never as an acceptance.
+  // Each change of who may talk to it is audited as such, never as an acceptance (it was made for everyone).
   const changes = await t.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "agent.audience_changed"));
   expect(changes.map((a) => (a.details as { to: { mode: string } }).to.mode)).toEqual([
+    "everyone",
     "owner",
     "everyone",
     "owner",
@@ -557,13 +559,16 @@ test("the Autonomia goes with the setup (ADR 0094); a new agent starts with one 
 });
 
 test("mission brain: from the executor by default; the brain before Start, the model any time; who may", async () => {
-  const { api, asBia, agentId, channelId } = await workspace();
+  const { api, asBia, orgId, agentId, channelId } = await workspace();
   const mac = await pairMac(api);
   await api(`/agents/${agentId}/computer/target`, { method: "PUT", json: { machineId: mac.machineId } });
   await fakeRunner().hello(mac.token);
-  const mission = (await (
-    await api("/missions", { json: { agentId, channelId, goal: "Build our mobile app", title: "Mobile app" } })
-  ).json()) as { id: string; executor: string };
+  const mission = await openMission(t, orgId, {
+    agentId,
+    channelId,
+    goal: "Build our mobile app",
+    title: "Mobile app",
+  });
   expect(mission.executor).toBe("claude");
 
   const read = await api(`/missions/${mission.id}/brain`);

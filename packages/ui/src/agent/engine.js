@@ -288,6 +288,15 @@ export function toneAt(x, y, n, turn) {
   return Math.min(4, k - lo > BAYER[(x & 3) + (y & 3) * 4] ? lo + 1 : lo);
 }
 
+/** Tone index of the cell (x, y) of a block nx×ny cells (`drawBlock`): a body's light, never down to its deepest tone. */
+export function blockToneAt(x, y, nx, ny) {
+  const u = (x + 0.5) / nx;
+  const v = (y + 0.5) / ny;
+  const k = Math.max(0, Math.min(4, (0.95 - 0.68 * v - 0.12 * u) * 4));
+  const lo = Math.floor(k);
+  return Math.max(1, Math.min(4, k - lo > BAYER[(x & 3) + (y & 3) * 4] ? lo + 1 : lo));
+}
+
 /** The body as an SVG string: n×n cells, one rect per run of a tone in a row (the shape is clipped by whoever shows it). */
 export function bodySvg(color, n, deep = false) {
   const tones = bodyTones(color, deep);
@@ -592,6 +601,42 @@ export function drawAgent(ctx, x, y, s, opts = {}) {
 }
 
 /**
+ * An agent as a block of a group's picture (`groupBlocks`): its body fills the whole of w×h at (x, y), the light from
+ * the top left dithered on cells of whole pixels, and its eyes look out of it, a little above the middle of a tall one.
+ * No outline, sky or accessory: at a quarter of a face's size its colour and its eyes are what tells it apart.
+ * Options: `color`, `eyes` (style) and `corners`, the radii [top left, top right, bottom right, bottom left].
+ */
+export function drawBlock(ctx, x, y, w, h, opts = {}) {
+  const tones = bodyTones(opts.color);
+  const side = Math.min(w, h);
+  // About the grain of a face's own body: finer once a block is as large as a whole face.
+  const cell = Math.max(1, Math.round(side / (side > 128 ? 22 : 16)));
+  const nx = Math.ceil(w / cell);
+  const ny = Math.ceil(h / cell);
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, opts.corners ?? 0);
+  ctx.clip();
+  for (let j = 0; j < ny; j++) {
+    // One rectangle for each run of a tone in a row.
+    let from = 0;
+    let run = blockToneAt(0, j, nx, ny);
+    for (let i = 1; i <= nx; i++) {
+      const tone = i < nx ? blockToneAt(i, j, nx, ny) : -1;
+      if (tone === run) continue;
+      ctx.fillStyle = tones[run];
+      ctx.fillRect(x + from * cell, y + j * cell, (i - from) * cell, cell);
+      from = i;
+      run = tone;
+    }
+  }
+  const s = side * 1.06;
+  const lift = h > w * 1.4 ? h * 0.45 - s * EYE_STYLES.round.cy : side * 0.02;
+  drawEyes(ctx, x + (w - s) / 2, y + lift, s, eyeShapes(opts.eyes));
+  ctx.restore();
+}
+
+/**
  * A small pixel agent for the skies: n×n rows of "X" (body), "o" (eye) and
  * "." (empty), from the same shape and eyes (n = 9 gives the classic sprite).
  */
@@ -639,10 +684,11 @@ export const ACCESSORY_PALETTE = {
   J: "#1d1d1b",
 };
 /**
- * The letters that change on a dark ground: the headset's band and its cup's outer edge, the parts that run beside the
- * body. Near black there, they vanish, and the headset is what tells the built-in assistant from an agent with no look.
+ * The letters that change on a dark ground, where near black vanishes. The headset's band and its cup's outer edge, the
+ * parts that run beside the body, go light: the headset is what tells the built-in assistant from an agent with no look.
+ * What the hat, the cap, the headphones and the antenna are made of goes gray, still darker than the lights around it.
  */
-const ACCESSORY_DARK = { H: "#c9ced6", J: "#c9ced6" };
+const ACCESSORY_DARK = { H: "#c9ced6", J: "#c9ced6", K: "#646b78", k: "#949ba8", G: "#5b657a" };
 /** An accessory letter's color, on a light ground or a dark one. */
 export const accessoryInk = (ch, dark = false) => (dark && ACCESSORY_DARK[ch]) || ACCESSORY_PALETTE[ch] || "#000000";
 export const ACCESSORY_CHECK = { c: ["K", "k"], h: ["Y", "y"], s: ["R", "r"], m: ["N", "n"] };

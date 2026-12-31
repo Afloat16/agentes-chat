@@ -7,12 +7,12 @@ import {
   useSetApprovalCover,
   useSetRightHandApprovals,
 } from "@agenteschat/client";
+import { amountQuestion, amountText, parseAmount } from "@agenteschat/client/lib/amounts";
 import { coveringLine } from "@agenteschat/client/lib/approval-words";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
-import { endOfDay, toYmd, usdSign } from "@agenteschat/client/lib/format";
+import { endOfDay, formatBudgetUsd, toYmd } from "@agenteschat/client/lib/format";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import {
-  AffixInput,
   Avatar,
   Button,
   Card,
@@ -31,7 +31,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
-import { LoadingLine } from "@/components/Loading";
+import { AmountInput } from "@/components/AmountInput";
+import { ErrorState, LoadingLine } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { usePersonalView } from "@/hooks/usePersonalView";
@@ -61,7 +62,8 @@ export function ApprovalsSection() {
   const rightHand = dir.agents.find(isRightHand);
   const decline = useDeclineApprovalCover(org.id);
   const failed = () => toast.show(t("approvalCover.failed"), "error");
-  if (!covers.data) return covers.isError ? <p className="muted">{t("approvalCover.failed")}</p> : <LoadingLine />;
+  if (!covers.data)
+    return covers.isError ? <ErrorState error={covers.error} onRetry={() => void covers.refetch()} /> : <LoadingLine />;
   const cover = covers.data.cover;
   const save = (patch: Partial<ApprovalCoverInput>) => {
     const next = {
@@ -86,10 +88,9 @@ export function ApprovalsSection() {
   return (
     <>
       {(!solo || cover) && (
-        <Card aria-labelledby="cover-title">
-          <CardHeader id="cover-title" title={t("approvalCover.title")} subtitle={t("approvalCover.subtitle")} />
+        <Card aria-label={t("approvalCover.title")}>
           <SettingRows>
-            <SettingRow id="cover-person" title={t("approvalCover.person")}>
+            <SettingRow id="cover-person" title={t("approvalCover.person")} sub={t("approvalCover.subtitle")}>
               <Select
                 value={coverPerson}
                 onValueChange={(userId) => save({ userId: userId === NOBODY ? "" : userId })}
@@ -191,6 +192,8 @@ export function ApprovalsSection() {
 }
 
 const USD = 1_000_000_000;
+/** The most the server takes for it, in dollars. */
+const BUDGET_CAP_MAX = 50;
 
 /** A row whose box is the choice: the box, then the label with an ⓘ for what it does, or why it is off under it. */
 function CheckRow({
@@ -248,6 +251,8 @@ function RightHandCard({ view, name }: { view: RightHandApprovals; name: string 
   const toast = useToast();
   const set = useSetRightHandApprovals(org.id);
   const [budget, setBudget] = useState<string | null>(null);
+  // Left with a text that was not saved: the field says so for as long as it stands there.
+  const [budgetRefused, setBudgetRefused] = useState(false);
   const [guidance, setGuidance] = useState<string | null>(null);
   const guidanceLimit = useTextLimit(FIELD_LIMITS.rightHandGuidance);
   const save = (patch: RightHandApprovalsInput) =>
@@ -255,10 +260,15 @@ function RightHandCard({ view, name }: { view: RightHandApprovals; name: string 
   const title = t("rightHandApprovals.title", { name });
   const saveBudget = () => {
     if (budget === null) return;
-    const usd = Number(budget.replace(",", "."));
+    if (budget.trim() === "") return setBudget(null);
+    const usd = parseAmount(budget, i18n.language);
+    if (!(usd <= BUDGET_CAP_MAX)) {
+      setBudgetRefused(true);
+      const most = t("rightHandApprovals.budgetMax", { amount: formatBudgetUsd(i18n.language, BUDGET_CAP_MAX) });
+      return toast.show(amountQuestion(t, i18n.language, budget) ?? most, "error");
+    }
     setBudget(null);
-    if (!Number.isFinite(usd)) return;
-    const nano = Math.round(Math.min(50, Math.max(0, usd)) * USD);
+    const nano = Math.round(usd * USD);
     if (nano !== view.budgetCapNanoUsd) save({ budgetCapNanoUsd: nano });
   };
   const saveGuidance = () => {
@@ -309,14 +319,16 @@ function RightHandCard({ view, name }: { view: RightHandApprovals; name: string 
             htmlFor="rh-budget"
             hint={t("rightHandApprovals.budgetHelp")}
           >
-            <AffixInput
+            <AmountInput
               id="rh-budget"
-              prefix={usdSign(i18n.language)}
-              inputMode="decimal"
-              value={budget ?? String(Math.round(view.budgetCapNanoUsd / USD))}
-              onChange={(e) => setBudget(e.target.value)}
+              value={budget ?? amountText(i18n.language, view.budgetCapNanoUsd / USD)}
+              invalid={budgetRefused}
+              onValueChange={(typed) => {
+                setBudgetRefused(false);
+                setBudget(typed);
+              }}
               onBlur={saveBudget}
-              onKeyDown={(e) => e.key === "Enter" && saveBudget()}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
               aria-describedby="rh-budget-help"
             />
             <span className="muted">{t("rightHandApprovals.perMonth")}</span>

@@ -68,6 +68,21 @@ export function browserDeviceView(device: BrowserDeviceRow, agentIds: string[], 
 const owner = (orgId: string, userId: string) =>
   and(eq(devices.orgId, orgId), eq(devices.ownerUserId, userId), isNull(devices.pairExpiresAt));
 
+/** Whether the person has a browser paired that this agent may use when they ask in their DM. */
+export async function hasPersonalBrowser(db: Database, orgId: string, agentId: string, userId: string) {
+  const [found] = await db
+    .select({ id: devices.id })
+    .from(devices)
+    .where(
+      and(
+        owner(orgId, userId),
+        sql`not exists (select 1 from ${agentScopes} where ${eq(agentScopes.orgId, orgId)} and ${eq(agentScopes.agentId, agentId)} and ${eq(agentScopes.scope, toolDenyScope(PERSONAL_BROWSER))})`,
+      ),
+    )
+    .limit(1);
+  return Boolean(found);
+}
+
 export const browserDeviceTopic = (id: string) => `browser-device:${id}`;
 
 export async function notifyBrowser(
@@ -107,6 +122,7 @@ async function eligible(db: Executor, membership: Membership, userId: string, de
     .select({
       id: agents.id,
       name: agents.name,
+      role: agents.role,
       appearance: agents.appearance,
       builtin: agents.builtin,
       ...REACH_COLUMNS,
@@ -127,7 +143,7 @@ async function eligible(db: Executor, membership: Membership, userId: string, de
     .orderBy(agents.name);
   return rows
     .filter((a) => canTalkTo(a, userId, speakerOf(membership)) && !noDmRefusal(membership, a))
-    .map(({ id, name, appearance }) => ({ id, name, ...(appearance ? { appearance } : {}) }));
+    .map(({ id, name, role, appearance }) => ({ id, name, role, ...(appearance ? { appearance } : {}) }));
 }
 
 /** Unlike computers, even the list of profiles is private to its owner. */

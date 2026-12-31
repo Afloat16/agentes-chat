@@ -17,7 +17,6 @@ const labels = {
   add: "Adicionar",
   addList: "Quem adicionar",
   addSearch: "Buscar",
-  noResults: "Ninguém",
   removeOf: (name: string) => `Remover ${name}`,
   levelOf: (name: string) => `Nível de ${name}`,
   close: "Fechar",
@@ -49,10 +48,20 @@ const pick = async (name: string, option: string) => {
 };
 
 describe("AccessDialog", () => {
-  const setup = (over: { listed?: Record<string, string>; closed?: string[]; readOnly?: boolean } = {}) => {
+  const setup = (
+    over: {
+      listed?: Record<string, string>;
+      closed?: string[];
+      readOnly?: boolean;
+      saving?: boolean;
+      /** The one level of the row that is always there. */
+      only?: string;
+    } = {},
+  ) => {
     const onLevelChange = mock();
     const onSave = mock();
     const onBase = mock();
+    const onClose = mock();
     const listed = over.listed ?? { ana: "view" };
     render(
       <AccessDialog
@@ -63,7 +72,9 @@ describe("AccessDialog", () => {
             name: "Todos",
             lead: <span />,
             level: "view",
-            levels: [{ value: "none", label: "Sem acesso" }, ...levels],
+            levels: over.only
+              ? [{ value: "view", label: over.only }]
+              : [{ value: "none", label: "Sem acesso" }, ...levels],
             onChange: onBase,
           },
         ]}
@@ -73,12 +84,22 @@ describe("AccessDialog", () => {
         onLevelChange={onLevelChange}
         labels={labels}
         readOnly={over.readOnly}
+        saving={over.saving}
         onSave={onSave}
-        onClose={() => {}}
+        onClose={onClose}
       />,
     );
-    return { onLevelChange, onSave, onBase };
+    return { onLevelChange, onSave, onBase, onClose };
   };
+
+  test("while it saves, no way out looks like undoing it: Cancel and the × are off, and Esc does nothing", () => {
+    const { onClose } = setup({ saving: true });
+    const d = within(body().getByRole("dialog"));
+    for (const name of ["Cancelar", "Fechar"])
+      expect(d.getByRole<HTMLButtonElement>("button", { name }).disabled).toBe(true);
+    fireEvent.keyDown(body().getByRole("dialog"), { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+  });
 
   test("a row is always there; others show once they're on the list", () => {
     setup();
@@ -115,6 +136,14 @@ describe("AccessDialog", () => {
     ]);
   });
 
+  test("a row with one level alone says it in words: there is nothing to choose", () => {
+    setup({ only: "Responsável" });
+    const d = within(body().getByRole("dialog"));
+    expect(d.queryByRole("combobox", { name: "Nível de Todos" })).toBeNull();
+    expect(d.getByText("Responsável")).toBeTruthy();
+    expect(d.getByRole("combobox", { name: "Nível de Ana" })).toBeTruthy();
+  });
+
   test("someone with no level to get isn't listed nor offered", async () => {
     setup({ listed: { ana: "view" }, closed: ["ana", "caio"] });
     expect(within(body().getByRole("dialog")).queryByRole("combobox", { name: "Nível de Ana" })).toBeNull();
@@ -124,5 +153,86 @@ describe("AccessDialog", () => {
     await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
     const options = await optionsOpen();
     expect(options.map((o) => o.textContent)).toEqual(["Bia"]);
+  });
+});
+
+describe("AccessDialog in sections", () => {
+  const closed = "A pasta Financeiro não deixa";
+  const setup = (over: { readOnly?: "list"; alone?: boolean } = {}) => {
+    const onLevelChange = mock();
+    const onSave = mock();
+    const onBase = mock();
+    render(
+      <AccessDialog
+        title="Acesso a Deploy"
+        sections={{
+          title: "Quem tem acesso",
+          alone: over.alone,
+          always: [{ id: "admins", name: "Administradores", lead: <span />, level: "Editar sempre" }],
+        }}
+        base={[
+          {
+            id: "all",
+            name: "Todos",
+            lead: <span />,
+            level: "none",
+            levels: [{ value: "none", label: "Sem acesso" }, ...levels.map((l) => ({ ...l, closed }))],
+            onChange: onBase,
+          },
+        ]}
+        subjects={[person("ana", "Ana"), person("bia", "Bia"), person("caio", "Caio")]}
+        levelOf={(s) => (s.id === "ana" ? "view" : undefined)}
+        // Bia may only see, Caio may get nothing here.
+        levelsFor={(s) =>
+          levels.map((l) => (s.id === "caio" || (s.id === "bia" && l.value === "edit") ? { ...l, closed } : l))
+        }
+        onLevelChange={onLevelChange}
+        labels={labels}
+        readOnly={over.readOnly}
+        onSave={onSave}
+        onClose={() => {}}
+      />,
+    );
+    const track = (name: string) => within(body().getByRole("radiogroup", { name: `Nível de ${name}` }));
+    return { onLevelChange, onSave, onBase, track };
+  };
+
+  test("a level that can't be chosen stays in sight, off, with its reason", async () => {
+    const { onBase, track } = setup();
+    const view = track("Todos").getByRole<HTMLButtonElement>("radio", { name: "Ver" });
+    expect(view.disabled).toBe(true);
+    expect(view.closest("[title]")?.getAttribute("title")).toBe(closed);
+    await act(async () => fireEvent.click(view));
+    expect(onBase).not.toHaveBeenCalled();
+  });
+
+  test("someone added gets the most they may have, and who may have nothing isn't offered", async () => {
+    const { onLevelChange } = setup();
+    await pick("Adicionar", "Bia");
+    expect(onLevelChange.mock.calls.at(-1)?.[1]).toBe("view");
+    await settle();
+    const trigger = body().getByRole("combobox", { name: "Adicionar" });
+    trigger.focus();
+    await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
+    expect((await optionsOpen()).map((o) => o.textContent)).toEqual(["Bia"]);
+  });
+
+  test("decided somewhere else: each level in words, and Salvar still there", async () => {
+    const { onSave } = setup({ readOnly: "list" });
+    const dialog = within(body().getByRole("dialog"));
+    expect(dialog.queryAllByRole("radio")).toEqual([]);
+    expect([...document.querySelectorAll(".ac-access__level")].map((l) => l.textContent)).toEqual([
+      "Sem acesso",
+      "Ver",
+      "Editar sempre",
+    ]);
+    await act(async () => fireEvent.click(dialog.getByRole("button", { name: "Salvar" })));
+    expect(onSave).toHaveBeenCalled();
+  });
+
+  test("everyone may do everything: nobody to add, nobody listed", () => {
+    setup({ alone: true });
+    expect(body().queryByRole("combobox", { name: "Adicionar" })).toBeNull();
+    expect(body().queryByText("Administradores")).toBeNull();
   });
 });

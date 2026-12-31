@@ -1,15 +1,19 @@
 import type { ArtifactAuthor, ArtifactDetail, LiveRef, ResolvedMark, TalkKind } from "@agenteschat/client";
 import { isMediaKind, useArtifact } from "@agenteschat/client";
 import { joinNames } from "@agenteschat/client/lib/format";
+import type { MessagePage } from "@agenteschat/client/lib/message-pages";
 import { Image } from "expo-image";
 import { memo } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { Pressable, StyleSheet, View } from "react-native";
-import { Icon, type IconName, Text, TOUCH } from "@/ui";
+import { StyleSheet, View } from "react-native";
+import { Icon, type IconName, Pressable, Text, TOUCH } from "@/ui";
 import { router } from "@/ui/navigation";
+import { useChipLine } from "../../chat/look";
 import { ComposerQuote } from "../../chat/QuoteLine";
 import { useRowDirectory, useRowMeId } from "../../chat/row-data";
 import { chatHref } from "../../links/logic";
+import { openLink } from "../../links/open-link";
+import { AgentWho } from "../../shared/Face";
 import { useColors, useOrgId, useWhen } from "../../shared/hooks";
 import { talkIcon } from "../routes";
 import { useFilePictures } from "../slides/pictures";
@@ -24,7 +28,6 @@ import { aboutParts, aboutWords } from "./logic";
 
 /** The line's height: 12 above and below make the 44 a finger needs. */
 const LINE = 20;
-const X = 16;
 
 /** A comment pinned on a canvas wears the conversation's mark; anything else, its file's kind. */
 const aboutIcon = (ref: Pick<LiveRef, "kind" | "selection">): IconName =>
@@ -92,25 +95,36 @@ export function MessageAbout({ liveRef, messageId, end }: { liveRef: LiveRef; me
   return <LiveAboutLine liveRef={liveRef} end={end ?? false} onOpen={(ref) => open(ref, messageId)} />;
 }
 
-/** "About C2:D6 in Costs" over the field, as "Replying to" looks; its × leaves the selection out. */
-export function LiveQuoteBar({ liveRef, onDrop }: { liveRef: LiveRef; onDrop: () => void }) {
-  const { t } = useTranslation();
+const PAGE_MARK = { element: "pointer", selection: "quote", page: "globe" } as const;
+
+/** Over a message sent from the browser extension, the page it is about (ADR 0341): a tap opens it. */
+export function PageAbout({ page, end = false }: { page: MessagePage; end?: boolean }) {
   const c = useColors();
-  const selection = liveRef.selection;
   return (
-    <ComposerQuote icon={aboutIcon(liveRef)} text={selection ? aboutWords(t, liveRef.kind, selection) : liveRef.title}>
-      <Pressable
-        onPress={onDrop}
-        accessibilityRole="button"
-        accessibilityLabel={t("live.conversation.drop")}
-        // A 16-point ×: 14 around it makes the 44 a finger needs.
-        hitSlop={(TOUCH - X) / 2}
-        style={({ pressed }) => pressed && styles.pressed}
-      >
-        <Icon name="x" size={X} color={c.muted} />
-      </Pressable>
-    </ComposerQuote>
+    <Pressable
+      onPress={() => openLink(page.url)}
+      accessibilityRole="link"
+      accessibilityLabel={[page.what, page.where].filter(Boolean).join(", ")}
+      hitSlop={{ top: (TOUCH - LINE) / 2, bottom: (TOUCH - LINE) / 2 }}
+      style={({ pressed }) => [styles.line, end && styles.end, pressed && styles.pressed]}
+    >
+      <Icon name={PAGE_MARK[page.mark]} size={13} color={c.faint} />
+      <Text variant="caption" tone="ink2" numberOfLines={1} style={styles.what}>
+        {page.what}
+      </Text>
+      <Text variant="caption" tone="faint" numberOfLines={1} style={styles.where}>
+        {page.where}
+      </Text>
+    </Pressable>
   );
+}
+
+/** "About C2:D6 in Costs" in the field, where a reply's quote stands; its × leaves the selection out. */
+export function LiveQuote({ liveRef, onDrop }: { liveRef: LiveRef; onDrop: () => void }) {
+  const { t } = useTranslation();
+  const selection = liveRef.selection;
+  const title = selection ? aboutWords(t, liveRef.kind, selection) : liveRef.title;
+  return <ComposerQuote title={title} cancelLabel={t("live.conversation.drop")} onCancel={onDrop} />;
 }
 
 /** Where the file lives, as a conversation the phone opens: null when it lives in none this person reads. */
@@ -154,23 +168,27 @@ export const FileOrigin = memo(function FileOrigin({ artifactId, kind }: { artif
   const meId = useRowMeId();
   const dir = useRowDirectory();
   const file = useArtifact(orgId, artifactId).data;
+  const line = useChipLine("caption");
   if (!file) return <View style={styles.originRoom} />;
   const name = dir.nameOf(file.createdBy);
   const content = file.content;
   const imported = content.kind === "document" ? content.preview?.source?.name : undefined;
   const place = imported ? null : placeOf(file, meId, dir.nameOf, t);
+  // `Trans` hands them the interpolated words: whoever made it draws their own name, after their face.
   const bold = <Text key="b" variant="caption" tone="ink2" style={styles.bold} />;
+  const { type, id } = file.createdBy;
+  const by = <AgentWho key="by" {...(type === "agent" ? { agentId: id } : { personId: id })} name={name} line={line} />;
   const what = t(`live.conversation.this.${kind}`);
   // A person's upload was sent, not made.
   const sent = isMediaKind(kind) && file.createdBy.type === "person";
   const words = imported ? (
-    <Trans i18nKey="mobile.live.talk.imported" values={{ name, file: imported }} components={[bold]} />
+    <Trans i18nKey="mobile.live.talk.imported" values={{ name, file: imported }} components={[id ? by : bold]} />
   ) : place ? (
     <Trans
       i18nKey={sent ? "live.conversation.origin.sentIn" : "live.conversation.origin.from"}
       values={{ name, what, place: place.words }}
       components={[
-        bold,
+        id ? by : bold,
         <Text
           key="place"
           variant="caption"
@@ -186,7 +204,7 @@ export const FileOrigin = memo(function FileOrigin({ artifactId, kind }: { artif
     <Trans
       i18nKey={sent ? "live.conversation.origin.sent" : "live.conversation.origin.made"}
       values={{ name, what }}
-      components={[bold]}
+      components={[id ? by : bold]}
     />
   );
   return (

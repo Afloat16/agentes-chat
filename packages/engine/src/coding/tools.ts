@@ -3,15 +3,29 @@ import { UUID } from "../authority";
 import { customScope } from "../connectors/custom";
 import { exposedToolName } from "../connectors/mcp";
 import { sha256 } from "../crypto";
-import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { personBehindCall } from "../requester";
 import { RUN_CODE_TOOL } from "../sandbox";
 import type { ToolDefinition, ToolSource } from "../tools/types";
+import { untrustedBlock } from "../untrusted";
 import { type CodingDeps, codingOptions } from "./access";
+import { writeSessionTool } from "./bridge";
+import { hasCodingSessions } from "./links";
 import { codingRequestTexts } from "./project-request";
 import { publicProject, requestedProject, resolveProject } from "./projects";
+import { CodingUnconfirmed } from "./provider";
 import { codingAdapters } from "./registry";
-import { codingTasksHere, codingView, startCodingTask, taskFromChat } from "./tasks";
+import { mentionedCodingSession } from "./sessions";
+import {
+  checkLaunch,
+  codingTasksHere,
+  codingView,
+  openedElsewhere,
+  startCodingTask,
+  taskFromChat,
+  taskToChange,
+  unopened,
+} from "./tasks";
 
 const text = (maxLength: number, description: string) => ({ type: "string", minLength: 1, maxLength, description });
 const prompt = text(
@@ -34,7 +48,7 @@ const operations = {
   start: {
     name: "start_coding_task",
     description:
-      "Start independent work in a new coding session. A request from the main chat gets a dedicated thread, and a request in an existing discussion stays there. In a coding thread, continue its existing task with send_coding_message. Pass the exact project reference and the matched id from coding_projects. Include the desired tests and whether a pull request was requested. Questions, results and PR updates arrive in the task thread automatically. When acknowledged is true, your message is already posted. End with an empty reply unless you have something else to say. Never poll or start the same request twice.",
+      "Start independent work in a new coding session. A request from the main chat gets a dedicated thread, and a request in an existing discussion stays there. Asked by another agent, it opens where the person asked that agent. A thread can hold several sessions: a follow-up continues its own with send_coding_message, and new work gets another. Pass the exact project reference and the matched id from coding_projects. Include the desired tests and whether a pull request was requested. Questions, results and PR updates arrive in the task thread automatically. When acknowledged is true, your message is already posted. End with an empty reply unless you have something else to say. Never poll or start the same request twice.",
     properties: {
       title: text(120, "Short task title in the person's language"),
       message: {
@@ -45,20 +59,25 @@ const operations = {
       prompt,
       project,
       project_id: text(512, "The matched projectId on this same destination. Never substitute another id."),
+      separate: {
+        type: "boolean",
+        description:
+          "True only for new work, about none of the sessions this thread already has. Leave it out otherwise: you are told which ones are there.",
+      },
     },
     required: ["title", "prompt"],
   },
   read: {
     name: "coding_task_status",
     description:
-      "Read a connected coding task or list recent ones in this conversation. Use to locate an existing task before answering a follow-up.",
+      "Read a connected coding task or list the ones of this conversation, newest first. Use to locate an existing task before answering a follow-up. One with an agent is that agent's: pass requests for it on to them.",
     properties: { task_id: task },
     required: [],
   },
   send: {
     name: "send_coding_message",
     description:
-      "Send the person's answer to a pending question or their requested change to the same coding session. Confirm the task with coding_task_status if needed. For a question to you, answer in chat without sending it to the coding app. If the target is ambiguous, ask the person first.",
+      "Send the person's answer to a pending question or their requested change to the same coding session. Confirm the task with coding_task_status if needed: with several, the person's words say which, else it is the newest. For a question to you, answer in chat without sending it to the coding app.",
     properties: { task_id: task, prompt },
     required: ["task_id", "prompt"],
   },
@@ -69,6 +88,39 @@ const operations = {
     required: ["task_id"],
   },
 } as const;
+
+/** Why nothing was done, in words of ours. Anything else may have reached the app. */
+function refusalOf(error: unknown) {
+  const known =
+    error instanceof ValidationError ||
+    error instanceof NotFoundError ||
+    error instanceof ForbiddenError ||
+    (error instanceof ConflictError && !(error instanceof CodingUnconfirmed));
+  return known ? error.message : undefined;
+}
+
+/** Reads a session a person named. It asks its app as that person, so it takes no grant of the agent's. */
+function readSessionTool(deps: CodingDeps): ToolDefinition {
+  return {
+    name: "read_coding_session",
+    description:
+      "Read a coding session someone named with # in this conversation: how it stands, what it said last, the files it changed and its pull request. The session belongs to the person who named it.",
+    inputSchema: {
+      type: "object",
+      properties: { session_id: text(36, "The session id given under the message that names it.") },
+      required: ["session_id"],
+      additionalProperties: false,
+    },
+    scope: "",
+    external: false,
+    async execute(input, call) {
+      const session = await mentionedCodingSession(deps, call.orgId, call.channelId, String(input.session_id ?? ""));
+      return session
+        ? { content: untrustedBlock("a coding app", JSON.stringify(session), 12_000) }
+        : { content: "No coding session with this id was named in this conversation.", isError: true };
+    },
+  };
+}
 
 export function createCodingToolSource(deps: CodingDeps): ToolSource {
   return {
@@ -84,14 +136,20 @@ export function createCodingToolSource(deps: CodingDeps): ToolSource {
         return [];
       const userId = run ? (await run.authority)?.personId : await personBehindCall(ctx);
       if (!userId) return [];
-      const options = await codingOptions(deps, ctx, userId);
-      return options.flatMap(({ dest, access, preferred, target }) => {
+      const [options, mentioned] = await Promise.all([
+        codingOptions(deps, ctx, userId),
+        hasCodingSessions(deps.db, ctx.orgId, ctx.channelId),
+      ]);
+      const reader = mentioned ? [readSessionTool(deps), writeSessionTool(deps, ctx)] : [];
+      const own = options.flatMap(({ dest, access, preferred, target }) => {
         const app = codingApps[dest.provider].label;
         const { mcp } = access;
         // The approved action includes the exact tool name. Bind it to its original
         // destination and default project even for a computer, which has no connector id.
         const tag = `__${dest.provider}_${sha256(JSON.stringify([dest.targetId, dest.projectId])).slice(0, 16)}`;
         const label = target && target !== app ? `${app} · ${target}` : app;
+        /** The names of the sessions `checkCall` found, for the cards that ask to change them. */
+        const names = new Map<string, string>();
         const tools = (Object.keys(operations) as (keyof typeof operations)[]).map((op): ToolDefinition => {
           const { name, description, properties, required } = operations[op];
           const reads = op === "read" || op === "projects";
@@ -129,8 +187,30 @@ export function createCodingToolSource(deps: CodingDeps): ToolSource {
             // Listing projects can run a local command and requires the computer's approval policy.
             sensitive: op === "projects" ? !mcp && access.asks("start") : op !== "read" && access.asks(op),
             describe: (input) => ({
-              title: `${label} · ${input.title ?? input.task_id ?? name}`,
+              title: `${label}: ${input.title ?? names.get(String(input.task_id)) ?? name}`,
               detail: String(input.prompt ?? ""),
+            }),
+            // What is refused anyway is said before a person is asked to approve it.
+            ...((op === "start" || ((op === "send" || op === "stop") && access.asks(op))) && {
+              checkCall: async (input, call) => {
+                try {
+                  if (op === "start")
+                    await checkLaunch(deps, call, dest, access, {
+                      projectId: input.project_id as string | undefined,
+                      project: input.project as string | undefined,
+                      separate: input.separate === true,
+                    });
+                  else if (!call.approved) {
+                    const row = await taskToChange(deps, call, dest, String(input.task_id ?? ""), op);
+                    names.set(row.id, row.title);
+                  }
+                  return { ok: true };
+                } catch (error) {
+                  const message = refusalOf(error);
+                  if (!message) throw error;
+                  return { ok: false, message };
+                }
+              },
             }),
             async execute(input, call) {
               const id = String(input.task_id ?? "");
@@ -194,8 +274,14 @@ export function createCodingToolSource(deps: CodingDeps): ToolSource {
                   ));
                 const posted = opened?.posted;
                 const { canControl: _, ...view } = codingView(row, false);
+                const note = opened ? await openedElsewhere(deps.db, row) : unopened(row);
                 return {
-                  content: JSON.stringify({ ...view, error: opened?.error, ...(posted ? { acknowledged: true } : {}) }),
+                  content: JSON.stringify({
+                    ...view,
+                    error: opened?.error,
+                    ...(posted && { acknowledged: true }),
+                    ...(note && { note }),
+                  }),
                   ...(opened?.modelQuestion && { waitForAnswer: opened.modelQuestion }),
                   data: {
                     codingTaskId: row.id,
@@ -207,11 +293,8 @@ export function createCodingToolSource(deps: CodingDeps): ToolSource {
               } catch (error) {
                 return {
                   content:
-                    error instanceof ValidationError ||
-                    error instanceof NotFoundError ||
-                    error instanceof ForbiddenError
-                      ? error.message
-                      : `${app} didn't confirm the request. Check coding_task_status before trying again.`,
+                    refusalOf(error) ??
+                    `${app} didn't confirm the request. Check coding_task_status before trying again.`,
                   isError: true,
                 };
               }
@@ -228,6 +311,7 @@ export function createCodingToolSource(deps: CodingDeps): ToolSource {
           );
         return tools;
       });
+      return [...reader, ...own];
     },
   };
 }

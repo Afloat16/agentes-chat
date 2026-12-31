@@ -7,6 +7,7 @@ import { publishChannelEvent } from "../events";
 import { ago } from "../format";
 import { computerPreparing } from "../machine-provisioning";
 import { missionOfRun } from "../mission-context";
+import { closedToRun } from "../personal-use";
 import { isRightHand } from "../right-hand";
 import { machineScope, NO_HOME_MESSAGE, toolMachineId } from "../right-hand-seats";
 import { replyThreadOf } from "../runs";
@@ -136,7 +137,7 @@ const blocked = (block: BranchBlock, host: GitHost) =>
  * - `open_pull_request` (`github:pr.write`): opens a PR from a pushed branch
  *   with the org's GitHub credential (server side). Merging stays approval-gated;
  * - `delete_branches` and `request_branch_push` (`github:git.write`, sensitive): what a person approves for
- *   branches that aren't the agent's own (`branches.ts`). The default branch and protected ones are never offered.
+ *   branches that aren't the agent's own, unless it never asks (`branches.ts`). The default branch and protected ones are never offered.
  * One set per git host the organization connected (ADR 0227): GitHub's under these names, another host's with the
  * host first (`gitlab_git_clone`), each on its own connection and scopes, all through the same code and the same
  * rules. A host that has no call for something (a git server by address opens no pull request) offers no such tool.
@@ -171,9 +172,10 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
       async execute(input, c) {
         try {
           const connections = await activeConnections(c.db, c.orgId);
-          const keys = await grantedScopeKeys(c.db, c.orgId, c.agentId);
+          const [keys, closed] = await Promise.all([grantedScopeKeys(c.db, c.orgId, c.agentId), closedToRun(c)]);
           const reads = new Set<string>(
             teamGitConnections(connections)
+              .filter(({ connection }) => !closed.has(connection.id))
               .filter(({ host, connection }) => gitAccess(keys, connection.id, host.id).read)
               .map(({ host }) => host.id),
           );
@@ -364,7 +366,7 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
         if (block === "missing") {
           return {
             ok: false,
-            message: `${branch} isn't on ${host.label}, and an approval only covers updating an existing branch, never creating one. Push to agentes/${handle}/<topic> and open a ${host.request}.`,
+            message: `${branch} isn't on ${host.label}, and you only update someone else's branch, never create one. Push to agentes/${handle}/<topic> and open a ${host.request}.`,
           };
         }
         if (block) {
@@ -378,7 +380,7 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
       const all: ToolDefinition[] = [
         {
           name: named("git_clone"),
-          description: `Clone a ${host.label} repository into your folder on your computer (${checkoutDirOf({ host: host.id, path: host.id === "gitlab" ? "<group>/<project>" : "<owner>/<name>" })}; already there: it is updated); list_repositories lists the ones you can use. No approval needed. Real git through our proxy: commit and push from there to branches agentes/<your handle>/…${host.openPullRequest ? `, then ${named("open_pull_request")}` : `, then give the person the link the server prints to open a ${host.request}`}. ${host.deleteBranch ? `Delete branches with ${named("delete_branches")}; to` : "To"} push to someone else's branch, ask with ${named("request_branch_push")} first.`,
+          description: `Clone a ${host.label} repository into your folder on your computer (${checkoutDirOf({ host: host.id, path: host.id === "gitlab" ? "<group>/<project>" : "<owner>/<name>" })}; already there: it is updated); list_repositories lists the ones you can use. No approval needed. Real git through our proxy: commit and push from there to branches agentes/<your handle>/…${host.openPullRequest ? `, then ${named("open_pull_request")}` : `, then give the person the link the server prints to open a ${host.request}`}. ${host.deleteBranch ? `Delete branches with ${named("delete_branches")}; to` : "To"} push to someone else's branch, ask with ${named("request_branch_push")} first, unless you never ask: then just push.`,
           scope: scopeOf("git_clone"),
           connectionId: connection.id,
           connector: { key: host.id, via: "native", tool: named("git_clone") },
@@ -592,7 +594,7 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
         },
         {
           name: named("request_branch_push"),
-          description: `Ask a person to let you push to a ${host.label} branch that isn't yours (agentes/<your handle>/… needs no asking). Once they approve, push again with git: fast-forwards to that existing branch, for 24 h or for good if they choose. Never the default branch or a protected one, never a new branch, never a force push.`,
+          description: `Ask a person to let you push to a ${host.label} branch that isn't yours (agentes/<your handle>/… needs no asking). Once they approve, push again with git: fast-forwards to that existing branch, for 24 h or for good if they choose. If you never ask, no person is asked: just push, with or without this call. Never the default branch or a protected one, never a new branch, never a force push.`,
           scope: scopeOf("request_branch_push"),
           connectionId: connection.id,
           connector: { key: host.id, via: "native", tool: named("request_branch_push") },
@@ -610,9 +612,9 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
           // Kept by the repository's stored name, as the proxy reads it on the push.
           rememberTarget: (input) => pushGrantKeyOf({ ...input, repo: repoOf(input.repo)?.name }),
           checkCall: pushCheck,
-          // The grant is the approval itself (or the rule): the proxy reads it on the next push.
+          // The grant is the approval itself, the rule or the agent's level: the proxy reads it on the next push.
           execute: async (input) => ({
-            content: `Approved: push to ${str(input.branch)} in ${str(input.repo)} again now with git (fast-forward only, no force push).`,
+            content: `Go ahead: push to ${str(input.branch)} in ${str(input.repo)} now with git (fast-forward only, no force push).`,
           }),
         },
       ];

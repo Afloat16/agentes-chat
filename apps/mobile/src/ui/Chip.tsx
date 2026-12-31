@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Platform, Text as RNText, useWindowDimensions, View } from "react-native";
 import { Icon, type IconName } from "./Icon";
 import { systemText } from "./Text";
+import { drawnAt } from "./text-scale";
 import { useTheme } from "./theme";
 import { CHROME_MAX_SCALE, weights } from "./type-scale";
 
@@ -22,12 +23,9 @@ export interface ChipProps {
 }
 
 /**
- * Its words: 12/16 semibold on iOS; on Android Material's LabelMedium (12/16, medium, 0.5 of tracking), the type of a
- * static tag there.
+ * Its words: 12/16 semibold on iOS; on Android Material's LabelMedium (12/16, medium), the type of a static tag there.
  */
-const LABEL = ANDROID
-  ? { ...systemText("caption", weights.medium), letterSpacing: 0.5 }
-  : systemText("caption", weights.semibold);
+const LABEL = systemText("caption", ANDROID ? weights.medium : weights.semibold);
 const LINE = LABEL.lineHeight ?? 16;
 const HEIGHT = 24;
 /** Its corners: the 24 pill on iOS; Material's small corner (8) on Android, as its chips have. */
@@ -43,7 +41,7 @@ export function Chip({ icon, label, leading, trailing, tone = "neutral", size }:
   const compact = size === "sm";
   const height = compact ? 20 : HEIGHT;
   // The label's line as the system's text size draws it (chrome stops growing at CHROME_MAX_SCALE).
-  const line = LINE * Math.min(useWindowDimensions().fontScale, CHROME_MAX_SCALE);
+  const line = drawnAt(LINE, Math.min(useWindowDimensions().fontScale, CHROME_MAX_SCALE));
   const ink = tone === "wait" ? colors.amberInk : colors.muted;
   return (
     <View

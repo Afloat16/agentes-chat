@@ -3,6 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createApi } from "@/lib/api";
 import { type authClient, refreshCookie } from "@/lib/auth";
+import { drafts } from "@/lib/drafts";
+import { clearPushesOf } from "@/lib/push";
 import {
   accountTwin,
   forgetAccount,
@@ -30,7 +32,9 @@ const SessionContext = createContext<SessionState | null>(null);
  * The Better Auth session of the current server's client (cached in SecureStore by the Expo plugin). Until it is read,
  * the person last signed in at this place (`placeAccounts`, kept with the preferences), so a signed-in person opens the
  * app straight into it, drawn from the snapshot; a session that ended signs them out once the answer comes. When it
- * ends, or someone else signs in, cached server data is dropped.
+ * ends, or someone else signs in, cached server data is dropped. One that couldn't be read (no network, or the system
+ * woke the app with the screen locked and the Keychain shut) is no answer: it is read again as the app comes to the
+ * front.
  */
 export function SessionProvider({
   auth,
@@ -54,13 +58,16 @@ export function SessionProvider({
   // session is read from the start. The client is a callable proxy: kept through an updater, or React would call
   // it as one.
   const [answeredBy, setAnsweredBy] = useState<typeof auth | null>(null);
-  if (answeredBy !== auth && !session.isPending) setAnsweredBy(() => auth);
-  const answered = answeredBy === auth || !session.isPending;
   // Who was last signed in here, while the session is still being read (no network, no Keychain: the preferences).
   const remembered = useMemo(
     () => (signedInServers().includes(server) ? (placeAccounts()[server] ?? null) : null),
     [server],
   );
+  // Only the server's own refusal (401) says that a session with an error ended.
+  const unread = remembered && !session.data && session.error && session.error.status !== 401;
+  const answers = !session.isPending && !unread;
+  if (answeredBy !== auth && answers) setAnsweredBy(() => auth);
+  const answered = answeredBy === auth || answers;
   const user = session.data?.user ?? (answered ? null : remembered);
   const signedIn = Boolean(user);
 
@@ -90,6 +97,7 @@ export function SessionProvider({
         if (!alive) {
           markSignedOut(twin);
           forgetAccount(twin);
+          drafts.forget(twin);
           return settle();
         }
         return auth
@@ -115,6 +123,10 @@ export function SessionProvider({
     // Signed out: nothing of them stays. Signed in, or someone else: with the new cookie, everything read again
     // (whatever was cached while signed out, e.g. `me` = null, is stale now).
     if (step === "clear" || step === "clear-reload") queryClient.clear();
+    // Its notifications too: a session that ended by itself comes through here alone.
+    if (step === "clear") void clearPushesOf(server);
+    // The words left in the fields wait for whoever wrote them, after a session that ended by itself too.
+    if (userId) drafts.belongTo(server, userId);
     if (step === "reload" || step === "clear-reload")
       void refreshCookie(server).then(() => queryClient.invalidateQueries());
   }, [known, userId, queryClient, server]);

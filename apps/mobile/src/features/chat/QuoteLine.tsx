@@ -1,102 +1,25 @@
 import type { ReplyRef } from "@agenteschat/client";
-import { quoteText } from "@agenteschat/client/lib/media";
-import type { ReactNode } from "react";
-import { type AccessibilityActionEvent, Platform, Pressable, StyleSheet, View } from "react-native";
-import { Icon, type IconName, liquidHere, Text, TOOL_H, TOUCH, useTheme } from "@/ui";
-import { ComposerBackdrop } from "@/ui/Composer";
-import { composerGlass, quoteSurface } from "@/ui/field-surface";
-import { RADIUS } from "@/ui/radius";
-import { rippleOf } from "@/ui/ripple";
-import { openLink } from "../links/open-link";
-import { Face } from "../shared/Face";
+import { StyleSheet, View } from "react-native";
+import Animated from "react-native-reanimated";
+import { FADE_IN, FieldDrop, Text, useTheme } from "@/ui";
+import { COMPOSER_FILE_RADIUS, FIELD_COLUMNS } from "@/ui/Composer";
+import { SPACE } from "@/ui/rhythm";
 import { useColors } from "../shared/hooks";
-import { COMPACT_FACE, MSG_INSET, ROW_BODY_INSET, rowBodyInset } from "./logic";
+import { COMPACT_FACE, MSG_INSET, rowBodyInset } from "./logic";
 import type { RowLook } from "./look";
-import { useRowDirectory } from "./row-data";
+import { type Quoted, type QuotedMessage, ReplyCard } from "./OriginalCard";
 import { useRowEnv } from "./row-env";
 
-/** The quote's line (`styles.line`), and the reply bar's × glyph. */
-const LINE = 20;
-const X = 16;
-const ANDROID = Platform.OS === "android";
-/** The reply bar's side room, which the × pulls back on Android to sit at the bar's very end. */
-const BAR_X = 10;
-
-/** What a reply answers, in one line (the web's `QuotedMessage`): face, name and words; a tap goes to the original. */
-export function QuoteLine({
-  reply,
-  onJump,
-  ink,
-}: {
-  reply: ReplyRef;
-  onJump?: (reply: ReplyRef) => void;
-  /** On my solid bubble. */
-  ink?: string;
-}) {
-  const { t } = useRowEnv();
-  const dir = useRowDirectory();
-  const color = ink ? { color: ink } : undefined;
-  if (reply.deleted) {
-    return (
-      <Text variant="caption" tone="muted" style={[styles.gone, color]}>
-        {t("channel.quoteGone")}
-      </Text>
-    );
-  }
-  const name = dir.nameOf(reply.author) || reply.authorName || t("mobile.chat.someone");
-  const excerpt = quoteText(t, reply);
-  // Someone else's post from an outside surface (`outsideQuotesOf`) has no message of ours: the line opens the post
-  // there and its name the author's profile, when the service gave the post's address.
-  const { url, authorUrl } = reply;
-  return (
-    <Pressable
-      onPress={() => (url ? openLink(url) : onJump?.(reply))}
-      disabled={!reply.messageId && !url}
-      accessibilityRole={reply.messageId ? "button" : url ? "link" : "text"}
-      accessibilityLabel={t("channel.quoteOf", { name, excerpt })}
-      // A screen reader reads the line as one link: the profile, a nested press, is reachable only as an action.
-      {...(authorUrl
-        ? {
-            accessibilityActions: [{ name: "profile", label: t("channel.openProfile", { name }) }],
-            onAccessibilityAction: (e: AccessibilityActionEvent) => {
-              if (e.nativeEvent.actionName === "profile") openLink(authorUrl);
-            },
-          }
-        : {})}
-      // A 20-point line: 12 above and below make the 44 a finger needs (the row under it keeps its own touches).
-      hitSlop={{ top: (TOUCH - LINE) / 2, bottom: (TOUCH - LINE) / 2 }}
-      style={({ pressed }) => [styles.line, pressed && styles.pressed]}
-    >
-      {reply.author.id ? <Face who={reply.author} size={16} live={false} /> : null}
-      <Text
-        variant="caption"
-        tone="ink2"
-        numberOfLines={1}
-        style={[styles.who, color]}
-        {...(authorUrl ? { onPress: () => openLink(authorUrl), accessibilityRole: "link" as const } : {})}
-      >
-        @{name}
-      </Text>
-      <Text variant="caption" tone="muted" numberOfLines={1} style={[styles.words, color]}>
-        {excerpt}
-      </Text>
-    </Pressable>
-  );
-}
-
-/** Where each style's face and words stand in a row (`styles.msg`, `lookRows`): the curve runs from one to the other. */
-const FACE_MIDDLE = { comfortable: 31, left: 31, bubbles: 25, compact: MSG_INSET + COMPACT_FACE / 2 };
-const WORDS_START = {
-  comfortable: 59,
-  left: 59,
-  bubbles: ROW_BODY_INSET.bubbles.left,
-  compact: ROW_BODY_INSET.compact.left,
-};
+/** The middle of a compact row's face, where the curve to its quote starts. */
+const FACE_MIDDLE = MSG_INSET + COMPACT_FACE / 2;
 
 /** Where a line above a row starts: at the row's words. */
-export const aboveInset = (look: RowLook) => (look.faces ? WORDS_START[look.style] : rowBodyInset(look).left);
+export const aboveInset = (look: RowLook) => rowBodyInset(look).left;
 
-/** The line above a row, joined to its face by a small curve; a row with no face has it at its words, no curve. */
+/**
+ * What a row answers, above it: joined to a compact row's face by a small curve that ends at the author's line; a row
+ * with no face beside its first line has it at its words, no curve. A bubble and a page have it inside the message.
+ */
 export function QuoteAbove({
   look,
   reply,
@@ -104,109 +27,100 @@ export function QuoteAbove({
   gap,
 }: {
   look: RowLook;
-  reply: ReplyRef;
+  reply: Quoted;
   /** It stands for its row: the row's gap goes above it. */
   gap: number;
   onJump?: (reply: ReplyRef) => void;
 }) {
   const c = useColors();
-  const middle = FACE_MIDDLE[look.style];
   const start = aboveInset(look);
   return (
     <View style={[styles.above, { paddingLeft: start, marginTop: gap }]}>
-      {look.faces && look.style !== "bubbles" ? (
-        <View style={[styles.curve, { left: middle - 1, width: start - middle - 4, borderColor: c.line2 }]} />
+      {look.faces && look.style === "compact" ? (
+        <View style={[styles.curve, { left: FACE_MIDDLE - 1, width: start - FACE_MIDDLE - 4, borderColor: c.line2 }]} />
       ) : null}
-      <QuoteLine reply={reply} onJump={onJump} />
-    </View>
-  );
-}
-
-/** Inside a bubble, on top of its words. */
-export function QuotePlate({
-  reply,
-  onJump,
-  ink,
-}: {
-  reply: ReplyRef;
-  onJump?: (reply: ReplyRef) => void;
-  ink?: string;
-}) {
-  const c = useColors();
-  return (
-    <View style={[styles.plate, { backgroundColor: ink ? `${ink}26` : c.sunken }]}>
-      <QuoteLine reply={reply} onJump={onJump} {...(ink ? { ink } : {})} />
-    </View>
-  );
-}
-
-/** A reply or a selection in a live file, with its own cancel action at the end. */
-export function ComposerQuote({ icon, text, children }: { icon: IconName; text: string; children: ReactNode }) {
-  const theme = useTheme();
-  const glass = composerGlass(liquidHere, theme);
-  return (
-    <View style={[styles.bar, quoteSurface(theme.colors, glass)]}>
-      {glass ? <ComposerBackdrop radius={TOOL_H / 2} /> : null}
-      <Icon name={icon} size={16} color={theme.colors.muted} />
-      <Text variant="footnote" tone="ink2" numberOfLines={1} style={styles.barName}>
-        {text}
-      </Text>
-      {children}
+      <ReplyCard reply={reply} onJump={onJump} style={styles.fit} />
     </View>
   );
 }
 
 /**
- * "Replying to Ana" above the field. On Android the bar is a finger's target tall and the × a
- * Material icon button in that square at the bar's end, its press the system's round ripple: a touch outside a view's
- * box never reaches what is inside it there, so the slop past the bar was lost.
+ * What the next message is about, the field's own first row (`Composer`'s `quote`), its × over the send button.
+ * `alone`: the field has no "+", and the title starts where its words do.
  */
-export function QuoteBar({ name, onCancel }: { name: string; onCancel: () => void }) {
-  const { t } = useRowEnv();
-  const c = useColors();
+export function ComposerQuote({
+  title,
+  cancelLabel,
+  onCancel,
+  alone = false,
+}: {
+  title: string;
+  cancelLabel: string;
+  onCancel: () => void;
+  alone?: boolean;
+}) {
+  const { reducedMotion } = useTheme();
   return (
-    <ComposerQuote icon="reply" text={t("channel.replyingTo", { name })}>
-      <Pressable
-        onPress={onCancel}
-        accessibilityRole="button"
-        accessibilityLabel={t("channel.cancelReply")}
-        // iOS: a 16-point ×, 14 around it makes the 44 a finger needs.
-        hitSlop={ANDROID ? undefined : (TOUCH - X) / 2}
-        android_ripple={rippleOf(c.ripple, { borderless: true, radius: 20 })}
-        style={({ pressed }) => (ANDROID ? styles.xBox : pressed && styles.pressed)}
-      >
-        <Icon name="x" size={X} color={c.muted} />
-      </Pressable>
-    </ComposerQuote>
+    <Animated.View
+      entering={reducedMotion ? undefined : FADE_IN}
+      // Its box takes the ×'s slop too, as the field's own buttons' boxes do (Android).
+      hitSlop={FIELD_COLUMNS.inset}
+      style={[styles.quote, alone && styles.alone]}
+    >
+      <Text variant="subhead" numberOfLines={1} style={styles.title}>
+        {title}
+      </Text>
+      <FieldDrop label={cancelLabel} onPress={onCancel} />
+    </Animated.View>
+  );
+}
+
+/** The message the next one answers, in the field: the card it is once sent, as the passages quoted there are. */
+export function ReplyQuote({
+  reply,
+  onJump,
+  onCancel,
+}: {
+  reply: ReplyRef;
+  onJump?: (reply: QuotedMessage) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useRowEnv();
+  const { colors, reducedMotion } = useTheme();
+  return (
+    <Animated.View
+      entering={reducedMotion ? undefined : FADE_IN}
+      style={[styles.answered, { backgroundColor: colors.plate }]}
+    >
+      <ReplyCard reply={reply} onJump={onJump} answering style={styles.bare} />
+      <FieldDrop label={t("channel.cancelReply")} onPress={onCancel} />
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  line: { flexDirection: "row", alignItems: "center", gap: 5, minHeight: LINE },
-  pressed: { opacity: 0.6 },
-  who: { flexShrink: 0, maxWidth: "50%", fontWeight: "600" },
-  words: { flexShrink: 1 },
-  gone: { fontStyle: "italic", lineHeight: 20 },
+  // No wider than what it says, up to the row's words.
+  fit: { alignSelf: "flex-start", maxWidth: "100%" },
   above: { paddingRight: 16 },
   curve: {
     position: "absolute",
-    top: 10,
+    top: SPACE[4],
     bottom: -3,
     borderTopWidth: 2,
     borderLeftWidth: 2,
     borderTopLeftRadius: 7,
   },
-  bar: {
+  // Its words start where the capsule's corner has straightened, its × stands over the send button.
+  quote: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    minHeight: TOOL_H,
-    marginBottom: 6,
-    paddingHorizontal: BAR_X,
+    gap: SPACE[2],
+    minHeight: FIELD_COLUMNS.button,
+    paddingLeft: SPACE[3],
   },
-  // Android: the × in a finger's square at the bar's end (its side room pulled back), centered.
-  xBox: { width: TOUCH, height: TOUCH, marginRight: -BAR_X, alignItems: "center", justifyContent: "center" },
-  barName: { flex: 1, fontWeight: "600" },
-  // One line on a plate: the plates' side room and the scale's item corner, as the other plates in the words.
-  plate: { alignSelf: "stretch", paddingHorizontal: 12, paddingVertical: 6, borderRadius: RADIUS.md, marginBottom: 6 },
+  alone: { paddingLeft: 0 },
+  title: { flex: 1, minWidth: 0, fontWeight: "600" },
+  answered: { flexDirection: "row", alignItems: "flex-start", borderRadius: COMPOSER_FILE_RADIUS },
+  // The plate is its row's, which holds the × too.
+  bare: { flex: 1, minWidth: 0, backgroundColor: "transparent" },
 });

@@ -27,19 +27,21 @@ import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { Stack, useNavigation } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ComputerPortrait } from "@/computer/ComputerPortrait";
 import { useOrg } from "@/providers/org";
 import { type IconName, LineIcon, Text, useToast } from "@/ui";
-import { openAgentView } from "../agents/AgentProfileScreen";
+import { openAgentView } from "../agents/view-link";
 import { BrowserCard } from "../browser/BrowserCard";
-import { HeaderPill, LEAD_AURA, LEAD_RADIUS } from "../chat/HeaderPill";
+import { HeaderPill } from "../chat/HeaderPill";
+import { PILL } from "../chat/pill-room";
 import { useDevices } from "../devices/queries";
 import { openSwitchComputer } from "../outages/OutageNotice";
 import { useMachineOutages } from "../outages/queries";
 import { AgentFace } from "../shared/Face";
-import { useColors, useDirectory, useMeId, useNow } from "../shared/hooks";
+import { LoadFailed } from "../shared/FirstUse";
+import { useColors, useDirectory, useErrorToast, useMeId, useNow } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { ownsIn } from "../shared/owner";
 import { PushedHeader } from "../shared/parts";
@@ -66,13 +68,14 @@ const BAR_SHOWN = { headerShown: true, gestureEnabled: true };
  * dialog's states in its words. The stage is the agent's screen where its computer serves one (`AgentScreen`), and
  * otherwise its page live (the browser card: watch, take control, tap to click, type, the keys). Leaving in control of
  * a take over (back, the edge swipe or Android's back) hands it back at once; the agent's own request keeps its 2
- * minutes. Its sheets are its own (`SheetHostProvider`); pickers and toasts are the app's, which present over it.
+ * minutes. `callId`: opened from that call, whose people see what this person does in control (ADR 0298). Its sheets are its own (`SheetHostProvider`); pickers and toasts are the app's, which present over it.
  */
-export function ComputerScreen({ agentId }: { agentId: string }) {
+export function ComputerScreen({ agentId, callId }: { agentId: string; callId?: string }) {
   const { t } = useTranslation();
   const dir = useDirectory();
   // What leaving says shows on the screen it goes back to.
   const toast = useToast();
+  const failed = useErrorToast();
   const actions = useBrowserHandoffActions(useOrg().orgId);
   const leave = (held: BrowserHandoff | null) => {
     if (!held) return;
@@ -81,15 +84,12 @@ export function ComputerScreen({ agentId }: { agentId: string }) {
     // The toast names the agent: its face leads it.
     const face = agentLook(agent);
     if (held.kind === "takeover") {
-      actions.done(held.id).then(
-        () => toast({ title: t("browser.now.handedBack", g), agent: face }),
-        () => toast({ title: t("mobile.app.failed"), icon: "x" }),
-      );
+      actions.done(held.id).then(() => toast({ title: t("browser.now.handedBack", g), agent: face }), failed);
     } else toast({ title: t("agentComputer.closeAsk", g), agent: face });
   };
   return (
     <SheetHostProvider>
-      <ComputerView agentId={agentId} onLeave={leave} />
+      <ComputerView agentId={agentId} callId={callId} onLeave={leave} />
     </SheetHostProvider>
   );
 }
@@ -113,7 +113,15 @@ function useReadyFlash(stage: PhoneStage | null) {
   return flashing;
 }
 
-function ComputerView({ agentId, onLeave }: { agentId: string; onLeave: (held: BrowserHandoff | null) => void }) {
+function ComputerView({
+  agentId,
+  callId,
+  onLeave,
+}: {
+  agentId: string;
+  callId?: string;
+  onLeave: (held: BrowserHandoff | null) => void;
+}) {
   const { t, i18n } = useTranslation();
   const c = useColors();
   const insets = useSafeAreaInsets();
@@ -183,8 +191,7 @@ function ComputerView({ agentId, onLeave }: { agentId: string; onLeave: (held: B
   // The native bar, as the conversation's: its back, the glass pill with the agent's face and sky, "Computador da
   // Ada" and the line of what goes on (on Android Material 3's app bar title: the face, the name and its line, no
   // container); what the agent keeps running there (ADR 0176) as a bar button, its list in a sheet.
-  // The face round in its sky, its aura round around it, following the pill's curve (`LEAD_RADIUS`, `LEAD_AURA`), as the
-  // conversation's pill's does.
+  // Its face as the conversation's pill shows it, in its aura while it works there.
   const title = t("agentComputer.title", g);
   const kept = useKeptRunningAction(agentId);
   const top = (line: string) => (
@@ -194,11 +201,10 @@ function ComputerView({ agentId, onLeave }: { agentId: string; onLeave: (held: B
           lead={
             <AgentFace
               agentId={agentId}
-              size={32}
+              size={Platform.OS === "android" ? 32 : PILL.lead}
               framed
-              radius={LEAD_RADIUS}
               mode={f?.working ? "run" : "idle"}
-              auraSize={LEAD_AURA}
+              auraSize={Platform.OS === "android" ? 32 : PILL.lead}
             />
           }
           title={title}
@@ -221,7 +227,13 @@ function ComputerView({ agentId, onLeave }: { agentId: string; onLeave: (held: B
             view={view}
             run={run}
             canTakeOver={!f.held && !pausedUntil}
-            banner={pauseBanner}
+            callId={callId}
+            banner={
+              pauseBanner ??
+              (f.handoff?.callId && f.handoff.status === "active" && f.handoff.controllerUserId === meId ? (
+                <Banner icon="video" text={t("call.control.shared")} />
+              ) : null)
+            }
             top={top}
           />
           {kept.sheet}
@@ -233,7 +245,10 @@ function ComputerView({ agentId, onLeave }: { agentId: string; onLeave: (held: B
   // The header's sub-line says only what a cover or a banner doesn't, as on the web: each thing once.
   let sub = "";
   let body: ReactNode;
-  if (!f || !view.ready) {
+  if (view.failed) {
+    const { error, refetch } = view.failed;
+    body = <LoadFailed error={error} onRetry={() => void refetch()} />;
+  } else if (!f || !view.ready) {
     body = <Cover sky spinner color={agentLook(agent).color} text={t("agentComputer.state.opening", g)} />;
   } else if (view.forbidden) {
     body = (

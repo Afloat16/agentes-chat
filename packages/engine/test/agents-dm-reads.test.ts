@@ -6,6 +6,7 @@ import {
   createAgent,
   createArtifactToolSource,
   createContextToolSource,
+  createFileArtifact,
   createRoutine,
   createScheduleToolSource,
   indexSource,
@@ -207,7 +208,7 @@ describe("the agents' DM reads only what was made for the same person (consultat
     const expand = async (ctx: ToolContext) =>
       (await toolsOf(createContextToolSource(f.context), ctx))("expand", { item_id: item.id });
     expect((await expand(forAna.infra)).isError).toBeFalsy();
-    expect(await expand(forBob.infra)).toMatchObject({ isError: true, content: "Not found." });
+    expect((await expand(forBob.infra))?.content).toStartWith("Nothing you can open here has that id");
 
     const memory = (personId: string) =>
       retrieveForRun(f.context, {
@@ -250,6 +251,23 @@ describe("the agents' DM reads only what was made for the same person (consultat
     const bobTools = await toolsOf(createArtifactToolSource(f.artifactDeps), forBob.infra);
     expect((await bobTools("list_artifacts", {})).content).not.toContain("Payroll export");
     expect(await bobTools("read_artifact", { artifact_id: id })).toMatchObject({ isError: true });
+  });
+
+  test("the same file brought back for two people is one file each", async () => {
+    const { forAna, forBob } = await twoConsultations();
+    const bring = async ({ agentId, channelId, runId }: ToolContext) =>
+      (
+        await createFileArtifact(f.artifactDeps, { type: "agent", agentId, channelId, runId }, f.org.id, {
+          title: "plan.txt",
+          name: "plan.txt",
+          bytes: new TextEncoder().encode("the plan"),
+          byProduct: true,
+        })
+      ).id;
+    const ana = await bring(forAna.infra);
+    const bob = await bring(forBob.infra);
+    expect(bob).not.toBe(ana);
+    expect([await bring(forAna.infra), await bring(forBob.infra)]).toEqual([ana, bob]);
   });
 });
 
@@ -366,7 +384,7 @@ describe("read_artifact allows what list_artifacts offers", () => {
 });
 
 describe("list_routines shows a person what Settings › Rotinas shows them", () => {
-  test("a routine made in someone's DM keeps its instructions from another person's run", async () => {
+  test("a routine made in someone's DM is unknown to another person's run", async () => {
     f = await setup();
     const bob = await addMember(f.db, f.org.id, "member", "bob");
     await createRoutine({ db: f.db, pubsub: f.pubsub, context: f.context }, f.owner.id, f.org.id, {
@@ -391,9 +409,8 @@ describe("list_routines shows a person what Settings › Rotinas shows them", ()
     };
     expect(await list(f.owner.id)).toContain("query the payroll table");
     const forBob = await list(bob.id);
-    expect(forBob).toContain("Payroll total");
+    expect(forBob).not.toContain("Payroll total");
     expect(forBob).not.toContain("query the payroll table");
-    expect(forBob).toContain("(instructions private");
     // Nobody behind the run: the agent's own view.
     expect(await list(null)).toContain("query the payroll table");
   });

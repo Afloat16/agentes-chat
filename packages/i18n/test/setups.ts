@@ -94,8 +94,12 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "mobile.outage.cloudSub",
     "mobile.outage.sheet.cloudTag",
     "mobile.outage.sheet.managedDesc",
+    // Outside meetings are offered on Agentes Cloud alone (ADR 0298).
+    "mobile.phoneCall.meeting.ended.page_changed",
     // Shown only on the Cloud, to owners, while email goes out.
     "connectAi.wait.email",
+    // Outside meetings are joined from the Cloud alone (`meetings` in apps/server/src/engine.ts).
+    "callMeeting.",
     // The computer step's plan offer: only where the workspace gets its own computer (`setupView`, as
     // `computerSetup.`) and waits for its first plan (ADR 0079).
     "onboarding.computer.payment.",
@@ -109,6 +113,7 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "sidebarColumn.settingsServer",
     // Settings › About's newer release and computers ahead: self-hosted servers only (`useServerUpdate`).
     "settings.about.update.",
+    "settings.about.callsUpdate",
     "settings.about.computersAhead_one",
     "settings.about.computersAhead_other",
     // A server that sends no e-mail can't confirm a new address: only there (`email.no_mail`).
@@ -136,6 +141,8 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "connectors.needsApp",
     // An MCP server can't fetch the client ID metadata document from a non-public `PUBLIC_URL`: the Cloud's is public.
     "connectFlow.needsPublicUrl",
+    // Composio's key isn't set on this server: the listing marks it off the Cloud only (`composioOffers`).
+    "connectFlow.ownApp.composio",
     // The server's own GitHub App lacks its callback URL: an app made from Settings, which the Cloud never has.
     "githubApp.callback.",
     "brain.reasons.no_computer",
@@ -150,6 +157,9 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "feedback.goesServer",
     "feedback.offer.goesServer",
     "feedback.offer.sentServer",
+    // A message's report, the same way (ADR 0347).
+    "moderation.report.goesServer",
+    "moderation.report.serverReads",
     // Only a server that set PROBLEM_REPORT_URL=off, which the Cloud never does.
     "problemReport.off",
     "machines.download.title",
@@ -214,6 +224,8 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "deleteAccount.serverOwner",
     // Where no email goes, which the Cloud always sends, a password proves it's you (`deletionProof`).
     "proof.addPassword",
+    // Both the app and the recovery codes lost (ADR 0352): only a server that sends no email has no way out of its own.
+    "twoStep.signIn.lostNoEmail",
     // An owner's new-password link exists only where no email goes too (ADR 0158): "Forgot password" pointing to it
     // and the link's refusals.
     "auth.forgotHere.",
@@ -251,6 +263,8 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "proof.willSend",
     "proof.sent",
     "errors.reauth.code",
+    // The way out for who lost the app and the recovery codes, by a code to the account's address (ADR 0352).
+    "twoStep.signIn.lostLead",
     // An address held for an account that just left it (`changeAccountEmail`): only a server that sends e-mail holds it.
     "auth.flow.emailHeld",
     // An address never confirmed holds anything back only where the server sends e-mail (`emailConfirmation`).
@@ -262,6 +276,8 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
   // message a rule sent to its one candidate.
   routing: ["channelMembers.replyAloneHelp", "receipts.by.only_agent"],
   system: [
+    // Under a Mac's name in the list of computers (`orcaNeedText` checks its system).
+    "coding.orcaNeed.appMac",
     "wiki.import.howTo",
     "machines.download.step1",
     // The ask and the website's choice name the Mac with the PC and Linux words beside it.
@@ -277,6 +293,7 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "desktop.background.bodyMac",
     // The steps in System Settings show only for a permission macOS refused (Pair.tsx `PermissionAskSheet`).
     "desktop.permissionAsk.steps.",
+    "desktop.permissionAsk.stillOff",
     // The app icon's hint shows only in the Mac's desktop app (AppIconPicker.tsx): its Dock and Finder.
     "appIcon.hintMac",
     "desktop.prefs.updates.",
@@ -346,8 +363,6 @@ export const ANYWHERE: readonly string[] = [
   // People connect their own computers and phones in every setup, the Cloud included.
   "devices.",
   "mobile.devices.",
-  // The right hand's plan that needs a computer: the workspace's way out is connecting one, in every setup.
-  "rightHand.brain.unusable.connect",
 ];
 
 /** A key's agent-gender variant (`_female`, ADR 0122) goes where its base key goes. */

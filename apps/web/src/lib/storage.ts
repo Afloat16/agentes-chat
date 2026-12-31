@@ -41,6 +41,8 @@ export function storedStrings(key: string): string[] {
 
 export const STORAGE_KEYS = {
   theme: "agentes.theme",
+  /** The dark theme's tone on this device ("graphite" or "black"; nothing: the default). index.html reads it too. */
+  darkTone: "agentes.darkTone",
   /** The support chat's conversation token, with whose it is (`@agenteschat/client/lib/support-chat`). */
   supportChat: "agentes.supportChat",
   /** JSON list of user ids: who has seen the microphone's first-press dialog where voice doesn't become text yet. */
@@ -90,12 +92,12 @@ export const STORAGE_KEYS = {
   sidebarCollapsed: "agentes.sidebar.collapsed",
   /** Prefix (`.<user id>.<org id>`): the sidebar categories that person closed in that workspace (JSON array of ids). */
   sidebarSections: "agentes.sidebar.sections",
-  /** Prefix (`.<user id>.<org id>`): which Home sections this person folded in this browser. */
-  homeFolded: "agentes.home.folded",
   /** The widgets each person views in color in this browser (ADR 0324 §3). */
   colorfulWidgets: "agentes.widgets.colorful",
   /** Prefix (`.<user id>.<org id>`): "1" or "0", the person opened or closed a channel's members column there. */
   membersColumn: "agentes.members.column",
+  /** Prefix (`.<user id>.<org id>`): the calendar's view that person left it on there (schedule, week or month). */
+  calendarView: "agentes.calendar.view",
   /** Prefix (`.<user id>.<org id>`): "1" or "0", the person opened or closed the sidebar of a DM with an agent there. */
   dmSidebar: "agentes.dm.sidebar",
   /** Prefix (`.<user id>.<org id>`): the width (px) the person dragged a live file's conversation to there. */
@@ -118,10 +120,14 @@ export const STORAGE_KEYS = {
   sideColumnWidth: "agentes.sideColumn.width",
   /** Prefix (`.<user id>.<org id>`): the width (px) of the column beside a call's tiles, its chat or its people. */
   callSideWidth: "agentes.call.sideWidth",
+  /** Prefix (`.<user id>.<org id>`): the width (px) of the pane a thread and the search open in (`SidePanel`). */
+  threadWidth: "agentes.thread.width",
   /** Prefix (`.<user id>.<org id>`): the height (px) of a call's captions (`PanelGrip`). */
   callCaptionsHeight: "agentes.call.captionsHeight",
   /** Prefix (`.<user id>.<org id>`): the right column's sections that person folded there (JSON array of ids). */
   sideColumnFolded: "agentes.sideColumn.folded",
+  /** The settings list's parts opened on this device (JSON array of ids, `SettingsGroup`). */
+  settingsOpened: "agentes.settings.opened",
   /** The server release whose notice this browser already showed (`ServerUpdateNotice`). */
   serverUpdateSeen: "agentes.serverUpdate.seen",
   /** Offline-computer notices the person closed (`machineId@offlineSince`), until that computer comes back. */
@@ -147,6 +153,8 @@ export const STORAGE_KEYS = {
    * connecting GitHub on its site, and a link that only names an agent turns nothing on (`cardInstallAgent`).
    */
   skillInstallFor: "agentes.skills.installFor",
+  /** Prefix (`.<which notice>`, in `sessionStore`): a notice on top of the work area the person closed in this tab. */
+  noticeClosed: "agentes.noticeClosed",
   /** In `sessionStore`: the address this tab signed up with, when the server emailed it a confirmation link. */
   confirmationSent: "agentes.confirmation.sent",
   /** In `sessionStore`: Criar agente's steps as filled in, while a sign-in elsewhere reloads the app (lib/flow-return.ts). */
@@ -171,6 +179,8 @@ export const STORAGE_KEYS = {
   soundsOff: "agentes.sounds.off",
   /** In `sessionStore`, this tab's id; in `storage`, the tab the person used last (it plays sounds while hidden). */
   soundTab: "agentes.sounds.tab",
+  /** The call rings that ended in this browser a moment ago (JSON, `EndedRing`): in no tab do they start again. */
+  ringsOver: "agentes.call.ringsOver",
   /** The speed voice messages play at in this browser: "1" (default), "1.5" or "2" (lib/voice-speed.ts). */
   voiceSpeed: "agentes.voice.speed",
   /** How many times our notifications ask showed by itself in this browser (`usePushAsk`, ADR 0071). */

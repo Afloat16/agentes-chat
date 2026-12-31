@@ -22,7 +22,8 @@ import { jevCostOf } from "./router-jev";
  * TypeSafe Jev answers when the installation has its key (fast, cheap, calibrated);
  * otherwise, or when it fails, the org's small model answers through the
  * Model Gateway with structured output. Images and `box` need Jev (its vision
- * model): the small model refuses them. Never used to grant anything.
+ * model): the small model refuses them. It grants nothing, but for one thing: it may confirm that a person's own typed
+ * words asked for an action that person may approve (`context/asked-to-do.ts`, ADR 0338).
  */
 export type JudgeQuestion =
   | { type: "noul"; instructions: string | Record<string, unknown>; criteria: { true: string; false: string } }
@@ -77,11 +78,18 @@ export interface JudgeRequest {
    * LLM archiving items it shouldn't).
    */
   calibrated?: boolean;
+  /** Fails when a question got no answer, which otherwise reads as the lowest one: for a caller that lets pass on a 0. */
+  whole?: true;
   /**
    * Images the questions look at, by placeholder: the placeholder string stands in `state`
    * (or an instruction) where the image belongs, and every one must be used. Jev only.
    */
   images?: Record<string, JudgeImage>;
+  /**
+   * Asked for whoever runs the server, not for the workspace (`context/asked-measure.ts`): only Jev answers, and its cost
+   * is the server's (`recordExternalUsage`).
+   */
+  forServer?: true;
   /** Its own wait for Jev (ms), when the caller can wait longer or must wait less than the judge's default. */
   timeoutMs?: number;
   /** Told the tokens the call read and wrote, cached ones included, once the judge has them. */
@@ -120,6 +128,18 @@ export const judgeCallOf = (error: unknown): Partial<JudgeCallTags> =>
 export function refuseConfidential(request: Pick<JudgeRequest, "runId" | "kind">) {
   if (isConfidentialRun(request.runId)) throw new Error(`judge: ${request.kind} is not asked in a confidential thread`);
 }
+
+const probability = (n: unknown) => typeof n === "number" && n >= 0 && n <= 1;
+/** `of`: where an answer keeps its probability. Anything else there would read as 0, a no nobody gave. */
+const answersAll = (
+  request: Pick<JudgeRequest, "questions">,
+  answers: Record<string, unknown> | null | undefined,
+  of: (answer: unknown) => unknown = (answer) => answer,
+) =>
+  Object.entries(request.questions).every(([id, q]) =>
+    q.type === "noul" ? probability(of(answers?.[id])) : answers?.[id] != null,
+  );
+const unanswered = () => new Error("judge: a question got no answer");
 
 const clamp = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0);
 
@@ -203,8 +223,11 @@ export function createJevJudge(options: {
         inputTokens,
         outputTokens: body.usage?.output_tokens ?? 0,
         costNanoUsd: jevCostOf(body.usage),
+        forServer: request.forServer,
       })
       .catch(() => {});
+    if (request.whole && !answersAll(request, body.answers, (a) => (a as JudgeAnswer | null)?.noul))
+      throw withJudgeCall(unanswered(), model, "typesafe");
     const out: Record<string, JudgeAnswer> = {};
     for (const [id, q] of Object.entries(request.questions)) {
       const a = body.answers?.[id];
@@ -389,7 +412,7 @@ export function createLlmJudge(deps: {
     name: "llm",
     async ask(request) {
       refuseConfidential(request);
-      if (request.calibrated) throw new Error("judge: a calibrated judge is required (no Jev)");
+      if (request.calibrated || request.forServer) throw new Error("judge: a calibrated judge is required (no Jev)");
       if (judgeSeesImages(request)) throw new Error("judge: images and boxes need Jev");
       const model = await deps.resolveModel(request.orgId);
       if (!model) throw new Error("judge: no small model on this workspace's keys");
@@ -425,6 +448,7 @@ export function createLlmJudge(deps: {
       } catch {
         throw withJudgeCall(new Error("judge: the model didn't answer with JSON"), model, provider);
       }
+      if (request.whole && !answersAll(request, parsed)) throw withJudgeCall(unanswered(), model, provider);
       return judgeAnswersOf(request.questions, parsed);
     },
   };
@@ -526,7 +550,7 @@ export function withJudgeFallback(primary: Judge, fallback: Judge, primaryOn: ()
       try {
         return await primary.ask(request);
       } catch (error) {
-        if (request.calibrated) throw error;
+        if (request.calibrated || request.forServer) throw error;
         return fallback.ask(request).catch((second: unknown) => {
           throw judgeCallOf(second).judge_model ? second : error;
         });

@@ -225,6 +225,11 @@ test("the organization: a computer agent signed out has no AI, for a chat and fo
   expect(await agents()).toEqual([
     { agentId: f.agent.id, state: "no_ai", reason: "not_signed_in", own: "claude_code" },
   ]);
+  // Codex's own sign-in, out by its own last word: shown the same, while its messages still go to it.
+  await set({ brain: "codex" });
+  status = statusOf({ executors: { codex: { version: "codex-cli 0.170.0", loggedIn: false } } });
+  expect(await agents()).toEqual([{ agentId: f.agent.id, state: "no_ai", reason: "not_signed_in", own: "codex" }]);
+  expect(await orgHasAi(deps, f.org.id)).toBe(true);
 });
 
 describe("who picks the agents (ADR 0074)", () => {

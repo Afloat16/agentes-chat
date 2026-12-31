@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
+import path from "node:path";
 import { systemLauncher } from "../../runner/agent-users";
 import { PolicyNotInForce } from "../../runner/browser-bind-check";
 import {
@@ -12,7 +13,10 @@ import {
   prepareAgentsInBackground,
   rootDecoys,
 } from "../../runner/browser-bind-policy";
+import { SliceFull } from "../../runner/full-slice";
 import type { RunCommand } from "../../runner/service";
+import { launchWorker } from "../../runner/supervisor";
+import { removeDirs, tempDir } from "./helpers";
 
 /** A root-owned executable that is no link: `/usr/bin/true` is one where coreutils is a multicall binary (Ubuntu 26.04). */
 const ROOT_TOOL = realpathSync("/usr/bin/true");
@@ -30,6 +34,8 @@ function computer(
     probe?: string;
     /** The probe's exit code, by uid. */
     probeCode?: (uid: number) => number;
+    /** What a failing probe says. */
+    why?: string;
     tmp?: string | null;
     version?: string;
   } = {},
@@ -46,7 +52,10 @@ function computer(
     if (file === "/usr/bin/systemd-run") {
       const uid = Number(/--slice=agents-(\d+)\.slice/.exec(args.join(" "))?.[1]);
       const code = o.probeCode?.(uid) ?? 0;
-      return { code, output: code ? "An agent's bind(0) failed on 127.0.0.1: EPERM" : (o.probe ?? `tmp ${TMP}`) };
+      return {
+        code,
+        output: code ? (o.why ?? "An agent's bind(0) failed on 127.0.0.1: EPERM") : (o.probe ?? `tmp ${TMP}`),
+      };
     }
     return { code: 0, output: "" };
   };
@@ -268,6 +277,63 @@ test("at the runner's start, slices still under an earlier policy: systemd re-ex
   expect(stuckLogs.at(-1)).toStartWith("couldn't prepare ag-000020001: Agent 20001's isolation doesn't hold");
 });
 
+test("no worker starts without its isolation: a probe that finds it broken, or can't run as the agent, refuses it", () => {
+  const dir = tempDir("worker-homes-");
+  const homes = path.join(dir, "homes");
+  try {
+    for (const why of [
+      "An agent's bind(0) failed on 127.0.0.1: EPERM",
+      "setpriv: failed to parse reuid: 'ag-a1b2c3d4'",
+    ]) {
+      const pc = computer({ probeCode: () => 1, why });
+      expect(() => launchWorker(runner, pc.opts, homes)(user)).toThrow(
+        `Agent 20001's isolation doesn't hold in agents-20001.slice: ${why}`,
+      );
+      expect(pc.calls.filter((c) => c.file === "/usr/bin/systemd-run")).toHaveLength(1);
+      // Its folder is made just before its process: nothing got that far.
+      expect(existsSync(homes)).toBe(false);
+    }
+  } finally {
+    removeDirs([dir]);
+  }
+});
+
+test("a probe that can't run in a full slice says so, not that the isolation is broken", async () => {
+  const why = "sh: 3: Cannot fork";
+  const said = async (over: Partial<BindPolicyOptions>, code = 2) => {
+    const pc = computer({ probeCode: () => code, why });
+    const opts = { ...pc.opts, ...over };
+    const caught: unknown[] = [];
+    try {
+      ensureBrowserBindPolicy(user, runner, opts);
+    } catch (err) {
+      caught.push(err);
+    }
+    await ensureBrowserBindPolicyAsync(user, runner, { ...opts, runAsync: async (f, a) => pc.run(f, a) }).catch((err) =>
+      caught.push(err),
+    );
+    expect(caught).toHaveLength(2);
+    expect(caught[1]).toEqual(caught[0]);
+    return caught[0] as Error;
+  };
+  const own = { slice: "agents-20001.slice", max: 4096, shared: false };
+  const full = await said({ fullSlice: (uid) => (uid === 20001 ? own : null) });
+  expect(full).toBeInstanceOf(SliceFull);
+  expect(full).toMatchObject({ uid: 20001, full: own });
+  expect(full.message).toBe(
+    `Agent 20001 is at the limit of 4096 processes and threads (agents-20001.slice), so agent 20001's isolation check couldn't run: ${why}`,
+  );
+  const shared = await said({ fullSlice: () => ({ slice: "agents.slice", max: 9000, shared: true }) });
+  expect(shared.message).toBe(
+    `The agents on this computer are together at the limit of 9000 processes and threads (agents.slice), so agent 20001's isolation check couldn't run: ${why}`,
+  );
+  // With room it is what the probe says, and a probe that ran and found another policy has its own way out.
+  const room = await said({ fullSlice: () => null });
+  expect(room).not.toBeInstanceOf(SliceFull);
+  expect(room.message).toBe(`Agent 20001's isolation doesn't hold in agents-20001.slice: ${why}`);
+  expect(await said({ fullSlice: () => own }, 3)).toBeInstanceOf(PolicyNotInForce);
+});
+
 test("in the background: the same commands, each agent probing its own free ports beside the others", async () => {
   const sync = computer();
   ensureBrowserBindPolicy(user, runner, sync.opts);
@@ -340,6 +406,23 @@ test("in the background: a check past its deadline is stopped, its lane goes on,
   expect(stopped[0]?.aborted).toBe(true);
   expect(logs).toEqual(["couldn't prepare ag-000020001: no answer in 0.02 s"]);
   await ready("agent-20002");
+});
+
+test("in the background: a check that says no is told with its agent; one with no answer in time isn't", async () => {
+  const users = [20001, 20002].map((uid) => ({ id: `agent-${uid}`, user: `ag-0000${uid}`, uid }));
+  const told: [string, string][] = [];
+  const ready = prepareAgentsInBackground(
+    users,
+    async (u) => {
+      if (u.uid === 20002) await new Promise(() => {});
+      throw new Error("Failed to listen at ::1");
+    },
+    { uidRange: [20000, 20999] },
+    () => {},
+    { deadlineMs: 20, onFailed: (id, err) => told.push([id, (err as Error).message]) },
+  );
+  await Promise.all(users.map((u) => ready(u.id)));
+  expect(told).toEqual([["agent-20001", "Failed to listen at ::1"]]);
 });
 
 test("in the background: the session's end stops the running checks and starts no other", async () => {
@@ -449,4 +532,19 @@ test("root's decoys: bound before Bun.listen returns, and a handshake completes 
     decoys.close();
   }
   expect(connect("127.0.0.1", decoys.ports[0])).toBe("refused");
+});
+
+test("root's decoys on a computer with no ::1: 127.0.0.1's alone; a ::1 it has but can't listen on refuses the launch", () => {
+  const stopped: string[] = [];
+  const open = (host: string) => {
+    if (host === "::1") throw new Error("Failed to listen at ::1");
+    return { port: 41000, stop: () => void stopped.push(host) };
+  };
+  const decoys = rootDecoys(open, () => false);
+  expect(decoys.ports).toEqual([41000, 0]);
+  expect(stopped).toEqual([]);
+  decoys.close();
+  expect(stopped).toEqual(["127.0.0.1"]);
+  expect(() => rootDecoys(open, () => true)).toThrow("Failed to listen at ::1");
+  expect(stopped).toEqual(["127.0.0.1", "127.0.0.1"]);
 });

@@ -55,11 +55,16 @@ const opened = (
 
 export const Install: StoryObj = opened("Add the extension to this browser");
 /** An extension from before it told the page: the code, by hand. */
-export const InstalledByHand: StoryObj = opened("Open agentes.chat", undefined, INVITE, "I’ve installed it");
+export const InstalledByHand: StoryObj = opened(
+  "Paste this into the extension",
+  undefined,
+  INVITE,
+  "I’ve installed it",
+);
 export const Ready: StoryObj = opened("Connect this browser", { state: "ready" });
 export const Confirm: StoryObj = opened("Confirm in the extension", { state: "ready" }, INVITE, "Connect");
 export const Connected: StoryObj = opened("Browser connected", { state: "connected", browser: INVITE.id });
 export const Busy: StoryObj = opened("This browser is already connected", { state: "connected" });
 export const Expired: StoryObj = opened("This request expired.", undefined, { ...INVITE, until: NOW.getTime() - 1 });
 /** From the extension, signed out: which agents may use the browser is chosen in the app. */
-export const FromExtension: StoryObj = opened("Go on in the app", { state: "ready" }, null);
+export const FromExtension: StoryObj = opened("Continue in the app", { state: "ready" }, null);

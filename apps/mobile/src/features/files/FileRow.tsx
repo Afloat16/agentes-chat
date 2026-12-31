@@ -5,7 +5,7 @@ import { type IconName, LineIcon, PressScale, Text, useTheme } from "@/ui";
 import { BUBBLE_X, SPACE, TOUCH } from "@/ui/rhythm";
 import { CHAT_TEXT_MAX_SCALE, chatNameOf, chatTitleOf } from "../chat/logic";
 import { useMessageCardFrame, useRowLook } from "../chat/look";
-import { PresentFaces } from "../live-files/shared/HereFaces";
+import { PresentFaces, useInItNow } from "../live-files/shared/HereFaces";
 import { BUBBLE_RADIUS } from "../shared/bubble-part";
 import { useOrgId } from "../shared/hooks";
 import { wrappingName } from "./file-row";
@@ -42,17 +42,20 @@ export function FileRow({
   onHold?: (() => void) | undefined;
 }) {
   const { colors } = useTheme();
+  const { fill } = useMessageCardFrame();
   const { text } = useRowLook();
+  const present = useLivePresence(useOrgId(), liveId ? [liveId] : []).data?.[liveId ?? ""];
   const size = text && chatTitleOf(text);
-  const label = meta ? `${name}, ${meta}` : name;
+  const own = size ? { text: size, grown: true } : {};
+  const label = [name, meta, useInItNow(present)].filter(Boolean).join(", ");
   const words = (
     <View style={styles.row}>
       {sending ? (
-        <LineIcon size={20} variant="cardTitle" text={size ?? undefined} mark>
+        <LineIcon size={20} variant="cardTitle" {...own} mark>
           <ActivityIndicator color={colors.muted} />
         </LineIcon>
       ) : (
-        <LineIcon name={icon} size={20} color={colors.muted} variant="cardTitle" text={size ?? undefined} />
+        <LineIcon name={icon} size={20} color={colors.muted} variant="cardTitle" {...own} />
       )}
       <View style={styles.words}>
         <Text
@@ -74,7 +77,7 @@ export function FileRow({
           </Text>
         ) : null}
       </View>
-      {liveId ? <Present id={liveId} /> : null}
+      <PresentFaces present={present} ring={fill} said />
     </View>
   );
   return onPress ? (
@@ -95,12 +98,6 @@ export function FileRow({
       {words}
     </View>
   );
-}
-
-function Present({ id }: { id: string }) {
-  const presence = useLivePresence(useOrgId(), [id]);
-  const { fill } = useMessageCardFrame();
-  return <PresentFaces present={presence.data?.[id]} ring={fill} />;
 }
 
 const styles = StyleSheet.create({

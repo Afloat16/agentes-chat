@@ -50,6 +50,7 @@ import { useShowsWork } from "@agenteschat/client/lib/work-context";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
   type AgentColor,
+  Button,
   Icon,
   type IconName,
   PixelSpinner,
@@ -191,7 +192,7 @@ function cliBlockLine(t: TFunction, locale: string, l: ToolLine, cli: CliLine): 
     label: cliVerbWord(t, cli.verb, l.state === "run" || l.state === "stop"),
     target: cli.target ?? null,
     hint: cli.about ?? null,
-    meta: cliMetaWords(t, cli.meta) ?? undefined,
+    meta: l.stopped ? t("run.canceled") : (cliMetaWords(t, cli.meta) ?? undefined),
     time: l.ms !== null && l.state !== "run" ? formatLineTime(locale, l.ms) : undefined,
     why: null,
     detail: l.result ? (
@@ -248,6 +249,7 @@ function blockLine(t: TFunction, locale: string, l: ToolLine, logo: ReactNode, p
     logo,
     label,
     hint: toolLineHint(t, l),
+    meta: l.stopped ? t("run.canceled") : undefined,
     time: l.ms !== null && l.state !== "run" ? formatLineTime(locale, l.ms) : undefined,
     count: l.count > 1 ? t("chat.work.times", { count: l.count }) : undefined,
     why: l.state === "fail" ? why : null,
@@ -292,7 +294,7 @@ export function LiveTools({
 }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
-  const items = toolItemsLive(work, stopped || done);
+  const items = toolItemsLive(work, stopped || done, stopped);
   const blockItems = useBlockItems(items);
   const logo = useCallLogo();
   const calls = toolCalls(items);
@@ -389,7 +391,8 @@ function ToolsCappedNote({ capped, agentId }: { capped: ToolsCapped; agentId?: s
 
 /**
  * A task's steps in the task manager's panel (ADR 0128): the same block and lines as a reply's, open, from the task's
- * own steps (`useTaskSteps`). While it works, its last call still waiting for a result is the one running.
+ * own steps (`useTaskSteps`), and a run's on its agent's page (`useRun`). While it works, its last call still waiting
+ * for a result is the one running.
  */
 export function TaskStepsBlock({
   steps,
@@ -397,16 +400,20 @@ export function TaskStepsBlock({
   working,
   agentName,
   color,
+  page = Number.POSITIVE_INFINITY,
 }: {
   steps: RunStep[];
-  run: Pick<Run, "createdAt" | "finishedAt">;
+  run: Pick<Run, "createdAt" | "finishedAt"> & Partial<Pick<Run, "status">>;
   working: boolean;
   agentName: string;
   color?: AgentColor;
+  /** Opens on its last lines, this many; the earlier ones come as many at a time. */
+  page?: number;
 }) {
   const { t, i18n } = useTranslation();
+  const [shown, setShown] = useState(page);
   const logo = useCallLogo();
-  const work = workFromSteps(steps, run);
+  const work = workFromSteps(steps, run, { quietChecks: replySteps(steps, undefined).cli });
   const saved = toolItemsSaved(work);
   const last = saved.findLastIndex((i) => i.kind === "call");
   const items: ToolItem[] = saved.map((item, i) =>
@@ -415,7 +422,38 @@ export function TaskStepsBlock({
       : item,
   );
   const toolItems = useBlockItems(items);
-  const blockItems = [...leftOutNotes(t, work), ...toolItems];
+  const lines = toolItems.flatMap((item, at) => (item.kind === "line" ? [at] : []));
+  const hidden = Math.max(0, lines.length - shown);
+  const blockItems = [...leftOutNotes(t, work), ...toolItems.slice((lines[hidden - 1] ?? -1) + 1)];
+  if (hidden > 0)
+    blockItems.unshift({
+      kind: "note",
+      key: "earlier",
+      node: (
+        <Button variant="link" onClick={() => setShown(shown + page)}>
+          {t("coding.session.earlier", { count: Math.min(page, hidden) })}
+        </Button>
+      ),
+    });
+  if (shown > page)
+    blockItems.push({
+      kind: "note",
+      key: "less",
+      node: (
+        <Button
+          variant="link"
+          onClick={(e) => {
+            // The page gets shorter: back to the block's head, not to whatever comes to be under the pointer.
+            const head = e.currentTarget.closest("section")?.querySelector("button");
+            head?.scrollIntoView?.({ block: "center" });
+            head?.focus({ preventScroll: true });
+            setShown(page);
+          }}
+        >
+          {t("folded.less")}
+        </Button>
+      ),
+    });
   const calls = toolCalls(items);
   if (calls === 0 && work.leftOut.length === 0 && !work.toolsCapped) return null;
   const now = toolNow(items);
@@ -645,7 +683,11 @@ export function LiveSubagents({
               logo,
               label: a.label,
               hint: [a.phase, doing].filter(Boolean).join(" · ") || null,
-              ...(a.calls ? { meta: t("chat.work.steps", { count: a.calls }) } : {}),
+              ...(state === "stop"
+                ? { meta: t("run.canceled") }
+                : a.calls
+                  ? { meta: t("chat.work.steps", { count: a.calls }) }
+                  : {}),
             },
           };
         });

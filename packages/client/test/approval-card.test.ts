@@ -3,13 +3,18 @@ import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import type { Approval } from "../src/index";
 import {
+  approvalPhase,
   approveAllByAgent,
+  approveAllScope,
+  approveAlwaysAlso,
   approveAlwaysKinds,
+  approvedAlone,
   decidedRuns,
   digestCounts,
   digestGroups,
   digestRows,
 } from "../src/lib/approval-card";
+import { approvalWhy, approvalWords, writtenWhy } from "../src/lib/approval-origin";
 import { digestLine } from "../src/lib/approval-words";
 
 const HOUR = 3_600_000;
@@ -98,7 +103,7 @@ test("a routine group's rows: one agent's requests that read the same are one ro
   // Ten of one kind by one agent: one row with how many. What ten hold is too much to say under it.
   const ten = Array.from({ length: 10 }, (_, i) => page(String(i)));
   expect(digestRows(ten, titleOf, detailOf)).toEqual({
-    rows: [{ id: "0", title: "Create page", agentId: "agent-ada", count: 10, detail: "", why: null }],
+    rows: [{ id: "0", title: "Create page", agentId: "agent-ada", count: 10, detail: "", why: null, written: "" }],
     hidden: 0,
     folds: false,
   });
@@ -138,6 +143,25 @@ test("a routine group's rows: one agent's requests that read the same are one ro
   expect(digestRows(long, titleOf, detailOf, true)).toMatchObject({ hidden: 0, rows: { length: 9 }, folds: true });
 });
 
+test("whose email led to a request is told apart from the agent's reason, which keeps its marks", () => {
+  const emailLine = '"Rui <_rui_@example.net>": "Opening  hours"';
+  const line = '"Rui <_rui_@example.net>": "Opening hours"';
+  const mailed = ask("a", { emailLine, why: `${emailLine}\n\nHe asks for *ten* percent.` });
+  expect(writtenWhy(mailed)).toBe(line);
+  expect(approvalWords(mailed)).toBe(`${line} He asks for *ten* percent.`);
+  // Where the reason has no marks, that line still has its own.
+  expect(approvalWhy(mailed)).toBe(`${line} He asks for ten percent.`);
+  // An email whose agent gave no reason.
+  expect(writtenWhy({ emailLine, why: emailLine })).toBe(line);
+  expect(approvalWhy({ emailLine, why: emailLine })).toBe(line);
+  // Any other request, one from an older server too.
+  expect(writtenWhy({ why: `${line}\n\nHe asks.` })).toBe("");
+  expect(writtenWhy({ emailLine, why: "Something else" })).toBe("");
+  expect(writtenWhy({ emailLine, why: null })).toBe("");
+  const title = (a: Approval) => a.title;
+  expect(digestRows([mailed], title, () => "").rows[0]).toMatchObject({ why: approvalWords(mailed), written: line });
+});
+
 test("'Aprovar todos' per agent: each agent with two or more requests this person may decide, in the order asked", () => {
   const list = [
     ask("b2", { agentId: "agent-bia", createdAt: new Date(NOW - 10 * 60_000).toISOString() }),
@@ -150,6 +174,34 @@ test("'Aprovar todos' per agent: each agent with two or more requests this perso
   expect(approveAllByAgent(list, NOW).map((g) => [g.agentId, g.ids])).toEqual([["agent-ada", ["a1", "a2"]]]);
   // Past its deadline it is no longer waiting.
   expect(approveAllByAgent([ask("a1"), ask("a2", { expiresAt: new Date(NOW - 1).toISOString() })], NOW)).toEqual([]);
+});
+
+test("the line of all an agent's requests leaves out an email with files, which it doesn't name", () => {
+  const letter = {
+    ...{ verb: "send" as const, mailbox: "Ana", provider: null, original: null },
+    ...{ from: "ana@example.com", to: ["bia@example.com"], cc: [], bcc: [], subject: "Hello", body: "" },
+  };
+  const files = [{ id: null, version: null, name: "salaries.txt", size: 3 }];
+  const list = [ask("a", { email: letter }), ask("b"), ask("c", { email: { ...letter, files } })];
+  expect(approveAllByAgent(list, NOW).map((g) => [g.items.map((a) => a.id), g.ids])).toEqual([
+    [
+      ["a", "b"],
+      ["a", "b"],
+    ],
+  ]);
+});
+
+test("a command that takes a certificate is approved by itself, never with others", () => {
+  const signs = ask("b", { tool: "run_code", title: "Use the certificate ACME_SIGNING" });
+  const runs = ask("c", { tool: "run_code", title: "Run bash code with ACME_API_KEY" });
+  expect(approveAllScope([ask("a"), signs, runs], NOW)).toEqual({ ids: ["a", "c"], waiting: 3, blocked: 0 });
+  expect([signs, runs].map(approvedAlone)).toEqual([true, false]);
+});
+
+test("one to read first is left out of approving several, and nobody else is named for it", () => {
+  const items = [ask("a"), ask("b", { readFirst: true }), ask("c", { canDecide: false })];
+  expect(approveAllScope(items, NOW)).toEqual({ ids: ["a"], waiting: 3, blocked: 1 });
+  expect(approveAllScope(items.slice(0, 2), NOW)).toEqual({ ids: ["a"], waiting: 2, blocked: 0 });
 });
 
 test("the foot's ⋯ on a card of several: each kind offered once, with the others it approves too", () => {
@@ -209,4 +261,22 @@ test("decided requests of one kind, decision and decider in one minute read as o
     (a) => a.id === "k",
   );
   expect(runs.map(ids)).toEqual([["a", "b", "c"], ["d"], ["e"], ["f"], ["g"], ["h", "i"], ["j"], ["k"], ["l"]]);
+});
+
+test("one to read first is approved with no other: not by Always approve on its kind, nor with the routine ones", () => {
+  const notes = { tool: "notes_create_page", actions: [] };
+  const items = ["a", "b", "c"].map((id) =>
+    ask(id, { approveAlways: notes, title: "Create page", readFirst: id === "c" }),
+  );
+  const [first] = items;
+  if (!first) throw new Error("no request");
+  expect(approveAlwaysAlso(items, first)).toEqual(["b"]);
+  expect(ids(digestGroups(items, NOW).routine)).toEqual(["a", "b"]);
+});
+
+test("approved while every agent is paused, a request waits its turn: neither running nor, later, done", () => {
+  const approved = ask("a", { status: "approved", decidedAt: new Date(NOW).toISOString() });
+  expect(approvalPhase(approved, NOW)).toBe("running");
+  const held = { ...approved, agentsPaused: true as const };
+  expect([NOW, NOW + 60 * 60_000].map((at) => approvalPhase(held, at))).toEqual(["queued", "queued"]);
 });

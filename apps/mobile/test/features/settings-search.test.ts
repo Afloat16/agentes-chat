@@ -24,8 +24,8 @@ const words = (lng: "pt-BR" | "en") => (key: string) => {
 };
 const t = words("pt-BR");
 
-describe("settings found by name (Você's magnifier, the Buscar tab)", () => {
-  test("the AI charts open the usage overview for any member, including in a personal workspace", () => {
+describe("settings found by name (at the foot of the workspace's, and in the app's search)", () => {
+  test("IA e uso opens on the accounts; the AI charts on how much was used, also in a personal workspace", () => {
     for (const mode of ["team", "personal"] as const) {
       const entries = settingsIndex({ org: org(["read"], { mode }), others: 0 });
       for (const [locale, q] of [
@@ -34,20 +34,37 @@ describe("settings found by name (Você's magnifier, the Buscar tab)", () => {
       ] as const) {
         expect(findSettings(q, prepareSettings(entries, words(locale)))[0]?.entry.href).toBe("/usage");
       }
+      const found = (q: string) => findSettings(q, prepareSettings(entries, t))[0];
+      expect([found("IA e uso")?.name, found("IA e uso")?.entry.href]).toEqual(["IA e uso", "/ai-accounts"]);
+      expect(found("contas de IA")?.entry.href).toBe("/ai-accounts");
+      expect(found("consumo")).toMatchObject({ name: "Consumo", entry: { href: "/usage" } });
     }
   });
 
+  test("the workspace's people are People, and the word members still finds them", () => {
+    const entries = settingsIndex({ org: org(["read"], { mode: "team" }), others: 3 });
+    const [found] = findSettings("members", prepareSettings(entries, words("en")));
+    expect([found?.name, found?.entry.href]).toEqual(["People", "/me/members"]);
+  });
+
   test("every name, place and word it reads exists in both languages", () => {
-    const everything = settingsIndex({
-      org: org([...ALL, "manage_roles"], {
-        start: "home",
-        showActivity: true,
-        chatPrefs: {},
-        agentStyle: "simple",
-      } as never),
-      appIcon: true,
-      about: true,
-    });
+    const everything = (["team", "personal"] as const).flatMap((mode) =>
+      settingsIndex({
+        org: org([...ALL, "manage_roles"], {
+          mode,
+          start: "home",
+          showActivity: true,
+          chatPrefs: {},
+          agentStyle: "simple",
+          agentMail: { domain: "agents.example.com", suffix: null, newAgents: true, ownDomain: false },
+        } as never),
+        appIcon: true,
+        about: true,
+        twoStep: true,
+        recentSignIns: true,
+      }),
+    );
+    expect(everything.filter((e) => e.id === "email")).toHaveLength(2);
     for (const lng of ["pt-BR", "en"] as const) {
       const say = words(lng);
       const keys = everything.flatMap((e) => [e.label, ...e.path, ...(e.words ? [e.words] : [])]);
@@ -63,12 +80,13 @@ describe("settings found by name (Você's magnifier, the Buscar tab)", () => {
     expect(member).not.toContain("roles");
     expect(member).not.toContain("audit");
     expect(member).toEqual(
-      expect.arrayContaining(["usage", "connectors", "vault", "aiAccounts", "language", "account"]),
+      expect.arrayContaining(["usage", "connectors", "vault", "aiAccounts", "aiUsage", "language", "account"]),
     );
     // Rows this phone or server doesn't offer.
     expect(member).toContain("start");
     expect(member).not.toContain("appIcon");
     expect(member).not.toContain("about");
+    expect(member).not.toContain("twoStep");
     // An admin's include the workspace itself.
     expect(ids([...ALL, "manage_roles"])).toEqual(expect.arrayContaining(["general", "roles", "audit", "members"]));
   });
@@ -80,11 +98,12 @@ describe("settings found by name (Você's magnifier, the Buscar tab)", () => {
         .find((e) => e.id === id)
         ?.path.map(t)
         .join(" › ");
-    expect(where("notifications")).toBe("Você › Preferências");
+    expect(where("notifications")).toBe("Você");
+    expect(where("activity")).toBe("Você › Aparência");
     expect(where("deleteAccount")).toBe("Você › Conta");
-    expect(where("vault")).toBe("Configurações");
-    expect(where("roles")).toBe("Configurações › Pessoas");
-    expect(where("aiAccounts")).toBe("Configurações › IA e uso");
+    expect(where("roles")).toBe("Configurações");
+    expect(where("vault")).toBe("Configurações › IA e agentes");
+    expect(where("aiAccounts")).toBe("Configurações › IA e agentes › IA e uso");
     // Who approves for me: Advanced's first row, as the web's list, no longer a preference of Você.
     expect(where("approvals")).toBe("Configurações › Avançado");
     // A personal workspace (ADR 0159 §3): its short list under Configurações, the rest under Avançado.
@@ -102,16 +121,15 @@ describe("settings found by name (Você's magnifier, the Buscar tab)", () => {
     expect(names("conta")).toContain("Apagar conta");
     // Accents and case aside, and every word must be somewhere.
     expect(names("NOTIFICACOES")).toEqual(["Notificações"]);
-    // The theme is a row of Aparência now: found by its own name.
     expect(names("tema escuro")).toEqual(["Tema"]);
     for (const q of ["senhas", "senha", "login", "chave", "cofre", "vault", "password"])
       expect(names(q)).toContain("Cofre");
     expect(names("senhas")[0]).toBe("Cofre");
     expect(names("")).toEqual([]);
     expect(names("zzz")).toEqual([]);
-    // Sons and the theme change in their menu: no screen to push.
+    // The theme changes in a menu: no screen to push.
     const look = findSettings("tema", index)[0]?.entry;
-    expect(look?.pick).toBe("appearance");
+    expect(look?.pick).toBe("theme");
     expect(look?.href).toBeUndefined();
   });
 

@@ -23,7 +23,6 @@ import {
   chosenAi,
   existingNotes,
   existingRows,
-  flowStep,
   haveLayout,
   keyEnding,
   modelInput,
@@ -156,7 +155,7 @@ describe("the agent's AI", () => {
       about: "About the plan's terms",
       text: "Claude plans are for personal use. Letting other people use yours is a gray area in Claude's terms.",
     });
-    expect(says(en, true).line).toBe("Ada answers anyone who can talk to her, on your Claude plan.");
+    expect(says(en, true).line).toBe("Ada answers anyone who can talk to them, on your Claude plan.");
     expect(says(pt, false)).toEqual({
       line: "A Ada só atende você, pelo seu plano do Claude.",
       about: "Sobre os termos do plano",
@@ -202,13 +201,13 @@ describe("the agent's AI", () => {
     expect(says(pt, false, { plan: "team" }).line).toBe("A Ada só atende você, pelo seu assento do Claude.");
     const glm = planOf("zai");
     expect(says(en, true, { coding: glm })).toMatchObject({
-      line: "Ada answers anyone who can talk to her, on your GLM Coding plan.",
+      line: "Ada answers anyone who can talk to them, on your GLM Coding plan.",
       text: "Z.ai says the plan is for its subscriber only. Letting other people use yours is a gray area in Z.ai's terms.",
     });
     expect(says(pt, false, { coding: glm }).line).toBe("A Ada só atende você, pelo seu plano GLM Coding.");
     // The phone's header over it.
     expect([en("mobile.ai.audience", { context: "female" }), pt("mobile.ai.audience", { context: "female" })]).toEqual([
-      "Who she answers",
+      "Who they answer",
       "Quem ela atende",
     ]);
   });
@@ -249,7 +248,7 @@ describe("the agent's AI", () => {
           usedBy: ["Atlas"],
         }),
         account("team", { label: "Claude Team", plan: "team", email: "team@example.com" }),
-        // Her own login, signed out: its plan's page signs it in again, not this list.
+        // Her own login, signed out: signed in again from its row.
         account("ada", { email: "ada@acme.com", status: "signed_out", usedBy: ["Ada"] }),
         account("joao", { label: "Claude Max", ownerId: "u2", ownerName: "João Silva", mine: false }),
       ],
@@ -262,6 +261,7 @@ describe("the agent's AI", () => {
       ["use", "team@example.com", "Team", null],
       ["also", "Claude Pessoal", "walter@acme.com.br · Max · Também usada por Atlas", null],
       ["also", "walt@gmail.com", "Plus · Também usada por Atlas", null],
+      ["again", "ada@acme.com", "Max · Sessão encerrada, entre de novo", null],
       ["key", "Claude da Acme", "Claude · termina em 7f2a", "Pago por uso. Conta no orçamento da Ada."],
     ]);
     expect(existingNotes(t, view, [])).toEqual([
@@ -458,13 +458,9 @@ describe("the agent's AI", () => {
       "Ada · a conta que os seus agentes dividem",
     );
     const save = await Bun.file(new URL("../../src/features/ai/useSaveBrain.ts", import.meta.url).pathname).text();
-    // Said once the server answers, unless a newer pick of the same is on its way (its own toast speaks), with
-    // Desfazer where the caller says what goes back.
+    // Said once the server answers, unless a newer pick of the same is on its way (its own toast speaks).
     expect(save).toContain(
       'if (newest(input) && done !== null)\n        toast({\n          title: typeof done === "string" ? done : done(saved),',
-    );
-    expect(save).toContain(
-      'onPress: () => void save(undo, t("agentPage.work.brain.v2.undone"), undefined, undefined, giveBack),',
     );
   });
 
@@ -524,10 +520,10 @@ describe("the agent's AI", () => {
     expect(setupWords(t, "pt-BR", glm, { now: { ...now, effort: "medium" } })).toBe("GLM-5.3 pelo GLM Coding");
     // Its Autonomia last, as on the web; one that changes only it can take it, and the toast says so.
     expect(setupWords(t, "pt-BR", { ...view, autonomy: "never" }, { now })).toBe(
-      "Opus pelo plano do Claude · Esforço alto · Autonomia: Não pergunta",
+      "Opus pelo plano do Claude · Esforço alto · Autonomia: Nunca perguntar",
     );
-    expect(t("agentPage.work.brain.copy.withAutonomyLine", { value: t("missions.commandApproval.never") })).toBe(
-      "Não pergunta, como neste agente. Desligado, cada um fica com a sua.",
+    expect(t("agentPage.work.brain.copy.withAutonomyLine", { value: t("approvalsLevel.never.title") })).toBe(
+      "Nunca perguntar, como neste agente. Desligado, cada um fica com a sua.",
     );
   });
 
@@ -569,8 +565,8 @@ describe("the agent's AI", () => {
     ).toEqual({
       title: "Usar os planos de João e Bia?",
       description: [
-        "As conversas com Ada e Atlas vão usar o plano do Claude de João e os limites dele. João vai receber um email avisando.",
-        "As conversas com Lia vão usar o plano do Claude de Bia e os limites dele. Bia vai receber um email avisando.",
+        "As conversas com Ada e Atlas vão usar o plano do Claude de João e os limites dele. João vai receber um e-mail avisando.",
+        "As conversas com Lia vão usar o plano do Claude de Bia e os limites dele. Bia vai receber um e-mail avisando.",
       ].join("\n"),
     });
     // Asked before anything saves: Cancelar returns before the one call.
@@ -590,6 +586,7 @@ describe("the agent's AI", () => {
       contextTokens: null,
       plan: null,
       connect: null,
+      autonomy: undefined,
     });
     const api = { brain: "model" as const, model: "claude-opus-5-5", key: "k1", contextTokens: 400_000 };
     expect(newAgentAi(api)).toEqual({
@@ -598,6 +595,7 @@ describe("the agent's AI", () => {
       contextTokens: 400_000,
       plan: null,
       connect: null,
+      autonomy: undefined,
     });
     // A model no key runs now starts on Automático, and a key the creator can't see isn't sent, as on the web.
     const runs = { ownerIsMe: true, usable: new Set(["claude-opus-5-5"]), keys: [] };
@@ -616,7 +614,16 @@ describe("the agent's AI", () => {
         brain: "claude_code",
         machineId: "m1",
         computer: "MacBook",
-        account: { id: "a1", label: "Claude" },
+        account: {
+          id: "a1",
+          label: "Claude",
+          kind: "claude_code",
+          email: null,
+          plan: null,
+          mine: true,
+          provider: null,
+          keyHint: null,
+        },
         input,
       }),
     ).toEqual({
@@ -625,6 +632,7 @@ describe("the agent's AI", () => {
       contextTokens: null,
       plan: { machineId: "m1", input },
       connect: null,
+      autonomy: undefined,
     });
     // The setup's Autonomia goes at creation, with the API's model or a plan.
     expect(newAgentAi({ ...api, autonomy: "never" })).toMatchObject({ model: "claude-opus-5-5", autonomy: "never" });
@@ -737,23 +745,8 @@ test("a Cursor sign-in on the phone: its own steps, or its API key when chosen, 
   expect(signInKey("zai", "claude_code", false)).toEqual({ plan: planOf("zai") as never, provider: "zai" });
 });
 
-describe("Connect an AI's steps line", () => {
-  test("the two ways are step 1, every page after them step 2, a page that connected something step 3", () => {
-    expect(flowStep({ page: "home" }, false)).toBe(1);
-    for (const view of [
-      { page: "plans" },
-      { page: "plan", choice: "chatgpt" },
-      { page: "key" },
-      { page: "makers" },
-    ] as const)
-      expect(flowStep(view, false)).toBe(2);
-    expect(flowStep({ page: "key" }, true)).toBe(3);
-    expect(flowStep({ page: "home" }, true)).toBe(3);
-  });
-});
-
 describe("Connect an AI's key result (ADR 0160, addendum of 2026-12-13)", () => {
-  test("a saved key that thinks is a screen of its own under the day, a refused one under the night with its fix, and anything else stays on the key's page", async () => {
+  test("a saved key that thinks says who thinks with it, under the day; one that thinks for nobody yet, saved and no more", async () => {
     const t = await translator("pt-BR");
     const key = (over: Partial<Credential> = {}): Credential => ({
       id: "k1",
@@ -764,47 +757,24 @@ describe("Connect an AI's key result (ADR 0160, addendum of 2026-12-13)", () => 
       revokedAt: null,
       ...over,
     });
-    // For everyone while another key stays the workspace's: saved, and a button that offers it to everyone.
-    expect(
-      keyEnding(t, { page: "key" }, { key: key(), outcome: { kind: "other", other: "Claude da Acme" } }, null),
-    ).toEqual({
-      title: "Chave Claude salva",
-      line: "Seus agentes ainda pensam com Claude da Acme.",
-      day: true,
-      forAll: true,
-      fix: null,
-    });
     // On the one agent the flow was for: its name in the title, nothing under it.
-    expect(keyEnding(t, { page: "key" }, { key: key(), outcome: { kind: "agent", agent: "Lodi" } }, null)).toEqual({
+    expect(keyEnding(t, key(), { kind: "agent", agent: "Lodi" })).toEqual({
       title: "O Lodi já pensa com Claude",
       line: "",
       day: true,
-      forAll: false,
-      fix: null,
     });
-    // Refused: why, and the page that fixes it.
-    const refused = {
-      text: "O provedor não aceitou esta chave.",
-      href: "https://platform.claude.com/settings/keys",
-      site: "platform.claude.com",
-    };
-    expect(keyEnding(t, { page: "key" }, undefined, refused)).toEqual({
-      title: "A chave não funcionou",
-      line: "O provedor não aceitou esta chave.",
-      day: false,
-      forAll: false,
-      fix: { href: "https://platform.claude.com/settings/keys", label: "Abrir platform.claude.com" },
-    });
-    expect(keyEnding(t, { page: "key" }, undefined, { ...refused, href: "", site: "" })?.fix).toBeNull();
-    // An endpoint none of whose models passed a test: its own page says so. Nothing saved, or another page: no result.
+    // Nobody could be moved onto it: kept, and the night stays.
+    expect(keyEnding(t, key(), null).day).toBe(false);
+    // An endpoint none of whose models passed a test says so.
     const endpoint = key({
       provider: "custom",
       label: "Gateway Sul",
       endpoint: { style: "openai", baseURL: "https://api.example.com/v1", models: [{ id: "m1" }] },
     });
-    expect(keyEnding(t, { page: "key" }, { key: endpoint, outcome: { kind: "all" } }, null)).toBeNull();
-    expect(keyEnding(t, { page: "key" }, undefined, null)).toBeNull();
-    expect(keyEnding(t, { page: "home" }, undefined, refused)).toBeNull();
+    const untested = keyEnding(t, endpoint, { kind: "all" });
+    expect(untested.title).toBe("Chave Gateway Sul salva");
+    expect(untested.day).toBe(false);
+    expect(untested.line).not.toBe("");
   });
 });
 
@@ -838,6 +808,16 @@ describe("the order of use at a limit (ADR 0041 §6)", () => {
     });
     expect(at(full)).toEqual({ moves: true, waits: true, with: null });
     expect(at(view({ accountPinned: true }))).toEqual({ moves: false, waits: true, with: null });
+  });
+
+  test("another maker's account of its order takes its runs at its limit", () => {
+    const mixed = view({
+      accounts: [
+        account("own", { usage: limited, shared: true, useOrder: 0 }),
+        account("chatgpt", { kind: "codex", usage: usage(20), shared: true, useOrder: 1 }),
+      ],
+    });
+    expect(at(mixed)).toEqual({ moves: true, waits: false, with: "chatgpt" });
   });
 
   test("on its computer's own sign-in, the accounts of its order take its runs at its limit too", () => {
@@ -953,8 +933,6 @@ describe("the order of use at a limit (ADR 0041 §6)", () => {
     );
     expect(every.best).toBeNull();
     expect(every.groups.flatMap((g) => g.rows.map((x) => x.key))).toEqual(["a", "b", "c", "d"]);
-    // "Todas as contas" is still the first step: the person picks a way there.
-    expect(flowStep({ page: "have" }, false)).toBe(1);
   });
 
   test("an account a run never moves to has no Move up or Move down, and the others step over it", () => {
@@ -997,7 +975,7 @@ describe("Thinks with: what a tap on an account's row does", () => {
   });
 });
 
-describe("Add account for an agent (the web's add screen on the phone)", () => {
+describe("Thinks with: a switch saved there", () => {
   test("a switch offers Undo in the confirmation only when the former choice can be restored", async () => {
     const t = await translator("pt-BR");
     const change = { line: "Ada · Trabalho", said: "Trabalho" };

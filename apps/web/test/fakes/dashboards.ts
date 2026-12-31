@@ -206,13 +206,7 @@ export function createFakeDashboards(
   const home = () => {
     let d = fake.boards.find((x) => x.kind === "home" && x.ownerUserId === me());
     if (!d) {
-      d = newBoard({
-        kind: "home",
-        tiles: [
-          { key: "waiting", position: 0, w: 4, h: 3 },
-          { key: "working", position: 3, w: 4, h: 3 },
-        ],
-      });
+      d = newBoard({ kind: "home" });
       fake.boards.push(d);
     }
     return d;
@@ -374,7 +368,7 @@ export function createFakeDashboards(
         }
         const to = board(input.dashboardId);
         fake.drafts = fake.drafts.filter((x) => x.id !== widgetId);
-        const top = Math.min(0, ...to.widgets.map((x) => x.layout.position), ...to.tiles.map((x) => x.position));
+        const top = Math.min(0, ...to.widgets.map((x) => x.layout.position));
         Object.assign(w, {
           draft: false,
           dashboardId: to.id,
@@ -488,6 +482,13 @@ export function createFakeDashboards(
         const { d } = find(widgetId);
         d.widgets = d.widgets.filter((x) => x.id !== widgetId);
         touch(d);
+      },
+      allowWidget: async (orgId, widgetId, keys) => {
+        log("dashboards.allowWidget", orgId, widgetId, keys);
+        const { w } = find(widgetId);
+        if (!w.failure?.allow?.length) throw new ApiError(409, "widget.allow_changed", "What it needs changed");
+        Object.assign(w, { status: "updating", failure: null, updatedAt: at() });
+        return clone(w);
       },
       refreshWidget: async (orgId, widgetId, auto) => {
         log("dashboards.refreshWidget", orgId, widgetId, ...(auto ? [auto] : []));

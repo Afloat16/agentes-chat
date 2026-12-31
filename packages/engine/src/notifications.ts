@@ -8,26 +8,34 @@ import {
   gt,
   gte,
   inArray,
+  isNotNull,
   isNull,
   like,
   lte,
   ne,
   or,
+  planOnce,
   type SQL,
   schema,
   sql,
 } from "@agenteschat/db";
 import { decidableBySql } from "./approvals";
+import { isConfidential } from "./confidential";
 import { NotFoundError, ValidationError } from "./errors";
 import { publishUserEvent } from "./events";
+import { mutedAmong } from "./follows";
+import { wordsGone } from "./forwarded";
 import { queueLiveActivity } from "./live-activity-queue";
-import { type PreviewMeta, snippetOf } from "./message-preview";
-import { noticeOn, noticePrefsOf, readNoticePrefs } from "./notice-prefs";
+import { type PreviewMeta, readableBody, snippetOf } from "./message-preview";
+import type { Message } from "./messages";
+import { noticeOn, noticePrefsOf, noticePrefsSql, readNoticePrefs } from "./notice-prefs";
 import { listMemberships, requirePermission } from "./organizations";
-import { enqueuePush } from "./push";
+import { didNotBlockSql } from "./person-blocks";
+import { enqueuePush, planResetAhead, pushWorthy } from "./push";
+import { routinePlanWaits } from "./routine-plan-waits";
 import type { ApprovalOrigin } from "./tools/run-policy";
 
-const { notifications, organizationMembers } = schema;
+const { channels, messages, notifications, organizationMembers, routines, threads } = schema;
 
 /**
  * In-app notifications: one inbox per person per organization.
@@ -83,7 +91,10 @@ export const NOTIFICATION_KINDS = [
    * and agent, `source.agentId` the agent, opening the message.
    */
   "agent_unreached",
-  /** A routine's run waits for its agent's plan to reset (once per outage, like `routine_stalled`). */
+  /**
+   * Routines' runs wait for their agents' plan to reset: one row per plan sign-in (`routinePlanWaitGroup`), its count the
+   * routines (`latest.routineIds`), `latest.plan` and `latest.resetsAt` when known. Done when none of them waits there.
+   */
   "routine_waiting_plan",
   /**
    * An agent's work waited a day on its plan's limit and the plan never said when it resets (the agent's owner,
@@ -97,6 +108,13 @@ export const NOTIFICATION_KINDS = [
    * the person's language (the push). Waiting; done once its budget changes or a new month lets it go on.
    */
   "budget_paused",
+  /**
+   * A department's agents used 80%, then all, of its monthly budget (`group-budget.ts`): who leads it and who covers for
+   * them, else who manages agents, once per department, month, budget and mark. Its name in `source.label`, the share in
+   * `latest.percent`, never an amount; `latest.text` says it for an app that doesn't know the kind. It stops nobody, so
+   * it doesn't wait; done once the budget changes or goes.
+   */
+  "department_budget",
   /**
    * An agent back from its plan or budget skipped catch-ups that looked handled (ADR 0136): its owner, one row per line
    * (`count` the conversations they can read), opening the latest skipped note. Inbox only (no category, no push).
@@ -205,6 +223,20 @@ export const NOTIFICATION_KINDS = [
    */
   "plan_model_dropped",
   /**
+   * A plan's weekly or monthly limit is almost full (`noticePlanNearLimit`): who connected it, once per limit and
+   * renewal, the plan's name in `latest.plan`, its mark in `latest.provider`, and `latest.percent`, `latest.window` and
+   * `latest.resetsAt`. Inbox only, opening their AI accounts; done once that limit has room again, its reset passed or
+   * the plan is gone (`settlePlanNearLimits`).
+   */
+  "plan_near_limit",
+  /**
+   * An agent lost the plan someone else gave it (it left the computer, or its owner took it back) and thinks with its
+   * owner's own sign-in again, which answers only its owner (ADR 0059 §3), so who may talk to it narrowed to its owner:
+   * the agent's owner, one row per agent while unread (`audienceNarrowedGroup`), the agent as actor, `source.agentId`
+   * and its name in `source.label`. Inbox only, opening its "Quem pode falar", so the change is never silent.
+   */
+  "audience_narrowed",
+  /**
    * An AI app connected as the person created agents, routines, skills, memories or channels for them (ADR 0119):
    * one row per connection merging while unread, `latest.title` the app's name and `latest.created` how many of each
    * kind; `source.agentId` or `source.routineId` the newest one it opens. Inbox only.
@@ -234,14 +266,18 @@ export const NOTIFICATION_KINDS = [
    * `latest.statusTo`: `updated` (who turned "Atualizar sozinha" on), `waiting` (it changes what runs: who manages
    * skills, waiting, the files in `latest.title`, resolved once applied or refused) or `failed` (once per reason, its
    * code in `latest.reason`) or `edited` (an agent changed a skill a person made: its author, the agents as actors,
-   * one row while unread). Inbox only.
+   * one row while unread). A change someone made to it (ADR 0348, `source.changeId`, `notifySkillChange`) says which
+   * in `latest.reason`: `change` waits for who decides it, `live` passed its evaluation, `approved` and `refused` tell
+   * its author, and `given` tells who answers for the skill from now on. Inbox only.
    */
   "skill_update",
   /**
    * Someone asked the team's right hand for a change only others may decide, and sent it to them ("Pedir a um
    * admin", ADR 0137): each person who may decide it, one row per proposal (`source.proposalId`, or `source.messageId`
    * for a new agent's card), `source.agentId` and its name in `label` the agent it changes, `latest.text` why.
-   * Waiting; done once someone decides it.
+   * Waiting; done once someone decides it. Also a card an agent posted, for who may answer it (`notifyCardWaits`): a
+   * team, an app to connect or a skill to install names its kind in `source.action`, and the app or the skill in `label`
+   * or how many agents in `latest.agents`.
    */
   "change_request",
   /**
@@ -364,6 +400,31 @@ export const NOTIFICATION_KINDS = [
   "call_incoming",
   /** A call rang and nobody answered on any device (ADR 0298): one row per call, opening its conversation. */
   "call_missed",
+  /**
+   * Too many emails from the workspace's agents came back or were reported as spam, so none leaves for now (ADR 0333):
+   * who configures the workspace, one row per pause, `latest.reason` `bounce` or `complaint` and `latest.percent` the
+   * share. Done once sending is back.
+   */
+  "mail_paused",
+  /**
+   * The workspace's own domain for its agents' email, named in `latest.title` (ADR 0333), to who configures the
+   * workspace. `latest.reason` `broken`: its DNS records are gone, so email from its addresses waits. `given_up`: they
+   * stayed gone for 30 days and the server let the domain go, its agents back on the server's own addresses. One row
+   * for each; done once the domain works again or is removed.
+   */
+  "mail_domain",
+  /**
+   * Conversations by email with somebody outside that got no answer because of whom an agent answers (ADR 0333): who
+   * decides for it, one line for each agent, the agent as actor, `count` how many now and `source.mailThreadId` the
+   * only one. It changes and goes away with them (`tellUnanswered`). `latest.text` says it for an app that doesn't know
+   * the kind, and none of it is the sender's. Inbox only.
+   */
+  "mail_unanswered",
+  /**
+   * An agent was deleted and the key it made for this person's servers with it (ADR 0144): the agent as actor,
+   * `latest.text` the whole of it in their language, with the line to take off those servers. Inbox only.
+   */
+  "server_key_gone",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -396,7 +457,7 @@ export interface NotificationSource {
   screen?: ScreenKind;
   /** `change_request`: the proposed change to decide (ADR 0137). */
   proposalId?: string;
-  /** `change_request` of a right hand's catalog card (`messageId`): the action's id. */
+  /** `change_request` of a card (`messageId`): a right hand's catalog action, else the card's kind (`cardAskGroup`). */
   action?: string;
   /** `agent_unreached`: the routine's creator, whom the agent's owner may let talk to `agentId`. */
   userId?: string;
@@ -408,7 +469,9 @@ export interface NotificationSource {
   widgetId?: string;
   /** A skill of the library (`skill_update`). */
   skillId?: string;
-  /** A plan's account (`plan_lent`). */
+  /** `skill_update` about a change someone made to it: which one (ADR 0348). */
+  changeId?: string;
+  /** A plan's account (`plan_lent`, `plan_near_limit`). */
   accountId?: string;
   /**
    * `device.join_request`: the computer asking to join (`POST …/devices/requests/{id}/approve`);
@@ -429,6 +492,10 @@ export interface NotificationSource {
   codeSessionId?: string;
   /** A call (ADR 0298): `call_incoming`, `call_missed`. */
   callId?: string;
+  /** `mail_unanswered` of one conversation: which, in the email of `agentId`. */
+  mailThreadId?: string;
+  /** `admin_ask` to connect a service: its id in the connectors catalog, or a server's address. */
+  connector?: string;
   /** Channel name, thread title, issue title, topic title, mission or routine name, widget or board title. */
   label?: string;
 }
@@ -443,6 +510,10 @@ export interface NotificationLatest {
   title?: string;
   /** `dm`: an agent's message sent for someone else (`send_dm`'s `agentDm.byUserId`): their name, for "on behalf of". */
   onBehalfOf?: string;
+  /** Their id, for who the person wants to hear from (`noticeOn`). */
+  onBehalfOfId?: string;
+  /** `mention` or `dm` a routine delivered: the person quiets those apart from what agents say (`noticeCategoryOf`). */
+  routine?: true;
   emojis?: string[];
   quote?: string;
   statusFrom?: string;
@@ -453,12 +524,19 @@ export interface NotificationLatest {
   suggestions?: string[];
   /** `agent_question`: the message its run posted just before asking, as written (markdown, ≤ 1,500 chars). */
   context?: string;
+  /**
+   * `agent_question` asked for an email (ADR 0333), which `text` leads with in one line: the question alone and what its
+   * card's meta says of the email (`postPauseCards`), for the open item to show as the card does. `emailLine`: only of
+   * a card from before the parts.
+   */
+  email?: { question: string; emailLine?: string; emailFrom?: string; emailSubject?: string; why?: string };
   expiresAt?: string;
   round?: number;
   rounds?: number;
   /**
-   * `routine_paused`: why it paused itself; `routine_failed`: its failed run's code (coded reasons the app
-   * translates).
+   * `routine_paused`: why it paused itself; `routine_failed`: its failed run's code; `routine_stalled`: `waiting_ai`
+   * when its computer is there and the agent's AI can't run on it (coded reasons the app translates).
+   * `call_incoming`: how its ring ended (`CallRingEndedEvent.reason`), for `callsRinging`.
    */
   reason?: string;
   /**
@@ -493,7 +571,7 @@ export interface NotificationLatest {
   /** `device.join_request`: the computer's system (`darwin`, `windows`, `linux`), address and rough place. */
   os?: string;
   ip?: string;
-  /** `new_sign_in`: the browser's family and major version (`chrome 142`), or `app` for the phone app. */
+  /** `new_sign_in`: the browser's family and major version (`chrome 142`), `app` for the phone app or `desktop`. */
   browser?: string;
   location?: string;
   /** `app_created`: how many of each kind (`agent`, `routine`, `skill`, `memory`, `channel`), summed as rows merge. */
@@ -502,11 +580,22 @@ export interface NotificationLatest {
   reminder?: boolean;
   /** `run_failed`: every run it stands for (`joinRunFailure`), one per agent and conversation. */
   failures?: RunFailure[];
-  /** `run_failed` on a computer brain: the plan's name its cause may name ("the Claude account was disconnected"). */
+  /**
+   * `run_failed` on a computer brain: the plan's name its cause may name ("the Claude account was signed out");
+   * `routine_waiting_plan`: the plan its routines wait for; `plan_near_limit`: the plan.
+   */
   plan?: string;
+  /** `routine_waiting_plan`, `plan_near_limit`: when the plan's limit resets (ISO), when the plan said. */
+  resetsAt?: string;
+  /** `plan_near_limit`: its coding plan's id, else its CLI's, for its mark. */
+  provider?: string;
+  /** `plan_near_limit`: the limit almost full (`PlanWindowKind`). */
+  window?: string;
+  /** `routine_waiting_plan`: the routines that wait on it, which `count` counts. */
+  routineIds?: string[];
   /** `plan_model_dropped`: the model the agent's turns run now. */
   nowModel?: string;
-  /** `usage_limit`: the share of the person's limit used. */
+  /** `usage_limit`: the share of the person's limit used; `plan_near_limit`: of the plan's. */
   percent?: number;
   /** `usage_limit` to who decides: the limit, what "Aumentar" raises it to, where it comes from, this month's requests. */
   limitUsd?: number;
@@ -514,8 +603,12 @@ export interface NotificationLatest {
   limitFrom?: string;
   /** `usage_limit`: this month's requests; `computer_down`, `computer_back`: the runs that waited for the computer. */
   runs?: number;
+  /** `change_request` of a team's card: how many agents it proposes. */
+  agents?: number;
   /** `usage_limit`: the share of the requests made with the agent in `title`. */
   share?: number;
+  /** `mail_unanswered`: when the newest email it ever counted came in (UTC, microseconds): one no newer isn't news. */
+  upTo?: string;
   /** A reminder of what was left unread (`remindUnread`): how many things still wait on the person, this one included. */
   still?: number;
 }
@@ -561,6 +654,9 @@ export interface NotificationDeps {
 
 type Row = typeof notifications.$inferSelect;
 
+/** Of the kinds with one row per event, those whose row comes back once the server ended it and it is so again. */
+const COMES_BACK: ReadonlySet<NotificationKind> = new Set(["plan_near_limit", "department_budget"]);
+
 /** Kinds whose events merge into one open row of their group. */
 const MERGING: ReadonlySet<NotificationKind> = new Set([
   "thread_reply",
@@ -571,6 +667,8 @@ const MERGING: ReadonlySet<NotificationKind> = new Set([
   // One per approval card: requests joining it update it, read or not (`notifyApproval`).
   "approval",
   "app_created",
+  // An ask (`askAdmins`) made again while the first is unread adds who asked; once read or done, it comes as a new row.
+  "admin_ask",
   // A widget's alerts while one is unread: the latest words replace the older ones.
   "widget_alert",
   // An agent's changes to a skill gather in one row while unread (`notifySkillUpdate` `edited`); its other notices
@@ -584,6 +682,10 @@ const MERGING: ReadonlySet<NotificationKind> = new Set([
   "proposal_applied",
   // One per person, read or not, until nothing waits on them.
   "proposal_waiting",
+  // One per plan sign-in, read or not, counting the routines that wait on it.
+  "routine_waiting_plan",
+  // One for each agent, read or not, as long as emails wait (`tellUnanswered`).
+  "mail_unanswered",
 ]);
 /**
  * Group key prefix of what the right hand wrote in a DM by itself (`notifyMessage`): reading the conversation
@@ -644,6 +746,8 @@ function mergeLatest(next: Record<string, unknown>, before: Record<string, unkno
     for (const [kind, n] of Object.entries(next.created as Record<string, number>)) sum[kind] = (sum[kind] ?? 0) + n;
     return { ...next, created: sum };
   }
+  if (Array.isArray(next.routineIds) && Array.isArray(before.routineIds))
+    return { ...next, routineIds: [...new Set([...before.routineIds, ...next.routineIds])] };
   if (!Array.isArray(next.names) || !Array.isArray(before.names)) return next;
   return { ...next, names: [...new Set([...before.names, ...next.names])].slice(0, MAX_NAMES) };
 }
@@ -674,7 +778,41 @@ export interface NotifyInput {
   latest?: NotificationLatest;
   /** Never to their devices: these recipients were pushed this already (a cap the caller keeps). */
   noPush?: Iterable<string>;
+  /** In the inbox and its counts only: no banner, sound or push. */
+  quiet?: boolean;
 }
+
+/**
+ * What is said in a conversation, quiet for whoever muted it (`mutedPlaceSql`, ADR 0071, amendment of 2026-12-29).
+ * What waits on a person still alerts, and so does a call that rings them, its missed call, and what only points at a
+ * conversation: their computers, their agents' plans, a task (its own page and switch).
+ */
+const SAID_IN_PLACE = new Set<NotificationKind>([
+  "mention",
+  "dm",
+  "agent_reply",
+  "thread_reply",
+  "reaction",
+  "run_failed",
+  "routine_finished",
+  "mission_finished",
+  "mission_stopped",
+]);
+
+/** The people among `userIds` who muted the place this was said in. */
+export async function mutedFor(
+  db: Executor,
+  orgId: string,
+  n: { kind: string; waiting?: boolean; source: NotificationSource },
+  userIds: readonly string[],
+): Promise<Set<string>> {
+  const { channelId, threadId, messageId, issueId } = n.source;
+  if (n.waiting || !channelId || issueId || !SAID_IN_PLACE.has(n.kind as NotificationKind)) return new Set();
+  return mutedAmong(db, orgId, { channelId, rootId: threadId ?? messageId }, userIds);
+}
+
+/** What a person's words or reactions tell someone else, held back from whoever blocked them (ADR 0347). */
+const HELD_BY_BLOCK = new Set<NotificationKind>(["dm", "mention", "thread_reply", "reaction", "issue_comment"]);
 
 /**
  * Creates or merges a notification for each recipient and tells them. Best
@@ -686,40 +824,64 @@ export async function notify(deps: NotificationDeps, input: NotifyInput): Promis
   const wanted = [...new Set([...input.userIds].filter((u): u is string => !!u && u !== actorUser))];
   if (wanted.length === 0) return [];
   // People of this organization only (an agent's id never matches a member).
+  // What someone they blocked said or felt never reaches them (ADR 0347). Work that needs them still does.
+  const allowed =
+    actorUser && HELD_BY_BLOCK.has(input.kind)
+      ? didNotBlockSql(input.orgId, organizationMembers.userId, actorUser)
+      : undefined;
   const members = await deps.db
-    .select({ userId: organizationMembers.userId, prefs: organizationMembers.noticePrefs })
+    .select({ userId: organizationMembers.userId, prefs: noticePrefsSql })
     .from(organizationMembers)
-    .where(and(eq(organizationMembers.orgId, input.orgId), inArray(organizationMembers.userId, wanted)));
+    .where(and(eq(organizationMembers.orgId, input.orgId), allowed, inArray(organizationMembers.userId, wanted)));
   const out: NotificationView[] = [];
   const noPush = new Set(input.noPush ?? []);
-  const inCall = await liveCallChannels(
-    deps.db,
-    input.orgId,
-    members.map((m) => m.userId),
-  );
+  const told = members.map((m) => m.userId);
+  const inCall = await liveCallChannels(deps.db, input.orgId, told);
+  const muted = await mutedFor(deps.db, input.orgId, input, told);
   for (const member of members) {
     const { userId } = member;
-    const row = await upsertOne(deps, input, userId);
-    if (!row) continue;
     // Someone in a live call isn't interrupted by what isn't about that call: no banner, no push. It waits in Activity.
     // What waits on them (an approval, a question) still reaches them, or an agent sits blocked until the call ends.
-    const callQuiet = !row.waiting && inCall.has(userId) && inCall.get(userId) !== input.source.channelId;
-    const view = notificationView(row);
-    out.push(view);
+    // So does a missed call: it takes its ring's place on their devices, which would go on saying someone is calling.
+    const callQuiet =
+      !input.waiting &&
+      input.kind !== "call_missed" &&
+      inCall.has(userId) &&
+      inCall.get(userId) !== input.source.channelId;
+    const quiet = input.quiet || muted.has(userId);
     // Whether it reaches their devices as a notification (ADR 0071 §8): the desktop app's banner reads `alert`.
     const prefs = noticePrefsOf(member.prefs);
+    const heard = noticeOn(prefs, {
+      kind: input.kind,
+      waiting: input.waiting ?? false,
+      actors: input.actor ? [input.actor] : [],
+      latest: input.latest,
+    });
+    const written = await upsertOne(deps, { ...input, quiet: quiet || callQuiet || !heard }, userId);
+    if (!written) continue;
+    const { row } = written;
     const snoozed = row.snoozedUntil && row.snoozedUntil.getTime() > nowOf(deps).getTime();
+    if (!written.news) {
+      if (!snoozed) await publishRefreshed(deps, row);
+      continue;
+    }
+    const view = notificationView(row);
+    out.push(view);
+    const resetAhead = planResetAhead(row, nowOf(deps));
     if (!snoozed)
       await publishUserEvent(deps.pubsub, input.orgId, userId, {
         type: "notification.upserted",
         notification: view,
-        alert: !callQuiet && noticeOn(prefs, row.kind, row.waiting),
+        alert: !quiet && !callQuiet && !resetAhead && heard,
       });
     await publishCounts(deps, input.orgId, userId);
     // Their phone and browsers too (ADR 0035, 0071), through the outbox; never undoes the notification. A group pushes
-    // once while unread: only the event that opened its row.
-    if (row.count === 1 && !noPush.has(userId) && !callQuiet)
-      await enqueuePush(deps.db, row, nowOf(deps), prefs).catch(() => false);
+    // once while unread: only the event that opened its row, or the first one that no mute, call or choice of theirs
+    // kept quiet. A row that is news again (a call missed twice) has that push under its first name already.
+    const again = row.updatedAt > row.createdAt ? `push.send:${row.id}:${row.updatedAt.getTime()}` : undefined;
+    // A push held for a plan's reset goes long after the call they are in now.
+    if ((row.count === 1 || written.first) && !quiet && !noPush.has(userId) && (!callQuiet || resetAhead))
+      await enqueuePush(deps.db, row, nowOf(deps), prefs, again).catch(() => false);
   }
   return out;
 }
@@ -743,7 +905,13 @@ async function liveCallChannels(db: Executor, orgId: string, userIds: string[]):
   return new Map(rows.flatMap((r) => (r.userId ? [[r.userId, r.channelId] as const] : [])));
 }
 
-async function upsertOne(deps: NotificationDeps, input: NotifyInput, userId: string): Promise<Row | null> {
+/**
+ * `news` false: the row only says something it already told in fresher words. `first`: a merge into a row that had
+ * reached no device yet (muted then, in a call, or from someone they don't hear from).
+ */
+type Written = { row: Row; news: boolean; first?: boolean } | null;
+
+async function upsertOne(deps: NotificationDeps, input: NotifyInput, userId: string): Promise<Written> {
   const { db } = deps;
   const now = nowOf(deps);
   const { messageId, channelId } = input.source;
@@ -769,9 +937,10 @@ async function upsertOne(deps: NotificationDeps, input: NotifyInput, userId: str
   return writeNotice(db, input, userId, now);
 }
 
-async function writeNotice(db: Executor, input: NotifyInput, userId: string, now: Date): Promise<Row | null> {
+async function writeNotice(db: Executor, input: NotifyInput, userId: string, now: Date): Promise<Written> {
   const source = compact(input.source) as Record<string, unknown>;
   const latest = compact(input.latest ?? {}) as Record<string, unknown>;
+  const alertedAt = input.quiet ? null : now;
   const fresh = () =>
     db
       .insert(notifications)
@@ -787,6 +956,7 @@ async function writeNotice(db: Executor, input: NotifyInput, userId: string, now
         latest,
         createdAt: now,
         updatedAt: now,
+        alertedAt,
       })
       .onConflictDoNothing()
       .returning();
@@ -798,10 +968,41 @@ async function writeNotice(db: Executor, input: NotifyInput, userId: string, now
 
   if (!MERGING.has(input.kind)) {
     // One row per event: the same key again (a retried job) changes nothing.
-    const [seen] = await db.select({ id: notifications.id }).from(notifications).where(sameGroup).limit(1);
+    const [seen] = await db
+      .select({ id: notifications.id, doneAt: notifications.doneAt, doneByUser: notifications.doneByUser })
+      .from(notifications)
+      .where(sameGroup)
+      .limit(1);
+    if (seen?.doneAt && !seen.doneByUser && COMES_BACK.has(input.kind)) {
+      // A limit that had room again and filled once more: the row comes back as its person left it, read or not.
+      const [back] = await db
+        .update(notifications)
+        .set({ source, latest, doneAt: null, updatedAt: now, alertedAt })
+        .where(eq(notifications.id, seen.id))
+        .returning();
+      return back ? { row: back, news: true } : null;
+    }
+    if (seen && input.kind === "call_missed") {
+      // Except a call missed again, which says so once per ring missed: its one line is news again.
+      const [again] = await db
+        .update(notifications)
+        .set({
+          actors: mergeActors(input.actor, []),
+          source,
+          readAt: null,
+          doneAt: null,
+          doneByUser: false,
+          snoozedUntil: null,
+          updatedAt: now,
+          alertedAt,
+        })
+        .where(eq(notifications.id, seen.id))
+        .returning();
+      return again ? { row: again, news: true } : null;
+    }
     if (seen) return null;
     const [row] = await fresh();
-    return row ?? null;
+    return row ? { row, news: true } : null;
   }
 
   const reaction = input.kind === "reaction";
@@ -813,7 +1014,7 @@ async function writeNotice(db: Executor, input: NotifyInput, userId: string, now
         and(
           sameGroup,
           isNull(notifications.doneAt),
-          input.kind === "approval" || input.kind === "proposal_waiting"
+          input.kind === "approval" || input.kind === "proposal_waiting" || input.kind === "routine_waiting_plan"
             ? undefined
             : reaction
               ? or(
@@ -826,28 +1027,42 @@ async function writeNotice(db: Executor, input: NotifyInput, userId: string, now
       .orderBy(sql`${notifications.readAt} is not null`, desc(notifications.updatedAt))
       .limit(1);
     if (open) {
+      const merged = Object.keys(latest).length ? mergeLatest(latest, open.latest) : open.latest;
+      const { routineIds, resetsAt } = merged as NotificationLatest;
+      const before = open.latest as NotificationLatest;
+      // A routine the row already counts is no news: only what it says is freshened.
+      const counted = routineIds !== undefined && routineIds.length === before.routineIds?.length;
+      const first = !counted && open.alertedAt === null && alertedAt !== null;
       try {
-        // Optimistic: only if nobody merged into it meanwhile (else read it again).
+        // Optimistic: only if nobody merged into it, left it (`settleRoutinePlanWaits` changes only its count) or
+        // closed it meanwhile (else read it again).
         const [row] = await db
           .update(notifications)
           .set({
             actors: mergeActors(input.actor, open.actors),
-            count: sql`${notifications.count} + 1`,
-            latest: Object.keys(latest).length ? mergeLatest(latest, open.latest) : open.latest,
+            count: routineIds ? routineIds.length : sql`${notifications.count} + 1`,
+            latest: merged,
             source: compact({ ...open.source, ...input.source }),
-            readAt: null,
-            updatedAt: now,
+            ...(counted ? {} : { readAt: null, updatedAt: now }),
+            ...(first ? { alertedAt } : {}),
           })
-          .where(and(eq(notifications.id, open.id), eq(notifications.updatedAt, open.updatedAt)))
+          .where(
+            and(
+              eq(notifications.id, open.id),
+              eq(notifications.updatedAt, open.updatedAt),
+              eq(notifications.count, open.count),
+              isNull(notifications.doneAt),
+            ),
+          )
           .returning();
-        if (row) return row;
+        if (row) return counted && resetsAt === before.resetsAt ? null : { row, news: !counted, first };
       } catch {
         // A concurrent unread row of the same group appeared: read again.
       }
       continue;
     }
     const [row] = await fresh();
-    if (row) return row;
+    if (row) return { row, news: true };
   }
   return null;
 }
@@ -956,7 +1171,7 @@ export async function readConversationNotifications(
 
 /**
  * Runs failing for one cause this close together (a signed-out account, a computer refusing turns) share one
- * `run_failed` row while it is open: "15 agents couldn't go on: the Claude account was disconnected".
+ * `run_failed` row while it is open: "15 agents couldn't go on: the Claude account was signed out".
  */
 export const RUN_FAILED_GROUP_MS = 15 * 60_000;
 /** How many runs a row lists (`count` goes on counting). */
@@ -983,10 +1198,20 @@ function failuresOf(r: Row): RunFailure[] {
 
 const hasFailure = (key: string) => sql`${notifications.latest}->'failures' @> ${JSON.stringify([{ key }])}::jsonb`;
 
-async function publishRow(deps: NotificationDeps, row: Row) {
+/** A row says something else, with nothing new in it: no banner, no sound. */
+async function publishRefreshed(deps: NotificationDeps, row: Row) {
   await publishUserEvent(deps.pubsub, row.orgId, row.userId, {
     type: "notification.upserted",
     notification: notificationView(row),
+    alert: false,
+  });
+}
+
+async function publishRow(deps: NotificationDeps, row: Row, quiet = false) {
+  await publishUserEvent(deps.pubsub, row.orgId, row.userId, {
+    type: "notification.upserted",
+    notification: notificationView(row),
+    ...(quiet && { alert: false }),
   });
   await publishCounts(deps, row.orgId, row.userId);
 }
@@ -994,7 +1219,8 @@ async function publishRow(deps: NotificationDeps, row: Row) {
 /**
  * A run failed for `cause` (`latest.reason`, `latest.plan`): when the person has an open `run_failed` row already
  * listing it, nothing; when one of that cause moved within `RUN_FAILED_GROUP_MS`, it joins that row (unread again,
- * no push). False when it needs a row of its own. Call it under a lock on the person's failures, with the insert.
+ * no push). False when it needs a row of its own: one that alerts never hides in a row that was quiet so far. Call it
+ * under a lock on the person's failures, with the insert.
  */
 export async function joinRunFailure(
   deps: NotificationDeps,
@@ -1017,6 +1243,10 @@ export async function joinRunFailure(
     .where(and(mine, hasFailure(failure.key)))
     .limit(1);
   if (listed) return true;
+  const actors: NotificationActor[] = [{ type: "agent", id: failure.agentId }];
+  const quiet =
+    !noticeOn(await readNoticePrefs(db, orgId, userId), { kind: "run_failed", waiting: false, actors }) ||
+    (await mutedFor(db, orgId, { kind: "run_failed", source: failure }, [userId])).has(userId);
   const [open] = await db
     .select()
     .from(notifications)
@@ -1026,6 +1256,7 @@ export async function joinRunFailure(
         sql`${notifications.latest}->>'reason' = ${cause.reason}`,
         sql`${notifications.latest}->>'plan' is not distinct from ${cause.plan ?? null}`,
         gt(notifications.updatedAt, new Date(now.getTime() - RUN_FAILED_GROUP_MS)),
+        quiet ? undefined : isNotNull(notifications.alertedAt),
       ),
     )
     .orderBy(desc(notifications.updatedAt))
@@ -1036,7 +1267,7 @@ export async function joinRunFailure(
   const [row] = await db
     .update(notifications)
     .set({
-      actors: mergeActors({ type: "agent", id: failure.agentId }, open.actors),
+      actors: mergeActors(actors[0], open.actors),
       count: sql`${notifications.count} + 1`,
       latest: { ...open.latest, failures: [...before, failure].slice(0, MAX_FAILURES) },
       readAt: null,
@@ -1044,7 +1275,7 @@ export async function joinRunFailure(
     })
     .where(eq(notifications.id, open.id))
     .returning();
-  if (row) await publishRow(deps, row);
+  if (row) await publishRow(deps, row, quiet);
   return true;
 }
 
@@ -1097,7 +1328,71 @@ export async function dropRunFailure(deps: NotificationDeps, orgId: string, key:
         })
         .where(eq(notifications.id, r.id))
         .returning();
-      if (row) await publishRow(d, row);
+      if (row) await publishRow(d, row, true);
+    });
+  }
+}
+
+/**
+ * A routine that no longer waits on a plan leaves that plan's row (`routine_waiting_plan`), and a row left with none is
+ * done. Called when its run ended or its turn got through (`overRunId`: that run's own wait is over) and when it parked,
+ * on another plan maybe. Only this routine is looked at: another one woken by the same turn may be refused again, and
+ * leaves by its own.
+ */
+export async function settleRoutinePlanWaits(
+  deps: NotificationDeps,
+  orgId: string,
+  routineId: string,
+  overRunId: string | null = null,
+) {
+  // A row without `routineIds` is from before one row spoke for a plan: it is its one routine's.
+  const listed = sql`coalesce(${notifications.latest}->'routineIds', jsonb_build_array(${notifications.source}->'routineId')) ? ${routineId}`;
+  const open = and(
+    eq(notifications.orgId, orgId),
+    eq(notifications.kind, "routine_waiting_plan"),
+    isNull(notifications.doneAt),
+    listed,
+  );
+  const rows = await deps.db.select({ id: notifications.id }).from(notifications).where(open);
+  for (const { id } of rows) {
+    await deps.db.transaction(async (tx) => {
+      const d = { ...deps, db: tx };
+      const [row] = await tx
+        .select()
+        .from(notifications)
+        .where(and(open, eq(notifications.id, id)))
+        .for("update");
+      if (!row) return;
+      // Read under the lock: one that parks after this read joins the row after this write.
+      const waits = await routinePlanWaits(tx, orgId, routineId);
+      if (waits.some((w) => w.runId !== overRunId && (w.group === null || w.group === row.groupKey))) return;
+      const left = ((row.latest as NotificationLatest).routineIds ?? []).filter((r) => r !== routineId);
+      const waiting = left.length
+        ? await tx
+            .select({ id: routines.id, name: routines.name, agentId: routines.agentId })
+            .from(routines)
+            .where(inArray(routines.id, left))
+        : [];
+      const inOrder = left.flatMap((r) => waiting.find((w) => w.id === r) ?? []);
+      const newest = inOrder.at(-1);
+      if (!newest) {
+        await resolveNotifications(d, orgId, { ids: [id] });
+        return;
+      }
+      const [kept] = await tx
+        .update(notifications)
+        .set({
+          count: inOrder.length,
+          actors: inOrder.reduce<NotificationActor[]>(
+            (list, r) => mergeActors({ type: "agent", id: r.agentId }, list),
+            [],
+          ),
+          source: { ...row.source, routineId: newest.id, label: newest.name },
+          latest: { ...row.latest, title: newest.name, routineIds: inOrder.map((r) => r.id) },
+        })
+        .where(eq(notifications.id, id))
+        .returning();
+      if (kept) await publishRefreshed(d, kept);
     });
   }
 }
@@ -1138,6 +1433,126 @@ export async function clearIssueNotifications(deps: NotificationDeps, orgId: str
   for (const r of rows)
     await publishUserEvent(deps.pubsub, orgId, r.userId, { type: "notification.removed", id: r.id });
   for (const userId of new Set(rows.map((r) => r.userId))) await publishCounts(deps, orgId, userId);
+}
+
+/**
+ * A message was edited or deleted: what people's inboxes quote of it says what it says now, the done ones too. Deleted:
+ * the items about it alone go, and one that stands for several messages keeps its place without the words. Edited: the
+ * mention of who it no longer names goes. Never news: nothing is counted or pushed again. `cards`: the groups of what an
+ * agent's message asked or reported (`cardGroups`).
+ */
+export async function requoteNotifications(
+  deps: NotificationDeps,
+  message: Pick<
+    Message,
+    "id" | "orgId" | "channelId" | "threadId" | "body" | "meta" | "deletedAt" | "mentionedUserIds"
+  >,
+  cards: readonly string[] = [],
+): Promise<void> {
+  const { id, orgId } = message;
+  const words = wordsGone(message) ? null : readableBody(message.body, message.meta);
+  const mentions = [`mention:${id}`, `mention:issue-comment:${id}`];
+  const alone = [...mentions, `dm:${id}`, `reaction:${id}`];
+  /** One that may stand for several messages. */
+  const merged = (group: string) => /^(thread|agent_reply|issue-comments):/.test(group);
+  // By group key alone, which has an index; a merged item's is its thread's or its task's.
+  const keys = sql`${notifications.groupKey} in (select unnest(${`{${[...alone, ...cards, `thread:${message.threadId ?? id}`].join(",")}}`}::text[])
+    union all select 'issue-comments:' || i.id from ${schema.issues} i
+      where i.org_id = ${orgId}::uuid and i.conversation_channel_id = ${message.channelId}::uuid)`;
+  const rows = await deps.db
+    .select()
+    .from(notifications)
+    .where(and(eq(notifications.orgId, orgId), keys, sql`${notifications.source}->>'messageId' = ${id}`));
+  const counted = new Set<string>();
+  for (const r of rows) {
+    const gone =
+      words === null
+        ? !merged(r.groupKey) || r.count <= 1
+        : mentions.includes(r.groupKey) && !message.mentionedUserIds.includes(r.userId);
+    if (gone) {
+      await deps.db.delete(notifications).where(eq(notifications.id, r.id));
+      await publishUserEvent(deps.pubsub, orgId, r.userId, { type: "notification.removed", id: r.id });
+      counted.add(r.userId);
+      continue;
+    }
+    const { text: _, quote: __, media, meta, ...rest } = r.latest;
+    const latest =
+      words === null
+        ? rest
+        : r.kind === "reaction"
+          ? { ...r.latest, quote: notificationSnippet(words, 140) }
+          : { ...rest, media, meta, text: notificationSnippet(words) };
+    const [row] = await deps.db
+      .update(notifications)
+      .set({ latest: compact(latest) })
+      .where(eq(notifications.id, r.id))
+      .returning();
+    if (row && !row.doneAt) await publishRow(deps, row, true);
+  }
+  for (const userId of counted) await publishCounts(deps, orgId, userId);
+}
+
+/**
+ * What a thread's items call it: its title, else its first message's words. Undefined: it has neither, or they are
+ * sealed. `hold`: a change of its name that isn't committed yet is waited for, and in a transaction one that comes now
+ * waits for it.
+ */
+export async function threadLabel(
+  db: Executor,
+  orgId: string,
+  rootId: string,
+  { hold = false }: { hold?: boolean } = {},
+): Promise<string | undefined> {
+  const named = db
+    .select({ title: threads.title })
+    .from(threads)
+    .where(and(eq(threads.orgId, orgId), eq(threads.rootMessageId, rootId)));
+  const [t] = await (hold ? named.for("share") : named);
+  if (t?.title) return t.title;
+  const first = db
+    .select({ body: messages.body, meta: messages.meta })
+    .from(messages)
+    .where(and(eq(messages.orgId, orgId), eq(messages.id, rootId)));
+  const [root] = await (hold ? first.for("share") : first);
+  return root && !isConfidential(root.meta)
+    ? notificationSnippet(readableBody(root.body, root.meta), 80) || undefined
+    : undefined;
+}
+
+/** The items of a thread, the done ones too, call it what it is called now, by the rule of a new one. */
+export async function relabelThread(
+  deps: NotificationDeps,
+  { orgId, channelId, id }: Pick<Message, "orgId" | "channelId" | "id">,
+): Promise<void> {
+  const [channel] = await deps.db
+    .select({ kind: channels.kind, name: channels.name })
+    .from(channels)
+    .where(eq(channels.id, channelId));
+  const label = (await threadLabel(deps.db, orgId, id)) ?? (channel?.kind === "channel" ? channel.name : undefined);
+  await relabelNotifications(
+    deps,
+    orgId,
+    sql`${notifications.groupKey} in (select ${`thread:${id}`} union all select 'mention:' || r.id from ${messages} r
+        where r.org_id = ${orgId}::uuid and r.thread_id = ${id}::uuid and cardinality(r.mentioned_user_ids) > 0)
+      and ${notifications.source}->>'artifactId' is null`,
+    label,
+  );
+}
+
+/** Names what the matching items are in; nothing is counted or pushed again. */
+export async function relabelNotifications(deps: NotificationDeps, orgId: string, which: SQL, label?: string) {
+  const rows = await deps.db
+    .update(notifications)
+    .set({ source: sql`(${notifications.source} - 'label') || ${JSON.stringify(label ? { label } : {})}::jsonb` })
+    .where(
+      and(
+        eq(notifications.orgId, orgId),
+        which,
+        sql`${notifications.source}->>'label' is distinct from ${label ?? null}::text`,
+      ),
+    )
+    .returning();
+  for (const row of rows) if (!row.doneAt) await publishRow(deps, row, true);
 }
 
 /**
@@ -1193,7 +1608,12 @@ export async function remindNotifications(
   const now = nowOf(deps);
   const rows = await deps.db
     .update(notifications)
-    .set({ readAt: null, updatedAt: now, latest: sql`${notifications.latest} || ${JSON.stringify(latest)}::jsonb` })
+    .set({
+      readAt: null,
+      updatedAt: now,
+      alertedAt: now,
+      latest: sql`${notifications.latest} || ${JSON.stringify(latest)}::jsonb`,
+    })
     .where(
       and(
         eq(notifications.orgId, orgId),
@@ -1210,7 +1630,7 @@ export async function remindNotifications(
       await publishUserEvent(deps.pubsub, orgId, row.userId, {
         type: "notification.upserted",
         notification: notificationView(row),
-        alert: noticeOn(prefs, row.kind, row.waiting),
+        alert: noticeOn(prefs, row),
       });
     await publishCounts(deps, orgId, row.userId);
     await enqueuePush(deps.db, row, now, prefs, `push.send:${row.id}:${key}`).catch(() => false);
@@ -1220,12 +1640,12 @@ export async function remindNotifications(
 
 /**
  * An open notification says something else now (what it lists changed): rewritten where it stands, with no push.
- * `unread`: it gained something the person has not seen, so it comes back unread and on top.
+ * `unread`: it gained something the person has not seen, so it comes back unread and on top. `quiet`: as `notify`'s.
  */
 export async function rewriteNotification(
   deps: NotificationDeps,
   id: string,
-  next: { count: number; source: NotificationSource; latest: NotificationLatest; unread?: boolean },
+  next: { count: number; source: NotificationSource; latest: NotificationLatest; unread?: boolean; quiet?: boolean },
 ): Promise<void> {
   const [row] = await deps.db
     .update(notifications)
@@ -1237,10 +1657,10 @@ export async function rewriteNotification(
     })
     .where(and(eq(notifications.id, id), isNull(notifications.doneAt)))
     .returning();
-  if (row) await publishRow(deps, row);
+  if (row) await publishRow(deps, row, next.quiet);
 }
 
-const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+export const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 /**
  * Snoozed notifications whose time came (worker, every 30 s): back in the inbox on top and unread, as "Volto a avisar"
@@ -1252,7 +1672,7 @@ export async function wakeSnoozedNotifications(deps: NotificationDeps): Promise<
   const rows = await deps.db
     .update(notifications)
     // A reminder's count of what else waited (`still`) was that day's: the wake's push is this item's own.
-    .set({ snoozedUntil: null, updatedAt: now, latest: sql`${notifications.latest} - 'still'` })
+    .set({ snoozedUntil: null, updatedAt: now, alertedAt: now, latest: sql`${notifications.latest} - 'still'` })
     .where(and(lte(notifications.snoozedUntil, now), isNull(notifications.doneAt)))
     .returning();
   const users = new Map<string, string>();
@@ -1263,14 +1683,19 @@ export async function wakeSnoozedNotifications(deps: NotificationDeps): Promise<
         .select({ id: notifications.id })
         .from(notifications)
         .where(and(eq(notifications.id, woke.id), stillDecides(woke.orgId, woke.userId)));
-      if (!still) continue;
+      if (!still) {
+        await deps.db.update(notifications).set({ alertedAt: null }).where(eq(notifications.id, woke.id));
+        continue;
+      }
     }
     const r = woke.readAt ? await unreadAgain(deps.db, woke) : woke;
     const prefs = await readNoticePrefs(deps.db, r.orgId, r.userId);
+    const alert = pushWorthy(r, now, prefs);
+    if (!alert) await deps.db.update(notifications).set({ alertedAt: null }).where(eq(notifications.id, r.id));
     await publishUserEvent(deps.pubsub, r.orgId, r.userId, {
       type: "notification.upserted",
       notification: notificationView(r),
-      alert: noticeOn(prefs, r.kind, r.waiting),
+      alert,
     });
     await enqueuePush(deps.db, r, now, prefs, `push.send:${r.id}:woke:${now.getTime()}`).catch(() => false);
   }
@@ -1374,7 +1799,7 @@ async function countsOf(db: Database, orgId: string, userId: string, now: Date):
       reactions: sql<number>`(count(*) filter (where ${notifications.kind} = 'reaction'))::int`,
     })
     .from(notifications)
-    .where(visible(orgId, userId, now));
+    .where(planOnce(visible(orgId, userId, now)));
   return {
     all: Number(row?.all ?? 0),
     mentions: Number(row?.mentions ?? 0),
@@ -1418,12 +1843,14 @@ export async function listNotifications(
           .select()
           .from(notifications)
           .where(
-            and(
-              visible(orgId, userId, now),
-              filterSql(filter),
-              after
-                ? sql`(${notifications.waiting}::int, ${notifications.updatedAt}, ${notifications.id}) < (${after[0]}::int, ${after[1].toISOString()}::timestamptz, ${after[2]}::uuid)`
-                : undefined,
+            planOnce(
+              and(
+                visible(orgId, userId, now),
+                filterSql(filter),
+                after
+                  ? sql`(${notifications.waiting}::int, ${notifications.updatedAt}, ${notifications.id}) < (${after[0]}::int, ${after[1].toISOString()}::timestamptz, ${after[2]}::uuid)`
+                  : undefined,
+              ),
             ),
           )
           .orderBy(desc(notifications.waiting), desc(notifications.updatedAt), desc(notifications.id))

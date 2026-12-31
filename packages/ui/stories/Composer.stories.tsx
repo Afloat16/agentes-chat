@@ -9,6 +9,7 @@ import {
   ComposerStart,
 } from "../src/components/Composer";
 import { ComposerFile, ComposerFiles } from "../src/components/ComposerFile";
+import { MenuItem } from "../src/components/Menu";
 
 const FORMAT: ComposerFormatLabels = {
   toolbar: "Formatting",
@@ -27,7 +28,6 @@ const EMOJI = {
   button: "Emoji",
   dialog: "Emojis",
   search: "Search emoji",
-  noResults: "No emoji found",
   recent: "Recently used",
   results: "Results",
   categories: {
@@ -44,7 +44,7 @@ const EMOJI = {
 const ADD: ComposerAddLabels = {
   button: "Add",
   tip: "Attach, emoji, agent or command",
-  mention: "Call an agent",
+  mention: "Mention an agent",
 };
 const PEOPLE = [
   { key: "agent:ada", insert: "ada", label: "Ada", description: "@ada · Agent · Research", group: "In this channel" },
@@ -371,6 +371,12 @@ export const CommandsOpen: Story = {
       list: [
         { key: "report", label: "/report", description: "Ada builds a document" },
         { key: "plan", label: "/plan", description: "Atlas drafts a plan" },
+        {
+          key: "release-notes",
+          label: "/release-notes",
+          description:
+            "Reads the merged changes since the last release, groups them by what a person notices, and writes the notes in the team's voice. Use when somebody asks what changed or a release is about to go out.",
+        },
       ],
     },
   },
@@ -405,6 +411,15 @@ export const AddMenuOpen: Story = {
     await userEvent.click(within(canvasElement).getByRole("button", { name: "Add" }));
     await expect(await within(document.body).findByRole("menu")).toBeVisible();
   },
+};
+export const AddMenuWithAppItems: Story = {
+  name: "Add menu with the app's own items",
+  args: {
+    add: { ...ADD, items: <MenuItem icon="pointer">Point at the page</MenuItem> },
+    onFiles: fn(),
+    attachLabel: "Attach file",
+  },
+  play: AddMenuOpen.play,
 };
 export const FormatBarOpen: Story = {
   name: "Format bar open",

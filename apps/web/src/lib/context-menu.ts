@@ -11,7 +11,8 @@ import { STORAGE_KEYS, storage } from "./storage";
  */
 export type MenuEntry =
   | { kind: "item"; id: string; label: string; icon?: IconName; danger?: boolean; disabled?: boolean; run: () => void }
-  | { kind: "header"; label: string }
+  /** `plain`: a line about what the menu is of, under its name, as it is written. */
+  | { kind: "header"; label: string; plain?: boolean }
   | { kind: "separator" }
   | {
       kind: "reactions";
@@ -149,7 +150,25 @@ export function setMenuReporter(next: typeof reporter) {
   reporter = next;
 }
 
-/** `target`: what the right click landed on; with it the menu ends in the report entry. A button's menu has none. */
+/** How far the pointer may drift, in px, between the press that opened a menu and letting go of it. */
+const RELEASE_SLOP = 5;
+
+/**
+ * On a Mac and on Linux the menu opens as the right button goes down, so letting go of it lands on the menu, and a menu
+ * item takes a release as a pick. The next release, where the press was, picks nothing; one further away still picks
+ * what it is on (press, drag, let go).
+ */
+function ignoreOpeningRelease(x: number, y: number) {
+  const onRelease = (e: PointerEvent) => {
+    if (Math.hypot(e.clientX - x, e.clientY - y) < RELEASE_SLOP) e.preventDefault();
+  };
+  window.addEventListener("pointerup", onRelease, { capture: true, once: true });
+}
+
+/**
+ * `target`: what the right click landed on; with it the menu ends in the report entry, and letting go of the button
+ * that opened it picks nothing. A button's or a key's menu has none.
+ */
 export function openContextMenu(x: number, y: number, raw: MenuEntry[], target?: EventTarget | null) {
   const report = reporter;
   // Read now: choosing an entry may drop the selection.
@@ -170,6 +189,7 @@ export function openContextMenu(x: number, y: number, raw: MenuEntry[], target?:
       : raw,
   );
   if (!entries.length) return;
+  if (target) ignoreOpeningRelease(x, y);
   const invoke = tauriInvoke();
   if (look === "system" && invoke) {
     const { items, runs } = toSystem(entries);
@@ -187,11 +207,13 @@ export const contextMenusOn = () => show !== null;
 
 /**
  * `onContextMenu` for something with its own menu (a message, a channel): the innermost one wins, and
- * typing or selected text keep the system's menu.
+ * typing or selected text keep the system's menu. Only on the thing itself: React hands it the right clicks in what it
+ * opened over the page too (a dialog), whose words are not its own.
  */
 export function contextMenuHandler(build: (e: MouseEvent) => MenuEntry[]) {
   return (e: MouseEvent) => {
     if (e.defaultPrevented || !contextMenusOn() || keepsSystemMenu(e.target)) return;
+    if (e.target instanceof Node && !e.currentTarget.contains(e.target)) return;
     // A long press on touch fires `contextmenu` too: the row's own long press answers it (`Message` `menu`).
     if ((e.nativeEvent as PointerEvent).pointerType === "touch" || matchesNow(TOUCH)) return;
     const entries = build(e);
@@ -234,11 +256,17 @@ export async function copyText(text: string, done: () => void, failed?: () => vo
 export async function asPng(blob: Blob): Promise<Blob> {
   if (blob.type === "image/png") return blob;
   const bitmap = await createImageBitmap(blob);
-  const canvas = document.createElement("canvas");
-  canvas.width = bitmap.width;
-  canvas.height = bitmap.height;
-  canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+  const png = drawnPng(bitmap, bitmap.width, bitmap.height);
   bitmap.close();
+  return png;
+}
+
+/** A picture already decoded, on screen or not, as PNG in its own size. */
+export function drawnPng(picture: CanvasImageSource, w: number, h: number): Promise<Blob> {
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext("2d")?.drawImage(picture, 0, 0, w, h);
   return new Promise((resolve, reject) =>
     canvas.toBlob((png) => (png ? resolve(png) : reject(new Error("png"))), "image/png"),
   );

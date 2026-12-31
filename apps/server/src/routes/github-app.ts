@@ -42,6 +42,7 @@ import {
   pinnedOwner,
   queueGitHubAppEvent,
   queueGitHubAppRoutineEvent,
+  reachableFromInternet,
   readGitHubLinkState,
   readManifestState,
   reconcileGitHubAppInstallations,
@@ -120,7 +121,7 @@ const Setup = z
       .optional()
       .openapi({
         description:
-          "The events agents hear that the app isn't subscribed to on GitHub (an app made before them, or by hand), by GitHub's names, and its page there where they're ticked. Absent when it has them all, or GitHub didn't answer.",
+          "The events agents hear that the app isn't subscribed to on GitHub (an app made before them, or by hand), by GitHub's names, and its page there where they're ticked. Absent when it has them all, GitHub didn't answer, or the server reads GitHub every minute instead (`polled`).",
       }),
   })
   .openapi("GitHubAppSetup");
@@ -227,6 +228,8 @@ export function githubAppRoutes(deps: AppDeps) {
     const view = await holder.view();
     const app = view.state === "ok" ? holder.current() : null;
     const facts = app ? await githubAppFacts(app, githubAccess(deps).http) : null;
+    // Where the server reads GitHub instead, events ticked on the app would change nothing: nothing to tell.
+    const events = (await githubPolls(app, deps.config.PUBLIC_URL)) ? undefined : facts?.events;
     const registered = app ? await githubAppCallbacks(holder, githubAccess(deps).http) : null;
     const url = githubAppCallbackUri(deps.config.PUBLIC_URL);
     return {
@@ -236,7 +239,7 @@ export function githubAppRoutes(deps: AppDeps) {
         ? { callback: { url, reachable: (await linkReturn()) !== null } }
         : {}),
       ...(facts ? { owner: facts.owner, settingsUrl: facts.settingsUrl } : {}),
-      ...(facts?.events ? { events: facts.events } : {}),
+      ...(events ? { events } : {}),
     };
   };
 
@@ -638,7 +641,8 @@ export function githubAppRoutes(deps: AppDeps) {
       const locale = emailLocale(row?.locale);
       const nonce = randomBytes(16).toString("base64");
       const target = manifestTarget(state ?? "", checked.org);
-      const manifest = JSON.stringify(githubAppManifest(deps.config.PUBLIC_URL, checked.name));
+      const webhook = await reachableFromInternet(deps.config.PUBLIC_URL);
+      const manifest = JSON.stringify(githubAppManifest(deps.config.PUBLIC_URL, checked.name, webhook));
       const page = `<!doctype html>
 <html lang="${escapeHtml(locale)}" translate="no"><head><meta charset="utf-8"><meta name="google" content="notranslate"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(serverText(locale, "githubApp.manifestPage.title"))}</title></head>
 <body><form id="manifest" method="post" action="${escapeHtml(target)}"><input type="hidden" name="manifest" value="${escapeHtml(manifest)}"><button type="submit">${escapeHtml(serverText(locale, "githubApp.manifestPage.continue"))}</button></form>
@@ -819,7 +823,7 @@ export function githubAppRoutes(deps: AppDeps) {
       tags,
       summary: "“This wasn't me”: unlink the GitHub account the email told about",
       description:
-        'Public, from the undo page the "linked" email links to (`/email-undo?kind=github&token=`), never from the link itself: mail scanners open links. Once, within 7 days: unlinks that GitHub account (the one the person had before comes back, unless another person has it now) and ends every session of the person. `unlinked` false when it was already unlinked; `login` names it. 404 `github_link.undo_gone` once used, run out or unknown. 10 tries per 10 minutes per IP address (429 `rate_limited`).',
+        'Public, from the undo page the "linked" email links to (`/email-undo?kind=github&token=`, or `kind=google` for a Google account connected for meetings), never from the link itself: mail scanners open links. Once, within 7 days: unlinks that GitHub account (the one the person had before comes back, unless another person has it now) and ends every session of the person. `unlinked` false when it was already unlinked; `login` names it. 404 `github_link.undo_gone` once used, run out or unknown. 10 tries per 10 minutes per IP address (429 `rate_limited`).',
       request: { body: body(z.object({ token: z.string().min(16).max(200) })) },
       responses: {
         ...errors,

@@ -3,12 +3,23 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { Agent, BrowserHandoff, DesktopStatus, DesktopViewState, SocketFactory } from "@agenteschat/client";
-import { ApiError, keys } from "@agenteschat/client";
+import type {
+  Agent,
+  BrowserHandoff,
+  DesktopStatus,
+  DesktopViewState,
+  MeetingSession,
+  SocketFactory,
+} from "@agenteschat/client";
+import { ApiError, createMeetingClient, keys } from "@agenteschat/client";
 import { icons } from "@agenteschat/ui";
-import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import { I18nextProvider } from "react-i18next";
+import { ComputerScreenBody } from "@/components/code/CodeScreen";
 import { ComputerDialog } from "@/components/computer/ComputerDialog";
 import { DesktopView } from "@/components/desktop/DesktopView";
+import { createI18n } from "@/i18n";
+import { MeetingStageRoot } from "@/meeting/MeetingStage";
 import { ADA_ID, createFakeApi, fakeBrowserOf, fakeMachinesOf, meWithRole, ORG_ID, seedState } from "./fake-api";
 import { fakeSockets } from "./fake-socket";
 import { renderPage, screen, settle } from "./render";
@@ -657,7 +668,6 @@ describe("the agent's screen in the computer dialog", () => {
     // The bar is there from the start, with the keys on the screen: Ada asked nothing, so the note waits behind
     // "Deixar um recado", and nothing but the person's click hands back.
     const foot = document.querySelector(".brw-ac__back") as HTMLElement;
-    expect(foot.textContent).toContain("Devolver à Ada");
     expect(within(foot).queryByRole("button", { name: "Voltar" })).toBeNull();
     expect(view().queryByRole("textbox", { name: "Recado para a Ada" })).toBeNull();
     expect(document.activeElement === document.querySelector(".dsk-keys")).toBe(true);
@@ -1289,6 +1299,41 @@ describe("the agent's screen in the computer dialog", () => {
     expect(leaving()).toBe(true);
   });
 
+  test("a code session's screen fills the window from <body>, over the app, with the same live picture; Esc puts it back", async () => {
+    const b = await backend(RUNNING);
+    const ada = await adaOf(b);
+    const acts = document.body.appendChild(document.createElement("div"));
+    const r = await renderPage(
+      <ComputerScreenBody
+        agent={ada}
+        root={null}
+        sub={null}
+        acts={acts}
+        altId="alt"
+        elsewhere={false}
+        computer="Mac"
+      />,
+      { api: b.api, org: true, createSocket: b.sockets.factory },
+    );
+    r.container.id = "root";
+    await settle(8);
+    await connected();
+    const { canvas } = rfb();
+    expect(r.container.contains(canvas)).toBe(true);
+    await click(within(acts).getByRole("button", { name: "Tela cheia" }));
+    expect(canvas.isConnected).toBe(true);
+    expect(r.container.contains(canvas)).toBe(false);
+    expect(r.container.inert).toBe(true);
+    await act(async () => void fireEvent.keyDown(document.body, { key: "Escape" }));
+    await settle(4);
+    expect(r.container.contains(canvas)).toBe(true);
+    expect(r.container.inert).toBe(false);
+    // One stream the whole way: the screen was moved, never opened again.
+    expect(rfb().canvas).toBe(canvas);
+    expect(b.sockets.desktops).toHaveLength(1);
+    acts.remove();
+  });
+
   test("full screen fills the app's window, never the display: the screen on its ground over the dock, Esc leaves it", async () => {
     const page = fullScreen();
     const t = await dialog();
@@ -1634,11 +1679,10 @@ test("confirming the watching prompt takes control once and never replays the fi
   expect(rfb().log).toEqual([]);
 });
 
-test("an idle agent: Take control is on the picture, and one click anywhere on it takes it, with no question", async () => {
+test("an idle agent: Take control is in the head, and one click anywhere on the picture takes it, with no question", async () => {
   const t = await dialog();
   await connected();
-  expect(document.querySelector(".dsk-stage > .cmp-over button")?.textContent).toBe("Assumir o controle");
-  expect(document.querySelector(".cmp-take")).toBeNull();
+  expect(document.querySelector(".cmp-take")?.textContent).toBe("Assumir o controle");
   const watching = rfb();
   await act(async () => fireEvent.pointerDown(watching.canvas, { pointerType: "mouse", button: 0 }));
   await settle(3);
@@ -1831,6 +1875,38 @@ describe("a browser card's view of the screen (ADR 0058 §7)", () => {
       await waitLooks();
       expect(document.querySelector(".dsk-screen > .dsk-still")).toBeNull();
       expect(next.states.at(-1)).toBe("live");
+    } finally {
+      pixels.restore();
+    }
+  });
+
+  test("shown to an outside meeting it opens on nothing it showed before, which people there may not see now", async () => {
+    const pixels = screenPixels();
+    try {
+      await card();
+      await connected();
+      pixels.picture();
+      await waitLooks();
+      cleanup();
+      const session = {
+        orgId: ORG_ID,
+        identity: "u:meet_m1",
+        meeting: { state: "in", shown: { kind: "screen", id: ADA_ID } },
+        locale: "en",
+        agent: { id: ADA_ID, name: "Ada" },
+      } as unknown as MeetingSession;
+      const client = createMeetingClient("secret", async (url) =>
+        url.includes("/desktop/") ? Response.json(RUNNING) : new Response("", { status: 404 }),
+      );
+      const page = { ...client, socket: socketsFor().factory };
+      render(
+        <I18nextProvider i18n={createI18n("en")}>
+          <MeetingStageRoot session={session} client={page} />
+        </I18nextProvider>,
+      );
+      await settle(8);
+      expect(document.querySelector(".call-agent-screen .dsk")?.getAttribute("data-state")).toBe("connecting");
+      expect(document.querySelector(".dsk-still")).toBeNull();
     } finally {
       pixels.restore();
     }

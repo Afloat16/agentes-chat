@@ -1,6 +1,7 @@
 import type { Actor, Issue, IssueActivity, IssuePatch, IssuePriority, WorkView } from "@agenteschat/client";
 import {
   keys,
+  useAiStatus,
   useChannels,
   useDms,
   useIssue,
@@ -16,10 +17,11 @@ import { githubLinkLabel, isGithubLink } from "@agenteschat/client/lib/github-li
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { webUrl } from "@agenteschat/client/lib/guards";
 import { NO_PROJECT } from "@agenteschat/client/lib/issue-projects";
-import { handedFinished, issueEventText } from "@agenteschat/client/lib/issues";
+import { conversationIsWork, handedFinished, issueEventText } from "@agenteschat/client/lib/issues";
+import { aiStateOf } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
 import { toggleTask } from "@agenteschat/client/lib/wiki";
-import { foldSteps, shownSteps } from "@agenteschat/client/lib/work";
+import { foldSteps } from "@agenteschat/client/lib/work";
 import {
   Button,
   Checkbox,
@@ -38,8 +40,10 @@ import {
   Input,
   LimitLine,
   Locked,
+  Menu,
   MenuItem,
   MenuSeparator,
+  MenuSub,
   MoreMenu,
   overLimit,
   Popover,
@@ -52,13 +56,14 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { renderIdRef } from "@/chat/IdRef";
-import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
+import { ActorAvatar, AgentAvatar, withAgentFace } from "@/components/AgentAvatar";
+import { AiWayOutButton } from "@/components/AiWayOut";
 import { actorKey, useActors } from "@/components/actors";
 import { ArtifactCard } from "@/components/artifacts/ArtifactCard";
-import { IssueWorkBlock } from "@/components/BackgroundWork";
+import { IssueWorkBlock, IssueWorkStatus } from "@/components/BackgroundWork";
 import { EditInPlace, useFocusAtEnd, useSavedFlash, useSent } from "@/components/EditInPlace";
 import { GitHubMark } from "@/components/GitHubMark";
 import {
@@ -70,14 +75,15 @@ import {
 } from "@/components/IssueFiles";
 import { ErrorState } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
-import { SidePanel } from "@/components/SidePanel";
-import { TaskConversationButton, TaskConversationPanel, TaskConversationSummary } from "@/components/TaskConversation";
+import { useStopRoutine } from "@/components/StopRoutineDialog";
+import { TaskConversation, TaskConversationTab } from "@/components/TaskConversation";
 import { IssueWhoSeesDialog, WhoSeesButton } from "@/components/WhoSees";
 import { renderWikiLink } from "@/components/WikiLinks";
 import { WikiRichEditor, type WikiRichEditorHandle } from "@/components/wiki/WikiRichEditor";
 import { useOpenConversation } from "@/hooks/useOpenConversation";
 import { usePersonalView } from "@/hooks/usePersonalView";
 import { useTextLimit } from "@/hooks/useTextLimit";
+import { Trans } from "@/i18n/Trans";
 import {
   columnIdOf,
   columnsOf,
@@ -86,11 +92,11 @@ import {
   PRIORITIES,
   STATUS_ICON,
   STATUSES,
+  taskSteps,
   useAssigneeColor,
   useColumnTitle,
   useStageName,
   useStepText,
-  withoutOwnNumber,
 } from "@/lib/issues";
 import { Markdown } from "@/lib/markdown";
 import { useOpenParam } from "@/lib/open-param";
@@ -98,7 +104,7 @@ import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
 import { useIssueRealtime } from "@/realtime/context";
 import { AssigneeFaces, AssigneesField } from "./IssueAssignees";
-import { IssueDeleteButton, IssueDeleteProvider, useIssueDeleting } from "./IssueDelete";
+import { IssueDeleteMore, IssueDeleteProvider, useIssueDeleting } from "./IssueDelete";
 import { NEW_PROJECT, ProjectDialog, useProjectOptions } from "./IssueProjects";
 import { PRIORITY_ICON } from "./IssuesToolbar";
 import "./issues.css";
@@ -110,7 +116,6 @@ export function IssuePage({ number }: { number: number }) {
   const issue = useIssue(org.id, number);
   // `?m=`: a link or a notice named a message of its conversation: it opens there.
   const [focus] = useOpenParam("m");
-  const [talk, setTalk] = useState(Boolean(focus));
   // Out of reach since it opened (someone changed who sees it): what's on screen goes.
   const status = (issue.error as { status?: number } | null)?.status;
   const gone = status === 404 || status === 403;
@@ -123,14 +128,13 @@ export function IssuePage({ number }: { number: number }) {
       <div className="page page--full">
         <div className="issue-page__main">
           <div className="issue-page__bar">
-            <Link to="/org/$orgId/issues" params={{ orgId: org.id }} className="ac-back">
+            <Link to="/org/$orgId/issues" params={{ orgId: org.id }} className="ac-back issue-page__back">
               <Icon name="chevronLeft" />
               {t("issues.back")}
             </Link>
             {i && (
               <span className="issue-page__tools">
-                <IssueDeleteButton issue={i} />
-                <TaskConversationButton issue={i} open={talk} onToggle={() => setTalk((v) => !v)} />
+                <IssueDeleteMore issue={i} />
               </span>
             )}
           </div>
@@ -142,13 +146,8 @@ export function IssuePage({ number }: { number: number }) {
           ) : (
             issue.isError && !i && <ErrorState error={issue.error} onRetry={() => void issue.refetch()} />
           )}
-          {i && <IssueDetails issue={i} variant="page" onConversation={() => setTalk(true)} />}
+          {i && <IssueDetails issue={i} variant="page" focusMessageId={focus ?? undefined} />}
         </div>
-        {talk && i && (
-          <SidePanel className="issue-page__talk" label={t("issues.conversation.title")} onClose={() => setTalk(false)}>
-            <TaskConversationPanel issue={i} focusMessageId={focus ?? undefined} onClose={() => setTalk(false)} />
-          </SidePanel>
-        )}
       </div>
     </IssueDeleteProvider>
   );
@@ -211,23 +210,20 @@ export function IssueDialog({
   issue: i,
   onClose,
   focusMessageId,
+  startsTalking = false,
 }: {
   issue: Issue;
   onClose: () => void;
   /** A message of its conversation to open at (the board's `?m=`). */
   focusMessageId?: string;
+  /** Opened for what is unread in its conversation: that is on screen from the start. */
+  startsTalking?: boolean;
 }) {
   const { t } = useTranslation();
-  // "Conversa 5" (variant B): the conversation as the dialog's right column.
-  const focus = focusMessageId;
-  const [talk, setTalk] = useState(Boolean(focus));
   return (
     <IssueDeleteProvider onDeleted={onClose}>
       <DetailsDialog
-        more={<IssueMore issue={i} onConversation={() => setTalk((v) => !v)} />}
-        side={
-          talk ? <TaskConversationPanel issue={i} focusMessageId={focus} onClose={() => setTalk(false)} /> : undefined
-        }
+        more={<IssueMore issue={i} />}
         open
         onOpenChange={(o) => !o && onClose()}
         closeLabel={t("issues.close")}
@@ -245,26 +241,23 @@ export function IssueDialog({
           }
         }}
       >
-        <IssueDetails issue={i} variant="dialog" onConversation={() => setTalk(true)} />
+        <IssueDetails issue={i} variant="dialog" focusMessageId={focusMessageId} startsTalking={startsTalking} />
       </DetailsDialog>
     </IssueDeleteProvider>
   );
 }
 
 /**
- * The dialog's actions behind one ⋯ beside the ×, so "#131" and the title keep the bar: its conversation, its own
- * page, and, after a divider, Excluir tarefa for who may. The conversation also opens from its section in the body.
+ * The dialog's actions behind one ⋯ beside the ×, so "#131" and the title keep the bar: its own page and, after a
+ * divider, Excluir tarefa for who may.
  */
-function IssueMore({ issue: i, onConversation }: { issue: Issue; onConversation: () => void }) {
+function IssueMore({ issue: i }: { issue: Issue }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const navigate = useNavigate();
   const { ask, mayDelete } = useIssueDeleting();
   return (
     <MoreMenu label={t("issues.moreOptions")}>
-      <MenuItem icon="message" onSelect={onConversation}>
-        {t("issues.conversation.button")}
-      </MenuItem>
       <MenuItem
         icon="external"
         onSelect={() =>
@@ -307,12 +300,15 @@ function IssueBarTitle({ issue: i }: { issue: Issue }) {
 export function IssueDetails({
   issue: i,
   variant,
-  onConversation,
+  focusMessageId,
+  startsTalking = false,
 }: {
   issue: Issue;
   variant: "page" | "dialog";
-  /** Opens its conversation beside the details (ADR 0145). */
-  onConversation: () => void;
+  /** A message of its conversation to open at. */
+  focusMessageId?: string;
+  /** Opened for what is unread in its conversation: that is the tab it opens on. */
+  startsTalking?: boolean;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -322,7 +318,10 @@ export function IssueDetails({
   // Comments, files and events arrive live while it's open (every tab reads this one list).
   useIssueRealtime(org.id, i);
   const list = activity.data ?? [];
-  const [tab, setTab] = useState<"details" | "files" | "history">("details");
+  // It opens where the work is: on what was said, or on its details while nobody has said anything.
+  const [tab, setTab] = useState<"conversation" | "details" | "files" | "history">(() =>
+    focusMessageId || startsTalking || i.conversation?.count || conversationIsWork(i) ? "conversation" : "details",
+  );
   const files = useIssueFileEntries(i, list);
   const [saved, flashSaved] = useSavedFlash();
   const toast = useToast();
@@ -338,7 +337,8 @@ export function IssueDetails({
     });
   });
   const root = useRef<HTMLDivElement>(null);
-  useIssueFilePaste(root, adding.onFiles);
+  // On the conversation, a pasted file is its message's.
+  useIssueFilePaste(root, tab === "conversation" ? undefined : adding.onFiles);
   // The files it was created with show under the description (prints, logs): the rest are in "Anexos". One taken
   // off the task or in the trash isn't there any more.
   const linked = new Set(i.artifacts.map((f) => f.id));
@@ -347,7 +347,7 @@ export function IssueDetails({
   const pending = tab === "details" ? adding.items : [];
   const filesCount = files.length + adding.items.length;
   return (
-    <div className="issue-details" ref={root}>
+    <div className={cx("issue-details", tab === "conversation" && "issue-details--talk")} ref={root}>
       <header className="issue-details__head">
         <span className="small muted tabular">
           {variant === "page"
@@ -364,15 +364,26 @@ export function IssueDetails({
         onValueChange={setTab}
         label={t("issues.tabs.label")}
         items={[
+          {
+            value: "conversation",
+            label: <TaskConversationTab issue={i} />,
+            count: i.conversation?.count || undefined,
+          },
           { value: "details", label: t("issues.tabs.details") },
           { value: "files", label: t("issues.tabs.files"), count: filesCount || undefined },
           { value: "history", label: t("issues.tabs.history") },
         ]}
       >
+        <TabPanel value="conversation" fill>
+          <IssueWorkStatus issue={i} />
+          <TaskConversation issue={i} focusMessageId={focusMessageId} onClose={() => setTab("details")} />
+        </TabPanel>
         <TabPanel value="details">
           <WorkBox issue={i} />
           {/* Handed work: the box above follows it step by step, asks and ends; the line would say it twice. */}
-          {i.backgroundWork?.how !== "handed" && <IssueWorkBlock issue={i} />}
+          {i.backgroundWork?.how !== "handed" && (
+            <IssueWorkBlock issue={i} onConversation={() => setTab("conversation")} />
+          )}
           {!i.assignees.some((a) => a.type === "agent") && isOpen(i) && <AskAgent issue={i} />}
           <WaitingBox issue={i} />
           {/* A closed task with no description and no files: no empty section on a record. */}
@@ -397,14 +408,14 @@ export function IssueDetails({
           )}
           <IssueCriteria issue={i} onSaved={flashSaved} />
           <IssueSubIssues issue={i} />
-          <DetailsSection title={t("issues.conversation.button")}>
-            <TaskConversationSummary issue={i} onOpen={onConversation} />
-          </DetailsSection>
         </TabPanel>
         <TabPanel value="files">
           <IssueFiles issue={i} activity={list} adding={adding} />
         </TabPanel>
         <TabPanel value="history">
+          {activity.isError && !activity.data && (
+            <ErrorState error={activity.error} onRetry={() => void activity.refetch()} />
+          )}
           <History activity={list} loaded={activity.isSuccess} />
         </TabPanel>
       </Tabs>
@@ -457,11 +468,17 @@ function IssueDescription({ issue: i, hasFiles, onSaved }: { issue: Issue; hasFi
   const sent = useSent<string>(i.description);
   const description = sent.pending ?? i.description;
   const limit = useTextLimit(FIELD_LIMITS.issueDescription);
-  const send = (next: string) => {
+  const send = (next: string, failed?: () => void) => {
     sent.send(next);
     action.mutate(
       { type: "update", id: i.id, patch: { description: next } },
-      { onSuccess: onSaved, onError: sent.clear },
+      {
+        onSuccess: onSaved,
+        onError: () => {
+          sent.clear();
+          failed?.();
+        },
+      },
     );
   };
   const save = () => {
@@ -474,7 +491,8 @@ function IssueDescription({ issue: i, hasFiles, onSaved }: { issue: Issue; hasFi
     }
     const next = text.trim();
     setDraft(null);
-    if (next !== description.trim()) send(next);
+    // Not saved: the box comes back with what was typed.
+    if (next !== description.trim()) send(next, () => setDraft((now) => now ?? next));
   };
   if (draft !== null)
     return (
@@ -706,19 +724,63 @@ function WorkBox({ issue: i }: { issue: Issue }) {
   const toast = useToast();
   const action = useIssueAction(org.id);
   const stepText = useStepText();
+  const ai = useAiStatus(org.id, i.work?.state === "stalled").data;
   const stop = useMutation({
     mutationFn: (runId: string) => api.agents.cancelRun(org.id, runId),
     onSettled: () => void qc.invalidateQueries({ queryKey: keys.issues(org.id) }),
   });
   const w = i.work;
+  const { askStop, dialog: stopDialog } = useStopRoutine(w?.state === "stalled" ? null : w?.runId);
   const handed = i.backgroundWork?.how === "handed" ? i.backgroundWork : null;
+  if (!w && i.downstream?.length) {
+    return (
+      <section className="issue-work issue-handoffs">
+        <b>{t("issues.work.downstream")}</b>
+        <ul className="issue-subl">
+          {i.downstream.map((d) => {
+            const name = actors.name({ type: "agent", id: d.agentId });
+            const status =
+              d.state === "in_review"
+                ? t("issues.status.in_review")
+                : d.state === "waiting_approval"
+                  ? t("issues.work.waitingApproval")
+                  : d.state === "waiting_input"
+                    ? t("issues.work.waitingInput")
+                    : t("threads.status.working");
+            return (
+              <li key={d.number}>
+                <Link
+                  to="/org/$orgId/issues/$number"
+                  params={{ orgId: org.id, number: String(d.number) }}
+                  className="ac-iconline"
+                >
+                  <AgentAvatar agentId={d.agentId} name={name} size="sm" />
+                  <span className="issue-work__text">
+                    <b>
+                      {name} · {status}
+                    </b>
+                    <small>
+                      #{d.number} {d.title}
+                    </small>
+                  </span>
+                  <Icon name="chevronRight" />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    );
+  }
   if (!w) return handed && handedFinished(i) ? <HandedDoneBox issue={i} work={handed} /> : null;
   const name = actors.name({ type: "agent", id: w.agentId });
   const g = agentGrammar(name);
   const stalled = w.state === "stalled";
+  // Asking it to continue leads nowhere while it has no AI.
+  const noAi = stalled && aiStateOf(ai, w.agentId) === "no_ai";
   const waiting = w.state === "waiting_approval" || w.state === "waiting_input";
   const when = relativeTime(t, i18n.language, w.since);
-  const steps = shownSteps(w.steps).map((s) => withoutOwnNumber(s, i.number));
+  const steps = taskSteps(w.steps, i.number);
   const last = steps.at(-1);
   const lines = foldSteps(steps, stepText);
   return (
@@ -749,32 +811,46 @@ function WorkBox({ issue: i }: { issue: Issue }) {
               variant="ghost"
               icon="stop"
               loading={stop.isPending}
-              onClick={() => w.runId && stop.mutate(w.runId)}
+              onClick={() => {
+                const { runId, agentId } = w;
+                if (!runId) return;
+                if (w.background) askStop({ title: null, agentId, onStop: () => stop.mutate(runId) });
+                else stop.mutate(runId);
+              }}
             >
               {t("issues.work.stop")}
             </Button>
           </span>
         )}
+        {stopDialog}
       </div>
       {stalled ? (
         <>
           {last && <p className="issue-work__last">{t("issues.work.lastStep", { step: stepText(last) })}</p>}
-          {w.reason && <p className="issue-work__last">{t(`issues.work.reason.${w.reason}`)}</p>}
+          {(noAi || w.reason) && (
+            <p className="issue-work__last">
+              {noAi ? t("noAi.agent", g) : w.reason && t(`issues.work.reason.${w.reason}`)}
+            </p>
+          )}
           <div className="issue-work__actions">
-            <Button
-              size="sm"
-              variant="primary"
-              icon="play"
-              loading={action.isPending}
-              onClick={() =>
-                action.mutate(
-                  { type: "ask", id: i.id, agentId: w.agentId },
-                  { onSuccess: () => toast.show(t("issues.work.resumed", g)) },
-                )
-              }
-            >
-              {t("issues.work.continue")}
-            </Button>
+            {noAi ? (
+              <AiWayOutButton agentId={w.agentId} variant="primary" />
+            ) : (
+              <Button
+                size="sm"
+                variant="primary"
+                icon="play"
+                loading={action.isPending}
+                onClick={() =>
+                  action.mutate(
+                    { type: "ask", id: i.id, agentId: w.agentId },
+                    { onSuccess: () => toast.show(t("issues.work.resumed", g)) },
+                  )
+                }
+              >
+                {t("issues.work.continue")}
+              </Button>
+            )}
           </div>
         </>
       ) : (
@@ -785,7 +861,7 @@ function WorkBox({ issue: i }: { issue: Issue }) {
               return (
                 <li key={`${s.at}-${s.tool}`} className={cx(current && "is-current")}>
                   <span className="issue-work__dot" aria-hidden="true">
-                    <Icon name={s.outcome === "refused" ? "close" : current ? "play" : "check"} size={14} />
+                    <Icon name={s.outcome === "refused" ? "close" : current ? "bolt" : "check"} size={14} />
                   </span>
                   <span>{count > 1 ? `${text} ${t("chat.work.times", { count })}` : text}</span>
                   <time dateTime={s.at}>{whenAt(t, i18n.language, s.at)}</time>
@@ -836,7 +912,9 @@ function HandedDoneBox({ issue: i, work }: { issue: Issue; work: WorkView }) {
         <AgentAvatar agentId={work.agentId} name={name} size="sm" state="idle" />
         <span className="issue-work__text">
           <b>{t("issues.work.finishedTitle", { name })}</b>
-          <small>{by ? t("issues.work.finishedMeta", { when, name: by }) : when}</small>
+          <small>
+            {by ? withAgentFace(t("issues.work.finishedMeta", { when, name: by }), by, work.handedBy?.agentId) : when}
+          </small>
         </span>
       </div>
       {work.result && <p className="issue-work__result">{work.result.text}</p>}
@@ -858,8 +936,8 @@ function AskAgent({ issue }: { issue: Issue }) {
   const toast = useToast();
   const action = useIssueAction(org.id);
   const { avatar } = useActors();
-  const [agent, ...others] = useAgentChoices();
-  if (!agent) return null;
+  const agents = useAgentChoices().slice(0, 4);
+  if (agents.length === 0) return null;
   const ask = (a: { id: string; name: string }) => {
     const g = agentGrammar(a.name);
     action.mutate(
@@ -867,20 +945,16 @@ function AskAgent({ issue }: { issue: Issue }) {
       { onSuccess: () => toast.show(t("issues.asked", { context: g.context, name: a.name })) },
     );
   };
-  const g = agentGrammar(agent.name);
   // The buttons say it all: no box, no sentence about how an agent works.
   return (
     <section aria-label={t("issues.askSection")} className="issue-ask">
       <div className="issue-ask__actions">
         <Locked when={action.isPending}>
-          <Button variant="agent" icon="agent" size="sm" loading={action.isPending} onClick={() => ask(agent)}>
-            {t("issues.askButton", { context: g.context, name: agent.name })}
-          </Button>
-          {others.slice(0, 3).map((a) => (
-            <button key={a.id} type="button" className="issue-ask__other" onClick={() => ask(a)}>
+          {agents.map((a) => (
+            <Button key={a.id} size="sm" onClick={() => ask(a)}>
               {avatar({ type: "agent", id: a.id }, "xs")}
               {t("issues.askButton", { context: agentGrammar(a.name).context, name: a.name })}
-            </button>
+            </Button>
           ))}
         </Locked>
       </div>
@@ -947,8 +1021,8 @@ function WaitingBox({ issue: i }: { issue: Issue }) {
   );
 }
 
-/** "Depois de" in the props line: the task this one waits on, picked from the open ones, or none. */
-function AfterField({ issue: i }: { issue: Issue }) {
+/** "Depois de" in the props line: the task this one waits on, picked from the open ones, or none. `open`: just added. */
+function AfterField({ issue: i, open }: { issue: Issue; open: boolean }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const action = useIssueAction(org.id);
@@ -968,6 +1042,7 @@ function AfterField({ issue: i }: { issue: Issue }) {
     <SearchSelect
       className="ac-select--sm"
       aria-label={label}
+      defaultOpen={open}
       value={i.after?.id ?? ""}
       onValueChange={(v) => action.mutate({ type: "update", id: i.id, patch: { afterIssueId: v || null } })}
       options={options}
@@ -984,7 +1059,6 @@ function AfterField({ issue: i }: { issue: Issue }) {
       labels={{
         search: t("issues.after.search"),
         searchPlaceholder: t("issues.after.search"),
-        noResults: t("issues.after.noResults"),
         list: label,
       }}
     />
@@ -1004,7 +1078,8 @@ function History({ activity, loaded }: { activity: IssueActivity[]; loaded: bool
           <div key={a.id} className="issue-event ac-iconline small muted">
             <Icon name={a.event === "agent_asked" ? "agent" : "waiting"} size={16} />
             <span>
-              <b className="issue-event__who">{actors.name(a.author)}</b> {issueEventText(t, a, actors.name)}
+              <b className="issue-event__who">{a.textParams?.login ?? actors.name(a.author)}</b>{" "}
+              {issueEventText(t, i18n.language, a, actors.name)}
               {a.auto && (
                 <Chip icon="repeat" className="issue-event__auto" title={t("issues.autoHint")}>
                   {t("issues.auto")}
@@ -1116,9 +1191,10 @@ function useWhoSeesShown(i: Issue) {
 }
 
 /**
- * The task's fields as one strip under who made it, at every width: Projeto, Coluna, Responsável, Prioridade, Prazo and Quem
- * vê, each its icon or face and its value (its name on hover and to a screen reader), then on a line of their own its
- * pull requests, labels and GitHub link. With no link yet, "GitHub" opens the field to paste one.
+ * The task's fields as one strip under who made it, at every width: Coluna, Responsável, Prioridade and Prazo, and
+ * once set its Projeto, the task it waits on and who sees it, each its icon or face and its value (its name on hover
+ * and to a screen reader); "Adicionar" sets one of those. Then on a line of their own its pull requests, labels and
+ * GitHub link. With no link yet, "GitHub" opens the field to paste one.
  */
 function PropsLine({ issue: i }: { issue: Issue }) {
   const { t } = useTranslation();
@@ -1131,6 +1207,9 @@ function PropsLine({ issue: i }: { issue: Issue }) {
   const setProject = (projectId: string | null) => action.mutate({ type: "update", id: i.id, patch: { projectId } });
   const projectOptions = useProjectOptions(i.project, can(org, "post"));
   const whoSees = useWhoSeesShown(i);
+  const everyone = (i.audience?.mode ?? "everyone") === "everyone";
+  const [addingAfter, setAddingAfter] = useState(false);
+  const mayWait = isOpen(i) && !i.after && !addingAfter;
   const prop = (label: string, control: ReactNode) => (
     <span className="issue-prop" title={label}>
       {control}
@@ -1139,16 +1218,17 @@ function PropsLine({ issue: i }: { issue: Issue }) {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a labelled row of controls that change at once, not a form's fieldset
     <div className="ac-props issue-props" role="group" aria-label={t("issues.details")}>
-      {prop(
-        t("issues.projects.label"),
-        <Select
-          size="sm"
-          aria-label={t("issues.projects.label")}
-          value={i.project?.id ?? NO_PROJECT}
-          onValueChange={(v) => (v === NEW_PROJECT ? setNewProject(true) : setProject(v === NO_PROJECT ? null : v))}
-          options={projectOptions}
-        />,
-      )}
+      {i.project &&
+        prop(
+          t("issues.projects.label"),
+          <Select
+            size="sm"
+            aria-label={t("issues.projects.label")}
+            value={i.project.id}
+            onValueChange={(v) => (v === NEW_PROJECT ? setNewProject(true) : setProject(v === NO_PROJECT ? null : v))}
+            options={projectOptions}
+          />,
+        )}
       {newProject && <ProjectDialog onClose={() => setNewProject(false)} onDone={(p) => setProject(p.id)} />}
       {prop(
         t("issues.column"),
@@ -1188,13 +1268,52 @@ function PropsLine({ issue: i }: { issue: Issue }) {
           }
         />,
       )}
-      {isOpen(i) || i.after ? prop(t("issues.after.label"), <AfterField issue={i} />) : null}
-      {whoSees &&
+      {i.after || addingAfter
+        ? prop(t("issues.after.label"), <AfterField issue={i} open={addingAfter && !i.after} />)
+        : null}
+      {!everyone &&
         prop(
           t("whoSees.label"),
           <WhoSeesButton select value={i.audience ?? { mode: "everyone" }} onClick={() => setChoosing(true)} />,
         )}
       {choosing && <IssueWhoSeesDialog issue={i} onClose={() => setChoosing(false)} />}
+      {(!i.project || mayWait || (whoSees && everyone)) && (
+        <Menu
+          label={t("issues.addField")}
+          trigger={
+            <Button size="sm" variant="ghost" icon="plus">
+              {t("issues.addField")}
+            </Button>
+          }
+        >
+          {!i.project && (
+            <MenuSub icon="layers" label={t("issues.projects.label")}>
+              {projectOptions
+                .filter((o) => o.value !== NO_PROJECT)
+                .map((o) => (
+                  <MenuItem
+                    key={o.value}
+                    icon={"action" in o ? "plus" : undefined}
+                    leading={"leading" in o ? o.leading : undefined}
+                    onSelect={() => (o.value === NEW_PROJECT ? setNewProject(true) : setProject(o.value))}
+                  >
+                    {o.label}
+                  </MenuItem>
+                ))}
+            </MenuSub>
+          )}
+          {mayWait && (
+            <MenuItem icon="waiting" onSelect={() => setAddingAfter(true)}>
+              {t("issues.after.label")}
+            </MenuItem>
+          )}
+          {whoSees && everyone && (
+            <MenuItem icon="eye" onSelect={() => setChoosing(true)}>
+              {t("whoSees.label")}
+            </MenuItem>
+          )}
+        </Menu>
+      )}
       <span className="ac-props__sep" aria-hidden="true" />
       {i.pullRequests.map((pr) => (
         <a

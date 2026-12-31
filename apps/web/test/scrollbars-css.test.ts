@@ -64,7 +64,6 @@ const SIDEWAYS: Record<string, "strip" | "content"> = {
   ".newag .onb__steps": "strip",
   // The onboarding's row of assistants (ADR 0264), the most used first.
   ".onb-ask__ais": "strip",
-  ".threads-tabs": "strip",
   ".nt-segwrap": "strip",
   ".mi-files__tabs": "strip",
   ".ac-seg": "strip",
@@ -98,6 +97,7 @@ const SIDEWAYS: Record<string, "strip" | "content"> = {
   ".table-card__scroll": "content",
   ".issues-boardwrap": "content",
   ".issue-tablewrap": "content",
+  ".signins": "content",
   ".team-tree": "content",
   ".mi-log": "content",
   ".mi-cmd__line": "content",
@@ -122,7 +122,11 @@ describe("our scrollbars, never the browser's", () => {
       for (const rule of rules(css))
         for (const s of rule.selectors.filter((s) => s.includes("::-webkit-scrollbar")))
           for (const [p, v] of rule.declarations)
-            if (!(p === "display" && v === "none") && !(file === KIT && s.startsWith("::-webkit-scrollbar")))
+            if (
+              !(p === "display" && v === "none") &&
+              !(p === "background-color" && v === "transparent" && s.endsWith("::-webkit-scrollbar-thumb")) &&
+              !(file === KIT && s.startsWith("::-webkit-scrollbar"))
+            )
               found.push(`${file}: ${s} {${p}: ${v}}`);
     }
     expect(found).toEqual([]);
@@ -134,6 +138,22 @@ describe("our scrollbars, never the browser's", () => {
       .map((s) => s.slice(0, -"::-webkit-scrollbar".length));
     const none = await selectorsWith((p, v) => p === "scrollbar-width" && v === "none");
     expect(none.filter((s) => !hidden.some((h) => covers(h, s)))).toEqual([]);
+  });
+
+  test("WebKit and the other engines clear the thumbs of the same columns, and of the same boxes inside them", async () => {
+    // Each engine has its own block in layout.css: a scroller added to one only keeps its thumb in the other.
+    const css = [await read("apps/web/src/layout.css"), await read(KIT)].join("\n");
+    const names = (block: string, list: RegExp) =>
+      [...atRule(css, block).matchAll(list)].flatMap((m) => (m[1] ?? "").split(",").map((s) => s.trim())).sort();
+    const others = "@supports not (hanging-punctuation: first)";
+    const webkit = "@supports (hanging-punctuation: first)";
+    const columns = /:is\(([^{}]*?)\):not\(:hover, :where\(html:not\(\[data-pointer\]\)\) :focus-within\)/g;
+    // The boxes' own list opens a rule that clears their thumb, or, in WebKit, holds the ones that do.
+    const inside = /:is\(([^{}]*?)\)\s*\{\s*(?:--scroll-thumb: transparent|:is\()/g;
+    expect(names(others, columns).length).toBeGreaterThan(5);
+    expect([...new Set(names(webkit, columns))]).toEqual(names(others, columns));
+    expect(names(others, inside).length).toBeGreaterThan(20);
+    expect(names(webkit, inside)).toEqual(names(others, inside));
   });
 
   test("whatever scrolls sideways is a strip that hides its scrollbar or content that keeps ours", async () => {

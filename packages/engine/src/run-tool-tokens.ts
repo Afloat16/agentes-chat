@@ -22,6 +22,8 @@ export interface BridgeIdentity {
   agentId: string;
   runId: string;
   machineId: string;
+  /** The run's token this call came with (its row): checked again as the call goes on record (`addRunStep`). */
+  tokenId?: string;
   taskId?: string;
   /**
    * A task outside a mission: its tools are the agent's own (its gateway, with its scopes and approval rules), not a
@@ -105,6 +107,7 @@ export async function verifyRunToolToken(
       run: runColumns,
       // Mirrors `joinsPause` (run-tools `suspendRunForTool`): parked on a bridged call, not on its computer.
       joinable: sql<boolean>`(coalesce(jsonb_typeof(${agentRuns.transcript}->'waitingForBrain'), 'null') = 'null' and coalesce(jsonb_path_exists(${agentRuns.transcript}, '$.pending.calls[*] ? (@.bridged == true)'), false))`,
+      heldOn: sql<string | null>`${agentRuns.transcript}->'interruptedTurn'->>'held'`,
     })
     .from(runToolTokens)
     .leftJoin(machineTasks, eq(machineTasks.id, runToolTokens.taskId))
@@ -137,29 +140,42 @@ export async function verifyRunToolToken(
   if (!run || run.orgId !== row.orgId || run.agentId !== row.agentId) {
     return refuse("bridge.invalid_token", "Not allowed: unknown run.");
   }
-  // Parked while this computer's link was down: the turn the runner held goes on once the run is claimed again.
-  if (run.status === "waiting_input" && run.waitingMachineId === machineId) {
+  // Parked while this computer's link was down: the turn the runner held goes on once the run asks for it again, not
+  // as soon as the run is claimed (`Transcript.interruptedTurn.held`).
+  if (
+    (run.status === "waiting_input" && run.waitingMachineId === machineId) ||
+    (run.status === "running" && read.heldOn === machineId)
+  ) {
     return refuse(
       "bridge.reconnecting",
       "This computer is reconnecting to the server: wait a few seconds, then make the same call again.",
       of,
     );
   }
+  const identity = { orgId: row.orgId, agentId: row.agentId, runId: row.runId, machineId, tokenId: row.id };
   if ((run.status === "waiting_approval" || run.status === "waiting_input") && read.joinable) {
-    return {
-      ok: true,
-      identity: { orgId: row.orgId, agentId: row.agentId, runId: row.runId, machineId, askOnly: true },
-      run,
-    };
+    return { ok: true, identity: { ...identity, askOnly: true }, run };
   }
   if (run.status === "waiting_approval" || run.status === "waiting_input") {
     return refuse("bridge.run_waiting", "This run is waiting for a person: stop now and end your turn.");
   }
   if (run.status !== "running") return refuse("bridge.run_ended", "This run has ended: stop now.");
-  return { ok: true, identity: { orgId: row.orgId, agentId: row.agentId, runId: row.runId, machineId }, run };
+  return { ok: true, identity, run };
 }
 
-/** Revokes a run's (or a task's) tokens: call it when the run finishes or the task ends. */
+/** Whether a run's token is dead (`tokenId`: its row): its turn ended, whatever a call of that turn still does. */
+export async function runTokenRevoked(db: Executor, tokenId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ revokedAt: runToolTokens.revokedAt })
+    .from(runToolTokens)
+    .where(eq(runToolTokens.id, tokenId));
+  return !row || row.revokedAt !== null;
+}
+
+/**
+ * Revokes a run's (or a task's) tokens: call it when the run finishes or the task ends, and before reading what a turn
+ * that ended had called, when the work goes on: from then on a call of that turn is on record or refused (`addRunStep`).
+ */
 export async function revokeRunToolTokens(db: Executor, of: { runId: string } | { taskId: string }) {
   await db
     .update(runToolTokens)

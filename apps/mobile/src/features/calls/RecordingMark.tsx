@@ -17,9 +17,8 @@ import { authedFetch } from "@/lib/auth";
 import { serverUrl } from "@/lib/server";
 import { readValueSync, STORED, writeValue } from "@/lib/storage";
 import { useRealtime } from "@/providers/realtime";
-import { Text, useReducedMotion, useTheme, useToast } from "@/ui";
+import { confirmAction, Text, useReducedMotion, useTheme, useToast } from "@/ui";
 import { SPACE } from "@/ui/rhythm";
-import { confirmAction } from "../settings/parts";
 import { Face } from "../shared/Face";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { callClock } from "./logic";
@@ -76,7 +75,13 @@ export function RecordingDot({ size = DOT }: { size?: number }) {
  * "● Recording 2:03" while a call records: on the call's stage, on its clock's line, so the stage never moves as it
  * starts, and on the call's sheet before joining. Tabular figures keep its width as its clock counts.
  */
-export function RecordingMark({ startedAt }: { startedAt: string }) {
+export function RecordingMark({
+  startedAt,
+  maxFontSizeMultiplier,
+}: {
+  startedAt: string;
+  maxFontSizeMultiplier?: number | undefined;
+}) {
   const { t } = useTranslation();
   const [, tick] = useState(0);
   useEffect(() => {
@@ -87,17 +92,23 @@ export function RecordingMark({ startedAt }: { startedAt: string }) {
   return (
     <View accessible accessibilityLabel={t("mobile.phoneCall.recording.markSaid", { time })} style={styles.mark}>
       <RecordingDot />
-      <Text variant="footnote" numberOfLines={1}>
+      <Text variant="footnote" numberOfLines={1} maxFontSizeMultiplier={maxFontSizeMultiplier}>
         {t("mobile.phoneCall.recording.mark")}
       </Text>
-      <Text variant="footnote" tone="muted" numberOfLines={1} style={styles.clock}>
+      <Text
+        variant="footnote"
+        tone="muted"
+        numberOfLines={1}
+        maxFontSizeMultiplier={maxFontSizeMultiplier}
+        style={styles.clock}
+      >
         {time}
       </Text>
     </View>
   );
 }
 
-/** The dot alone, where a line has no room for the word (the call's line over the tabs, the strip in the chat). */
+/** The dot alone, where a line has no room for the word (the call's bar, the strip in the chat). */
 export function RecordingDotSaid() {
   const { t } = useTranslation();
   return (
@@ -224,7 +235,6 @@ export function useRecordingControl(session: CallSession, call: CallView | undef
       title: t("mobile.phoneCall.recording.confirmTitle"),
       text: t("mobile.phoneCall.recording.confirmText"),
       action: t("mobile.phoneCall.recording.record"),
-      cancel: t("common.cancel"),
       destructive: false,
       onConfirm: () => {
         void writeValue(STORED.recordConfirmed, "1");
@@ -234,7 +244,8 @@ export function useRecordingControl(session: CallSession, call: CallView | undef
   };
   const starting = live?.state === "starting";
   return {
-    shown: records === true || live !== null,
+    // Never a guest's to press: what is recorded stays in the direct conversation.
+    shown: !session.guest && (records === true || live !== null),
     label: t(
       starting
         ? "mobile.phoneCall.recording.starting"

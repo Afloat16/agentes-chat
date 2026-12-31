@@ -3,6 +3,7 @@
 - Status: Accepted (built)
 - Date: 2026-11-02
 - Extends: ADR 0008 (runs), 0015 (tool gateway: `tool_call` steps), 0032 ("Calm waits": the computer's line), 0053 (routines' background runs), 0084 (agent status), 0121 (long work)
+- Amended by: 0339 (§5: on the phone Agentes opens on who works now, a card each with what it has open and its steps, ending on the task manager)
 - Code: engine `packages/engine/src/task-manager.ts` (`taskManager`, `agentActivity`, `taskSteps`), `run-stopped.ts` (`tellAgentStopped`, `stoppedText`), `cancel.ts` (`cancelRun` takes `reason` and `tell`), `notices.ts` (`run_stopped`), `notification-producers.ts`; server `routes/app/management.ts` (`GET …/task-manager`, `GET …/task-manager/{id}/steps`, `reason` on `POST …/runs/{id}/cancel`); client `lib/task-manager.ts`, `lib/notices.ts` (`stoppedNoticeOf`), `api/queries.ts` (`useTaskManager`, `useStopTasks`); web and phone screens and the chat's strip
 
 ## Context
@@ -58,7 +59,7 @@ Computers report no live memory, only the last day's average; the line says "ful
 
 ### 5. Where people see it
 
-- **The page** (web; on the phone, a pushed screen with the list): the agents as cards with their last half hour, a table of tasks grouped by agent with state, what each uses, how long, where it runs and Stop, the routines' background runs apart, and what ended today. Stopping several asks first, with an optional reason.
+- **The page** (web; on the phone, a pushed screen with the list): the agents as cards with their last half hour, a table of tasks grouped by agent with state, what each uses, how long, where it runs and Stop, the routines' background runs apart, and what ended today. Stopping several asks first, with an optional reason. Stopping one routine's run asks first too, here and wherever else it can be stopped (`useStopRoutine` on the web): unlike an answer in a chat, which Continue picks up again, that run is over.
 - **In a DM with an agent**: a pill in the header ("3 tarefas · 1 espera você") opens the agent's tasks in the thread panel on the web (a pushed screen on the phone, as a thread): its tasks with their steps and Stop, "Stop all" with its confirmation, and, for a task in line, its place and the computer's line.
 
 ## Consequences
@@ -94,9 +95,9 @@ People rarely opened the page, so work and what waited on them stayed out of sig
 
 - **The button.** A 32px button between "Ir para…" and the sidebar's collapse (the rail's 40px tile under ⌘K; in a personal workspace, beside the bell; the Mac app's sidebar as the web's, its title bar holding only the sidebar toggle, back and forward). Its glyph is the state: the page's icon at rest, the faces of the two agents longest at work while work runs, each in its own aura (ADR 0084 §26), the amber wait mark when something waits on you (amber wins). No count: the bell and "Esperando você" count. Its tip says how many agents work and how many things wait on you. It reads the agents' work for the viewer (`AgentStatus.work`, ADR 0084 addendum), the runs the tab hears and the inbox's live count, nothing of its own.
 - **The list.** A popover on the button's right (under it in a phone's drawer), read only while open: the task manager's view, every 3 s. Three sections, each shown only when not empty: Esperando você, Trabalhando, Em espera (waits on someone or something else, in line, and the returns agents set, ADR 0037). When the inbox counts more waiting on the reader than Esperando você has rows (a request to join, a proposal, a usage limit, ADR 0172), the section ends with a line to the Esperando você page carrying the sidebar's count ("As 3 coisas que esperam você"), or holds that line alone. Then the hidden work's line and "Abrir o gerenciador". "Nenhum agente trabalhando agora." only when nothing is on, nothing is hidden from the reader and nothing else waits on them, as the page's own empty state: the button can show faces at work the reader can't list, and then the hidden line says it.
-- **A row** is one line, as the page's (the addendum above): the agent's face, its name and an agent's line's phrase ("ajudando a Ada", "esperando você" in amber, "na fila", "retorno às 00:32"), where and on what in quiet type cut with "…", its time, and ⋯. Whole in the kit's tip. It opens its place: a hand-off at the reply that handed it, a wait on a person at its card, a turn waiting for room on its computer the line's dialog, a routine's run Rotinas, a return the reply that set it. ⋯ holds Ver passos (the page at that task's steps), Continuar agora (a pause who may continue), Cancelar retorno (for who may, ADR 0037 addendum) and Parar, which asks in the row with the page's words and, for work another agent handed it, says that agent is told. While it stops the row says so and does nothing.
+- **A row** is one line, as the page's (the addendum above): the agent's face, its name and an agent's line's phrase ("a pedido da Ada", "esperando você" in amber, "na fila", "retorno às 00:32"), where and on what in quiet type cut with "…", its time, and ⋯. Whole in the kit's tip. It opens its place: a hand-off at the reply that handed it, a wait on a person at its card, a turn waiting for room on its computer the line's dialog, a routine's run Rotinas, a return the reply that set it. ⋯ holds Ver passos (the page at that task's steps), Continuar agora (a pause who may continue), Cancelar retorno (for who may, ADR 0037 addendum) and Parar, which asks in the row with the page's words and, for work another agent handed it, says that agent is told. While it stops the row says so and does nothing.
 - **How a task stands for the reader.** Each task carries `work`: an agent's line's state for the caller (`workStateOf`, the same "waits on you" rule as the lists, `waitsOnViewerIn`), since when by the lists' clock (work another agent handed it from the hand-off, as `anchorsSql`), and the card it waits on. One more column set on the page's own query, no new endpoint or event. A run waiting on its plan or budget has none: `held` says it.
-- **Phone.** The work-along line is Agora there: who works and for whom ("Atlas · ajudando a Ada"), amber when something waits on you. A tap opens that work's place, or the task manager when there are several; a long press offers Ver passos and Parar with the system's confirm for a run the reader's task manager lists, and opens the work's place for one it doesn't (two agents' work, for someone who reads only where it was handed off). iOS 26 keeps it in the tab bar's accessory; Android and older iOS get a 48-point strip on the tab bar's top edge, on the tab roots, whose lists keep its room at their end.
+- **Phone.** The work-along line is Agora there: who works and for whom ("Atlas · a pedido da Ada"), amber when something waits on you. A tap opens that work's place, or the task manager when there are several; a long press offers Ver passos and Parar with the system's confirm for a run the reader's task manager lists, and opens the work's place for one it doesn't (two agents' work, for someone who reads only where it was handed off). iOS 26 keeps it in the tab bar's accessory; Android and older iOS get a 48-point strip on the tab bar's top edge, on the tab roots, whose lists keep its room at their end.
 
 ## Addendum (2026-12-02): the iPhone's conversation bar moves the count into "…"
 
@@ -136,3 +137,43 @@ it:
 - **Its tip names who**, one line each in the agents' list's words ("Atlas · Trabalhando · 30 min"): who waits on you
   first, then who works, longest at it first, then how many things wait on you when some are not an agent's. Screen
   readers keep the counts. Faces stay in its list.
+
+## Addendum (2026-12-25): what a lack of credit stopped goes on from here
+
+Paying or adding credit made new work run, but the tasks that had failed meanwhile stayed in "Ended today" as "Couldn't
+finish", with no reason and no way on.
+
+- **What counts** (`creditStopSql`): the provider's account has no credit (`no_credit@…`), the workspace is on a billing
+  hold (`payment`, `unpaid`, `ended`), or the hold kept a person's message (`no_ai` with `plan_hold`). A plan's limit
+  and an agent's budget wait and go on by themselves; they never get here.
+- **The row** of the same list says "Stopped, no credit" and has Continue in place of its time, for who may; the list's
+  heading has "Continue all" for two or more, and the list opens by itself while something in it can go on. A row from
+  a day before says the day.
+- **Nothing restarts by itself**: the credit coming back starts nothing, so nothing is spent unasked.
+- **For seven days** (`CREDIT_STOP_MS`), the latest 50 a person sees. `ended` stays bounded by `since`; `stoppedEarlier` holds the ones
+  from before it that the caller may continue, so an older app never lists them as today's. With one of them listed the
+  heading is "Ended".
+- **Not offered** (`creditStops`), though the row says why it stopped: what something already made up for (its agent's
+  later turn that ended well in that thread, the same words sent again by the same person in the same place, its
+  routine's later firing), one whose message was deleted, whose agent is archived or whose task is finished, a mission's
+  turn, and work an agent asked another (the one that asked was told it failed and went on).
+- **A routine's run** is offered only when it had done nothing, since "Run now" starts it over: not one that reported,
+  called a tool that may have changed something, or thought in a CLI's session. Nor one an event started (the event isn't
+  kept for a second run).
+- **Continue** (`continueTasks`, the same `POST …/task-manager/continue`): each run on its own, the oldest first, so a
+  later ask of the same conversation joins it. One that did nothing starts again on its message, as "Answer now" (ADR
+  0061). One that had worked goes on in a new run from its conversation, as Continue does (ADR 0121): the new run takes
+  the message that asked, so its receipt, who is behind it and where it answers don't change, and the stopped run stays
+  with its steps on a line only its agent reads (`failed` stays final, ADR 0008). That new run counts as worked from its
+  start, here and in "Answer now": stopped again before its first step, it goes on again instead of starting over. One
+  that thought in a CLI's session
+  counts as worked, since what the CLI did there by itself leaves no step. Long work goes on from its end; a routine's
+  run as its "Run now".
+- A run that another went on from keeps a `context` step with `continuedRunId`, and is no task that ended.
+
+## Addendum (2026-12-25): pausing every agent
+
+An admin pauses every agent and routine from this page, and resumes them (ADR 0340). `paused` in the read says since
+when and who; null while they work, absent on an older server. Paused, that is the first row of what holds the work,
+with Resume for admins. A task it parked has `wait.code` `agents_paused` and reads "Paused"; its `held` is
+`computer_busy`, so an app that doesn't know the pause says it waits its turn, never that someone must answer.

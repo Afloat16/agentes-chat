@@ -4,6 +4,7 @@ import { addShape, deleteShapes, fillPending, placeBoxes, readShapes, updateShap
 import {
   aspectRatio,
   bytesToBase64,
+  currentImageModelId,
   IMAGE_ASPECTS,
   type ImageAspect,
   type ImageModelInfo,
@@ -33,7 +34,8 @@ import {
 import type { ModelGateway } from "../gateway";
 import { pictureSize } from "../image-size";
 import { enqueue, type JobHandlers } from "../outbox";
-import { type ProviderFailure, providerFailureOf, replyThreadOf } from "../runs";
+import { askedByRunOf, type ProviderFailure, providerFailureOf, replyThreadOf } from "../runs";
+import type { ToolContext } from "../tools/types";
 import { originFor } from "./access";
 import { getAsset, type LiveAsset, putAsset, readPictureFile } from "./assets";
 import type { LiveDocs } from "./docs";
@@ -230,7 +232,7 @@ async function modelFor(deps: Pick<LiveImageDeps, "gateway">, orgId: string, ask
       "images.no_model",
     );
   }
-  const model = asked ?? available[0];
+  const model = asked ? currentImageModelId(asked) : available[0];
   if (!model || !available.includes(model)) {
     throw new ValidationError(`The image model ${asked} isn't available in this workspace`, "images.model_unavailable");
   }
@@ -602,9 +604,10 @@ export async function runImageRequest(
     return ended ? viewOf(ended) : null;
   };
   if (!file || file.deletedAt) return finish({ status: "failed", error: "provider" });
+  const model = currentImageModelId(row.model);
   await db
     .update(liveImageRequests)
-    .set({ status: "running" })
+    .set(model === row.model ? { status: "running" } : { status: "running", model })
     .where(and(eq(liveImageRequests.id, requestId), inArray(liveImageRequests.status, ["queued", "running"])));
 
   const actor = await actorOfRequest(db, row, file.channelId);
@@ -662,7 +665,7 @@ export async function runImageRequest(
       personId,
       runId,
       request: {
-        model: row.model,
+        model,
         prompt: row.prompt,
         count: waiting.length,
         aspect,
@@ -718,7 +721,7 @@ export async function runImageRequest(
               nh: asset.height ?? h,
               gen: {
                 prompt: row.prompt,
-                model: row.model,
+                model,
                 by,
                 at,
                 request: requestId,
@@ -769,6 +772,7 @@ export interface AgentImageContext {
   orgId: string;
   agentId: string;
   runId?: string | null;
+  bridge?: ToolContext["bridge"];
   channelId: string;
   /** The run's thread root, trigger and `replyInThread`: where its reply goes (`replyThreadOf`). */
   threadRootId?: string | null;
@@ -804,14 +808,17 @@ export interface AgentImageInput {
   timeoutMs?: number;
 }
 
-/** The agent behind a context, as the Drive's rules see it, in its reply's conversation. */
+/**
+ * The agent behind a context, as the Drive's rules see it, in its reply's conversation. A background task's pictures are
+ * its starting run's: a canvas's are made by a job, which finds whose limit they count on by the run alone.
+ */
 function agentActorOf(ctx: AgentImageContext): Extract<ArtifactActor, { type: "agent" }> {
   return {
     type: "agent",
     agentId: ctx.agentId,
     channelId: ctx.channelId,
     threadId: threadOfContext(ctx),
-    runId: ctx.runId ?? null,
+    runId: askedByRunOf(ctx) || null,
   };
 }
 

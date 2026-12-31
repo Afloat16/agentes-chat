@@ -1,10 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import type { Approval } from "@agenteschat/client";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { act } from "../../../../packages/ui/node_modules/@testing-library/react";
+import { message, openChat } from "../chat";
 import {
   ADA_ID,
   asked,
   controls,
+  ENG_ID,
   type FakeState,
+  field,
   meAsAdmin,
   meWithRole,
   on,
@@ -20,10 +26,11 @@ import {
 import { approval } from "./fixtures";
 
 const { ApprovalSheet } = await import("../../src/features/approvals/ApprovalSheet");
-const { ApprovalDetailsScreen } = await import("../../src/features/approvals/RequestScreens");
+const { RequestDetailsPage } = await import("../../src/features/approvals/RequestDetails");
 const { ApprovalInline } = await import("../../src/features/chat/cards");
-const { AskStoreProvider } = await import("../../src/features/chat/asks");
+const { AskProbes, AskStoreProvider } = await import("../../src/features/chat/asks");
 const { AskStore } = await import("../../src/features/chat/ask-store");
+const { SheetScreen } = await import("../../src/ui");
 
 const now = () => new Date().toISOString();
 const ofAda = { agentId: ADA_ID, messageId: "m1" };
@@ -53,7 +60,11 @@ const withApprovals = (...approvals: Approval[]) => Object.assign(seedState(), {
 const ahead = () => new Date(Date.now() + 86_400_000).toISOString();
 
 const Card = () => <ApprovalInline approvalId="merge" messageId="m1" />;
-const Sheet = ({ id }: { id: string }) => <ApprovalSheet id={id} onClose={() => {}} />;
+const Sheet = ({ id }: { id: string }) => <ApprovalSheet id={id} />;
+
+/** Whose email led to a request, in the server's line, and the agent's reason after it. */
+const EMAIL_LINE = '"Rui +1 415 555 0100 <_rui_@example.net>": "*Hours* #general"';
+const mailed = { emailLine: EMAIL_LINE, why: `${EMAIL_LINE}\n\nHe asks for **ten** percent.` };
 
 /** These words are on screen, in this order. */
 function inOrder(...parts: string[]) {
@@ -61,6 +72,33 @@ function inOrder(...parts: string[]) {
   expect(parts.filter((_, i) => at[i] === -1)).toEqual([]);
   expect(at).toEqual(at.toSorted((a, b) => a - b));
 }
+
+test("a plan ask is answered once, never, for everyone or always for that person", async () => {
+  const ask = approval({
+    ...ofAda,
+    id: "plan",
+    tool: "answer_with_plan",
+    scope: "answer_with_plan",
+    connector: null,
+    params: { personId: "rui", personName: "Rui Lima", ownerName: "Bia", plan: "Claude" },
+    approveAlways: { tool: "answer_with_plan", actions: ["answer_with_plan"] },
+  });
+  const { state } = await show(<ApprovalInline approvalId="plan" messageId="m1" />, { state: withApprovals(ask) });
+  await until(() => expect(controls()).toEqual(expect.arrayContaining(["Answer Rui once", "No", "Always for Rui"])));
+  await press("Everyone");
+  expect(asked(state, "approvals.approve")).toHaveLength(1);
+});
+
+for (const [where, page] of [
+  ["in its conversation", <Card key="card" />],
+  ["on its page", <Sheet key="sheet" id="merge" />],
+] as const)
+  test(`whose email led to a request reads as written, with nothing to press in it: ${where}`, async () => {
+    await show(page, { state: withApprovals(merge(mailed)) });
+    await until(() => expect(words()).toContain(`${EMAIL_LINE} He asks for ten percent.`));
+    expect(controls().filter((name) => /415|general|example\.net/.test(name))).toEqual([]);
+    expect(document.querySelectorAll('a, [role="link"]')).toHaveLength(0);
+  });
 
 describe("deciding a request", () => {
   const inChat = <ApprovalInline approvalId="send" messageId="m1" />;
@@ -85,31 +123,120 @@ describe("deciding a request", () => {
     expect(asked(state, "approvals.approve")).toEqual([]);
   });
 
+  test("a request that joins the card during the hold is not approved with it", async () => {
+    let readAgain = () => {};
+    const Live = () => {
+      const client = useQueryClient();
+      readAgain = () => void client.invalidateQueries();
+      return null;
+    };
+    const { state } = await show([<Live key="live" />, inChat], { state: withApprovals(send(), merge()) });
+    setTimeout(() => {
+      state.approvals = [...state.approvals, send({ id: "late" })];
+      readAgain();
+    }, 200);
+    await press("Approve all", { hold: 800 });
+    const approved = asked(state, "approvals.decideMany").map((args) => new Set(args[1] as string[]));
+    expect(approved).toEqual([new Set(["send", "merge"])]);
+  });
+
+  test("a decision that fails after its sheet was closed still says so", async () => {
+    let fails = (_: Error) => {};
+    let close = () => {};
+    const Closes = () => {
+      const [open, setOpen] = useState(true);
+      close = () => setOpen(false);
+      return open ? <ApprovalSheet id="merge" /> : null;
+    };
+    await show(<Closes />, {
+      state: withApprovals(merge()),
+      server: (api) => {
+        api.approvals.approve = () => new Promise((_, no) => (fails = no));
+      },
+    });
+    await press("Approve");
+    await act(async () => close());
+    fails(new Error("offline"));
+    await until(() => expect(words()).toContain("Something went wrong"));
+  });
+
   test("what can be undone is approved by a tap", async () => {
     const { state } = await show(<Sheet id="merge" />, { state: withApprovals(merge()) });
     await press("Approve");
     expect(asked(state, "approvals.approve").map((args) => args[1])).toEqual(["merge"]);
   });
 
-  test("Always approve goes with the approval only when it is turned on", async () => {
-    const always = async (turnOn: boolean) => {
+  test("a finger that moved the conversation approves nothing with the button it began on", async () => {
+    const { state } = await show(<Card />, { state: withApprovals(merge()) });
+    await press("Approve", { slides: 40 });
+    expect(asked(state, "approvals.approve")).toEqual([]);
+  });
+
+  test("the sheet's Approve is for this request alone, Always approve in its menu for the next ones too", async () => {
+    const always = async (...names: (string | RegExp)[]) => {
       const request = merge({ approveAlways: { tool: "github_merge_pull_request", actions: [] } });
       const { state } = await show(<Sheet id="merge" />, { state: withApprovals(request) });
-      if (turnOn) await press(/^Always approve/);
-      await press("Approve");
+      for (const name of names) await press(name);
       return asked(state, "approvals.approve").map((args) => args[3]);
     };
-    expect(await always(true)).toEqual([true]);
-    expect(await always(false)).toEqual([undefined]);
+    expect(await always("Approve")).toEqual([undefined]);
+    expect(await always("More options", /^Always approve/)).toEqual([true]);
   });
 
   test("refusing asks first, and sends the reason typed there", async () => {
     const { state } = await show(<Card />, { state: withApprovals(merge()) });
-    await press("Decline");
+    await press("Refuse");
     expect(asked(state, "approvals.refuse")).toEqual([]);
-    await type(/Decline/, "Not today");
-    await press("Decline");
+    await type(/Refuse/, "Not today");
+    await press("Refuse");
     expect(asked(state, "approvals.refuse").map((args) => args.slice(1))).toEqual([["merge", "Not today"]]);
+  });
+
+  test("refusing from its sheet turns to a page for the reason, which keeps it while the request is read again", async () => {
+    const { state } = await show(<Sheet id="merge" />, { state: withApprovals(merge()) });
+    await press("Refuse");
+    await type(/^Why/, "Not today");
+    await press("Back");
+    expect(pressable("Approve")).not.toBeNull();
+    await press("Refuse");
+    expect(field(/^Why/).value).toBe("Not today");
+    expect(asked(state, "approvals.refuse")).toEqual([]);
+    await press("Refuse");
+    expect(asked(state, "approvals.refuse").map((args) => args.slice(1))).toEqual([["merge", "Not today"]]);
+  });
+
+  test("a sheet opened to refuse starts on the reason, and on the request itself once someone decided it", async () => {
+    await show(<ApprovalSheet id="merge" refuse />, { state: withApprovals(merge()) });
+    expect(controls()).toEqual(["Close", "Refuse"]);
+    const gone = merge({ status: "approved", canDecide: false, decidedByUserId: "u-joao", decidedAt: now() });
+    await show(<ApprovalSheet id="merge" refuse />, { state: withApprovals(gone) });
+    expect(controls()).toEqual(["Close", "See details"]);
+    expect(words()).toContain("Approved by João");
+  });
+
+  test("the sheet closes once I decide in it, and stays when someone else does", async () => {
+    await show(<Sheet id="merge" />, { state: withApprovals(merge()) });
+    await press("Approve");
+    await until(() => expect(phone.back).toBe(1));
+    const { state, client } = await show(<Sheet id="merge" />, { state: withApprovals(merge()) });
+    state.approvals = [merge({ status: "approved", canDecide: false, decidedByUserId: "u-joao", decidedAt: now() })];
+    await act(async () => void client.invalidateQueries());
+    await until(() => expect(words()).toContain("Approved by João"));
+    expect(controls()).toEqual(["Close", "See details"]);
+    expect(phone.back).toBe(0);
+  });
+
+  test.each([
+    ["card", <Card key="card" />],
+    ["sheet", <Sheet key="sheet" id="merge" />],
+  ])("on its %s, a switch an agent asks for is allowed or left off at once, with no reason asked", async (_, ui) => {
+    const github = { tool: "request_permission", scope: "", connector: null, title: "Turn on: GitHub" };
+    const { state } = await show(ui, {
+      state: withApprovals(merge({ ...github, params: { permission: "connector:conn-gh" } })),
+    });
+    expect(pressable("Allow")).not.toBeNull();
+    await press("Not now");
+    expect(asked(state, "approvals.refuse").map((args) => args.slice(1))).toEqual([["merge", undefined]]);
   });
 
   test("the card says what is asked, where and why before its buttons, and opens the whole request", async () => {
@@ -119,11 +246,14 @@ describe("deciding a request", () => {
     expect(phone.opened).toEqual(["/approval/merge"]);
   });
 
-  test("the sheet says who asks, why, what it does and that it can't be undone before its buttons", async () => {
+  test("the sheet says who asks, why, what goes out and that it can't be undone before its buttons", async () => {
     await show(<Sheet id="send" />, { state: withApprovals(send()) });
-    inOrder("Ada asks for your approval", "Rui asked for the price", "can't be undone", "Hold to approve");
+    expect(on().getByRole("heading", { name: /^Ada asks for your approval/ })).toBeTruthy();
+    inOrder("Rui asked for the price", "To rui@example.com", "Quote", "Hi Rui", "can't be undone", "Hold to approve");
     await press("See details");
-    expect(phone.opened).toEqual(["/approval-details/send"]);
+    expect(words()).toContain("What Ada will do");
+    await press("Back");
+    expect(pressable("Hold to approve")).not.toBeNull();
   });
 
   test.each([
@@ -166,6 +296,33 @@ describe("deciding a request", () => {
     nobodys.approvals = [{ ...theirs, ownerUserId: null }];
     await show(inChat, { state: nobodys });
     expect(controls()).toEqual(["See details"]);
+  });
+
+  // João's own access: only he decides them.
+  const joaos: Partial<Approval> = {
+    canDecide: false,
+    approvers: { label: "João", requestedByUserId: "u-joao", requesterDecides: true, askerOnly: true },
+  };
+  const inEng = (...approvals: Approval[]) => {
+    const state = withApprovals(...approvals.map((a) => ({ ...a, channelId: ENG_ID, threadId: null })));
+    state.messages = [message({ id: "m1", author: { type: "agent", id: ADA_ID }, meta: { approvalId: "merge" } })];
+    return openChat({ state });
+  };
+  test.each([
+    ["a request", [merge(joaos)], "“Merge PR #42”"],
+    ["a card of several", [merge(joaos), send(joaos)], "“Merge PR #42, "],
+  ])("%s only its asker decides says so, and the agent can be asked to ask me instead", async (_, requests, title) => {
+    const { state } = await inEng(...requests);
+    expect(words()).toContain("Waiting for João");
+    await press("Ask me instead");
+    const posted = asked(state, "chat.post").map((args) => [args[1], (args[2] as { body: string }).body]);
+    expect(posted).toEqual([[ENG_ID, expect.stringContaining(`@ada ask me instead to decide ${title}`)]]);
+  });
+
+  test("a card of several with one of them mine to decide has its buttons, and doesn't offer to ask me", async () => {
+    await inEng(merge(joaos), send());
+    expect(pressable("Hold to approve")).not.toBeNull();
+    expect(pressable("Ask me instead")).toBeNull();
   });
 });
 
@@ -237,6 +394,28 @@ describe("a request that ended", () => {
     expect(await drawn({ ...byJoao, status: "approved" })).toBe(false);
   });
 
+  test.each([
+    ["just asked", now()],
+    ["whose first request is more than a day old", new Date(Date.now() - 30 * 3_600_000).toISOString()],
+  ])("a card of several %s waits in the conversation until its last request is decided", async (_, createdAt) => {
+    const store = new AskStore(true);
+    const card = message({ id: "m1", author: { type: "agent", id: ADA_ID }, meta: { approvalId: "merge" }, createdAt });
+    const docked = async (...requests: Approval[]) => {
+      await show(
+        <AskStoreProvider store={store}>
+          <AskProbes messages={[card]} />
+          <Card />
+        </AskStoreProvider>,
+        { state: withApprovals(...requests) },
+      );
+      return store.getDock().entries.flatMap((e) => e.ids);
+    };
+    const others = [send(), send({ id: "third" }), send({ id: "theirs", canDecide: false })];
+    expect((await docked(merge(), ...others)).sort()).toEqual(["merge", "send", "third"]);
+    expect((await docked(merge({ ...byJoao, status: "approved" }), ...others)).sort()).toEqual(["send", "third"]);
+    expect(await docked(merge({ ...byJoao, status: "approved" }), send({ ...byJoao, status: "refused" }))).toEqual([]);
+  });
+
   test("on a card of several, one approved that never ran says so, with no buttons of its own", async () => {
     const never = merge({ ...approved, result: { ok: false, text: "", notRunAfter: "send" } });
     await show(<Card />, { state: withApprovals(never, send()) });
@@ -253,10 +432,10 @@ describe("a request that ended", () => {
     expect(words()).toContain("Scheduled for");
     await press("Cancel");
     expect(asked(state, "approvals.cancel")).toEqual([]);
-    await press("Back");
+    await press("Cancel");
     expect(asked(state, "approvals.cancel")).toEqual([]);
     await press("Cancel");
-    await press("Cancel");
+    await press("Don't run it");
     expect(asked(state, "approvals.cancel").map((args) => args[1])).toEqual(["merge"]);
     await show(<Card />, { state: withApprovals({ ...later, canCancel: false }, ...others) });
     expect(words()).toContain("Scheduled for");
@@ -265,7 +444,11 @@ describe("a request that ended", () => {
 });
 
 describe("the request's details", () => {
-  const Details = () => <ApprovalDetailsScreen id="merge" />;
+  const Details = () => (
+    <SheetScreen>
+      <RequestDetailsPage id="merge" />
+    </SheetScreen>
+  );
 
   test("the values it runs with, the exact call, where it was asked, who decides and until when", async () => {
     await show(<Details />, { state: withApprovals(merge()) });

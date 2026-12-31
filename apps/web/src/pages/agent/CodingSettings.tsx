@@ -233,7 +233,11 @@ function CodingDialog({
                 </Field>
               ))}
             {example && (
-              <SettingRow title={t("coding.askHint")} sub={example}>
+              <SettingRow
+                title={t("coding.askHint")}
+                hint={app && t("coding.agentReply", { agent: agent.name, app: app.label })}
+                status={example}
+              >
                 <Button
                   variant="ghost"
                   size="sm"
@@ -250,15 +254,12 @@ function CodingDialog({
                 />
               </SettingRow>
             )}
-            {app && example && (
-              <p className="small muted">{t("coding.agentReply", { agent: agent.name, app: app.label })}</p>
-            )}
             {reviewId && admin && (
               <Link
                 className="ac-link small"
                 to="/org/$orgId/settings/$section"
                 params={{ orgId: org.id, section: "connectors" }}
-                search={{ service: `on:${reviewId}` }}
+                search={{ for: agent.id, service: `on:${reviewId}` }}
                 onClick={() => close()}
               >
                 {t("coding.reviewAccess")}
@@ -273,9 +274,7 @@ function CodingDialog({
         </Locked>
       </DialogBody>
       <DialogFooter>
-        <Button variant="ghost" onClick={() => close()}>
-          {t(automatic ? "common.close" : "common.cancel")}
-        </Button>
+        <Button onClick={() => close()}>{t(automatic ? "common.close" : "common.cancel")}</Button>
         {admin && missing && connect?.target === "mcp" && (automatic || provider) ? (
           <Button variant="primary" onClick={() => setFlow(codingConnectFlow(t, missing.value))}>
             <ProviderLogo id={missing.value} size="chip" />

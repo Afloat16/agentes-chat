@@ -5,6 +5,7 @@ import {
   type Member,
   type OrgRole,
   type RealtimeConnection,
+  type SnapshotTab,
   useAllAgents,
   useAuthConfig,
   useComputerSetup,
@@ -17,23 +18,28 @@ import {
 import { type AgentOwnerLike, ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { computerEdition } from "@agenteschat/client/lib/computer";
 import { formerById } from "@agenteschat/client/lib/directory";
-import { errorText } from "@agenteschat/client/lib/errors";
-import { clockHour } from "@agenteschat/client/lib/format";
+import { errorText, PartlyContinued, partlyContinuedText } from "@agenteschat/client/lib/errors";
+import { clockHour, formatShortDate, relativeTime, upperFirst } from "@agenteschat/client/lib/format";
 import { namesComputers } from "@agenteschat/client/lib/machines";
-import { NavigationContext } from "expo-router/react-navigation";
+import { focusManager, onlineManager } from "@tanstack/react-query";
+import { NavigationContext, useFocusEffect } from "expo-router/react-navigation";
 import type { TFunction } from "i18next";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AppState, type AppStateStatus } from "react-native";
 import { rememberAgentLooks } from "@/agent/looks";
+import { endOnce } from "@/lib/nav";
+import { hydrateSavedTab } from "@/lib/snapshot";
 import { useOrgId } from "@/providers/org";
 import { useRealtime } from "@/providers/realtime";
 import { haptics } from "@/ui/haptics";
 import { usePane } from "@/ui/pane";
 import { useToast } from "@/ui/Toast";
 import { useTheme } from "@/ui/theme";
+import { clockInSight } from "./beats";
 import { agentLook, daysAgo, type PacedClock, pacedClock, whenKind } from "./logic";
 import { roleIdsOf } from "./owner";
+import { endsBy, pullHolds } from "./pull";
 
 /** The current organization's id, from its own context: a change of `me` doesn't draw its readers again. */
 export { useOrgId };
@@ -44,6 +50,19 @@ export { useOrgId };
  */
 export function useEdition(): Edition | null {
   return computerEdition(useComputerSetup(useOrgId()).data, useAuthConfig().data?.workspaceComputer);
+}
+
+/**
+ * Whether the server is new enough to take an app's agents before it is connected and to zip a folder: an older one
+ * gives the app to every agent, or refuses the pick, and has no such download. Told by a field servers send since
+ * v0.1.40, on or off, so a build with no version of its own says it too: v0.1.38 and v0.1.39 do both and don't send it,
+ * and are taken for older ones. No until the server says.
+ */
+export const useTakesPicksAndZips = () => useAuthConfig().data?.askedMeansApproved !== undefined;
+
+/** Puts the first page this phone kept of a tab in the cache, before the tab reads its lists (`hydrateSavedTab`). */
+export function useSavedTab(orgId: string, tab: SnapshotTab | null): void {
+  useMemo(() => tab !== null && hydrateSavedTab(orgId, tab), [orgId, tab]);
 }
 
 /** Whether lines about where things run name the computer here (`namesComputers`); false while the list loads. */
@@ -201,7 +220,6 @@ export function useColors() {
 interface WhenFormats {
   time: Intl.DateTimeFormat;
   weekday: Intl.DateTimeFormat;
-  date: Intl.DateTimeFormat;
   day: Intl.DateTimeFormat;
   /** A message's time as written (`time`), by its timestamp: a row drawn again never formats it again. */
   times: Map<string, string>;
@@ -221,7 +239,6 @@ function whenFormatsOf(locale: string): WhenFormats {
     formats = {
       time: new Intl.DateTimeFormat(locale, { hour: clockHour(locale), minute: "2-digit" }),
       weekday: new Intl.DateTimeFormat(locale, { weekday: "short" }),
-      date: new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }),
       day: new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long" }),
       times: new Map(),
     };
@@ -253,14 +270,15 @@ export function whenOf(t: TFunction, locale: string) {
       case "weekday":
         return formats.weekday.format(new Date(iso)).replace(".", "");
       case "date":
-        return formats.date.format(new Date(iso)).replace(".", "");
+        return formatShortDate(locale, iso);
     }
   };
   const day = (iso: string) => {
     const d = daysAgo(iso);
     if (d <= 0) return t("mobile.time.today");
     if (d === 1) return t("mobile.time.yesterday");
-    return formats.day.format(new Date(iso));
+    // It heads the day's messages, as "Today" does: a capital, where the language writes its weekdays without one.
+    return upperFirst(formats.day.format(new Date(iso)), locale);
   };
   return { time, short, day, locale };
 }
@@ -270,6 +288,13 @@ export function useWhen() {
   const { t, i18n } = useTranslation();
   const locale = i18n.language || "en";
   return useMemo(() => whenOf(t, locale), [t, locale]);
+}
+
+/** How long ago something was asked, as a request says it ("2 min ago", "yesterday"), kept right as time passes. */
+export function useSince(): (iso: string) => string {
+  const { t, i18n } = useTranslation();
+  const now = useNow();
+  return (iso) => relativeTime(t, i18n.language, iso, new Date(now));
 }
 
 /** Whether the app is in use: not in the background, nor behind the system's app switcher or control center. */
@@ -293,52 +318,83 @@ function onAppUse(listener: (state: AppStateStatus) => void): () => void {
   };
 }
 
+/** From this pace on a clock moves words nobody is counting ("2 min ago"): what it draws gives way to a touch. */
+const CALM_MS = 30_000;
+
 /**
- * The current time, refreshed every `ms` (fuses, "expira em", clocks). A new `ms` reads it afresh in the render that
- * asks for it (`pacedClock`), so that render never shows the old pace's time. It stops while its screen is hidden (a
- * screen pushed over it, a tab not shown) and while the app is away, and reads the time again when it shows: every
- * tab is mounted at launch and a covered screen is never frozen, so a hidden clock would keep drawing at its pace.
+ * Calls `read` every `ms` while this screen is in sight. It stops while the screen is hidden (a screen pushed over it, a
+ * tab not shown) and while the app is away, as every tab is mounted at launch and a covered screen is never frozen: a
+ * hidden clock would keep drawing at its pace. Back in sight it reads at once only when the time `kept` is an old one
+ * (`clockInSight`).
  */
-export function useNow(ms = 30_000): number {
-  const [clock, setClock] = useState<PacedClock>(() => ({ every: ms, now: Date.now() }));
-  const paced = pacedClock(clock, ms, Date.now());
-  if (paced !== clock) setClock(paced);
+function useBeat(ms: number, kept: { readonly current: number }, read: () => void) {
+  const reads = useRef(read);
+  reads.current = read;
   // The screen's navigation, read without following its state; none outside a screen (it then runs while in use).
   const navigation = useContext(NavigationContext);
   useEffect(() => {
-    let timer: ReturnType<typeof setInterval> | null = null;
+    const clock = clockInSight(
+      ms,
+      () => kept.current,
+      () => reads.current(),
+    );
     let shown = navigation?.isFocused() ?? true;
-    const read = () => setClock({ every: ms, now: Date.now() });
-    // `again`: coming back, the time kept is old; on mount it was just read.
     // React Native types `currentState` as a plain string; it is one of the statuses.
-    const follow = (again: boolean, app: AppStateStatus | null = AppState.currentState as AppStateStatus) => {
-      const run = shown && inUse(app);
-      if (run && !timer) {
-        if (again) read();
-        timer = setInterval(read, ms);
-      } else if (!run && timer) {
-        clearInterval(timer);
-        timer = null;
-      }
-    };
-    follow(false);
-    const offApp = onAppUse((state) => follow(true, state));
+    const follow = (app: AppStateStatus | null = AppState.currentState as AppStateStatus) => clock(shown && inUse(app));
+    follow();
+    const offApp = onAppUse(follow);
     const offFocus = navigation?.addListener("focus", () => {
       shown = true;
-      follow(true);
+      follow();
     });
     const offBlur = navigation?.addListener("blur", () => {
       shown = false;
-      follow(true);
+      follow();
     });
     return () => {
       offApp();
       offFocus?.();
       offBlur?.();
-      if (timer) clearInterval(timer);
+      clock(false);
     };
-  }, [ms, navigation]);
+  }, [ms, kept, navigation]);
+}
+
+/**
+ * The current time, refreshed every `ms` while the screen is in sight (fuses, "expira em", clocks). A new `ms` reads it
+ * afresh in the render that asks for it (`pacedClock`), so that render never shows the old pace's time.
+ */
+export function useNow(ms = 30_000): number {
+  const [clock, setClock] = useState<PacedClock>(() => ({ every: ms, now: Date.now() }));
+  const paced = pacedClock(clock, ms, Date.now());
+  if (paced !== clock) setClock(paced);
+  const kept = useRef(paced.now);
+  kept.current = paced.now;
+  useBeat(ms, kept, () => {
+    const next = { every: ms, now: Date.now() };
+    if (ms < CALM_MS) setClock(next);
+    else startTransition(() => setClock(next));
+  });
   return paced.now;
+}
+
+/**
+ * What `of` says as time goes by (the requests that still wait), looked at every `ms` and drawn again only when it
+ * changed: a screen that reads the time itself (`useNow`) is drawn at every beat, for a list that is still the same.
+ * `same` compares two answers, and the one shown stays the same object while it holds.
+ */
+export function useOverTime<T>(of: (now: number) => T, same: (a: T, b: T) => boolean, ms = 30_000): T {
+  const [, drawAgain] = useReducer((n: number) => n + 1, 0);
+  const [start] = useState(() => Date.now());
+  const time = useRef(start);
+  const said = useRef<{ value: T } | null>(null);
+  const value = of(time.current);
+  if (!said.current || !same(said.current.value, value)) said.current = { value };
+  useBeat(ms, time, () => {
+    time.current = Date.now();
+    if (said.current && !same(said.current.value, of(time.current))) startTransition(drawAgain);
+  });
+  return said.current.value;
 }
 
 /** The longest a screen waits for its push to end before what moves on it starts anyway. */
@@ -373,10 +429,13 @@ export function usePushEnded(): boolean {
  * Pull to refresh that spins only for the person's own pull. Driving `RefreshControl` from a query's
  * `isRefetching` made every background refetch (realtime, polling, focus) start the spinner from code,
  * and on iOS that moves the scroll view by the spinner's height without counting the native header's
- * inset: the content slid up under the large title.
+ * inset: the content slid up under the large title. A read that never ends lets the list go all the same (`pullHolds`).
+ * `came`: the last pull brought what it asked for (`endsBy`). `missedAt`: when the last one was made, if it didn't.
  */
-export function usePullRefresh(refetch: () => Promise<unknown>): { refreshing: boolean; onRefresh: () => void } {
+export function usePullRefresh(refetch: () => Promise<unknown>) {
   const [refreshing, setRefreshing] = useState(false);
+  const [came, setCame] = useState(false);
+  const [missedAt, setMissedAt] = useState(0);
   const latest = useRef(refetch);
   useEffect(() => {
     latest.current = refetch;
@@ -386,12 +445,102 @@ export function usePullRefresh(refetch: () => Promise<unknown>): { refreshing: b
     // is felt as well as seen.
     haptics.light();
     setRefreshing(true);
-    void Promise.resolve()
-      .then(() => latest.current())
-      .catch(() => undefined)
-      .finally(() => setRefreshing(false));
+    const at = Date.now();
+    const reads = Promise.resolve().then(() => latest.current());
+    void endsBy(reads, pullHolds(onlineManager.isOnline())).then((ended) => {
+      setCame(ended);
+      setMissedAt(ended ? 0 : at);
+      setRefreshing(false);
+    });
   }, []);
-  return { refreshing, onRefresh };
+  return { refreshing, onRefresh, came, missedAt };
+}
+
+/** What `useNextPage` reads of a paged list (an infinite query's result). */
+interface PagedList {
+  isFetching: boolean;
+  isFetchingNextPage: boolean;
+  isError: boolean;
+  isFetchNextPageError: boolean;
+  refetch: (options: { cancelRefetch: boolean }) => Promise<{ isSuccess: boolean }>;
+  fetchNextPage: () => Promise<unknown>;
+}
+
+/**
+ * Asks for a list's next page once what stands above it is current: a list being read again, or whose last read
+ * failed, is read first, and the page comes only if that went well. Asked for at once, the page would call that read
+ * off, or take its failure away, and the rows above would stay as old as they were with nothing saying so.
+ */
+export function useNextPage(list: PagedList) {
+  const [waiting, setWaiting] = useState(false);
+  const { refetch, fetchNextPage } = list;
+  const behind = !list.isFetchingNextPage && (list.isFetching || (list.isError && !list.isFetchNextPageError));
+  const ask = useCallback(() => {
+    if (!behind) return void fetchNextPage();
+    setWaiting(true);
+    void refetch({ cancelRefetch: false }).then((read) => {
+      setWaiting(false);
+      if (read.isSuccess) void fetchNextPage();
+    });
+  }, [behind, refetch, fetchNextPage]);
+  return { ask, asking: waiting || list.isFetchingNextPage };
+}
+
+/**
+ * How many rows of a long list are drawn (`rows`): about a screen of them as it opens, and as many more each time its
+ * end comes near (`more`), behind whatever the finger is doing. Another list (`of`) starts over.
+ */
+export function useGrowingList(of: string, first: number): { rows: number; more: () => void } {
+  const [held, setHeld] = useState({ of, rows: first });
+  const more = useCallback(
+    () => startTransition(() => setHeld((was) => ({ of, rows: (was.of === of ? was.rows : first) + first }))),
+    [of, first],
+  );
+  return { rows: held.of === of ? held.rows : first, more };
+}
+
+/** How long after a place came in front what lives at its top still follows its news: what it just asked for lands. */
+const SETTLES_MS = 1_500;
+
+/**
+ * Whether a place has been looked at (`looked`) for a moment: from then on what changes there changes before the
+ * person's eyes, and what stands at its top keeps the order it was seen in (Agentes' strip, the Drive's).
+ */
+export function useSettled(looked: boolean): boolean {
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (!looked) return;
+    const timer = setTimeout(() => setSettled(true), SETTLES_MS);
+    return () => {
+      clearTimeout(timer);
+      setSettled(false);
+    };
+  }, [looked]);
+  return looked && settled;
+}
+
+/**
+ * Reads a list again each time its screen shows again (a screen over it closed, the app back in front, as from a page it
+ * opened in the browser), not as it first opens.
+ */
+export function useRefetchOnReturn(refetch: () => Promise<unknown>) {
+  const opened = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (opened.current) void refetch();
+      opened.current = true;
+      return focusManager.subscribe((inFront) => {
+        if (inFront) void refetch();
+      });
+    }, [refetch]),
+  );
+}
+
+/** `endOnce` for a screen: `ending` from the press that saves it until the screen is gone. */
+export function useEndOnce() {
+  const [ending, hold] = useState(false);
+  const [end] = useState(() => endOnce(hold));
+  return { ending, end };
 }
 
 /** A failed request's toast: its reason in the person's words (`errorText`), never a bare "try again". */
@@ -399,7 +548,13 @@ export function useErrorToast() {
   const { t, i18n } = useTranslation();
   const toast = useToast();
   return useCallback(
-    (error: unknown) => toast({ title: errorText(t, error, i18n.language), icon: "x" }),
+    (error: unknown) =>
+      toast(
+        // Why the others didn't goes under how many did: together they are cut in a title's two lines.
+        error instanceof PartlyContinued
+          ? { title: partlyContinuedText(t, error), subtitle: errorText(t, error.cause, i18n.language), icon: "x" }
+          : { title: errorText(t, error, i18n.language), icon: "x" },
+      ),
     [t, i18n.language, toast],
   );
 }

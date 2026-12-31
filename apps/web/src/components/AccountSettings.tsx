@@ -1,11 +1,15 @@
 import {
   ApiError,
   keys,
+  type Member,
   useAiAccounts,
   useAnalyticsSwitch,
   useMe,
+  useMembers,
   useSetShowActivity,
   useSettings,
+  useSignIns,
+  useTwoStep,
 } from "@agenteschat/client";
 import { formatTimeLeft } from "@agenteschat/client/lib/actions";
 import {
@@ -16,8 +20,10 @@ import {
   REAUTH_SIGN_IN,
 } from "@agenteschat/client/lib/errors";
 import { CODE_LENGTH, typedCode } from "@agenteschat/client/lib/join-requests";
-import { browserTimezone, isTimeZone, timezoneName, zoneDisplayName } from "@agenteschat/client/lib/routines";
+import { RECENT_SIGN_INS_OPEN } from "@agenteschat/client/lib/notifications";
+import { browserTimezone, isTimeZone } from "@agenteschat/client/lib/routines";
 import { isEmail } from "@agenteschat/client/lib/text";
+import { twoStepStatus } from "@agenteschat/client/lib/two-step";
 import {
   AffixInput,
   Alert,
@@ -29,7 +35,6 @@ import {
   Dialog,
   DialogBody,
   DialogFooter,
-  Disclosure,
   Field,
   Icon,
   Input,
@@ -43,13 +48,14 @@ import {
 } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import type { AuthResult } from "@/auth/client";
 import { useAuth } from "@/auth/context";
 import { ChangeAvatarDialog } from "@/components/AvatarBuilder";
-import { DeletionLine } from "@/components/DeleteWorkspace";
+import { ErrorState, LoadingList } from "@/components/Loading";
+import { BlockedPeopleRow } from "@/components/moderation/BlockedPeople";
 import { OpenOnPhoneDialog } from "@/components/OpenOnPhone";
 import { useOrg } from "@/components/org-context";
 import { MyFace } from "@/components/ProfilePhoto";
@@ -66,10 +72,11 @@ import { useToast } from "@/lib/toast";
 import { LanguageSelect } from "./LanguageSelect";
 
 /**
- * Configurações › Sua conta: your profile in this workspace, your e-mail, time zone and language, whether agents' work
- * shows under their replies, where the app opens, whether your browsers send usage data, opening the phone app and a
- * password for an account without one, your plans' limits (ADR 0063 §5), and last, deleting the account. How the app
- * and conversations look is Aparência's (`AppearanceSettings.tsx`, ADR 0159 addendum of 2026-12-13).
+ * Configurações › Sua conta: your profile in this workspace (its time zone too), your e-mail and language, whether
+ * agents' work shows under their replies, where the app opens, whether your browsers send usage data, opening the
+ * phone app, a password for an account without one, two-step sign-in (ADR 0352), your recent sign-ins (ADR 0353), the
+ * people you blocked here (ADR 0347), your plans' limits (ADR 0063 §5), and last, deleting the account. How the app and
+ * conversations look is Aparência's (`AppearanceSettings.tsx`, ADR 0159 addendum of 2026-12-13).
  */
 export function AccountSection() {
   const { t, i18n } = useTranslation();
@@ -79,6 +86,7 @@ export function AccountSection() {
   const api = useApi();
   const plans = ownPlanLines(t, useAiAccounts(org.id).data, dir.agents, me.user.id);
   const showActivity = useSetShowActivity(org.id);
+  const twoStep = useTwoStep(me.user.twoStep === true).data;
   // Product analytics, about the person on every device: only where the server sends it.
   const usage = useAnalyticsSwitch();
   const toast = useToast();
@@ -86,13 +94,13 @@ export function AccountSection() {
   useEffect(() => {
     void api.machines.refreshAccountUsage(org.id).catch(() => undefined);
   }, [api, org.id]);
-  const [profile, setProfile] = useState<"name" | "timezone" | null>(null);
+  const [profile, setProfile] = useState(false);
   const [phone, setPhone] = useState(false);
   // The e-mail, adding a password and deleting the account: their dialogs are the account button's, kept in the address
   // so a sign-in again comes back to them, as deleting the workspace is (`?delete=1`).
   const [, setAccount] = useOpenParam("account");
   const mine = dir.memberById.get(me.user.id);
-  const zone = mine?.timezone || browserTimezone() || "UTC";
+  const signIns = useSignIns().data;
   return (
     <>
       <Card aria-label={t("shell.profile")}>
@@ -100,20 +108,15 @@ export function AccountSection() {
           <SettingRow
             id="account-profile"
             lead={<MyFace className="account-face" />}
-            title={t("shell.profile")}
-            onOpen={() => setProfile("name")}
+            title={me.user.name}
+            value={mine?.handle && `@${mine.handle}`}
+            onOpen={() => setProfile(true)}
           />
           <SettingRow
             id="account-email"
             title={t("shell.email.label")}
             status={me.user.email}
             onOpen={() => setAccount("email")}
-          />
-          <SettingRow
-            id="account-zone"
-            title={t("shell.timezone")}
-            status={zoneDisplayName(zone, i18n.language) ?? timezoneName(zone, i18n.language)}
-            onOpen={() => setProfile("timezone")}
           />
           <SettingRow id="account-language" title={t("shell.language")}>
             <LanguageSelect
@@ -156,6 +159,22 @@ export function AccountSection() {
             title={t(me.user.hasPassword === false ? "shell.addPassword" : "shell.newPassword")}
             onOpen={() => setAccount("password")}
           />
+          {me.user.twoStep !== undefined && (
+            <SettingRow
+              id="account-two-step"
+              title={t("twoStep.title")}
+              status={twoStepStatus(t, i18n.language, twoStep, me.user.twoStep)}
+              onOpen={() => setAccount("two-step")}
+            />
+          )}
+          {signIns?.recent && (
+            <SettingRow
+              id="account-recent-sign-ins"
+              title={t("signIns.recent.title")}
+              onOpen={() => setAccount(RECENT_SIGN_INS_OPEN)}
+            />
+          )}
+          <BlockedPeopleRow />
         </SettingRows>
       </Card>
       <SignInMethods />
@@ -183,17 +202,16 @@ export function AccountSection() {
         </Card>
       )}
       <Card aria-label={t("deleteAccount.menu")} className="settings-danger">
-        <DangerRow title={t("deleteAccount.menu")} text={t("deleteAccount.card.text")}>
-          <ul className="deletion-lines">
-            <DeletionLine icon="person">{t("deleteAccount.intro")}</DeletionLine>
-            <DeletionLine icon="message">{t("deleteAccount.messages")}</DeletionLine>
-          </ul>
-          <Button size="sm" variant="danger" onClick={() => setAccount("delete")}>
-            {t("deleteAccount.menu")}
-          </Button>
-        </DangerRow>
+        <SettingRows>
+          <SettingRow
+            id="account-delete"
+            title={t("deleteAccount.menu")}
+            status={t("deleteAccount.card.text")}
+            onOpen={() => setAccount("delete")}
+          />
+        </SettingRows>
       </Card>
-      <ProfileDialog focus={profile} onClose={() => setProfile(null)} />
+      <ProfileDialog open={profile} onClose={() => setProfile(false)} />
       <OpenOnPhoneDialog
         open={phone}
         onClose={() => setPhone(false)}
@@ -203,26 +221,6 @@ export function AccountSection() {
         }}
       />
     </>
-  );
-}
-
-/**
- * Deleting the account, Sua conta's last card: closed, its title with the kit's chevron and its line under it; open,
- * what it does and its button, from the row's edge.
- */
-function DangerRow({ title, text, children }: { title: string; text: string; children: ReactNode }) {
-  return (
-    <Disclosure
-      className="danger-row"
-      summary={
-        <span className="danger-row__head">
-          <b>{title}</b>
-          <span className="danger-row__text">{text}</span>
-        </span>
-      }
-    >
-      {children}
-    </Disclosure>
   );
 }
 
@@ -429,42 +427,68 @@ export function EmailDialog({ open, onClose }: { open: boolean; onClose: () => v
   );
 }
 
-/** "Perfil" and "Fuso horário": my name (the account's, the same in every workspace), photo, handle and time zone here. */
-export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" | null; onClose: () => void }) {
+/** My name (the account's, the same in every workspace), photo, handle and time zone here. */
+export function ProfileDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useTranslation();
+  const { org, me } = useOrg();
+  const members = useMembers(org.id);
+  const mine = useDirectory(org.id).memberById.get(me.user.id);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => !o && onClose()}
+      title={t("shell.profileTitle")}
+      closeLabel={t("common.close")}
+      size="sm"
+    >
+      {/* Mounted while open, once I am in the list: each opening starts from what is saved, never from nothing. */}
+      {mine ? (
+        <ProfileForm mine={mine} onClose={onClose} />
+      ) : (
+        <DialogBody>
+          {members.isError ? (
+            <ErrorState error={members.error} onRetry={() => void members.refetch()} />
+          ) : (
+            <LoadingList count={3} avatar={false} />
+          )}
+        </DialogBody>
+      )}
+    </Dialog>
+  );
+}
+
+function ProfileForm({ mine, onClose }: { mine: Member; onClose: () => void }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const api = useApi();
   const auth = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
-  const dir = useDirectory(org.id);
-  const mine = dir.memberById.get(me.user.id);
-  const [name, setName] = useState("");
-  const [handle, setHandle] = useState("");
-  const [zone, setZone] = useState("");
+  // What it opened with: only what differs from it is sent.
+  const [was] = useState(() => ({
+    name: me.user.name,
+    handle: mine.handle,
+    zone: mine.timezone || browserTimezone() || "UTC",
+  }));
+  const [name, setName] = useState(was.name);
+  const [handle, setHandle] = useState(was.handle);
+  const [zone, setZone] = useState(was.zone);
   const [useOrgZone, setUseOrgZone] = useState(false);
   const orgZone = useSettings(org.id).data?.timezone;
   const [error, setError] = useState<string | null>(null);
   const [ask, setAsk] = useState(false);
-  useEffect(() => {
-    if (!focus) return;
-    setName(me.user.name);
-    setHandle(mine?.handle ?? "");
-    setZone(mine?.timezone || browserTimezone() || "UTC");
-    setUseOrgZone(false);
-    setError(null);
-  }, [focus, mine, me.user.name]);
   const zoneOk = useOrgZone || isTimeZone(zone.trim());
   const nameOk = name.trim() !== "";
   const save = useMutation({
     mutationFn: async () => {
-      if (name.trim() !== me.user.name) {
+      if (name.trim() !== was.name) {
         const result = await auth.updateName(name.trim());
         if (!result.ok) throw new AuthRefused(result);
       }
+      // Sent with neither, too: it tells everyone's apps to read the new name.
       await api.orgs.updateMe(org.id, {
-        handle: handle.trim() || undefined,
-        timezone: useOrgZone ? null : zone.trim(),
+        ...(handle.trim() && handle.trim() !== was.handle ? { handle: handle.trim() } : {}),
+        ...(useOrgZone ? { timezone: null } : zone.trim() !== was.zone ? { timezone: zone.trim() } : {}),
       });
     },
     meta: { silent: true },
@@ -478,13 +502,7 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
     onError: (e) => setError(e instanceof AuthRefused ? authErrorText(t, e.result) : errorText(t, e)),
   });
   return (
-    <Dialog
-      open={focus !== null}
-      onOpenChange={(o) => !o && onClose()}
-      title={t("shell.profileTitle")}
-      closeLabel={t("common.close")}
-      size="sm"
-    >
+    <>
       <form
         style={{ display: "contents" }}
         onSubmit={(e) => {
@@ -495,19 +513,14 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
         <Locked when={save.isPending}>
           <DialogBody>
             <div className="row" style={{ gap: 12, alignItems: "center" }}>
-              <Avatar name={me.user.name} size="lg" imageUrl={mine?.image ?? me.user.image} />
+              <Avatar name={me.user.name} size="lg" imageUrl={mine.image ?? me.user.image} />
               <span style={{ fontWeight: 600, flex: 1 }}>{t("photo.label")}</span>
               <Button size="sm" type="button" onClick={() => setAsk(true)}>
                 {t("photo.change")}
               </Button>
             </div>
             <Field label={t("auth.yourName")} id="me-name" error={nameOk ? undefined : t("shell.nameEmpty")}>
-              <Input
-                autoComplete="name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                autoFocus={focus === "name"}
-              />
+              <Input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
             </Field>
             <Field label={t("shell.handle")} id="me-handle">
               <AffixInput prefix="@" value={handle} onChange={(e) => setHandle(e.target.value)} />
@@ -542,6 +555,6 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
         </DialogFooter>
       </form>
       <ChangeAvatarDialog open={ask} onClose={() => setAsk(false)} />
-    </Dialog>
+    </>
   );
 }

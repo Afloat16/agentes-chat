@@ -1,4 +1,11 @@
-import type { Agent, AppNotification, Member, NotificationActor, NotificationFilter } from "@agenteschat/client";
+import type {
+  Agent,
+  AppNotification,
+  Approval,
+  Member,
+  NotificationActor,
+  NotificationFilter,
+} from "@agenteschat/client";
 import {
   dropNotification,
   keys,
@@ -16,6 +23,7 @@ import {
   useTaskConversation,
   useThreadMessages,
 } from "@agenteschat/client";
+import { questionEmailOf } from "@agenteschat/client/lib/agent-questions";
 import { approvalCardItems } from "@agenteschat/client/lib/approval-card";
 import { approvalOriginWords } from "@agenteschat/client/lib/approval-origin";
 import { appCreatedLine } from "@agenteschat/client/lib/apps";
@@ -33,12 +41,15 @@ import {
   askersOf,
   canClearAll,
   channelOf,
+  departmentBudgetLine,
   groupByDay,
+  headlineName,
   headlineNames,
   INBOX_FILTERS,
   type InboxFilter,
   inboxFilterKey,
   inboxListFilter,
+  isCardAsk,
   isExpandable,
   isHistoryFilter,
   MENTION_RE,
@@ -55,6 +66,7 @@ import {
   workspaceHeadline,
 } from "@agenteschat/client/lib/notifications";
 import { usageLimitLine } from "@agenteschat/client/lib/person-usage";
+import { planNearLimitLine } from "@agenteschat/client/lib/plan-usage";
 import { proposerOf } from "@agenteschat/client/lib/proposals";
 import { routineNotificationWords } from "@agenteschat/client/lib/routine-view";
 import { secretNoticeLine } from "@agenteschat/client/lib/secret-requests";
@@ -94,8 +106,9 @@ import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useS
 import { useTranslation } from "react-i18next";
 import { MessageBody } from "@/chat/MessageBody";
 import { AdminAskActions } from "@/components/AdminAsk";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentAvatar, namedActor, withAgentFaces } from "@/components/AgentAvatar";
 import { ApprovalGroupAsk } from "@/components/ApprovalAsk";
+import { ApprovalGroupMore, ApprovalMore } from "@/components/ApprovalItem";
 import { ApprovalRead } from "@/components/ApprovalRead";
 import { useConnectAi } from "@/components/connect-ai-context";
 import { DeviceNoticeActions, deviceNoticeLine } from "@/components/devices/DeviceNotice";
@@ -106,9 +119,10 @@ import { type Dir, Face, Headline, joinerOf, nameOf, SystemFace, sayWords } from
 import { useOrg } from "@/components/org-context";
 import { UsageLimitActions } from "@/components/PeopleUsage";
 import { AllowTalkButton } from "@/components/ReachLines";
-import { RequestCard, RequestChoices } from "@/components/RequestCard";
+import { questionEmailParts, RequestCard, RequestChoices } from "@/components/RequestCard";
 import { ChangeRequestCard } from "@/components/RightHandCards";
 import { CardSky, colorOf, prepareBurst } from "@/components/Sky";
+import { SkillChangeRead } from "@/components/skills/SkillChangeRead";
 import { TalkRequestActions } from "@/components/TalkAsks";
 import { WidgetNoticeActions, widgetNoticeLine } from "@/components/widgets/WidgetNotice";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -194,6 +208,8 @@ function sourceOf(t: TFunction, n: AppNotification, channelName: (id: string) =>
   // Agents failing in many conversations: each says its own when the row opens. Several skipped catch-ups open
   // the agent's queue, which lists where each was.
   if (runFailedGroupOf(n) || (n.kind === "catch_up_closed" && n.count > 1)) return null;
+  // A plan almost at its limit is no place's: its row has room for when it renews.
+  if (n.kind === "plan_near_limit") return null;
   let icon: IconName = "channel";
   let label = "";
   const device = deviceNoticeOf(n);
@@ -203,12 +219,14 @@ function sourceOf(t: TFunction, n: AppNotification, channelName: (id: string) =>
   // A sign-in on another device: Your account, where a new password ends every other session.
   else if (n.kind === "new_sign_in") [icon, label] = ["lock", t("settings.section.account")];
   else if (n.kind === "approval_cover" || n.kind === "right_hand_paused")
-    [icon, label] = ["approve", t("settings.section.approvals")];
+    [icon, label] = ["approve", t("approvalsLevel.title")];
   // A request opens People › Convites, where it is answered (ADR 0184); someone who joined, Members.
   else if (n.kind === "join_request") [icon, label] = ["mail", t("settings.section.invites")];
   else if (n.kind === "invitation_accepted") [icon, label] = ["members", t("notifications.source.members")];
   else if (n.kind === "composio_limit") [icon, label] = ["wallet", t("notifications.source.usage")];
   else if (n.kind === "platform_ai_refused") [icon, label] = ["wallet", t("settings.section.billing")];
+  else if (n.kind === "mail_paused" || n.kind === "mail_domain") [icon, label] = ["mail", t("settings.section.email")];
+  else if (n.kind === "mail_unanswered") [icon, label] = ["mail", t("agentPage.tabs.email")];
   else if (n.kind === "skill_update") [icon, label] = ["book", t("skills.title")];
   // What agents applied themselves (ADR 0219): their history is Agent improvements.
   else if (n.kind === "proposal_applied") [icon, label] = ["bulb", t("proposals.title")];
@@ -236,13 +254,19 @@ function sourceOf(t: TFunction, n: AppNotification, channelName: (id: string) =>
       [icon, label] = ["bulb", t("settings.section.usage")];
     else if (cause === "computer") [icon, label] = ["computer", t("notifications.source.machine")];
     else if (cause === "routines_orphaned") [icon, label] = ["routines", t("notifications.source.routine")];
-    else if (cause === "always_candidate") [icon, label] = ["approve", t("settings.section.approvals")];
+    else if (cause === "always_candidate") [icon, label] = ["approve", t("approvalsLevel.title")];
     // One agent's wall opens that agent: the face on the row already says whose.
     else if (cause === "access_gap" && n.source.agentId) return null;
     else if (cause) [icon, label] = ["plug", t("settings.section.connectors")];
-  } else if (n.kind === "plan_lent" || n.kind === "plan_serves" || n.kind === "budget_paused")
+  } else if (
+    n.kind === "plan_lent" ||
+    n.kind === "plan_serves" ||
+    n.kind === "budget_paused" ||
+    n.kind === "department_budget"
+  )
     [icon, label] = ["bulb", t("settings.section.usage")];
   else if (n.kind === "plan_model_dropped") [icon, label] = ["bulb", t("brain.title")];
+  else if (n.kind === "audience_narrowed") [icon, label] = ["person", t("agentPage.fields.audience")];
   else if (n.kind === "browser_handoff") [icon, label] = ["globe", t("notifications.source.browser")];
   else if (s.issueNumber != null)
     [icon, label] = ["issues", t("notifications.source.issue", { number: s.issueNumber })];
@@ -401,6 +425,7 @@ function ThreadReplies({
   const thread = useThreadMessages(org.id, at ? at.channelId : (channelOf(n) ?? undefined), rootId);
   // The root the channel holds stands in until the replies are read: they are what this shows.
   if (thread.isPending || thread.isPlaceholderData) return <LoadingCards count={1} className="nt-reps" />;
+  if (thread.isError && !thread.data) return <ErrorState error={thread.error} onRetry={() => void thread.refetch()} />;
   // Replies with words or a GIF or a sticker (cards like an approval or a question have none of their own).
   const replies = (thread.data ?? [])
     .filter((m) => m.id !== rootId && !m.local && (m.body.trim() || messageMediaOf(m.meta)))
@@ -612,16 +637,22 @@ function itemWords(t: TFunction, n: AppNotification, dir: Dir, channelName: (id:
           : widgetLine
             ? widgetLine
             : // What the right hand found is the headline itself: nothing under it says it again.
-              n.kind === "team_watch" || n.kind === "budget_paused"
+              n.kind === "team_watch" ||
+                n.kind === "budget_paused" ||
+                n.kind === "department_budget" ||
+                n.kind === "mail_unanswered" ||
+                n.kind === "server_key_gone"
               ? null
               : // What an agent applied (ADR 0219): the newest change, in a line.
                 n.kind === "proposal_applied"
                 ? (l.title ?? null)
                 : why
                   ? sayWords(t, why, l.text ?? "")
-                  : media === "voice"
-                    ? mediaWord(t, media)
-                    : latestText(t, l) || (media ? mediaWord(t, media) : l.text);
+                  : n.kind === "plan_near_limit"
+                    ? planNearLimitLine(t, locale, l)
+                    : media === "voice"
+                      ? mediaWord(t, media)
+                      : latestText(t, l) || (media ? mediaWord(t, media) : l.text);
   const statusMove = n.kind === "issue_status" && (l.statusFrom || l.statusTo);
   // Where it happened and a task's move, in plain words.
   const where =
@@ -716,7 +747,7 @@ function InboxRow({
   // member yet, and a notice that someone joined names them itself, ADR 0090), else who it is from.
   const asked = n.kind === "join_request" ? askersOf(n) : null;
   const label = own
-    ? t(own, { name: n.source.label })
+    ? t(own, { name: headlineName(n) })
     : n.kind === "app_created"
       ? appCreatedLine(t, n)
       : asked
@@ -725,7 +756,7 @@ function InboxRow({
           : t("notifications.wait.joinRequest", { count: 1, name: asked.names[0] })
         : ((n.kind === "invitation_accepted" ? joinerOf(t, dir, n) : undefined) ??
           // A computer's own sign-in row has no one behind it: its headline is the name.
-          (name || (teamWatchLine(t, n) ?? "")));
+          (name || (n.kind === "department_budget" ? departmentBudgetLine(t, n) : (teamWatchLine(t, n) ?? ""))));
   const words = itemWords(t, n, dir, channelName, i18n.language);
   const subject = briefQuestion(n, i18n.language)?.title || messageSubject(t, n);
   const channel = n.source.channelId && channelName(n.source.channelId);
@@ -753,10 +784,12 @@ function InboxRow({
         s.fresh && "is-new",
         s.pulse && "is-pulse",
         s.leaving && "is-leaving",
+        n.kind.endsWith("_failed") && "is-failed",
       )}
       data-n={n.id}
       aria-current={s.cur || undefined}
-      aria-label={unread ? t("notifications.unreadItem", { name: accessible }) : accessible}
+      // With nobody behind it and no subject, the row's own words are its name, "unread" among them.
+      aria-label={accessible ? (unread ? t("notifications.unreadItem", { name: accessible }) : accessible) : undefined}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey) h.onOpenNew(n);
         else h.onSelect(n);
@@ -787,6 +820,7 @@ function InboxRow({
       <span className="ib-row__end">
         {clock ? formatTime(i18n.language, n.updatedAt) : whenText(t, i18n.language, n.updatedAt)}
       </span>
+      {unread && !accessible && <span className="ac-visually-hidden">{t("shell.unreadMark")}</span>}
     </Button>
   );
 }
@@ -827,12 +861,15 @@ export function InboxItemRow({ n, onOpen }: { n: AppNotification; onOpen: (n: Ap
  */
 function WaitApproval({
   approvalId,
+  items,
   agent,
   members,
   fallback,
   who,
 }: {
   approvalId: string;
+  /** The request and the others on its card (`useRequest`); undefined until it loads. */
+  items: Approval[] | undefined;
   agent: Agent | undefined;
   members: Map<string, Member>;
   /** Its words before the request loads. */
@@ -841,12 +878,8 @@ function WaitApproval({
   who?: string;
 }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
-  const approvals = useApprovals(org.id);
-  const listed = approvals.data?.find((a) => a.id === approvalId);
-  const one = useApproval(org.id, approvalId, !listed && approvals.isSuccess);
-  const a = listed ?? one.data;
-  if (!a)
+  const a = items?.find((x) => x.id === approvalId);
+  if (!items || !a)
     return (
       <RequestCard
         id={approvalId}
@@ -859,19 +892,46 @@ function WaitApproval({
         what={fallback}
       />
     );
-  const items = a.messageId ? approvalCardItems(approvals.data, a.messageId, a) : [a];
-  if (items.filter((x) => x.status === "pending").length > 1)
-    return <ApprovalGroupAsk items={items} agent={agent} members={members} who={who} />;
-  return <ApprovalRead approval={a} agent={agent} members={members} />;
+  if (isSeveral(items))
+    return <ApprovalGroupAsk items={items} agent={agent} members={members} who={who} more={false} />;
+  return <ApprovalRead approval={a} agent={agent} members={members} more={false} />;
 }
 
-/** "Mais" on the open item: open where it happened, done (or back to the inbox), and remind me later. */
-function ItemMenu({ n, h, busy }: { n: AppNotification; h: RowHandlers; busy: boolean }) {
+/** An item's request with the others on its card. */
+function useRequest(approvalId: string | undefined) {
+  const { org } = useOrg();
+  const approvals = useApprovals(org.id);
+  const listed = approvals.data?.find((a) => a.id === approvalId);
+  const one = useApproval(org.id, approvalId ?? "", Boolean(approvalId) && !listed && approvals.isSuccess);
+  const a = listed ?? (approvalId ? one.data : undefined);
+  return a && (a.messageId ? approvalCardItems(approvals.data, a.messageId, a) : [a]);
+}
+
+/** Others on its card still wait with it: decided together, else one by one. */
+const isSeveral = (items: readonly Approval[]) => items.filter((x) => x.status === "pending").length > 1;
+
+/**
+ * "Mais" on the open item: what its request offers (approve always, change when it asks), then open where it happened,
+ * done (or back to the inbox), and remind me later.
+ */
+function ItemMenu({
+  n,
+  h,
+  busy,
+  items,
+  agent,
+}: {
+  n: AppNotification;
+  h: RowHandlers;
+  busy: boolean;
+  items?: Approval[];
+  agent?: Agent;
+}) {
   const { t, i18n } = useTranslation();
   const times = snoozeTimes();
   const day = (d: Date) => new Intl.DateTimeFormat(i18n.language, { weekday: "short" }).format(d);
-  return (
-    <MoreMenu label={t("notifications.actions")} className="ib-read__more">
+  const entries = (
+    <>
       <MenuItem icon="external" hint="↵" onSelect={() => h.onOpen(n)}>
         {t("notifications.open")}
       </MenuItem>
@@ -908,7 +968,23 @@ function ItemMenu({ n, h, busy }: { n: AppNotification; h: RowHandlers; busy: bo
           </MenuItem>
         </>
       )}
-    </MoreMenu>
+    </>
+  );
+  const request = items?.find((a) => a.id === n.source.approvalId);
+  return (
+    <span className="ib-read__more">
+      {items && isSeveral(items) ? (
+        <ApprovalGroupMore items={items} agent={agent}>
+          {entries}
+        </ApprovalGroupMore>
+      ) : request ? (
+        <ApprovalMore approval={request} agent={agent}>
+          {entries}
+        </ApprovalMore>
+      ) : (
+        <MoreMenu label={t("notifications.actions")}>{entries}</MoreMenu>
+      )}
+    </span>
   );
 }
 
@@ -943,6 +1019,7 @@ function InboxRead({
   const agent = first?.type === "agent" ? dir.anyAgent(first.id) : undefined;
   const l = n.latest;
   const approvalId = n.kind === "approval" ? n.source.approvalId : undefined;
+  const items = useRequest(approvalId);
   const source = sourceOf(t, n, channelName);
   const words = itemWords(t, n, dir, channelName, i18n.language);
   const found = teamWatchOf(n);
@@ -960,6 +1037,7 @@ function InboxRead({
     body = (
       <WaitApproval
         approvalId={approvalId}
+        items={items}
         agent={agent}
         members={dir.memberById}
         fallback={l.title ?? l.text ?? name}
@@ -967,7 +1045,7 @@ function InboxRead({
       />
     );
   } else if (n.kind === "agent_question") {
-    const title = l.title ?? l.text ?? "";
+    const title = l.email?.question ?? l.title ?? l.text ?? "";
     const suggestions = l.suggestions ?? [];
     const waitedMs = Date.now() - new Date(n.createdAt).getTime();
     const g = agentGrammar(name);
@@ -987,6 +1065,7 @@ function InboxRead({
         preview={l.context && <MessageBody body={l.context} resolveMention={dir.mentionName} className="rq-said" />}
         details={longContext && <MessageBody body={l.context ?? ""} resolveMention={dir.mentionName} />}
         more={longContext ? t("notifications.wait.whole") : undefined}
+        {...questionEmailParts(t, questionEmailOf(l.email))}
         body={
           <>
             {l.title && l.text && (
@@ -1057,23 +1136,27 @@ function InboxRead({
     );
   } else {
     const say = n.waiting ? waitingWords(t, n, dir) : words.text;
+    const said = (say || words.lead) && (
+      <p className="ib-read__say">
+        {words.lead && <b>{t("notifications.lead", { text: words.lead })} </b>}
+        {speaker && <b>{t("notifications.speaker", { name: speaker })} </b>}
+        {say && <Snippet text={say} mine={mine} />}
+      </p>
+    );
     body = (
       <div className="ib-item">
         <p className="ib-read__who">
-          {[first ? name : "", source?.[1] ?? "", whenText(t, i18n.language, n.updatedAt)].filter(Boolean).join(" · ")}
+          {withAgentFaces(
+            [first ? name : "", source?.[1] ?? "", whenText(t, i18n.language, n.updatedAt)].filter(Boolean).join(" · "),
+            first ? [namedActor(first, name)] : [],
+          )}
         </p>
         <h2 className="ib-read__title nt-what">
           <Headline n={n} dir={dir} channelName={channelName} />
         </h2>
         {n.kind === "reaction"
           ? l.quote && <p className="ib-read__say">{t("notifications.quote", { text: l.quote })}</p>
-          : (say || words.lead) && (
-              <p className="ib-read__say">
-                {words.lead && <b>{t("notifications.lead", { text: words.lead })} </b>}
-                {speaker && <b>{t("notifications.speaker", { name: speaker })} </b>}
-                {say && <Snippet text={say} mine={mine} />}
-              </p>
-            )}
+          : (n.kind !== "change_request" || isCardAsk(n)) && said}
         {/* A finished run says nothing extra: only a stopped one shows where it stopped. */}
         {steps && failed && (
           <div className="nt-steprow">
@@ -1085,8 +1168,11 @@ function InboxRead({
             <span className="ib-read__warn">{stepWords}</span>
           </div>
         )}
-        {n.kind === "change_request" && <ChangeRequestCard n={n} />}
+        {n.kind === "change_request" && !isCardAsk(n) && <ChangeRequestCard n={n} say={said} />}
         {n.kind === "usage_limit" && <UsageLimitActions n={n} />}
+        {n.kind === "skill_update" && n.source.skillId && n.source.changeId && !n.doneAt && (
+          <SkillChangeRead skillId={n.source.skillId} changeId={n.source.changeId} />
+        )}
         <DeviceNoticeActions n={n} />
         <NoInternetNoticeActions n={n} />
         <AdminAskActions n={n} />
@@ -1135,7 +1221,7 @@ function InboxRead({
             )}
             {/* What the right hand found names its way out on the button; anything else only opens. */}
             <Button
-              variant={canReply ? "default" : "primary"}
+              variant={canReply || (n.kind === "skill_update" && n.waiting) ? "default" : "primary"}
               title={t("notifications.openTip")}
               onClick={() => h.onOpen(n)}
             >
@@ -1182,7 +1268,7 @@ function InboxRead({
               <ItemFace n={n} dir={dir} className="nt-av40" />
             )}
           </span>
-          <ItemMenu n={n} h={h} busy={s.busy} />
+          <ItemMenu n={n} h={h} busy={s.busy} items={items} agent={agent} />
         </header>
         {body}
       </div>
@@ -1782,7 +1868,8 @@ export function NotificationsPage({
             className="ib-head"
             title={title}
             meta={meta}
-            // Mark all as read lives here alone, in sight while something is unread (the filter menu has no copy).
+            // Mark all as read lives here alone, in sight while something is unread (the filter menu has no copy). On the
+            // title's row: in the count's line, with the filter, a phone has no room for the three.
             actions={
               !historyView &&
               !doneView &&
@@ -1955,14 +2042,11 @@ export function NotificationsPage({
               </EmptyState>
             )}
             {waiting.length > 0 && (
-              <section
-                className="ib-group nt-wait"
-                aria-label={t(brief ? "notifications.brief.attention" : "notifications.wait.title")}
-              >
+              <section className="ib-group nt-wait" aria-label={t("notifications.wait.title")}>
                 {/* Its filter on, the header and the filter's own name say it already. */}
                 {brief ? (
                   <GroupHeading
-                    title={t("notifications.brief.attention")}
+                    title={t("notifications.wait.title")}
                     aside={<CountChip size="sm">{brief.pending}</CountChip>}
                   />
                 ) : (

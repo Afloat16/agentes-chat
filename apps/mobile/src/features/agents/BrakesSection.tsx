@@ -1,34 +1,40 @@
-import { type Agent, type AgentBrakes, BRAKES_DEFAULTS, useUpdateAgent } from "@agenteschat/client";
+import {
+  type Agent,
+  type AgentBrakes,
+  BRAKES_DEFAULTS,
+  useAgentsCallPeople,
+  useUpdateAgent,
+} from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { joinNames } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TextInput } from "react-native";
-import { fieldText, GROUPED_ROW, GroupedFooter, GroupedHeader, GroupedList, GroupedRow } from "@/ui";
-import { router } from "@/ui/navigation";
+import { confirmAction, fieldText, GROUPED_ROW, GroupedFooter, GroupedHeader, GroupedList, GroupedRow } from "@/ui";
 import { useFailed } from "../routines/hooks";
-import { confirmAction } from "../settings/parts";
 import { useColors, useDirectory, useOrgId } from "../shared/hooks";
-import { pickOne } from "../shared/PickerSheet";
-import { closeAgentChoose, openAgentChoose } from "./agent-choose";
+import { pickOne, pickSeveral } from "../shared/PickerSheet";
+import { useLatest } from "../shared/parts";
+import { agentOptions } from "../shared/pick-options";
 
 const AT_ONCE = [1, 2, 3, 5, 10];
 const PRS = [0, 1, 2, 3, 5, 10];
 
 /**
  * The web's Autonomia sem pedido (ADR 0131) on the phone: costly work nobody asked for asks first, how many such jobs
- * at once, PRs an hour, which agents it may call and its project. Saved at once by who manages it; a number is
- * picked from its list in the app's picker (one save), the agents it may call on a screen of their own (each tap
- * saved), and forgetting the remembered answers asks first. Settings' own groups: each header over its group, each
- * note under it.
+ * at once, PRs an hour, whether it may ring people, which agents it may call and its project. Saved at once by who
+ * manages it: a number as it is picked, the agents it may call at each touch. Forgetting the remembered answers asks
+ * first. Settings' own groups: each header over its group, each note under it.
  */
 export function BrakesSection({ agent }: { agent: Agent }) {
   const { t } = useTranslation();
   const dir = useDirectory();
   const c = useColors();
   const failed = useFailed();
-  const update = useUpdateAgent(useOrgId(), agent.id);
+  const orgId = useOrgId();
+  const update = useUpdateAgent(orgId, agent.id);
+  const callsPeople = useAgentsCallPeople(orgId);
   // Its brakes are for who manages it (the server's `canManage`), as its apps and budget.
   const editable = managesAgent(agent);
   const saved: AgentBrakes = agent.brakes ?? BRAKES_DEFAULTS;
@@ -53,28 +59,25 @@ export function BrakesSection({ agent }: { agent: Agent }) {
       title: t("mobile.agent.brakes.forgetTitle"),
       text: t("mobile.agent.brakes.forgetText", agentGrammar(agent.name)),
       action: t("mobile.intentAgents.knows.forget"),
-      cancel: t("common.cancel"),
       onConfirm: () => save({ go: [], never: [] }),
     });
   const others = dir.agents.filter((a) => !a.former && a.id !== agent.id);
-  // The picker's taps reach the latest `save` (the brakes as they are then).
-  const latest = useRef(save);
-  useLayoutEffect(() => {
-    latest.current = save;
-  });
-  useEffect(() => () => closeAgentChoose(), []);
-  // "Só estes": the agents on a screen of their own, never a list unfolding in this card.
-  const chooseCallees = () => {
-    openAgentChoose({
+  // Each touch is saved on the brakes as they are then, and taken back where the server refuses it.
+  const saveCallees = useLatest((callAgentIds: string[]) =>
+    update.mutateAsync({ brakes: { callAgents: "some", callAgentIds } }).catch((error: unknown) => {
+      failed(error);
+      throw error;
+    }),
+  );
+  const chooseCallees = () =>
+    void pickSeveral({
       title: t("brakes.call"),
-      ids: others.map((a) => a.id),
-      picked: b.callAgentIds,
-      multi: true,
       note: t("brakes.callHelp"),
-      apply: (ids) => latest.current({ callAgents: "some", callAgentIds: ids }),
+      options: agentOptions(others, { roles: true }),
+      none: t("rolesPage.agents.none"),
+      values: b.callAgentIds,
+      apply: saveCallees,
     });
-    router.push("/agent-choose");
-  };
   const callees = b.callAgentIds.flatMap((id) => dir.agentById.get(id)?.name ?? []);
   return (
     <>
@@ -85,7 +88,6 @@ export function BrakesSection({ agent }: { agent: Agent }) {
         <GroupedRow
           icon="shield"
           label={t("brakes.costly")}
-          labelLines={2}
           hint={{ name: t("common.about", { label: t("brakes.costly") }), text: t("brakes.costlyHelp") }}
           toggle={b.costly === "ask"}
           disabled={!editable}
@@ -93,7 +95,6 @@ export function BrakesSection({ agent }: { agent: Agent }) {
         />
         <GroupedRow
           label={t("brakes.atOnce")}
-          labelLines={2}
           hint={{ name: t("common.about", { label: t("brakes.atOnce") }), text: t("brakes.atOnceHelp") }}
           value={String(b.maxUnrequested)}
           menu={editable}
@@ -102,13 +103,22 @@ export function BrakesSection({ agent }: { agent: Agent }) {
         />
         <GroupedRow
           label={t("brakes.prs")}
-          labelLines={2}
           hint={{ name: t("common.about", { label: t("brakes.prs") }), text: t("brakes.prsHelp") }}
           value={String(b.maxPrsPerHour)}
           menu={editable}
           disabled={!editable}
           onPress={() => pickNumber(t("brakes.prs"), PRS, b.maxPrsPerHour, (n) => ({ maxPrsPerHour: n }))}
         />
+        {callsPeople ? (
+          <GroupedRow
+            label={t("brakes.callPeople")}
+            labelLines={0}
+            hint={{ name: t("common.about", { label: t("brakes.callPeople") }), text: t("brakes.callPeopleHelp") }}
+            toggle={b.callPeople}
+            disabled={!editable}
+            onPress={() => save({ callPeople: !b.callPeople })}
+          />
+        ) : null}
         {b.go.length + b.never.length > 0 ? (
           <GroupedRow
             label={t("brakes.forget")}
@@ -139,8 +149,7 @@ export function BrakesSection({ agent }: { agent: Agent }) {
             key="callees"
             icon="agent"
             label={callees.length > 0 ? joinNames(callees, t) : t("repos.choose")}
-            labelLines={2}
-            {...(editable ? { chevron: true, onPress: chooseCallees } : {})}
+            {...(editable ? { menu: true, onPress: chooseCallees } : {})}
           />
         ) : null}
       </GroupedList>
@@ -157,7 +166,7 @@ export function BrakesSection({ agent }: { agent: Agent }) {
           placeholder={t("brakes.projectPlaceholder")}
           placeholderTextColor={c.faint}
           accessibilityLabel={t("brakes.project")}
-          style={[styles.field, fieldText("body"), { color: c.ink }]}
+          style={[fieldText("body"), styles.field, { color: c.ink }]}
         />
         {/* With a project, in the project's group: its ⓘ speaks of both. */}
         {b.project ? (

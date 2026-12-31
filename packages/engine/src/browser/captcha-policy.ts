@@ -1,3 +1,4 @@
+import { isUnderDomain } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, isNull, schema, sql } from "@agenteschat/db";
 import { recordAudit } from "../audit";
 import { ConflictError, ValidationError } from "../errors";
@@ -57,7 +58,7 @@ export function captchaBlockedByOperator(origin: string, pageUrl: string): boole
   return managedCaptchaBlocklist.some((entry) => {
     if (entry.startsWith("https://")) return pageUrl.toLowerCase().startsWith(entry);
     const domain = entry.replace(/^\*\./, "");
-    return host === domain || host.endsWith(`.${domain}`);
+    return isUnderDomain(host, domain);
   });
 }
 export const CAPTCHA_DISCLOSURES = ["page_url", "sitekey", "action", "user_agent"] as const;
@@ -108,10 +109,7 @@ export function captchaDomainAllowed(origin: string, domains: string[]): boolean
   }
   if (domains.length === 0) return true;
   const host = url.hostname.toLowerCase();
-  return domains.some(
-    (domain) =>
-      host === domain.replace(/^\*\./, "") || (domain.startsWith("*.") && host.endsWith(`.${domain.slice(2)}`)),
-  );
+  return domains.some((domain) => (domain.startsWith("*.") ? isUnderDomain(host, domain.slice(2)) : host === domain));
 }
 
 export function captchaDisclosuresAllowed(required: string[], disclosed: string[]): boolean {
@@ -277,7 +275,7 @@ export async function captchaPolicyRefusal(
     .limit(1);
   if (!browser) return "browser_scope";
   await db.execute(sql`select pg_advisory_xact_lock(hashtext(${`captcha:${input.orgId}:${input.agentId}`}))`);
-  const runId = input.runId ?? crypto.randomUUID();
+  const runId = input.runId || crypto.randomUUID();
   const [limits] = await db
     .select({
       challenge: sql<number>`count(*) filter (where ${captchaAttempts.challengeFingerprint} = ${input.fingerprint})::int`,
@@ -298,7 +296,7 @@ export function captchaRefusalMessage(reason: CaptchaPolicyRefusal | "provider_u
     no_provider: "No verification provider is configured. Use the browser handoff instead.",
     provider_unavailable: "The configured verification provider is unavailable. Use the browser handoff instead.",
     domain: "This site is not approved for automatic verification. Use the browser handoff instead.",
-    browser_scope: "This agent cannot use its browser for automatic verification.",
+    browser_scope: "This agent cannot use their browser for automatic verification.",
     disclosure:
       "The provider needs data this workspace has not approved. Review the verification policy or use the handoff.",
     challenge_attempts:

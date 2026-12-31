@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { ApiError, type Memory, type Message } from "@agenteschat/client";
+import { act } from "../../../../packages/ui/node_modules/@testing-library/react";
 import { fakeAgentBrain, fakeMachinesOf, LODI_ID, withRightHand } from "../../../web/test/fake-api";
 import {
-  ADA_ID,
   asked,
   controls,
   type FakeState,
@@ -17,6 +17,7 @@ import {
   seedState,
   settle,
   show,
+  type,
   words,
 } from "../render";
 
@@ -41,8 +42,12 @@ const switchOf = (name: string) =>
 const isOn = (name: string) => switchOf(name)?.getAttribute("aria-checked") === "true";
 
 /** What a call sent, and its answer when the test gives it: `answer()`, or a refusal with an error. */
+interface Sent<Args extends unknown[] = unknown[]> {
+  args: Args;
+  answer: (refusal?: Error) => Promise<void>;
+}
 function held<Args extends unknown[], T>(call: (...args: Args) => Promise<T>) {
-  const sent: { args: Args; answer: (refusal?: Error) => Promise<void> }[] = [];
+  const sent: Sent<Args>[] = [];
   const holding = (...args: Args) =>
     new Promise<T>((resolve, reject) => {
       const answer = async (refusal?: Error) => {
@@ -65,7 +70,7 @@ describe("the right hand's settings", () => {
 
   test("the workspace's group is only for who manages it; everyone has their own", async () => {
     await show(screen, { state: team() });
-    const titles = ["Just for you", "What Lodi does by itself", "For the whole workspace · admins only"];
+    const titles = ["Just for you", "What Lodi does on their own", "For the whole workspace · admins only"];
     const at = titles.map((title) => words().indexOf(title));
     expect(at).not.toContain(-1);
     expect(at).toEqual(at.toSorted((a, b) => a - b));
@@ -89,16 +94,40 @@ describe("the right hand's settings", () => {
     expect(await seen(withSwitches(team(["manage_agents"]), ...switches))).toEqual(ownRows);
   });
 
+  test("a budget typed anew while its save is on the way keeps what was typed", async () => {
+    let saves: { sent: Sent[] } | undefined;
+    await show(screen, {
+      state: team(),
+      server: (api) => {
+        const holding = held(api.agents.update);
+        saves = holding;
+        api.agents.update = holding.holding;
+      },
+    });
+    const budget = field("Monthly budget");
+    await act(async () => budget.focus());
+    await type("Monthly budget", "1500");
+    await act(async () => budget.blur());
+    await act(async () => budget.focus());
+    await type("Monthly budget", "1500.");
+    await saves?.sent[0]?.answer();
+    expect(budget.value).toBe("1500.");
+    await type("Monthly budget", `${budget.value}50`);
+    await act(async () => budget.blur());
+    expect(saves?.sent.map((call) => call.args[2])).toEqual([{ monthlyBudgetUsd: 1500 }, { monthlyBudgetUsd: 1500.5 }]);
+  });
+
   test("the person's switches flip on the tap and save one after the other; a refused one goes back", async () => {
     const state = withSwitches(team([]), "digest", "reminders");
-    let prefs: ReturnType<typeof held> | undefined;
+    let prefs: { sent: Sent[] } | undefined;
     let offline = false;
     await show(screen, {
       state,
       server: (api) => {
         const { teamWeek, setTeamWeek } = api.orgs;
-        prefs = held(setTeamWeek);
-        api.orgs.setTeamWeek = prefs.holding as typeof setTeamWeek;
+        const saves = held(setTeamWeek);
+        prefs = saves;
+        api.orgs.setTeamWeek = saves.holding;
         api.orgs.teamWeek = (org) => (offline ? Promise.reject(new Error("offline")) : teamWeek(org));
       },
     });
@@ -122,12 +151,13 @@ describe("the right hand's settings", () => {
   });
 
   test("the workspace's switch says it is for everyone, saves as the workspace's and goes back when refused", async () => {
-    let settings: ReturnType<typeof held> | undefined;
+    let settings: { sent: Sent[] } | undefined;
     await show(screen, {
       state: withSwitches(team(["configure"]), "teamWatch", "welcomePeople"),
       server: (api) => {
-        settings = held(api.orgs.updateSettings);
-        api.orgs.updateSettings = settings.holding as typeof api.orgs.updateSettings;
+        const saves = held(api.orgs.updateSettings);
+        settings = saves;
+        api.orgs.updateSettings = saves.holding;
       },
     });
     const [watch, welcome] = everyones as [string, string];
@@ -147,11 +177,11 @@ describe("the right hand's settings", () => {
 describe("the AI that answers me", () => {
   test("with nobody to answer them, any member is asked to connect their own plan, there and on its page", async () => {
     await show(<RightHandSettingsScreen />, { state: team([]) });
-    expect(offered("Connect my plan")).toBe(true);
+    expect(offered("Connect an AI")).toBe(true);
     await show(<AgentProfileScreen id={LODI_ID} />, { state: team([]) });
     // Why it is theirs alone is behind its ⓘ.
-    expect(controls().find((name) => name.startsWith("Connect my plan"))).toContain("only yours does");
-    await press("Connect my plan, Nobody answers you here yet");
+    expect(controls().find((name) => name.startsWith("Connect an AI"))).toContain("only yours does");
+    await press("Connect an AI, Nobody answers you here yet");
     expect(phone.opened).toEqual([expect.stringContaining(`agentId=${LODI_ID}`)]);
   });
 
@@ -163,7 +193,7 @@ describe("the AI that answers me", () => {
         api.agents.brain = async (_org, id) => fakeAgentBrain(id, { scope: "mine", workspaceAi });
       },
     });
-    expect([offered("Account"), offered("Connect my plan")]).toEqual([true, false]);
+    expect([offered("Account"), offered("Connect an AI")]).toEqual([true, false]);
   });
 
   test("with a plan of mine, it is one choice: the workspace's first, connecting another last, saved for me alone", async () => {
@@ -189,11 +219,11 @@ describe("the AI that answers me", () => {
     });
     await press("Account");
     const choices = controls();
-    expect(choices[0]).toStartWith("The workspace's");
-    expect(choices.at(-1)).toBe("Connect another plan");
+    expect(choices.slice(0, 2)).toEqual(["Close", expect.stringMatching(/^The workspace's/)]);
+    expect(choices.at(-1)).toBe("Connect an AI");
     // The same screen opened twice in a moment is one double tap (`pushOnce`): the test before this one opened it.
     await Bun.sleep(AGAIN_MS);
-    await press("Connect another plan");
+    await press("Connect an AI");
     expect(phone.opened).toEqual([expect.stringContaining(`agentId=${LODI_ID}`)]);
     await press("Account");
     await press("The workspace's");
@@ -206,19 +236,21 @@ describe("the AI that answers me", () => {
 describe("the right hand's page", () => {
   const page = <AgentProfileScreen id={LODI_ID} />;
 
-  test("its instructions open to who may change them, and nobody else is shown the row", async () => {
-    await show(page, { state: team([]) });
-    expect(words()).toContain("How it works");
-    expect(words()).not.toContain("What Lodi does");
-    await show(page, { state: team([], { canEdit: true }) });
-    await press("What Lodi does");
-    expect(phone.opened).toEqual([{ pathname: "/agent-edit", params: { id: LODI_ID } }]);
+  test("what they do is there for who may change it, and nobody else", async () => {
+    const told = { instructions: "Answers for the team." };
+    await show(page, { state: team([], told) });
+    expect(words()).toContain("How they work");
+    expect(words()).not.toContain("What they do");
+    await show(page, { state: team([], { ...told, canEdit: true }) });
+    await press(/^What they do, Answers for the team/);
+    expect(field("What Lodi does").disabled).toBe(false);
     await show(<AgentEditScreen id={LODI_ID} />, { state: team([], { canEdit: true }) });
     expect(field("Instructions").disabled).toBe(false);
   });
 
   test("its settings open from there for everyone", async () => {
     await show(page, { state: team([]) });
+    await press("More options");
     await press("Configure");
     expect(phone.opened).toEqual(["/settings/right-hand"]);
   });
@@ -226,12 +258,18 @@ describe("the right hand's page", () => {
 
 describe("the right hand's memory", () => {
   const memory = <MemoryScreen agent={LODI_ID} />;
+  const learns = async (state: ReturnType<typeof team>) => {
+    const shown = await show(memory, { state });
+    await press("More options");
+    await press("How the agent learns");
+    return shown;
+  };
 
   test("Forget all asks before it forgets anything", async () => {
-    const { state } = await show(memory, { state: team([]) });
+    const { state } = await learns(team([]));
     await press("Forget all");
-    expect(on().getByRole("alertdialog", { name: "Forget what it learned from you?" }).textContent).toContain(
-      "What you asked it to remember stays",
+    expect(on().getByRole("alertdialog", { name: "Forget what the agent learned from you?" }).textContent).toContain(
+      "What you asked them to remember stays",
     );
     await press("Cancel");
     expect(asked(state, "memory.forgetRightHandLearned")).toEqual([]);
@@ -242,21 +280,14 @@ describe("the right hand's memory", () => {
 
   test("each person turns off learning from them; for the whole workspace, only who configures it", async () => {
     const [mine, workspace] = ["Learns from your conversations", "Learns in this workspace"] as const;
-    const { state } = await show(memory, { state: team([]) });
+    const { state } = await learns(team([]));
     expect([isOn(mine), offered(workspace)]).toEqual([true, false]);
     await press(mine);
     expect(isOn(mine)).toBe(false);
     expect(asked(state, "orgs.setTeamWeek")).toEqual([[ORG_ID, { learnOff: true }]]);
-    const admin = await show(memory, { state: team(["configure"]) });
+    const admin = await learns(team(["configure"]));
     await press(workspace);
     expect(asked(admin.state, "orgs.updateSettings")).toEqual([[ORG_ID, { rightHandLearns: false }]]);
-  });
-
-  test("no other agent's memories have its switches", async () => {
-    await show(<MemoryScreen agent={ADA_ID} />, { state: team() });
-    expect(words()).toContain("Memory");
-    expect(on().queryAllByRole("switch").length).toBe(0);
-    expect(offered("Forget all")).toBe(false);
   });
 
   test("what only I can read is told from what a channel reads", async () => {
@@ -269,10 +300,9 @@ describe("the right hand's memory", () => {
       { ...learned, id: "l2", text: "Prefers short answers", onlyYou: true },
     ];
     await show(memory, { state });
-    const said = words();
-    const at = ["Only you", "Prefers short answers", "#general", "Ships on Mondays"].map((w) => said.indexOf(w));
-    expect(at).not.toContain(-1);
-    expect(at).toEqual(at.toSorted((a, b) => a - b));
+    expect(controls()).toEqual(
+      expect.arrayContaining(["Prefers short answers, Only you, Lodi", "Ships on Mondays, Everyone in #general, Lodi"]),
+    );
   });
 });
 
@@ -285,7 +315,10 @@ describe("a guard stopped its plan's turn", () => {
     body: "I stopped.",
     mentionedAgentIds: [],
     agentRunId: "r-line",
-    meta: { bodyCode: "no_ai", noAi: { agentId: LODI_ID, forUserId, reason: "plan_tools", intent: "task" } },
+    meta: {
+      bodyCode: "no_ai",
+      noAi: { agentId: LODI_ID, forUserId, reason: "plan_tools", why: "view_image", intent: "task" },
+    },
     createdAt: new Date().toISOString(),
   });
   const waiting = (state: FakeState) =>
@@ -297,6 +330,7 @@ describe("a guard stopped its plan's turn", () => {
     expect(asked(state, "chat.answerNow")).toEqual([[ORG_ID, "m-line"]]);
     await show(<NoAiCard message={stopped("u-joao")} />, { state: waiting(team([])) });
     expect(words()).toContain("Lodi stopped");
+    expect(words()).toContain("(view_image)");
     // Its plan is there: nobody is asked for one.
     expect(words()).not.toContain("connect");
     expect(controls()).toEqual([]);

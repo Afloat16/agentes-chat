@@ -1,4 +1,5 @@
 import {
+  agentCallsOn,
   type CallsEngine,
   ConflictError,
   callActivity,
@@ -7,12 +8,17 @@ import {
   callMediaStep,
   callPresence,
   callsAvailable,
+  callsOnOwnAi,
+  callsRinging,
   callToken,
   callTranscript,
+  callUnavailable,
+  closeAgentCall,
   declineCall,
   ForbiddenError,
   getCall,
   getMembership,
+  guestsAvailable,
   inviteAgent,
   invitePerson,
   leaveCall,
@@ -27,11 +33,14 @@ import {
   removePerson,
   startOrJoinCall,
   startRecording,
+  stopAgentScreen,
   stopRecording,
+  visitsAvailable,
 } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
 import { apiError, errorResponse } from "../../http/errors";
 import {
+  AgentCallClosed,
   CallAgentInvite,
   CallAgentQuiet,
   CallJoin,
@@ -39,21 +48,22 @@ import {
   CallMedia,
   CallMediaRequest,
   CallMediaResponse,
+  CallPace,
   CallPersonInvite,
   CallPresence,
-  CallRecapCard,
   CallRecording,
   CallRecordingStart,
   CallStart,
   CallsAvailable,
+  CallsRinging,
   CallTranscript,
   CallView,
+  RecapTasksMade,
   VoiceWord,
 } from "./call-schemas";
 import {
   APP_CLIENT_HEADER,
   type AppDeps,
-  appVersionOf,
   body,
   createAppRouter,
   errors,
@@ -65,6 +75,7 @@ import {
   requireSession,
   security,
 } from "./context";
+import { Assignees, DueDate, ProjectId } from "./issues";
 
 const tags = ["Calls"];
 const ChannelParams = OrgParams.extend({ channelId: z.uuid() });
@@ -74,12 +85,35 @@ const CallAgentParams = CallParams.extend({ agentId: z.uuid() });
 const CallPersonParams = CallParams.extend({ userId: z.string().regex(/^[A-Za-z0-9_-]{1,62}$/) });
 const RecordingParams = CallParams.extend({ recordingId: z.uuid() });
 const VoiceParams = OrgParams.extend({ voiceId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) });
+const RecapTasks = z
+  .object({
+    items: z
+      .array(
+        z.object({
+          id: z.string().max(64),
+          title: z.string().min(1).max(300).optional(),
+          description: z.string().max(50_000).optional(),
+          assignees: Assignees.optional(),
+          dueDate: DueDate.optional(),
+          projectId: ProjectId.optional(),
+        }),
+      )
+      .min(1)
+      .max(40)
+      .openapi({
+        description:
+          "The steps to make tasks of, by the id of their action item; a field left out is as the card has it.",
+      }),
+  })
+  .openapi("RecapTasks");
 
 const STARTS = { limit: 30, windowMs: 60_000 };
 const ACTIVITY = { limit: 4, windowMs: 60_000 };
 const ACTIONS = { limit: 60, windowMs: 60_000 };
 const MEDIA = { limit: 120, windowMs: 60_000 };
 const READS = { limit: 120, windowMs: 60_000 };
+/** A limit of its own: each device of the person may ask every second while a call rings them. */
+const RINGING = { limit: 300, windowMs: 60_000 };
 const RECORDS = { limit: 6, windowMs: 60_000 };
 const MEDIA_STEPS = { limit: 20, windowMs: 1000 };
 const tooMany = { 429: errorResponse("Too many (`rate_limited`)") };
@@ -92,9 +126,16 @@ const tooMany = { 429: errorResponse("Too many (`rate_limited`)") };
 export function callRoutes(deps: AppDeps) {
   const app = createAppRouter(deps);
   app.use("/organizations/*", requireSession(deps.auth));
+  app.use("/calls/ringing", requireSession(deps.auth));
   const engine = (): CallsEngine => {
     const calls = deps.extras?.calls;
-    if (!calls) throw new ConflictError("Calls can't be started in this workspace now", "call.unavailable");
+    if (!calls) throw callUnavailable();
+    return calls;
+  };
+  /** The same, where this workspace has calls now. */
+  const engineOn = async (orgId: string): Promise<CallsEngine> => {
+    const calls = engine();
+    if (!(await callsAvailable(calls, orgId))) throw callUnavailable();
     return calls;
   };
   // A phone app from before the forwarding unit's call client hears of no calls, and is told to update if it asks.
@@ -113,6 +154,31 @@ export function callRoutes(deps: AppDeps) {
   app.openapi(
     createRoute({
       method: "get",
+      path: "/calls/ringing",
+      tags,
+      security,
+      summary: "The calls ringing the person now, in any workspace of theirs",
+      description:
+        "For an app that opened or came back mid-ring, or that can't hold a socket: the socket says the same as " +
+        "`call.ring` and `call.ring_over`, on every workspace's connection.",
+      request: {
+        query: z.object({
+          ring: z.uuid().optional().openapi({ description: "A ring to ask about: `over` says how it ended." }),
+        }),
+      },
+      responses: { 200: json(CallsRinging), ...errors, ...tooMany },
+    }),
+    async (c) => {
+      const user = c.get("user");
+      if (!(await allowed("ringing", user.id, RINGING))) return slow(c);
+      const calls = deps.extras?.calls ?? { db: deps.db };
+      return c.json(await callsRinging(calls, user.id, c.req.valid("query").ring), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
       path: "/organizations/{orgId}/calls/available",
       tags,
       security,
@@ -125,14 +191,30 @@ export function callRoutes(deps: AppDeps) {
       const user = c.get("user");
       if (!(await allowed("read", user.id, READS))) return slow(c);
       const calls = deps.extras?.calls;
-      const none = { available: false, recording: false };
+      const none = {
+        available: false,
+        recording: false,
+        guests: false,
+        visits: false,
+        ownAi: false,
+        agentCalls: false,
+      };
       if (!calls || !joinsCalls(c.req.raw.headers)) return c.json(none, 200);
       // Each app asks this when it opens: a phone updated since it last registered its push rings from now on.
-      const version = c.req.header(APP_CLIENT_HEADER) === MOBILE_CLIENT ? appVersionOf(c.req.raw.headers) : null;
-      if (version) await notePhoneJoinsCalls(deps.db, user.id, version);
+      if (c.req.header(APP_CLIENT_HEADER) === MOBILE_CLIENT) await notePhoneJoinsCalls(deps.db, user.id);
       if (!(await getMembership(deps.db, user.id, orgId))) return c.json(none, 200);
       const available = await callsAvailable(calls, orgId);
-      return c.json({ available, recording: available && (await recordingAvailable(calls)) }, 200);
+      return c.json(
+        {
+          available,
+          recording: available && (await recordingAvailable(calls)),
+          guests: available && (await guestsAvailable(calls)),
+          visits: available && (await visitsAvailable(calls)),
+          ownAi: available && (await callsOnOwnAi(calls, orgId)),
+          agentCalls: await agentCallsOn(calls, orgId),
+        },
+        200,
+      );
     },
   );
 
@@ -210,7 +292,7 @@ export function callRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/calls/{callId}",
       tags,
       security,
-      summary: "A call, for someone who reads its conversation",
+      summary: "A call, for someone who reads its conversation or, while it is live, its guest",
       request: { params: CallParams },
       responses: { 200: json(CallView), ...errors, ...tooMany },
     }),
@@ -252,9 +334,11 @@ export function callRoutes(deps: AppDeps) {
         "Only for someone in the call. Each device runs its steps one at a time: `open` (a session, with the first " +
         "tracks), `publish` / `unpublish`, `subscribe` (answers an offer the device answers with `answer`), " +
         "`unsubscribe`, `layer`, `state` (what is on, every 10 s too: it keeps the device in the call), `close`. " +
-        "409 `call.media_gone`: open a new session (with `sessionId`, the one it replaces). 409 `call.media_busy`: a " +
+        "409 `call.media_gone`: its session was lost, or nothing was heard of it for a while: ask for a new token and " +
+        "open a new session (with `sessionId`, the one it replaces). 409 `call.media_busy`: a " +
         "step of this session is still running. 409 `call.media_replaced`: this person's newer device took the call, " +
-        "so this one stops. 409 `call.media_full`: the call can't take more people.",
+        "so this one stops. 403 `call.not_in`: they left, or were taken out, or nothing was heard of it for minutes " +
+        "(`params.dropped`). 409 `call.media_full`: the call can't take more people.",
       request: { params: CallParams, body: body(CallMediaRequest) },
       responses: { 200: json(CallMediaResponse), ...errors, ...tooMany },
     }),
@@ -266,8 +350,40 @@ export function callRoutes(deps: AppDeps) {
     },
   );
 
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/calls/{callId}/leave",
+      tags,
+      security,
+      summary: "Leave the call (it ends with its last person, a direct one when either of its two hangs up)",
+      request: {
+        params: CallParams,
+        query: z.object({
+          ago: z.coerce.number().int().min(0).max(86_400_000).optional().openapi({
+            description:
+              "Told again after no answer: how long ago the first was sent, in milliseconds. A seat taken since stays.",
+          }),
+          failed: z.stringbool().optional().openapi({
+            description:
+              "The app couldn't join or stay connected and gives the seat back. Nobody hung up, so a direct call goes on for who is left in it.",
+          }),
+        }),
+      },
+      responses: { ...noContent, ...errors, ...tooMany },
+    }),
+    async (c) => {
+      const { orgId, callId } = c.req.valid("param");
+      const user = c.get("user");
+      if (!(await allowed("leave", user.id, ACTIONS))) return slow(c);
+      const { ago, failed } = c.req.valid("query");
+      await leaveCall(engine(), user.id, orgId, callId, ago, failed);
+      deps.wakeWorkers?.();
+      return c.body(null, 204);
+    },
+  );
+
   for (const [action, run, limit, summary] of [
-    ["leave", leaveCall, ACTIONS, "Leave the call (it ends with its last person)"],
     ["decline", declineCall, ACTIONS, "Decline a call that rings you"],
     ["activity", callActivity, ACTIVITY, "Say you're still there: you spoke, or pressed Stay"],
   ] as const) {
@@ -291,6 +407,29 @@ export function callRoutes(deps: AppDeps) {
       },
     );
   }
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/organizations/{orgId}/calls/{callId}/agent-call",
+      tags,
+      security,
+      summary: "Don't call me for this: no agent calls you again about what this call was for",
+      description:
+        "For the person an agent called. A new call you ask for still rings. The messages of the call say so in " +
+        "`meta.agentCall`, and `agent_call.updated` tells the other devices.",
+      request: { params: CallParams, body: body(AgentCallClosed) },
+      responses: { ...noContent, ...errors, ...tooMany },
+    }),
+    async (c) => {
+      const { orgId, callId } = c.req.valid("param");
+      const user = c.get("user");
+      if (!(await allowed("agent-call", user.id, ACTIONS))) return slow(c);
+      const { closed } = c.req.valid("json");
+      await closeAgentCall({ db: deps.db, pubsub: deps.adapters.pubsub }, user.id, orgId, callId, closed);
+      return c.body(null, 204);
+    },
+  );
 
   app.openapi(
     createRoute({
@@ -321,7 +460,9 @@ export function callRoutes(deps: AppDeps) {
       summary: "Bring an agent into the call",
       description:
         "The same rules as talking to the agent here. An agent that isn't in the channel is added only for someone who " +
-        "may place it there (else 403 `call.agent_not_member`). It may answer `joining`: it joins in a moment.",
+        "may place it there (else 403 `call.agent_not_member`). In another agent's direct call, where `GET " +
+        "/calls/available` says `visits` (else 403 `call.agent_not_here`): it sees and hears only what happens from " +
+        "then on. It may answer `joining`: it joins in a moment.",
       request: { params: CallParams, body: body(CallAgentInvite) },
       responses: { 200: json(CallView), ...errors, ...tooMany },
     }),
@@ -343,7 +484,8 @@ export function callRoutes(deps: AppDeps) {
       summary: "Ring a person into the call",
       description:
         "It rings on every device of theirs, like a DM's call (`call.ringing` on their topic, a push to their phones). " +
-        "In a DM, only its own people. In a channel, who may post there; someone who isn't in it is added first, " +
+        "In a DM, its own people, and where `GET /calls/available` says `guests`, anyone else of the workspace as a guest " +
+        "of the live call, who gets nothing of the conversation (403 `call.guest_invite`: a guest brings nobody). In a channel, who may post there; someone who isn't in it is added first, " +
         "only by someone who may add members (else 403 `call.person_not_member`).",
       request: { params: CallParams, body: body(CallPersonInvite) },
       responses: { 200: json(CallView), ...errors, ...tooMany },
@@ -400,10 +542,30 @@ export function callRoutes(deps: AppDeps) {
   app.openapi(
     createRoute({
       method: "delete",
+      path: "/organizations/{orgId}/calls/{callId}/agents/{agentId}/screen",
+      tags,
+      security,
+      summary: "Stop showing an agent's screen in the call",
+      description:
+        "Anyone in the call may, for everyone; it stays off until someone asks to see it again. Never asks its computer. 409 `call.ended`, `call.agent_not_in_call`, 403 `call.not_in`.",
+      request: { params: CallAgentParams },
+      responses: { 200: json(CallView), ...errors, ...tooMany },
+    }),
+    async (c) => {
+      const { orgId, callId, agentId } = c.req.valid("param");
+      const user = c.get("user");
+      if (!(await allowed("agents", user.id, ACTIONS))) return slow(c);
+      return c.json(await stopAgentScreen(engine(), user.id, orgId, callId, agentId), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "delete",
       path: "/organizations/{orgId}/calls/{callId}/people/{userId}",
       tags,
       security,
-      summary: "Take a person out of the call (owners and admins)",
+      summary: "Take a person out of the call (owners and admins; a guest, anyone of the conversation)",
       request: { params: CallPersonParams },
       responses: { 200: json(CallView), ...errors, ...tooMany },
     }),
@@ -498,22 +660,45 @@ export function callRoutes(deps: AppDeps) {
     },
   );
 
+  const recapDeps = { db: deps.db, pubsub: deps.adapters.pubsub, log: deps.log };
+
   app.openapi(
     createRoute({
       method: "post",
       path: "/organizations/{orgId}/calls/{callId}/recap/tasks",
       tags,
       security,
-      summary: "Make a task of each action item on the call's recap (once)",
-      description: "A second press, from any device, gets the card the first one made.",
+      summary: "Make a task of every action item without one on the call's recap",
       request: { params: CallParams },
-      responses: { 200: json(CallRecapCard), ...errors, ...tooMany },
+      responses: { 200: json(RecapTasksMade), ...errors, ...tooMany },
     }),
     async (c) => {
       const { orgId, callId } = c.req.valid("param");
       const user = c.get("user");
       if (!(await allowed("tasks", user.id, ACTIONS))) return slow(c);
-      return c.json(await makeRecapTasks({ db: deps.db, pubsub: deps.adapters.pubsub }, user.id, orgId, callId), 200);
+      return c.json(await makeRecapTasks(recapDeps, user.id, orgId, callId), 200);
+    },
+  );
+
+  // A method of its own: a server from before the choice reads no body on the POST, and would make every one.
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/organizations/{orgId}/calls/{callId}/recap/tasks",
+      tags,
+      security,
+      summary: "Make tasks of the action items sent, of the ones on the call's recap",
+      description:
+        "Answers the card with `made` and `failed` (by code). A step another press made or is making is in neither. " +
+        "Someone assigned who can't read the conversation makes that task one for its people and them, or fails where they are too many.",
+      request: { params: CallParams, body: body(RecapTasks) },
+      responses: { 200: json(RecapTasksMade), ...errors, ...tooMany },
+    }),
+    async (c) => {
+      const { orgId, callId } = c.req.valid("param");
+      const user = c.get("user");
+      if (!(await allowed("tasks", user.id, ACTIONS))) return slow(c);
+      return c.json(await makeRecapTasks(recapDeps, user.id, orgId, callId, c.req.valid("json").items), 200);
     },
   );
 
@@ -532,7 +717,7 @@ export function callRoutes(deps: AppDeps) {
       const user = c.get("user");
       if (!(await allowed("read", user.id, READS))) return slow(c);
       await requireMember(user.id, orgId);
-      return c.json(await engine().voice.voices(orgId), 200);
+      return c.json(await (await engineOn(orgId)).voice.voices(orgId), 200);
     },
   );
 
@@ -543,7 +728,10 @@ export function callRoutes(deps: AppDeps) {
       tags,
       security,
       summary: "A short sample of a voice",
-      request: { params: VoiceParams, query: z.object({ lang: z.enum(["en", "pt", "es"]).default("en") }) },
+      request: {
+        params: VoiceParams,
+        query: z.object({ lang: z.enum(["en", "pt", "es"]).default("en"), pace: CallPace.default("normal") }),
+      },
       responses: {
         200: { description: "The sample", content: { "audio/mpeg": { schema: z.any() } } },
         ...errors,
@@ -552,11 +740,11 @@ export function callRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const { orgId, voiceId } = c.req.valid("param");
-      const { lang } = c.req.valid("query");
+      const { lang, pace } = c.req.valid("query");
       const user = c.get("user");
       if (!(await allowed("read", user.id, READS))) return slow(c);
       await requireMember(user.id, orgId);
-      const sample = await engine().voice.preview(orgId, voiceId, lang);
+      const sample = await (await engineOn(orgId)).voice.preview(orgId, voiceId, lang, pace);
       if (!sample) throw new NotFoundError("No such voice", "call.voice_not_found");
       return new Response(sample.body, {
         headers: { "content-type": sample.contentType, "cache-control": "private, max-age=86400" },

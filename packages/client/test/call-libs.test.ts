@@ -1,15 +1,30 @@
 import { describe, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
-import { applyCallEvent, callKeys, callRingEndedOf, callRingingOf } from "../src/calls";
 import {
+  agentCallUpdateOf,
+  applyCallEvent,
+  callKeys,
+  callPointerOf,
+  callRemovedIn,
+  callRingEndedOf,
+  callRingingOf,
+  callRingOf,
+  callRingOverOf,
+} from "../src/calls";
+import {
+  agentCallOf,
+  agentMissedOf,
   callIdentity,
+  callMissedOf,
   callRecapOf,
+  memberNamed,
+  missedCallWords,
   parseCallIdentity,
   RECAP_WRITING_MAX_MS,
-  recapCanMakeTasks,
+  recapRowsShown,
   recapStateOf,
-  transcriptShown,
-  transcriptTurns,
+  recapSteps,
+  recapStepsLeft,
 } from "../src/lib/call-card";
 import {
   applyFaceEvent,
@@ -33,8 +48,16 @@ import {
   callIdleStage,
   callIdleStart,
 } from "../src/lib/call-idle";
-import { callInvitees } from "../src/lib/call-invite";
-import { CAPTIONS_KEPT, createCallStore, peopleIn, receiveCaption, withCaption } from "../src/lib/call-store";
+import { callInvitees, INVITE_BUSY_KEY } from "../src/lib/call-invite";
+import {
+  CAPTIONS_KEPT,
+  captionsFollow,
+  createCallStore,
+  peopleIn,
+  receiveCaption,
+  withCaption,
+} from "../src/lib/call-store";
+import { transcriptShown, transcriptTurns } from "../src/lib/call-transcript";
 
 describe("call idle", () => {
   const alone = callIdlePeople(callIdleStart(0), 1, 0);
@@ -154,10 +177,42 @@ describe("call recap card", () => {
     expect(card?.actionItems).toHaveLength(1);
     expect(card?.actionItems[0]?.taskNumber).toBeNull();
     expect(card?.decisions).toEqual(["Ship Friday"]);
-    expect(card && recapCanMakeTasks(card)).toBe(true);
+    expect(card && recapStepsLeft(card).map((i) => i.id)).toEqual(["i1"]);
     expect(callRecapOf({ callRecap: { ...meta.callRecap, state: "tasks_made" } })?.state).toBe("tasks_made");
     expect(callRecapOf({ callRecap: { title: "x" } })).toBeNull();
     expect(callRecapOf(null)).toBeNull();
+  });
+
+  test("who said they would do a step, by the name a meeting showed, and a picture to show for someone there", () => {
+    const actionItems = [{ id: "i1", text: "Send the offer", owner: null, ownerName: "Tadeu Moura", due: null }];
+    const outsiders = [{ name: "Tadeu Moura" }, { name: "Vilma Prado", userId: "u9" }, { name: "Olga", userId: 3 }];
+    const card = callRecapOf({ callRecap: { ...meta.callRecap, actionItems, outsiders } });
+    expect(card?.actionItems[0]).toMatchObject({ owner: null, ownerName: "Tadeu Moura" });
+    expect(card?.outsiders).toEqual([{ name: "Tadeu Moura" }, { name: "Vilma Prado", userId: "u9" }, { name: "Olga" }]);
+  });
+
+  test("steps with a task come first, and the ones without can still be made, whatever the card says", () => {
+    const step = (id: string, taskNumber: number | null) => ({ id, text: id, taskNumber });
+    const actionItems = [step("a", null), step("b", 12), step("c", null), step("d", 9)];
+    const card = callRecapOf({ callRecap: { ...meta.callRecap, actionItems, state: "tasks_made" } });
+    expect(card && recapSteps(card).map((i) => i.id)).toEqual(["b", "d", "a", "c"]);
+    expect(card && recapStepsLeft(card).map((i) => i.id)).toEqual(["a", "c"]);
+  });
+
+  test("a card shows the first rows, ten more a press, and never holds back a single one", () => {
+    const presses = (total: number) => [0, 1, 2, 3, 4].map((n) => recapRowsShown(total, n));
+    expect(presses(34)).toEqual([3, 13, 23, 34, 34]);
+    expect(presses(35)).toEqual([3, 13, 23, 33, 35]);
+    expect([0, 1, 3, 4, 5].map((total) => recapRowsShown(total, 0))).toEqual([0, 1, 3, 4, 3]);
+  });
+
+  test("a name proposes the one member with exactly that full name, and nobody else", () => {
+    const members = ["José  Antônio", "Vilma Prado", "Vilma Prado", "Tadeu"].map((name, i) => ({
+      userId: `u${i}`,
+      name,
+    }));
+    expect(memberNamed(members, "jose antonio ")?.userId).toBe("u0");
+    for (const name of ["Vilma Prado", "José", "Tadeu Moura", "", " "]) expect(memberNamed(members, name)).toBeNull();
   });
 
   test("a card writing as its call ends, and one whose writing stopped long ago, reads as failed", () => {
@@ -168,7 +223,13 @@ describe("call recap card", () => {
     const ended = Date.parse(meta.callRecap.endedAt);
     expect(writing && recapStateOf(writing, ended + 30_000)).toBe("writing");
     expect(writing && recapStateOf(writing, ended + RECAP_WRITING_MAX_MS + 1)).toBe("failed");
-    expect(writing && recapCanMakeTasks(writing)).toBe(false);
+    expect(writing && recapStepsLeft(writing)).toEqual([]);
+    // Waiting for an agent's AI: nothing is being written now, and the transcript is there to read.
+    const ai = { agentId: "a1", code: "limit", reason: "plan_limit", resetsAt: meta.callRecap.endedAt };
+    const waits = callRecapOf({ callRecap: { ...meta.callRecap, state: "writing", ai } });
+    expect(waits?.ai).toEqual(ai as never);
+    expect(waits && recapStateOf(waits, ended + 30_000)).toBe("failed");
+    expect(callRecapOf({ callRecap: { ...meta.callRecap, ai: { code: "later", agentId: "a1" } } })?.ai).toBeUndefined();
   });
 
   test("identities both ways, and one speaker's lines run together", () => {
@@ -299,6 +360,33 @@ describe("call store and events", () => {
     });
     expect(callRingingOf({ type: "call.ringing", callId: "c" } as never)).toBeNull();
     expect(callRingEndedOf({ type: "call.ring_ended", callId: "c" } as never)).toBe("c");
+    const out = { type: "call.ring_ended", callId: "c", reason: "removed" };
+    expect(callRemovedIn(out, "c")).toBe(true);
+    expect(callRemovedIn(out, "d")).toBe(false);
+    const ring = {
+      ringId: "r",
+      callId: "c",
+      orgId: "o2",
+      orgName: "Acme",
+      kind: "channel",
+      channelId: "d",
+      from: { kind: "person", id: "u", name: "Ana", image: null },
+      endsAt: "2026-12-12T15:00:45.000Z",
+    };
+    expect(callRingOf({ type: "call.ring", ...ring } as never)).toEqual(ring as never);
+    expect(callRingOf({ type: "call.ring", ...ring, channelId: undefined } as never)).not.toHaveProperty("channelId");
+    for (const broken of [{ ringId: null }, { orgId: 1 }, { endsAt: "soon" }, { from: null }])
+      expect(callRingOf({ type: "call.ring", ...ring, ...broken } as never)).toBeNull();
+    expect(callRingOf({ type: "call.ringing", ...ring } as never)).toBeNull();
+    const over = { ringId: "r", callId: "c", orgId: "o2" };
+    expect(callRingOverOf({ type: "call.ring_over", ...over, reason: "declined" } as never)).toEqual({
+      ...over,
+      reason: "declined",
+    });
+    expect(callRingOverOf({ type: "call.ring_over", ...over, reason: "later" } as never)?.reason).toBe("ended");
+    expect(callRingOverOf({ type: "call.ring_over", callId: "c" } as never)).toBeNull();
+    // Said to who it still rings as the call ends, too.
+    expect(callRemovedIn({ ...out, reason: "ended" } as never, "c")).toBe(false);
   });
 });
 
@@ -378,6 +466,81 @@ test("a call event carries the whole call: the live list takes it, an ended one 
   ).toBeNull();
 });
 
+test("an agent's computer changes hands in a call: whether this person sees it is asked again, and only then", async () => {
+  const { QueryClient } = await import("@tanstack/react-query");
+  const { keys } = await import("../src");
+  const qc = new QueryClient();
+  const call = (controlledBy?: string | null) => ({
+    id: "c1",
+    channelId: "ch",
+    state: "live",
+    participants: [{ kind: "agent", id: "a1", ...(controlledBy === undefined ? {} : { controlledBy }) }],
+  });
+  const key = keys.agentDesktop("o", "a1");
+  qc.setQueryData(callKeys.live("o"), [call()]);
+  const askedAgain = (controlledBy?: string | null) => {
+    qc.setQueryData(key, {});
+    applyCallEvent(qc, "o", { type: "call.updated", call: call(controlledBy) } as never);
+    return qc.getQueryState(key)?.isInvalidated;
+  };
+  expect([askedAgain(null), askedAgain("ana"), askedAgain("ana"), askedAgain(null)]).toEqual([
+    false,
+    true,
+    false,
+    true,
+  ]);
+});
+
+test("an agent shares its screen in a call, or no longer, or I come in or go meanwhile: whether I see it is asked again", async () => {
+  const { QueryClient } = await import("@tanstack/react-query");
+  const { keys } = await import("../src");
+  const qc = new QueryClient();
+  const call = (screenOn: boolean, ...people: string[]) => ({
+    id: "c1",
+    channelId: "ch",
+    state: "live",
+    participants: [
+      { kind: "agent", id: "a1", state: "in", screenOn },
+      ...people.map((id) => ({ kind: "person", id, state: "in" })),
+    ],
+  });
+  qc.setQueryData(keys.me, { user: { id: "ana" } });
+  qc.setQueryData(callKeys.live("o"), [call(false, "ana")]);
+  const both = [keys.agentDesktop("o", "a1"), keys.agentDesktop("o", "a1:shared")];
+  const askedAgain = (next: ReturnType<typeof call>) => {
+    for (const key of both) qc.setQueryData(key, {});
+    applyCallEvent(qc, "o", { type: "call.updated", call: next } as never);
+    return both.map((key) => qc.getQueryState(key)?.isInvalidated);
+  };
+  const [again, not] = [
+    [true, true],
+    [false, false],
+  ];
+  expect(askedAgain(call(false, "ana", "rui"))).toEqual(not);
+  expect(askedAgain(call(true, "ana", "rui"))).toEqual(again);
+  // Others coming and going change nothing of mine.
+  expect(askedAgain(call(true, "rui", "ana", "eva"))).toEqual(not);
+  expect(askedAgain(call(true, "ana"))).toEqual(not);
+  expect(askedAgain(call(true, "rui"))).toEqual(again);
+  expect(askedAgain(call(true, "rui", "ana"))).toEqual(again);
+  expect(askedAgain(call(false, "ana"))).toEqual(again);
+});
+
+test("the pointer of the person in control: only for that call and computer, and only a point on it", () => {
+  const event = { type: "call.desktop.pointer", callId: "c1", agentId: "a1", userId: "ana", x: 0.2, y: 1, act: "move" };
+  expect(callPointerOf(event, "c1", "a1")).toEqual({ userId: "ana", x: 0.2, y: 1, act: "move" });
+  expect(callPointerOf({ ...event, shared: true } as never, "c1", "a1", true)).not.toBeNull();
+  const others = [
+    { callId: "c2" },
+    { agentId: "a2" },
+    { shared: true },
+    { x: 2 },
+    { act: "type" },
+    { type: "call.room" },
+  ];
+  for (const other of others) expect(callPointerOf({ ...event, ...other }, "c1", "a1")).toBeNull();
+});
+
 test("an agent finds its voice under the listed voice that sounds the same", async () => {
   const { listedVoiceId } = await import("../src/lib/call-card");
   const voices = [
@@ -400,22 +563,40 @@ describe("call invite", () => {
     { type: "person", id: "bo" },
     { type: "agent", id: "zed" },
   ];
-  const participants = [
-    { kind: "person", id: "me", state: "in" },
-    { kind: "person", id: "bo", state: "ringing" },
-    { kind: "person", id: "di", state: "declined" },
-    { kind: "agent", id: "zed", state: "in" },
-    { kind: "agent", id: "max", state: "left" },
-  ];
+  const seats = new Map([
+    ["u:me", "in"],
+    ["u:bo", "calling"],
+    ["a:zed", "in"],
+  ] as const);
 
   test("people of the conversation, and agents, not in the call or ringing, never me", () => {
-    const out = callInvitees({ me: "me", people, agents, members, mayAdd: false, participants });
+    const out = callInvitees({
+      me: "me",
+      people,
+      agents,
+      members,
+      mayAdd: false,
+      dm: false,
+      guests: false,
+      visits: false,
+      seats,
+    });
     expect(out.people.map((p) => [p.userId, p.joins])).toEqual([["ana", false]]);
     expect(out.agents.map((a) => a.id)).toEqual(["max", "ora"]);
   });
 
   test("whoever may add people sees everyone: who isn't a member joins, who declined is rung again", () => {
-    const out = callInvitees({ me: "me", people, agents, members, mayAdd: true, participants });
+    const out = callInvitees({
+      me: "me",
+      people,
+      agents,
+      members,
+      mayAdd: true,
+      dm: false,
+      guests: false,
+      visits: false,
+      seats,
+    });
     expect(out.people.map((p) => [p.userId, p.joins])).toEqual([
       ["ana", false],
       ["cy", true],
@@ -423,18 +604,75 @@ describe("call invite", () => {
     ]);
   });
 
-  test("an agent the room has already is not offered, before the call's row says so", () => {
-    const out = callInvitees({
+  test("a direct call offers its people, then everyone else as a guest; from an older server, its people alone", () => {
+    const direct = {
       me: "me",
-      people,
+      people: [...people].reverse(),
       agents,
-      members: null,
+      members,
       mayAdd: false,
-      participants: [],
-      present: new Set(["ora"]),
+      dm: true,
+      visits: true,
+      seats,
+    };
+    expect(callInvitees({ ...direct, guests: true }).people.map((p) => [p.userId, p.guest, p.joins])).toEqual([
+      ["ana", false, false],
+      ["di", true, false],
+      ["cy", true, false],
+    ]);
+    expect(callInvitees({ ...direct, guests: false }).people.map((p) => p.userId)).toEqual(["ana"]);
+    // Who is in the conversation isn't known yet: nobody is called a guest before it is.
+    expect(callInvitees({ ...direct, guests: true, members: undefined }).people).toEqual([]);
+    // A channel has no guests: whoever isn't in it joins it, or isn't offered.
+    expect(callInvitees({ ...direct, dm: false, guests: true }).people.map((p) => p.userId)).toEqual(["ana"]);
+  });
+
+  test("another agent comes into an agent's direct call where the server lets it; into two people's, the right hand", () => {
+    const team = [...agents, { id: "lodi", builtin: "right_hand" as const }];
+    const offered = (input: Partial<Parameters<typeof callInvitees>[0]>) =>
+      callInvitees({
+        me: "me",
+        people,
+        agents: team,
+        members,
+        mayAdd: false,
+        dm: true,
+        guests: true,
+        visits: true,
+        seats: new Map(),
+        ...input,
+      }).agents.map((a) => a.id);
+    expect(offered({})).toEqual(["zed", "max", "ora", "lodi"]);
+    expect(offered({ visits: false })).toEqual(["zed", "lodi"]);
+    expect(offered({ members: members.filter((m) => m.type === "person") })).toEqual(["lodi"]);
+    // Not known yet whose conversation it is.
+    expect(offered({ members: null })).toEqual(["lodi"]);
+    expect(offered({ dm: false, visits: false })).toEqual(["zed", "max", "ora", "lodi"]);
+  });
+
+  test("who is in the call or on their way comes back as here, with why; I never do", () => {
+    const { here } = callInvitees({
+      me: "me",
+      people: [{ userId: "me" }, { userId: "ana" }, { userId: "bo" }],
+      agents: [{ id: "ora" }, { id: "max" }, { id: "zed" }],
+      members: null,
+      mayAdd: true,
+      dm: false,
+      guests: false,
+      visits: false,
+      seats: new Map([
+        ["u:me", "in"],
+        ["u:bo", "calling"],
+        ["a:ora", "back"],
+        ["a:max", "calling"],
+      ] as const),
     });
-    expect(out.people).toEqual([]);
-    expect(out.agents.map((a) => a.id)).toEqual(["zed", "max"]);
+    expect(here.people).toEqual([{ userId: "bo", busy: "calling" }]);
+    expect(here.agents).toEqual([
+      { id: "ora", busy: "back" },
+      { id: "max", busy: "calling" },
+    ]);
+    expect(here.agents.map((a) => INVITE_BUSY_KEY[a.busy])).toEqual(["call.inviteIn", "call.ringing"]);
   });
 
   test("a channel's ring says so; a DM's, or one from a server from before, has no kind or says dm", () => {
@@ -443,4 +681,76 @@ describe("call invite", () => {
     expect(callRingingOf(base)?.kind).toBeUndefined();
     expect(callRingingOf({ ...base, kind: "elsewhere" } as { type: string })?.kind).toBeUndefined();
   });
+});
+
+describe("the captions' box follows the newest line", () => {
+  const box = (scrollTop: number, scrollHeight = 400) => ({ scrollTop, scrollHeight, clientHeight: 128 });
+  const atEnd = { follows: true, top: 272 };
+
+  test("a nudge up doesn't stop it; scrolling up past a line does, and coming back near the end follows again", () => {
+    expect(captionsFollow(atEnd, box(262)).follows).toBe(true);
+    expect(captionsFollow(atEnd, box(252)).follows).toBe(true);
+    const up = captionsFollow(atEnd, box(212));
+    expect(up.follows).toBe(false);
+    expect(captionsFollow(up, box(230)).follows).toBe(false);
+    expect(captionsFollow(up, box(250)).follows).toBe(true);
+  });
+
+  test("a line that grows while the box is on its way down doesn't stop it halfway", () => {
+    expect(captionsFollow(atEnd, box(290, 460)).follows).toBe(true);
+  });
+});
+
+test("what an agent's call left: on its own message alone, and closed only by whom it called", () => {
+  const callMissed = {
+    v: 1,
+    callId: "c1",
+    from: { kind: "agent", id: "ada", name: "Ada" },
+    to: { kind: "person", id: "ana", name: "Ana" },
+    how: "declined",
+    reason: "The report is ready",
+    words: "call me when the report is ready",
+  };
+  const meta = { callMissed, agentCall: { callId: "c1", personId: "ana", closed: true } };
+  const line = agentMissedOf({ author: { type: "agent" }, meta });
+  expect(line).toEqual({
+    from: { kind: "agent", id: "ada" },
+    to: { kind: "person", id: "ana" },
+    how: "declined",
+    reason: callMissed.reason,
+    words: callMissed.words,
+  });
+  // The line a call between two people leaves is nobody's message.
+  const people = { callMissed: { ...callMissed, from: { kind: "person", id: "bia" } } };
+  expect(agentMissedOf({ author: { type: "person" }, meta })).toBeNull();
+  expect(agentMissedOf({ author: { type: "agent" }, meta: people })).toBeNull();
+
+  expect(agentCallOf(meta, "ana")).toEqual({ callId: "c1", personId: "ana", closed: true });
+  expect(agentCallOf(meta, "bia")).toBeNull();
+  expect(agentCallOf({ callMissed }, "ana")).toBeNull();
+  const why = { callId: "c1", personId: "ana", reason: "The report is ready" };
+  expect(agentCallOf({ agentCall: why }, "ana")).toEqual({ ...why, closed: false });
+  const event = { type: "agent_call.updated", channelId: "d1", threadId: null, messageId: "m1" };
+  expect(agentCallUpdateOf({ ...event, agentCall: { callId: "c1", personId: "ana" } } as { type: string })).toEqual({
+    channelId: "d1",
+    messageId: "m1",
+    agentCall: { callId: "c1", personId: "ana", closed: false },
+  });
+  expect(agentCallUpdateOf({ ...event, agentCall: {} } as { type: string })).toBeNull();
+});
+
+test("a missed call's line: who missed it and who called read each their side of it; a broken one is none", () => {
+  const callMissed = {
+    v: 1,
+    callId: "c1",
+    from: { kind: "person", id: "ana", name: "Ana" },
+  };
+  const line = callMissedOf({ callMissed });
+  if (!line) throw new Error("no line");
+  const missed = { said: "chat.body.call_missed", call: "call.missed.callBack" } as const;
+  expect(missedCallWords(line, "bento")).toEqual(missed);
+  expect(missedCallWords(line, "ana")).toEqual({ said: "call.missed.noAnswer", call: "call.ended.again" });
+  // An agent that called is never the person reading.
+  expect(missedCallWords({ ...line, from: { kind: "agent", id: "ana" } }, "ana")).toEqual(missed);
+  for (const broken of [{}, { callMissed: { ...callMissed, from: null } }]) expect(callMissedOf(broken)).toBeNull();
 });

@@ -132,6 +132,8 @@ export interface UsageWait {
   closed: CatchUpClosed | null;
   /** Someone pressed "Responder mesmo assim": who. */
   continuedByUserId: string | null;
+  /** When the limit it waits on resets, kept current by the server when it parks again. Null: unknown. */
+  resetsAt: string | null;
 }
 
 /**
@@ -151,7 +153,26 @@ export function usageWaitOf(meta: Record<string, unknown> | null | undefined): U
     ended: raw?.ended === true,
     closed: closedOf(raw?.closed),
     continuedByUserId: str(raw?.continuedByUserId),
+    resetsAt: str(raw?.resetsAt),
   };
+}
+
+/** Waits that no reset ends (a region or a model to turn on, a subscription to renew): their notes say what to do. */
+const NO_RESET = new Set(["plan_model_region_wait", "plan_model_off_wait", "plan_inactive_wait"]);
+
+/** The wait card's sentence under the note, as the queue's own title: "Ada volta às 9:00", "Ada volta quando o plano renovar". */
+export function usageWaitTitle(
+  t: TFunction,
+  locale: string | undefined,
+  meta: Record<string, unknown> | null | undefined,
+  wait: Pick<UsageWait, "resetsAt">,
+  agent: string,
+  now = new Date(),
+) {
+  const say = t as unknown as (key: string, o: Record<string, unknown>) => string;
+  if (NO_RESET.has(String(meta?.bodyCode))) return say("usageQueue.waits", { agent });
+  if (wait.resetsAt) return say("usageQueue.back", { agent, when: usageWhen(t, locale, wait.resetsAt, now) });
+  return say(meta?.bodyCode === "budget_wait" ? "usageQueue.backBudget" : "usageQueue.backPlan", { agent });
 }
 
 /**
@@ -176,14 +197,19 @@ export function usageWaitFix(
   );
 }
 
-/** Notes of a wait on a whole plan's limit that another account of its AI ends, the agent thinking with it at once. */
+/** Notes of a wait on a whole plan (its limit, a subscription that ended) that another AI ends at once. */
 const PLAN_WAIT_NOTES = new Set([
   "plan_limit_wait",
   "plan_limit_wait_unknown",
   "plan_limit_wait_reset",
   "plan_limit_all_wait",
   "plan_limit_all_wait_unknown",
+  "plan_inactive_wait",
 ]);
+
+/** A note whose wait another AI ends, whoever reads it: "Use another AI", or whom to ask for one. */
+export const waitsOnAi = (meta: Record<string, unknown> | null | undefined) =>
+  usageWaitFix(meta, { admin: true, owner: true }) !== null && meta?.bodyCode !== "budget_wait";
 
 /**
  * `usageWaitFix`'s rule, for a wait on a spent budget (`budget`), on one model's own refusal (`model`) or on a whole

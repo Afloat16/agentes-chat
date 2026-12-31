@@ -156,7 +156,7 @@ describe("in the channel", () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
     await settle(5);
     const report = document.querySelector('[data-message-id="failed-job"]') as HTMLElement;
-    expect(within(report).getByRole("link", { name: "Trocar modelo" }).getAttribute("href")).toContain("brain=model");
+    expect(within(report).getByRole("button", { name: "Trocar modelo" })).toBeTruthy();
     await act(async () => fireEvent.click(within(report).getByRole("button", { name: "Continuar" })));
     await settle(5);
     expect(report.textContent).toContain("O trabalho foi retomado.");
@@ -190,6 +190,40 @@ describe("in the channel", () => {
     expect(within(msg).queryByRole("button", { name: "Continuar" })).toBeNull();
   });
 
+  test("an answer cut off midway: what it wrote, why it stopped, and Continue for who asked", async () => {
+    const state = seedState();
+    const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+    const common = { channelId: ENG_ID, threadId: null, mentionedAgentIds: [], agentRunId: null };
+    const cut = (id: string, min: number, continuable: boolean) =>
+      ({
+        ...common,
+        id,
+        author: { type: "agent", id: ADA_ID },
+        body: "Half.",
+        agentRunId: `r-${id}`,
+        meta: {
+          brainInterrupted: { brain: "claude_code", code: "canceled", text: "Half.", tools: ["Bash"], continuable },
+        },
+        createdAt: at(min),
+      }) as Message;
+    state.messages.push(
+      { ...common, id: "m-ask", author: { type: "person", id: "u-walter" }, body: "Go", createdAt: at(9) } as Message,
+      cut("m-old", 8, false),
+      cut("m-cut", 7, true),
+    );
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(5);
+    const row = (id: string) => document.querySelector(`[data-message-id="${id}"]`) as HTMLElement;
+    expect(row("m-cut").textContent).toContain("O computador parou o Claude Code antes de terminar.");
+    expect(row("m-cut").textContent).not.toContain("Peça de novo");
+    // One the server never said can go on offers nothing to press.
+    expect(within(row("m-old")).queryByRole("button", { name: "Continuar" })).toBeNull();
+    await act(async () => fireEvent.click(within(row("m-cut")).getByRole("button", { name: "Continuar" })));
+    await settle(3);
+    expect(state.calls.find((c) => c.method === "agents.continueRun")?.args).toEqual([ORG_ID, "r-m-cut"]);
+    expect(within(row("m-cut")).queryByRole("button", { name: "Continuar" })).toBeNull();
+  });
+
   test("a stopped reply with no words: its line is the first part under the name, as the kit's rule places it", async () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(stoppedReplies(seedState())) });
     await settle(5);
@@ -208,16 +242,17 @@ describe("in the channel", () => {
     expect(above?.matches(".ac-tools--away:not([data-open])")).toBe(true);
     expect(above?.previousElementSibling?.matches(".ac-msg__head")).toBe(true);
     expect(again?.previousElementSibling?.matches(".ac-visually-hidden:first-child")).toBe(true);
-    // It starts where the name does: in the face's lane, the rows the kit's rule reads as such...
-    for (const line of [ada, again]) expect(line?.closest(".ac-msg")?.hasAttribute("data-bubble-face")).toBe(true);
-    // ...and alone in its turn, past the face on the name's line.
-    expect(alone?.closest(".ac-msg")?.hasAttribute("data-bubble-face")).toBe(false);
+    // It starts where the name does: in the face's lane, the rows the kit's rule reads as such, alone in its turn too,
+    // its face beside it as every row's, never on the name's line.
+    for (const line of [ada, again, alone])
+      expect(line?.closest(".ac-msg")?.hasAttribute("data-bubble-face")).toBe(true);
     // Past its closed work too, as Ada's.
     const work = alone?.previousElementSibling;
     expect(work?.matches(".ac-tools--away:not([data-open])")).toBe(true);
     const head = work?.previousElementSibling;
     expect(head?.matches(".ac-msg__bubble-head")).toBe(true);
-    expect([...(head?.children ?? [])].some((el) => el.matches(".ac-msg__avatar"))).toBe(true);
+    expect(head?.querySelector(".ac-msg__avatar")).toBeNull();
+    expect(alone?.closest(".ac-msg")?.querySelectorAll(".ac-msg__bubble-face")).toHaveLength(1);
     // After words, the line keeps the gap between parts.
     expect(atlas?.previousElementSibling?.matches(".ac-msg__text")).toBe(true);
   });

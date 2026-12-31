@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentProposal } from "@agenteschat/client";
+import { PRIVATE_AUDIENCE } from "@agenteschat/client/lib/audience";
 import { IMPORT_AGENTS_HREF, IMPORT_PREVIEW_HREF } from "../../src/features/agents/import";
 import {
   flowDepth,
@@ -36,6 +37,7 @@ const START: NewAgentStart = {
   accountId: null,
   levels: {},
   mail: {},
+  audience: PRIVATE_AUDIENCE,
 };
 
 describe("Criar agente is real navigation: the list, its AI and apps, its card, each pushed over the one before", () => {
@@ -63,14 +65,18 @@ describe("Criar agente is real navigation: the list, its AI and apps, its card, 
   });
 
   test("finishing leaves the flow's screens at once, down to its first one, never a flow under it", () => {
-    expect(flowDepth(["(tabs)", "chat/[channelId]", "new-agent/index", "new-agent/setup", "new-agent/card"])).toBe(3);
-    expect(flowDepth(["(tabs)", "chat/[channelId]", "new-agent/index", "new-agent/card"])).toBe(2);
+    const up = (...names: string[]) => ({ index: names.length - 1, routes: names.map((name) => ({ name })) });
+    expect(flowDepth(up("(tabs)", "chat/[channelId]", "new-agent/index", "new-agent/setup", "new-agent/card"))).toBe(3);
+    expect(flowDepth(up("(tabs)", "chat/[channelId]", "new-agent/index", "new-agent/card"))).toBe(2);
     // A card opened by its address is the flow's first screen.
-    expect(flowDepth(["(tabs)", "chat/[channelId]", "new-agent/index"])).toBe(1);
+    expect(flowDepth(up("(tabs)", "chat/[channelId]", "new-agent/index"))).toBe(1);
     // The import from Configurações › Importar e exportar: only its own two screens.
-    expect(flowDepth(["(tabs)", "me/index", "new-agent/import", "new-agent/import-preview"])).toBe(2);
-    expect(flowDepth(["(tabs)", "new-agent/index", "new-agent/card", "new-agent/index", "new-agent/card"])).toBe(2);
-    expect(flowDepth(["(tabs)", "agent/[id]"])).toBe(0);
+    expect(flowDepth(up("(tabs)", "me/index", "new-agent/import", "new-agent/import-preview"))).toBe(2);
+    expect(flowDepth(up("(tabs)", "new-agent/index", "new-agent/card", "new-agent/index", "new-agent/card"))).toBe(2);
+    expect(flowDepth(up("(tabs)", "agent/[id]"))).toBe(0);
+    // A widget peeked at before the flow began: its screen, made ready for a tap, still waits after the card.
+    const { index, routes } = up("(tabs)", "new-agent/index", "new-agent/card");
+    expect(flowDepth({ index, routes: [...routes, { name: "widget/[id]" }] })).toBe(2);
   });
 });
 
@@ -83,7 +89,7 @@ describe("where the flow stands", () => {
       "Passo 3 de 3 · Personalizar",
     ]);
     const en = await translator("en");
-    expect(newAgentStepLine(en, "card")).toBe("Step 3 of 3 · Make it yours");
+    expect(newAgentStepLine(en, "card")).toBe("Step 3 of 3 · Personalize");
   });
 });
 
@@ -147,7 +153,13 @@ describe("the draft the list and the card share", () => {
     const picked = newAgentNow();
     expect(picked && draftDirty(picked)).toBe(false);
     // Typed on the card, then back to the list and the same row: what was typed stays, its role too.
-    editNewAgent({ name: "Clarinha", role: "Secretária da casa", touched: true });
+    editNewAgent({
+      name: "Clarinha",
+      role: "Secretária da casa",
+      groupId: "g1",
+      audience: { ...PRIVATE_AUDIENCE, mode: "everyone" },
+      touched: true,
+    });
     pickNewAgent("clara", pickWords(t, "clara"));
     expect(newAgentNow()).toMatchObject({ name: "Clarinha", role: "Secretária da casa" });
     // Another row starts over from its own words; a team's role brings its agent and its instructions.
@@ -158,6 +170,9 @@ describe("the draft the list and the card share", () => {
       name: "Ada",
       what: t("newAgent.hello.dev"),
       instructions: t("newAgent.roles.dev.instructions"),
+      // Who talks to the other one and their department were picked for them alone.
+      groupId: null,
+      audience: PRIVATE_AUDIENCE,
       touched: false,
     });
     // From scratch: nothing filled in, the blank look.

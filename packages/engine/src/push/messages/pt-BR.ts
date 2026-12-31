@@ -16,6 +16,7 @@ export const ptBR: PushStrings = {
   callIncomingBody: "Toque para atender.",
   callMissedTitle: (a) => `Chamada perdida de ${a}`,
   callMissedBody: "Toque para ligar de volta.",
+  callUrgent: (reason) => `Urgente: ${reason}`,
   missionStoppedTitle: "Uma missão parou",
   routineFailedTitle: "Uma rotina não terminou",
   runFailedTitle: (a) => `${a} não conseguiu terminar`,
@@ -30,6 +31,7 @@ export const ptBR: PushStrings = {
   routineStalledBody: (c) => `Ela roda quando ${c} voltar.`,
   routinesStalledTitle: (n) => `${n} rotinas estão esperando o computador`,
   routinesStalledBody: (c) => `Elas rodam quando ${c} voltar.`,
+  routinesWaitingPlanTitle: (n) => `${n} rotinas estão esperando o plano renovar`,
   routineWaitingPlanTitle: "Uma rotina está esperando o plano renovar",
   routineWaitingPlanBody: "Ela roda quando ele renovar.",
   planResetUnknownTitle: (p) => `O ${p} não disse quando o limite renova`,
@@ -104,13 +106,15 @@ export const ptBR: PushStrings = {
   deviceFolderTitle: (a, f, d) => (f ? `${a} pede ${f} no seu ${d}` : `${a} pede uma pasta no seu ${d}`),
   deviceFolderBody: "Libere no app do computador.",
   adminAskTitle: (a, what, l) =>
-    what === "voice"
-      ? `${a} pede para ligar as mensagens de voz`
-      : what === "channel_agent"
-        ? `${a} pede para adicionar um agente a #${l}`
-        : what === "create_agents"
-          ? `${a} pede para poder criar agentes`
-          : `${a} pede para ligar o webhook do ${l} para rotinas`,
+    what === "agent_ai"
+      ? `${a} pede uma IA para ${l}, que não consegue responder agora`
+      : what === "voice"
+        ? `${a} pede para ligar as mensagens de voz`
+        : what === "channel_agent"
+          ? `${a} pede para adicionar um agente a #${l}`
+          : what === "create_agents"
+            ? `${a} pede para poder criar agentes`
+            : `${a} pede para ligar o webhook do ${l} para rotinas`,
   deviceWaitingTitle: (p, d) => `O agente de ${p} está esperando seu ${d}`,
   deviceWaitingBody: "Começa quando ele voltar.",
   teamWeekReady: "Sua semana da equipe está pronta",

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createFakeMillionSend } from "@agenteschat/adapters";
 import { and, eq, ne, rowsOf, schema, sql, tracingLogger } from "@agenteschat/db";
 import {
   addRunStep,
@@ -6,6 +7,8 @@ import {
   countToolCall,
   enableOperatorEvents,
   grantScopes,
+  setAgentMailServer,
+  sha256,
   type ToolSource,
 } from "@agenteschat/engine";
 import { createLogger } from "../src/logger";
@@ -30,6 +33,8 @@ const READ = "operator-read-token-".padEnd(48, "x");
 const REVEAL = "operator-reveal-token-".padEnd(48, "x");
 const UNKNOWN = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
 const WHY = "tripwire-why: the person asked for it and nothing else answers this.";
+/** The code in a public link's address. */
+const LINK_CODE = "a-public-link-".padEnd(22, "x");
 const CONFIDENTIAL_JOB_ERROR = "tripwire-confidential-job: what the run was writing";
 
 /**
@@ -68,8 +73,9 @@ const KEPT: Record<string, string[]> = {
     "approvals_level",
     "audience_mode",
     "operator_hold_reason",
-    // Not returned: the database holds it to three words (ADR 0298).
+    // Not returned: the database holds each to three words (ADR 0298).
     "call_look",
+    "call_pace",
   ],
   provider_credentials: ["provider"],
   machines: ["name", "kind", "runner_version", "executors.claude.version", "executors.browser.version"],
@@ -141,6 +147,8 @@ const KEPT: Record<string, string[]> = {
   server_processes: ["role", "version", "heap_snapshot_file", "routes.route"],
   // A coding CLI's vendor release: only the hourly job and this API write it, from the vendor's own list.
   cli_releases: ["cli", "version", "channel", "state", "reason"],
+  // The hash isn't returned: the read finds the link by it.
+  drive_public_links: ["ended_reason", "token_hash"],
   captcha_attempts: [
     "org_id",
     "agent_id",
@@ -468,6 +476,25 @@ beforeAll(async () => {
     title: "tripwire memory title",
     content: "tripwire memory",
   });
+  // An agent's own address and what came to it: the reads count them.
+  setAgentMailServer(createFakeMillionSend({ domain: "agents.example.com" }).mail);
+  const [address] = await db
+    .insert(schema.agentAddresses)
+    .values({ orgId, agentId, address: "tripwire-agent@agents.example.com" })
+    .onConflictDoNothing()
+    .returning();
+  await db.insert(schema.agentMailItems).values({
+    orgId,
+    agentId,
+    addressId: address?.id ?? null,
+    direction: "in",
+    state: "received",
+    fromAddress: "tripwire-sender@example.com",
+    fromName: "tripwire sender",
+    subject: "tripwire subject",
+    text: "tripwire email",
+    at: new Date(),
+  });
   await db.insert(schema.hosts).values({ host: "app.northwind.example", name: "Northwind Studio", accent: "#7c3aed" });
   await db.insert(schema.cliReleases).values({
     cli: "claude",
@@ -693,6 +720,12 @@ beforeAll(async () => {
       answered: "tripwire-answered",
     },
   });
+  await db.insert(schema.rightHandBrains).values({
+    orgId,
+    userId: ownerId,
+    brain: "claude_code",
+    brainAccountId: accountId,
+  });
   await db.insert(schema.machineProvisioning).values({
     orgId,
     state: "ready",
@@ -817,6 +850,17 @@ beforeAll(async () => {
     agentRunId: run.id,
     script: { scriptId, mode: "shadow", outcome: "report", calls: 1, ms: 10, data: { note: "tripwire-widget" } },
   });
+  const [board] = await db
+    .insert(schema.dashboards)
+    .values({ orgId, title: "tripwire dashboard" })
+    .returning({ id: schema.dashboards.id });
+  await db.insert(schema.dashboardWidgets).values({
+    orgId,
+    dashboardId: board?.id ?? "",
+    agentId,
+    title: "tripwire widget",
+    prompt: "tripwire widget prompt",
+  });
   await db.insert(schema.agentConsultations).values({
     orgId,
     askerRunId: run.id,
@@ -884,6 +928,14 @@ beforeAll(async () => {
     origin: { url: "https://example.com/tripwire-live-picture.png", credit: "tripwire credit" },
     createdByType: "person",
     createdById: ownerId,
+  });
+  await db.insert(schema.drivePublicLinks).values({
+    orgId,
+    artifactId: file?.id ?? "",
+    createdBy: ownerId,
+    tokenHash: sha256(LINK_CODE),
+    endedAt: new Date(),
+    endedReason: "a report",
   });
   await db.insert(schema.skillFiles).values({
     orgId,
@@ -1074,6 +1126,7 @@ beforeAll(async () => {
     "/machine-requests?limit=200",
     "/signup",
     "/waitlist",
+    `/public-links?link=${LINK_CODE}`,
     "/waitlist/next?limit=200",
     "/early-access/invitations?limit=200",
     `/analytics?${days}`,
@@ -1172,6 +1225,7 @@ beforeAll(async () => {
     ...paths.map((path): Call => [path]),
     // The read-only token never opens content.
     ...["run", "task", "session"].map((kind): Call => [`/review/${kind}/${run.id}?${review}`, 403]),
+    [`/review/users/someone/access-records?${review}&from=2026-01-01T00:00:00Z&to=2026-01-02T00:00:00Z`, 403],
     // Refusals answer in words of their own, never with what is stored.
     [`/orgs/${UNKNOWN}`, 404],
     ["/users/nobody", 404],
@@ -1215,6 +1269,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   enableOperatorEvents(false);
+  setAgentMailServer(null);
   await t.close();
 });
 

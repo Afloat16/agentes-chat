@@ -7,15 +7,18 @@ import type {
   ThemeId,
 } from "@agenteschat/live/slides";
 import { isSlideLayout, isThemeId } from "@agenteschat/live/slides";
-import { type CSSProperties, useEffect, useMemo, useState } from "react";
+import { useNearScreen } from "@agenteschat/ui";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { objectUrls } from "@/components/artifacts/FileView";
-import { Scaled, SlideBody, SlideImages, type SlideImageUrl, themeFrom } from "./render";
+import { objectUrls } from "@/lib/object-urls";
+import { FontAssetUrl } from "../fonts";
+import { Scaled, SlideBody, SlideFonts, SlideImages, type SlideImageUrl, themeFrom } from "./render";
 import { useBoxSize } from "./useBoxSize";
 
 /**
- * A presentation to look at, not to edit (ADR 0198): an uploaded `.pptx` as its preview reads it (`DeckData`), or a
- * live file's deck (`DeckView`, a version, a file in the trash). Slides one under another at the width of the room,
+ * A presentation to look at, not to edit (ADR 0198): an uploaded `.pptx` as its preview reads it (`DeckData`), a live
+ * file's saved version with its own fonts among its pictures (a public link, ADR 0302), or a live file's deck
+ * (`DeckView`, a version, a file in the trash). Slides one under another at the width of the room,
  * numbered, hidden ones marked, as a long document reads; each is drawn only once it comes near the screen.
  */
 export function DeckView({ deck }: { deck: DeckViewData | DeckData }) {
@@ -23,7 +26,7 @@ export function DeckView({ deck }: { deck: DeckViewData | DeckData }) {
   const { view, url } = useDeckOf(deck);
   const [box, size] = useBoxSize<HTMLElement>();
   const width = Math.max(200, Math.min(1200, (size.w || 960) - 48));
-  return (
+  const slides = (
     <SlideImages.Provider value={url}>
       <section ref={box} className="sl-deck" aria-label={t("live.slides.deck.label", { count: view.slides.length })}>
         {view.slides.map((slide) => (
@@ -38,6 +41,11 @@ export function DeckView({ deck }: { deck: DeckViewData | DeckData }) {
         ))}
       </section>
     </SlideImages.Provider>
+  );
+  return (
+    <SlideFonts.Provider value={view.fonts}>
+      <FontAssetUrl.Provider value={url}>{slides}</FontAssetUrl.Provider>
+    </SlideFonts.Provider>
   );
 }
 
@@ -54,22 +62,11 @@ function LazySlide({
   h: number;
   width: number;
 }) {
-  const [el, setEl] = useState<HTMLDivElement | null>(null);
-  const [seen, setSeen] = useState(typeof IntersectionObserver === "undefined");
-  useEffect(() => {
-    if (!el || seen) return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) setSeen(true);
-      },
-      { rootMargin: "600px 0px" },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, [el, seen]);
+  const ref = useRef<HTMLDivElement>(null);
+  const seen = useNearScreen(ref);
   const scale = width / w;
   return (
-    <div ref={setEl} className="sl-deck__frame" style={{ width: w * scale, height: h * scale } as CSSProperties}>
+    <div ref={ref} className="sl-deck__frame" style={{ width: w * scale, height: h * scale } as CSSProperties}>
       {seen && (
         <Scaled scale={scale} w={w} h={h}>
           <SlideBody slide={slide} theme={themeFrom(theme)} mode="show" w={w} h={h} />
@@ -111,6 +108,7 @@ export function deckViewOf(data: DeckData): DeckViewData {
   const theme: ThemeId = isThemeId(data.theme) ? data.theme : "sky";
   return {
     theme,
+    ...(data.fonts ? { fonts: data.fonts } : {}),
     w: data.w > 0 ? data.w : 1920,
     h: data.h > 0 ? data.h : 1080,
     slides: data.slides.map((s, index): SlideView => {

@@ -24,7 +24,7 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { anchorsScroll, markNewest } from "@/chat/anchor";
 import { MessageBody } from "@/chat/MessageBody";
-import { AgentAvatar, AgentWho } from "@/components/AgentAvatar";
+import { AgentAvatar, AgentWho, withAgentFace, withAgentFaces } from "@/components/AgentAvatar";
 import { consultLineLabel } from "@/components/ConsultGroup";
 import { type ChannelActions, ChannelActionsContext } from "@/components/channel-actions";
 import { ErrorState, LoadingConversation } from "@/components/Loading";
@@ -49,6 +49,7 @@ export function ConsultationDialog({
   channelName,
   consultationId: opened,
   group,
+  dmAgentId,
   onClose,
   onTalk,
   onAnswer,
@@ -62,6 +63,8 @@ export function ConsultationDialog({
   /** The questions of the row that opened it, when it stands for several agents. */
   group?: readonly ConsultPairItem[];
   onClose: () => void;
+  /** The agent this conversation is a DM with: nobody is sent to where they already are. */
+  dmAgentId?: string | null;
   /** "Falar com o Theo": closes the dialog and mentions the agent that asked. */
   onTalk: (handle: string) => void;
   /** "Responder" on a question card: closes the dialog for the conversation's composer. */
@@ -174,14 +177,10 @@ export function ConsultationDialog({
   const said =
     query.data?.messages.some((m) => m.author.id === c?.consultedAgentId && m.channelId !== channelId) ?? false;
 
-  // Read only. Beside the button that talks to the agent that asked, a lock says it on hover; with no such button, the
-  // words say it and where to steer.
-  const readOnly = asker ? (
-    <span className="consult-dialog__lock" title={t("chat.consultPanel.readOnly")}>
-      <Icon name="lock" size={16} />
-      <span className="ac-visually-hidden">{t("chat.consultPanel.readOnly")}</span>
-    </span>
-  ) : (
+  // Read only. With no agent to talk to, the words say it and where to steer; else the button that talks to it says it.
+  const talks = asker && asker.id !== dmAgentId;
+  const stops = c?.status === "open" && c.consultedRunId;
+  const readOnly = asker ? undefined : (
     <span className="ac-iconline">
       <Icon name="lock" size={16} />
       <span>
@@ -196,14 +195,20 @@ export function ConsultationDialog({
       {thought && <p className="cn-line">{thought}</p>}
       {c.status === "answered" && c.answer && !said && (
         <div className="ac-consult__body ac-consult__body--inline consult-answer">
-          <small>{t("chat.consultation.answerOf", { name: to.name, context: to.context })}</small>
+          <small>
+            {withAgentFace(
+              t("chat.consultation.answerOf", { name: to.name, context: to.context }),
+              to.name,
+              c.consultedAgentId,
+            )}
+          </small>
           <div className="ac-consult__text">
             <MessageBody body={c.answer} resolveMention={dir.mentionName} mentionTone={dir.mentionTone} />
           </div>
         </div>
       )}
-      {/* At work, the consulted agent's face over it wears its aura (ADR 0084 §26): the words alone. An answer kept
-          with the agents (its run answers agents only) still says it came. */}
+      {/* At work, its face on the line wears its aura (ADR 0084 §26), in the icon's place. An answer kept with the
+          agents (its run answers agents only) still says it came. */}
       {(state !== "answered" || !c.answer) && (
         <p className={cx("cn-line", state !== "working" && "ac-iconline")} aria-live="polite">
           {state !== "working" && (
@@ -218,7 +223,11 @@ export function ConsultationDialog({
               size={14}
             />
           )}
-          <span className="cn-line__text">{consultLineLabel(t, state, c, to)}</span>
+          <span className="cn-line__text">
+            {withAgentFaces(consultLineLabel(t, state, c, to), [
+              { name: to.name, agentId: c.consultedAgentId, working: state === "working" },
+            ])}
+          </span>
           {reason && <span className="cn-line__text">{reason}</span>}
         </p>
       )}
@@ -308,24 +317,26 @@ export function ConsultationDialog({
           )}
           {rows}
         </section>
-        <DialogFooter bar note={readOnly}>
-          {/* The line that opened it says only who asked whom: stopping the asked agent's work happens here. */}
-          {c?.status === "open" && c.consultedRunId && (
-            <Button
-              size="sm"
-              variant="danger"
-              disabled={stop.isPending || stop.isSuccess}
-              onClick={() => stop.mutate(c.consultedRunId as string)}
-            >
-              {t("work.stop")}
-            </Button>
-          )}
-          {asker && (
-            <Button size="sm" icon="message" onClick={() => onTalk(asker.handle)}>
-              {t("chat.consultPanel.talk", { name: from.name, context: from.context })}
-            </Button>
-          )}
-        </DialogFooter>
+        {(readOnly || stops || talks) && (
+          <DialogFooter bar note={readOnly}>
+            {/* The line that opened it says only who asked whom: stopping the asked agent's work happens here. */}
+            {stops && (
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={stop.isPending || stop.isSuccess}
+                onClick={() => stop.mutate(stops)}
+              >
+                {t("work.stop")}
+              </Button>
+            )}
+            {talks && (
+              <Button size="sm" icon="message" onClick={() => onTalk(asker.handle)}>
+                {t("chat.consultPanel.talk", { name: from.name, context: from.context })}
+              </Button>
+            )}
+          </DialogFooter>
+        )}
       </Dialog>
     </ChannelActionsContext.Provider>
   );

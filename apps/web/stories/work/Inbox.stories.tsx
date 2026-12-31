@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
 import type { FakeState } from "../../test/fake-api";
+import { emailQuestion } from "../../test/fakes/email-question";
 import { notification } from "../../test/fakes/notifications";
 import { ADA_ID, ATLAS_ID, ENG_ID, NOW, ORG_ID, screen } from "../app";
 
@@ -68,6 +69,16 @@ const items = () => [
     updatedAt: ago(60 * 24),
     createdAt: ago(60 * 24),
   }),
+  notification({
+    id: "n-routine-ai",
+    kind: "routine_stalled",
+    actors: [{ type: "agent", id: ATLAS_ID }],
+    source: { routineId: "r-2", machineId: "mac-1", label: "Weekly summary" },
+    latest: { title: "Weekly summary", text: "Studio Mac", reason: "waiting_ai" },
+    readAt: ago(60 * 20),
+    updatedAt: ago(60 * 25),
+    createdAt: ago(60 * 25),
+  }),
 ];
 
 export const Everything: StoryObj = screen(path, { state: { notifications: items() } });
@@ -100,9 +111,133 @@ export const Today: StoryObj = screen(path, {
   play: async () => {
     const summary = await page().findByRole("button", { name: /Today.s summary/ }, { timeout: 5000 });
     if (!summary.hasAttribute("aria-current")) await userEvent.click(summary);
-    await expect(await page().findByRole("button", { name: "Review 3 pending items" })).toBeVisible();
+    await expect(await page().findByRole("button", { name: "Review" })).toBeVisible();
   },
 });
+
+/** A question asked for an outsider's email, open: the question alone, who wrote, the rest once Details opens. */
+export const EmailQuestion: StoryObj = screen(path, {
+  state: {
+    notifications: [
+      notification({
+        id: "n-mail",
+        kind: "agent_question",
+        waiting: true,
+        actors: [{ type: "agent", id: ADA_ID }],
+        source: { channelId: `dm-${ADA_ID}`, dmId: `dm-${ADA_ID}`, questionId: "q-mail" },
+        latest: emailQuestion({ agentId: ADA_ID, channelId: `dm-${ADA_ID}`, createdAt: ago(2) }).latest,
+        createdAt: ago(2),
+        updatedAt: ago(2),
+      }),
+      ...items(),
+    ],
+  },
+  play: async () => {
+    await page().findAllByText(/Do we ship to Portugal/, {}, { timeout: 5000 });
+    // The summary over the list names it too.
+    await userEvent.click(document.querySelector('.ib-list [data-n="n-mail"]') as HTMLElement);
+    await userEvent.click(await page().findByRole("button", { name: "Request details" }));
+    await expect(await page().findByText(/^Subject:/)).toBeVisible();
+  },
+});
+
+/** A plan almost at its weekly limit, named by its account's email, and one at a single model's. */
+export const PlanNearLimit: StoryObj = {
+  ...screen(path, {
+    state: {
+      notifications: [
+        notification({
+          id: "n-near",
+          kind: "plan_near_limit",
+          source: { accountId: "acct-ana", machineId: "mac-1" },
+          latest: {
+            plan: "ana@example.com · Max",
+            provider: "claude_code",
+            percent: 90,
+            window: "seven_day",
+            resetsAt: ago(-3 * 24 * 60),
+          },
+          createdAt: ago(4),
+          updatedAt: ago(4),
+        }),
+        notification({
+          id: "n-near-model",
+          kind: "plan_near_limit",
+          source: { accountId: "acct-max", machineId: "mac-1" },
+          latest: {
+            plan: "Research · Max",
+            provider: "claude_code",
+            percent: 93,
+            window: "seven_day_opus",
+            resetsAt: ago(-24 * 60),
+          },
+          createdAt: ago(6),
+          updatedAt: ago(6),
+        }),
+        ...items(),
+      ],
+    },
+  }),
+  tags: ["narrow", "long-text"],
+};
+
+/** A department near its monthly budget and another over it: told by the workspace, in percent. */
+export const DepartmentBudget: StoryObj = {
+  ...screen(path, {
+    state: {
+      notifications: [
+        notification({
+          id: "n-budget-over",
+          kind: "department_budget",
+          source: { label: "Engineering" },
+          latest: { percent: 109 },
+          createdAt: ago(4),
+          updatedAt: ago(4),
+        }),
+        notification({
+          id: "n-budget-near",
+          kind: "department_budget",
+          source: { label: "Customer support and onboarding" },
+          latest: { percent: 84 },
+          createdAt: ago(6),
+          updatedAt: ago(6),
+        }),
+        ...items(),
+      ],
+    },
+  }),
+  tags: ["narrow", "long-text"],
+};
+
+/** Cards agents posted that wait for an answer in their conversation: a team, an app to connect, a skill to install. */
+export const CardsWaiting: StoryObj = {
+  ...screen(path, {
+    state: {
+      notifications: [
+        ...(
+          [
+            ["n-team", ADA_ID, "team_proposal", undefined, "Four agents for customer support."],
+            ["n-app", ADA_ID, "connect_app", "Notion", "To read the product specs."],
+            ["n-skill", ATLAS_ID, "install_skill", "release-notes", "Writes the notes of each release for you."],
+          ] as const
+        ).map(([id, agentId, action, label, text], i) =>
+          notification({
+            id,
+            kind: "change_request",
+            waiting: true,
+            actors: [{ type: "agent", id: agentId }],
+            source: { channelId: ENG_ID, messageId: "m-1", agentId, action, label },
+            latest: { text, ...(label ? {} : { agents: 4 }) },
+            createdAt: ago(4 + i),
+            updatedAt: ago(4 + i),
+          }),
+        ),
+        ...items(),
+      ],
+    },
+  }),
+  tags: ["narrow", "long-text"],
+};
 
 export const Waiting: StoryObj = screen(`${path}?filter=waiting`, { state: { notifications: items() } });
 
@@ -203,7 +338,7 @@ export const ApprovalDriveTrash: StoryObj = screen(`${path}?approval=ap-trash`, 
     return s;
   },
   play: async () => {
-    await userEvent.click(await page().findByRole("button", { name: "Request details" }, { timeout: 5000 }));
+    await userEvent.click(await page().findByRole("button", { name: "See details" }, { timeout: 5000 }));
     await expect(await page().findByText("Q3 draft, Kickoff notes", undefined, { timeout: 5000 })).toBeVisible();
   },
 });

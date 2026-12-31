@@ -12,6 +12,7 @@ import { modelProvider } from "@agenteschat/providers";
 import { plainLines } from "@agenteschat/ui/markdown";
 import type { AgentActionView } from "./agent-actions";
 import type { ConnectIntent } from "./ai-intent";
+import { answersAppOf } from "./app-answers";
 import type { ApprovalView } from "./approvals";
 import type { ArtifactView } from "./artifacts";
 import type { BlockStateView } from "./block-state";
@@ -19,7 +20,16 @@ import type { ChoicesView, PollView } from "./blocks";
 import type { BrainPhase } from "./brains/types";
 import type { BrowserHandoffView } from "./browser/handoff";
 import type { CalendarEventView, CalendarProposalView } from "./calendar";
-import type { CallMediaList, CallRecapCard, CallRecordingCard, CallRoomEvent, CallView } from "./calls/types";
+import type { MeetingInviteCard } from "./calls/meeting-invites";
+import type { CallMeetingCard } from "./calls/meetings";
+import type {
+  AgentCallMark,
+  CallMediaList,
+  CallRecapCard,
+  CallRecordingCard,
+  CallRoomEvent,
+  CallView,
+} from "./calls/types";
 import type { CliProgress, CliToolSummary } from "./cli-tools";
 import type { CodeSuggestion } from "./code-suggestions";
 import { isConfidential, wordsOf } from "./confidential";
@@ -41,6 +51,7 @@ import { isAgentAnswerNotice, isAgentsTalk, isQuietNotice } from "./notices";
 import { stripSentinel } from "./reply-policy";
 import type { TeamProposalCard } from "./team-proposals";
 import { redactCredentials } from "./tool-detail";
+import type { WebLook } from "./web-looks";
 import type { WorkView } from "./works";
 
 /** What a memory tool changed, for the "memory updated" card (persisted in the reply's `meta.memoryUpdates`). */
@@ -174,6 +185,13 @@ export type ChannelEvent =
        * No answer and no end of its run: the apps only redraw it.
        */
       changed?: true;
+      /**
+       * With `changed`: a message its writer edited or brought back, or the card of a question whose answer was, however
+       * old. Never in `message`: an app from before this puts what comes there in its list, and one older than the list
+       * would hide all in between. Without `message` it reads the list again, as for one too big, which leaves this out
+       * too.
+       */
+      changedMessage?: MessageView;
     }
   /** An agent run changed state (`running` = typing indicator). */
   | {
@@ -183,6 +201,8 @@ export type ChannelEvent =
       runId: string;
       agentId: string;
       status: RunStatus;
+      /** `running`: who asked for it, when the people here can read that request (`askerHere`). */
+      askedById?: string;
       /** Background work (a routine's run): not the conversation's "working" indicator. */
       background?: true;
       /** `waiting_input` parked on a provider outage: it retries by itself, nobody is asked. */
@@ -362,6 +382,19 @@ export type ChannelEvent =
       runId: string;
       agentId: string;
       phase: BrainPhase | null;
+    }
+  /**
+   * The sites the agent looks at on the web now (ADR 0109): the pages of one call, all of them each time one opens or
+   * ends. Never stored.
+   */
+  | {
+      type: "agent.web";
+      channelId: string;
+      threadId: string | null;
+      runId: string;
+      agentId: string;
+      toolUseId: string;
+      looks: WebLook[];
     }
   /** What a computer command prints while it runs (throttled, ≤ 64 KB per call). */
   | {
@@ -572,6 +605,8 @@ export type ChannelEvent =
       reason?: string;
       /** The router's step that picked (ADR 0074). */
       decidedBy?: DecidedBy;
+      /** Read again after every agent passed, it does ask them for something. */
+      request?: true;
       /** With `no_ai`: the Connect step the message asks for (`aiConnectIntent`). */
       intent?: ConnectIntent["intent"];
       provider?: string;
@@ -700,6 +735,8 @@ export type ChannelEvent =
   | { type: "block.state"; channelId: string; block: BlockStateView }
   /** A choice card was answered (ADR 0124). */
   | { type: "choices.updated"; channelId: string; choices: ChoicesView }
+  /** A coding session named here started, stopped or asks something (ADR 0320): whoever shows it reads it again. */
+  | { type: "coding.session"; channelId: string; sessionId: string }
   /** A suggested code session was opened, kept in the chat, or is waiting again (ADR 0215 §11): the reply's card. */
   | {
       type: "code.suggestion";
@@ -719,6 +756,17 @@ export type ChannelEvent =
     }
   /** A message was unpinned. */
   | { type: "message.unpinned"; channelId: string; messageId: string }
+  /**
+   * Its writer deleted a message (ADR 0336): it leaves every list, its pin with it, and what quotes it says it is gone.
+   * `tombstone`: its thread goes on, so this stands in its place. Undo publishes `message.created` with `changed`.
+   */
+  | {
+      type: "message.deleted";
+      channelId: string;
+      threadId: string | null;
+      messageId: string;
+      tombstone?: MessageView;
+    }
   /**
    * A comment on a picture, a video or a PDF was resolved or opened again (ADR 0208): its `meta.resolved` now (null:
    * open). Its pin leaves the file while resolved.
@@ -835,6 +883,14 @@ export type ChannelEvent =
   | { type: "call.started" | "call.updated" | "call.ended"; channelId: string; call: CallView }
   /** The recap card on a message changed (its action items became tasks): the message's whole `meta.callRecap` now. */
   | { type: "call_recap.updated"; channelId: string; threadId: string | null; messageId: string; recap: CallRecapCard }
+  /** The person an agent called asked not to be called for that again, or took it back: the whole `meta.agentCall` now. */
+  | {
+      type: "agent_call.updated";
+      channelId: string;
+      threadId: string | null;
+      messageId: string;
+      agentCall: AgentCallMark;
+    }
   /** A recording's card changed (its video saved, or it failed): the message's whole `meta.callRecording` now. */
   | {
       type: "call_recording.updated";
@@ -842,6 +898,22 @@ export type ChannelEvent =
       threadId: string | null;
       messageId: string;
       recording: CallRecordingCard;
+    }
+  /** An agent's outside meeting changed (let in, showing a file, over): the message's whole `meta.callMeeting` now. */
+  | {
+      type: "call_meeting.updated";
+      channelId: string;
+      threadId: string | null;
+      messageId: string;
+      meeting: CallMeetingCard;
+    }
+  /** A calendar invitation's card changed (answered, moved, called off): the message's whole `meta.meetingInvite` now. */
+  | {
+      type: "meeting_invite.updated";
+      channelId: string;
+      threadId: string | null;
+      messageId: string;
+      invite: MeetingInviteCard;
     };
 
 const INLINE_LIMIT = 6000;
@@ -882,6 +954,8 @@ export interface ActivityLine {
   createdAt: string;
   /** It counts as unread for whoever hears it: not a quiet notice, nor an agent's sticker after its own reply. */
   counts: boolean;
+  /** Who it doesn't count for though it counts for the rest (`answersAppOf`): the server's, never sent to the apps. */
+  quietFor?: string;
   /** Agents talking to each other (`isAgentsTalk`): a DM's row keeps its last line, the count still goes up. */
   agentsTalk?: true;
   /** Its line, when it may be the last one: a channel's top-level message, any of a DM's. Absent: a routine's call. */
@@ -905,6 +979,7 @@ export function activityLine(message: MessageView): ActivityLine | null {
   const meta = message.meta ?? {};
   if (isConfidential(meta)) return null;
   const counts = !isQuietNotice(meta) && meta.mediaAfter == null;
+  const quietFor = counts ? answersAppOf(meta) : null;
   // A routine's call is hidden in the chat: the agent's answer is the line.
   const shown =
     counts && !(message.author.type === "person" && meta.routine !== undefined) && !isAgentAnswerNotice(meta);
@@ -913,6 +988,7 @@ export function activityLine(message: MessageView): ActivityLine | null {
     id: message.id,
     createdAt: message.createdAt,
     counts,
+    ...(quietFor ? { quietFor } : {}),
     ...(isAgentsTalk(meta) ? { agentsTalk: true as const } : {}),
     ...(shown
       ? {
@@ -933,15 +1009,18 @@ export function activityLine(message: MessageView): ActivityLine | null {
 /**
  * `activity: false`: a message changed in place, which the conversation lists don't hear (nothing new to count).
  * `goesOn`: its run posted it and works on (ADR 0112), said on every part of it. `changed`: a run's message changed in
- * place while that run works, which the apps take for no answer of it and no end.
+ * place while that run works, or (`byWriter`, in `changedMessage`, naming no run) what an edit, a delete or an Undo
+ * changed, which the apps take for no answer of it and no end. A deleted message is never published here: a late write
+ * to its row would put it back on screen.
  */
 export async function publishMessageCreated(
   pubsub: PubSub,
   posted: MessageView,
-  options: { activity?: boolean; goesOn?: boolean; changed?: boolean } = {},
+  options: { activity?: boolean; goesOn?: boolean; changed?: boolean; byWriter?: boolean } = {},
 ) {
   // The parts of a long agent text written ahead of this one go out first, each as the message it is.
-  const { before, ...message } = posted;
+  const { before, after, ...message } = posted;
+  if (message.deleted) return;
   for (const part of before ?? []) await publishMessageCreated(pubsub, part, { goesOn: options.goesOn });
   const inline = Buffer.byteLength(JSON.stringify(message)) <= INLINE_LIMIT;
   const authorUserId = message.author.type === "person" ? message.author.id : null;
@@ -949,24 +1028,45 @@ export async function publishMessageCreated(
     type: "message.created",
     channelId: message.channelId,
     messageId: message.id,
-    ...(inline ? { message } : { threadId: message.threadId, agentRunId: message.agentRunId, authorUserId }),
+    ...(inline && !options.byWriter
+      ? { message }
+      : { threadId: message.threadId, agentRunId: options.byWriter ? null : message.agentRunId, authorUserId }),
+    ...(inline && options.byWriter ? { changedMessage: message } : {}),
     ...(options.goesOn ? { goesOn: true as const } : {}),
     ...(options.changed ? { changed: true as const } : {}),
   });
-  if (options.activity === false) return;
-  try {
-    const line = activityLine(message);
-    await pubsub.publish(chatActivityTopic, {
+  if (options.activity !== false) {
+    try {
+      const line = activityLine(message);
+      await pubsub.publish(chatActivityTopic, {
+        type: "channel.activity",
+        channelId: message.channelId,
+        threadId: message.threadId,
+        authorUserId,
+        mentionedUserIds: message.mentionedUserIds,
+        ...(line ? { line } : {}),
+      });
+    } catch {
+      // Best effort: the lists catch up when they're read again.
+    }
+  }
+  for (const card of after ?? []) await publishMessageCreated(pubsub, card, { goesOn: options.goesOn });
+}
+
+/**
+ * A message was edited, deleted or brought back: the conversation lists read again (no line to patch a row with), on its
+ * writer's other devices too. It mentions nobody anew.
+ */
+export async function publishMessageChanged(pubsub: PubSub, message: Pick<MessageView, "channelId" | "threadId">) {
+  await pubsub
+    .publish(chatActivityTopic, {
       type: "channel.activity",
       channelId: message.channelId,
       threadId: message.threadId,
-      authorUserId,
-      mentionedUserIds: message.mentionedUserIds,
-      ...(line ? { line } : {}),
-    });
-  } catch {
-    // Best effort: the lists catch up when they're read again.
-  }
+      authorUserId: null,
+      mentionedUserIds: [],
+    })
+    .catch(() => {});
 }
 
 /** Receipts of a routed message (`message.routed`), then "thinking" for each run it started, where it answers. */
@@ -979,10 +1079,11 @@ export async function publishRouted(
     runs: Pick<AgentRun, "id" | "agentId" | "threadRootId" | "triggerMessageId" | "replyInThread">[];
     reason?: string;
     decidedBy?: DecidedBy;
+    request?: true;
     referenced?: string[];
   } & Partial<ConnectIntent>,
 ) {
-  const { strategy, seenBy, runs, reason, decidedBy, referenced, ...intent } = routed;
+  const { strategy, seenBy, runs, reason, decidedBy, request, referenced, ...intent } = routed;
   await publishChannelEvent(pubsub, {
     type: "message.routed",
     channelId: message.channelId,
@@ -994,6 +1095,7 @@ export async function publishRouted(
     ...(referenced?.length ? { referenced } : {}),
     ...(reason ? { reason } : {}),
     ...(decidedBy ? { decidedBy } : {}),
+    ...(request ? { request } : {}),
     ...intent,
   });
   // Loaded on call: imported at the top, runs.ts closes a cycle back to this module that breaks the engine's start-up.
@@ -1081,14 +1183,14 @@ export const publishChannelsChanged = (pubsub: PubSub | undefined, orgId: string
 
 /**
  * A list any member may have open changed: the Drive's files (saved, changed, moved, deleted, restored), the calendar,
- * the routines, agents' memories learned in the background, or the live calls (ADR 0298: one started, ended, or
- * someone came or went). Same contract as the agents': no ids, each app reads
+ * the routines, agents' memories learned in the background, the agents' own email (ADR 0333), or the live calls (ADR
+ * 0298: one started, ended, or someone came or went). Same contract as the agents': no ids, each app reads
  * again what its person may see.
  */
 export const publishListChanged = (
   pubsub: PubSub | undefined,
   orgId: string,
-  list: "artifacts" | "calendar" | "routines" | "memory" | "calls",
+  list: "artifacts" | "calendar" | "routines" | "memory" | "calls" | "email",
 ) => publishOrgEvent(pubsub, { type: "org.broadcast", orgId, event: { type: `${list}.changed` } });
 
 /** An event for one person (forwarded to every connection they have open in that organization). */
@@ -1139,7 +1241,7 @@ export const publishPlaceVisited = (
   });
 
 /**
- * Someone is calling me (ADR 0298): on my own topic only, so a DM's call rings nowhere else. `from` is who started it.
+ * Someone is calling me (ADR 0298): on my own topic only, so a DM's call rings nowhere else. `from` is who calls.
  */
 export type CallRingingEvent = {
   type: "call.ringing";
@@ -1159,10 +1261,76 @@ export type CallMediaEvent = { type: "call.media"; callId: string; list: CallMed
 /** What the agents in a call I'm in show live (faces, captions, what they are doing): on my own topic, never stored. */
 export type CallRoomPushEvent = { type: "call.room"; callId: string; events: CallRoomEvent[] };
 
-/** The ring stopped on every one of my devices: answered or declined on one of them, missed, or the call ended. */
+/**
+ * The ring stopped on every one of my devices: answered or declined on one of them, missed, or the call ended.
+ * `removed`: someone took me out of the call, ringing or in it. A device in it hears so here alone.
+ */
 export type CallRingEndedEvent = {
   type: "call.ring_ended";
   callId: string;
   channelId: string;
-  reason: "answered" | "declined" | "missed" | "ended";
+  reason: "answered" | "declined" | "missed" | "ended" | "removed";
+};
+
+/** One ring of one person, whole: an app draws and answers it with another workspace open, whose people it hasn't loaded. */
+export type CallRing = {
+  /** Its `call_incoming` notification's id: being rung again is another ring, and its push carries the same id. */
+  ringId: string;
+  callId: string;
+  orgId: string;
+  orgName: string;
+  /** Absent for a guest: the call's conversation isn't theirs. */
+  channelId?: string;
+  kind: "dm" | "channel";
+  from: {
+    kind: "person" | "agent";
+    id: string;
+    name: string;
+    image: string | null;
+    /** An agent's look, to draw its face in an app that is in another workspace. */
+    appearance?: Record<string, string>;
+  };
+  /** Why, in the person's language and written for a locked screen: only an agent's says it. */
+  reason?: string;
+  /** When it stops by itself, unanswered. */
+  endsAt: string;
+};
+
+/**
+ * `call.ringing` for every workspace the person has open (`publishPersonEvent`). A name of its own: an app that knows
+ * only `call.ringing` would answer in the workspace on screen.
+ */
+export type CallRingEvent = {
+  type: "call.ring";
+  /** As `notification.upserted`'s: false when they turned off such notifications in that workspace. The app still rings. */
+  alert: boolean;
+} & CallRing;
+
+/** That ring stopped, said once and only for a ring that was going. */
+export type CallRingOverEvent = {
+  type: "call.ring_over";
+  ringId: string;
+  callId: string;
+  orgId: string;
+  reason: CallRingEndedEvent["reason"];
+};
+
+/**
+ * A notification that goes to the person's devices, told to the apps they have open in any workspace (`deliverPush`,
+ * ADR 0071): the words of its push, which an app with another workspace open can say as they are. A name of its own: as
+ * `notification.upserted` it would land in the inbox of the workspace on screen.
+ */
+export type NoticeElsewhereEvent = {
+  type: "notice.elsewhere";
+  orgId: string;
+  orgName: string;
+  notificationId: string;
+  /** When what queued it happened: a reminder is told again, a job tried twice isn't. */
+  at: string;
+  kind: string;
+  waiting: boolean;
+  title: string;
+  body: string;
+  /** The phone of theirs it is about: `device.in_use` has a Stop for it. */
+  phoneId?: string;
 };

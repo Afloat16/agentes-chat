@@ -7,10 +7,9 @@ import {
   type ChatRow,
   hangsUnder,
   PAUSE_MS,
-  timesOnPull,
+  pausesSaid,
 } from "../../src/features/chat/logic";
 import { type Row, visibleTurn } from "../../src/features/chat/screen/rows";
-import { chatScreenSource } from "./chat-screen-source";
 import { message } from "./fixtures";
 
 const at = (hh: number, mm: number, day = 18) => new Date(2026, 10, day, hh, mm).toISOString();
@@ -19,15 +18,15 @@ const shape = (rows: ChatRow[]) => rows.map((r) => (r.kind === "day" ? (r.at ? "
 
 describe("a conversation of bubbles breathes", () => {
   test("the avatar moves to the last bubble, independently of the corner shape or reactions", () => {
-    expect(bubbleFaceAt("solo", true)).toBe("base");
-    expect(bubbleFaceAt("solo", false)).toBe("heading");
+    // A row alone in its turn keeps the face in its column too, a picture or a card with no bubble as well.
+    expect(bubbleFaceAt("solo")).toBe("base");
     const messages = [
       message({ id: "one" }),
       message({ id: "two", reactions: [{ reaction: "👍", userIds: ["reader"], count: 1 }] }),
       message({ id: "three" }),
     ];
     const turns = buildRows(messages).filter((row) => row.kind === "message");
-    expect(turns.map((row) => bubbleFaceAt(runPosition(row.grouped, Boolean(row.continued)), true))).toEqual([
+    expect(turns.map((row) => bubbleFaceAt(runPosition(row.grouped, Boolean(row.continued))))).toEqual([
       "space",
       "space",
       "base",
@@ -51,16 +50,19 @@ describe("a conversation of bubbles breathes", () => {
     const positions = rows.map((r) => runPosition(r.grouped, Boolean(r.continued)));
     expect(positions).toEqual(["start", "mid", "mid", "end"]);
     expect(rows.filter((r) => !r.grouped)).toHaveLength(1);
-    expect(positions.map((position) => bubbleFaceAt(position, true))).toEqual(["space", "space", "space", "base"]);
+    expect(positions.map((position) => bubbleFaceAt(position))).toEqual(["space", "space", "space", "base"]);
     const split: Row[] = [...rows.slice(0, 2), { kind: "unseen", key: "new" }, ...rows.slice(2)];
     expect(
       split
         .map(visibleTurn)
         .flatMap((row) => (row.kind === "message" ? [runPosition(row.grouped, Boolean(row.continued))] : [])),
     ).toEqual(["start", "end", "start", "end"]);
-    for (const style of ["comfortable", "left", "compact"] as const) {
-      expect(buildRows(cards, undefined, style).some((row) => row.kind === "message" && row.grouped)).toBe(false);
-    }
+    // On a page they share one name too. Compact names each request.
+    for (const style of ["comfortable", "left"] as const)
+      expect(buildRows(cards, undefined, style).filter((row) => row.kind === "message" && !row.grouped)).toHaveLength(
+        1,
+      );
+    expect(buildRows(cards, undefined, "compact").some((row) => row.kind === "message" && row.grouped)).toBe(false);
   });
 
   test("requests continue the words around them, respecting reactions, bylines, speaker changes and pauses", () => {
@@ -159,22 +161,15 @@ describe("a conversation of bubbles breathes", () => {
     expect(PAUSE_MS).toBe(15 * 60_000);
   });
 
-  test("the time line is the day and the time, quieter than a day's, only where messages hold no time", () => {
-    const chat = chatScreenSource();
-    for (const style of ["bubbles", "compact", "left", "comfortable"] as const) {
-      const pull = style === "bubbles" || style === "compact";
-      expect(timesOnPull(style)).toBe(pull);
-      const rows = buildRows(
-        [message({ id: "a", createdAt: at(15, 0) }), message({ id: "b", createdAt: at(16, 0) })],
-        undefined,
-        style,
-      );
-      expect(shape(rows)).toEqual(pull ? ["time", "a", "time", "b"] : ["day", "a", "b"]);
-    }
-    expect(chat).toContain(
-      'dayLine(t("mobile.chat.dayAt", { day: when.day(item.iso), time: when.time(item.iso) }), true)',
-    );
-    expect(chat).toContain('dayAt: { fontWeight: "400" },');
-    expect(chat).toContain("const TIME_LINE_AIR = 6;");
+  test("the time line is the day and the time, quieter than a day's, only where no name says a turn's time", () => {
+    const messages = [message({ id: "a", createdAt: at(15, 0) }), message({ id: "b", createdAt: at(17, 0) })];
+    for (const style of ["bubbles", "compact", "left", "comfortable"] as const)
+      for (const names of [true, false]) {
+        // A page that names its speakers says the time beside each name. In a DM nobody is named.
+        const page = style === "left" || style === "comfortable";
+        expect(pausesSaid({ style, names })).toBe(!page || !names);
+        const rows = buildRows(messages, undefined, style, pausesSaid({ style, names }));
+        expect(shape(rows)).toEqual(page && names ? ["day", "a", "b"] : ["time", "a", "time", "b"]);
+      }
   });
 });

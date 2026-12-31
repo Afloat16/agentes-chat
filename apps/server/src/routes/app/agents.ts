@@ -1,10 +1,13 @@
 import {
   type AgentBrainSummary,
+  type AgentEmailLine,
+  type AgentGroupView,
   type Agent as AgentRow,
   type AudienceInput,
   adjustTeamAgent,
   agentBrainLines,
   agentBudgetsThisMonth,
+  agentEmails,
   agentRights,
   agentStatuses,
   agentView,
@@ -17,6 +20,7 @@ import {
   audienceMailLoss,
   audienceOf,
   budgetPercent,
+  COPY_LEFT,
   cameraScenes,
   cancelUsageQueue,
   canTalkTo,
@@ -39,6 +43,7 @@ import {
   deleteCredential,
   denyAgentProposal,
   denyTeam,
+  duplicateAgent,
   type EndpointNet,
   editAgent,
   editorsOf,
@@ -71,9 +76,11 @@ import {
   proposeChannelMove,
   publishAgentsChanged,
   publishMachineAgentsChanged,
+  putOffTeamTasks,
   removeCredentialCopies,
   requireAgentManager,
   requirePermission,
+  resumePlanWaits,
   reviewAgentPackage,
   revokeCredential,
   rightHandWidgetsReady,
@@ -85,6 +92,7 @@ import {
   speakerOf,
   summaryModelReady,
   TEAM_TEMPLATES,
+  tellPace,
   unarchiveAgent,
   undoTeam,
   updateAgentGroup,
@@ -97,6 +105,8 @@ import { contextWindowOf, nanoUsdToUsd, pricesAt, usdToNanoUsd } from "@agentesc
 import { learnedPlanModels } from "@agenteschat/providers/plans";
 import { isCameraScene } from "@agenteschat/ui/camera/catalog";
 import { createRoute, z } from "@hono/zod-openapi";
+import { apiError, errorResponse } from "../../http/errors";
+import { CallPace } from "./call-schemas";
 import {
   type AppDeps,
   aiCheckOf,
@@ -104,6 +114,7 @@ import {
   body,
   createAppRouter,
   errors,
+  fromApp,
   json,
   keyTester,
   noContent,
@@ -161,20 +172,21 @@ export const endpointChecks = (deps: AppDeps, userId: string, orgId: string, cre
 /** `GET …/agents` as this person reads it: the recording view draws the same tiles from it. */
 export async function agentList(db: AppDeps["db"], actor: string, orgId: string) {
   const list = await listAgents(db, actor, orgId);
-  const [seesCost, budgets, brains, viewer, old, rooms] = await Promise.all([
+  const [seesCost, budgets, brains, viewer, old, rooms, emails] = await Promise.all([
     canViewCost(db, actor, orgId),
     agentBudgetsThisMonth(db, orgId),
     agentBrainLines(db, actor, orgId, list),
     getMembership(db, actor, orgId),
     oldHandlesByAgent(db, orgId),
     cameraScenes(db, orgId),
+    agentEmails(db, orgId),
   ]);
   const percent = (id: string) => {
     const b = budgets.get(id);
     return b ? budgetPercent(b.spentNanoUsd, b.budgetNanoUsd) : 0;
   };
   return list.map((a) => ({
-    ...toAgent(a, actor, seesCost, percent(a.id), brains.get(a.id), viewer),
+    ...toAgent(a, actor, seesCost, percent(a.id), brains.get(a.id), viewer, emails),
     cameraScene: rooms.get(a.id) ?? null,
     previousHandles: old.get(a.id) ?? [],
   }));
@@ -189,10 +201,14 @@ const toAgent = (
   brain: AgentBrainSummary | undefined,
   /** The viewer's membership: the audience rule (ADR 0085) and whether they see how it works. */
   viewer: Membership | null,
+  /** The agents' own addresses (`agentEmails`): who sees the agent sees its own. */
+  emails: ReadonlyMap<string, AgentEmailLine>,
 ) => {
   const v = agentView(a);
   const { monthlyBudgetNanoUsd, ...rest } = v;
   const seesDetails = seesAgentDetails(a, viewerId, viewer);
+  const listed = listsAgentTo(a, viewerId, viewer);
+  const email = listed ? emails.get(a.id) : undefined;
   return {
     ...rest,
     instructions: seesDetails ? rest.instructions : "",
@@ -209,7 +225,8 @@ const toAgent = (
     ...agentRights(a, viewerId, viewer),
     editors: seesDetails ? editorsOf(a) : { userIds: [], roleIds: [] },
     factsOnly: seesAgentFactsOnly(a, viewerId, viewer),
-    listed: listsAgentTo(a, viewerId, viewer),
+    listed,
+    ...(email ? { email } : {}),
   };
 };
 
@@ -231,12 +248,14 @@ const AgentFields = z.object({
     description:
       "A role that answers for it instead of a person (ADR 0085, addendum of 2026-11-21): one of the workspace's own. Naming it clears `ownerUserId`, and naming a person clears it.",
   }),
-  monthlyBudgetUsd: z.number().min(0).nullable().optional().openapi({
+  // The column holds nano-USD in 8 bytes.
+  monthlyBudgetUsd: z.number().min(0).max(1_000_000_000).nullable().optional().openapi({
     description:
       "Spend cap per calendar month (UTC), admins only. Null = the workspace default (every agent has a budget).",
   }),
   audience: AgentAudience.optional().openapi({
-    description: "Who can talk to it. The agent's owner or admins can change it.",
+    description:
+      "Who can talk to it. The agent's owner or admins can change it. A new agent without it answers only its owner (whoever holds its owner role), or everyone when nobody answers for it.",
   }),
   editors: AgentEditors.optional().openapi({
     description:
@@ -254,6 +273,10 @@ const AgentFields = z.object({
   }),
   callLook: z.enum(["calm", "natural", "expressive"]).optional().openapi({
     description: "How lively its face is in calls (ADR 0298). Who edits its instructions may change it.",
+  }),
+  callPace: CallPace.optional().openapi({
+    description:
+      "How fast it speaks in calls (ADR 0298). A call it is in now hears it from its next sentence. Who edits its instructions may change it.",
   }),
   cameraScene: z.string().max(64).refine(isCameraScene, "Not a camera room").nullable().optional().openapi({
     description:
@@ -274,6 +297,11 @@ const AgentFields = z.object({
 
 const budget = (usd: number | null | undefined) =>
   usd === undefined ? undefined : usd === null ? null : usdToNanoUsd(usd);
+
+/** Who talks to an agent made from a card or a template, as the person chose before confirming. */
+const NewAudience = AgentAudience.optional().openapi({
+  description: "Who can talk to it. Left out: who the card says, else only whoever creates it.",
+});
 
 const ProposalParams = OrgParams.extend({ messageId: z.uuid() });
 const AgentProposal = z
@@ -361,7 +389,14 @@ const AgentProposal = z
     decidedAt: z.string().nullable(),
     expiresAt: z.string(),
     applied: z
-      .object({ channelIds: z.array(z.uuid()), connectionIds: z.array(z.uuid()), mailAccountIds: z.array(z.uuid()) })
+      .object({
+        channelIds: z.array(z.uuid()),
+        connectionIds: z.array(z.uuid()),
+        mailAccountIds: z.array(z.uuid()),
+        audience: AgentAudience.optional().openapi({
+          description: "Who talks to it, as whoever created it chose on the card, over what the draft said.",
+        }),
+      })
       .optional()
       .openapi({
         description: "Created in one click: the lines of its draft it got (the rest waits for who may give it).",
@@ -421,6 +456,9 @@ const TeamProposalCard = z
       weekly: TeamRoutine.nullable(),
       approvals: z.string(),
       invite: z.array(z.string()),
+      audience: AgentAudience.optional().openapi({
+        description: "Who talks to its agents. Absent: only whoever creates them.",
+      }),
       template: z.string().optional(),
       example: z.string().optional(),
     }),
@@ -449,6 +487,7 @@ const TeamProposalCard = z
       .nullable()
       .optional(),
     undoneAt: z.string().optional(),
+    tasksLaterAt: z.string().optional().openapi({ description: "Whoever created it put its first tasks off." }),
   })
   .openapi("TeamProposalCard", {
     description:
@@ -519,6 +558,9 @@ export function agentRoutes(deps: AppDeps) {
       tasks: packagePlaces(100),
       routines: packagePlaces(20),
       noBoard: z.boolean().optional().openapi({ description: "The board left out, and its tasks with it." }),
+      audience: AgentAudience.optional().openapi({
+        description: "Who talks to its agents. Left out: only the sender, who installs it.",
+      }),
     })
     .openapi("PackageChoices", {
       description:
@@ -1202,6 +1244,17 @@ export function agentRoutes(deps: AppDeps) {
     },
   );
 
+  /** A new agent as the person who made it reads it, once the computer it was born on lists its agents again. */
+  const madeAgent = async (agent: AgentRow, userId: string) => {
+    if (agent.machineId) await publishMachineAgentsChanged(adapters.pubsub, agent.orgId);
+    const [seesCost, viewer, emails] = await Promise.all([
+      canViewCost(db, userId, agent.orgId),
+      getMembership(db, userId, agent.orgId),
+      agentEmails(db, agent.orgId, agent.id),
+    ]);
+    return toAgent(agent, userId, seesCost, undefined, undefined, viewer, emails);
+  };
+
   app.openapi(
     createRoute({
       method: "post",
@@ -1217,9 +1270,17 @@ export function agentRoutes(deps: AppDeps) {
             proposal: z.uuid().optional().openapi({
               description: "The card of an agent's proposal it comes from (ADR 0081): it is marked created.",
             }),
+            audienceChosen: z.boolean().optional().openapi({
+              description:
+                "The person chose `audience` on the screen. With `proposal`, without it, who the card says talks to the agent holds (else only its owner), whatever `audience` says. From the phone app, without it, an `everyone` counts as left out. Both fill it in by themselves in versions that never ask.",
+            }),
             autonomy: CommandApproval.optional().openapi({
               description:
                 "The Autonomia it starts with (ADR 0094, the last setup's). Default: low_risk_auto. Whoever may create it may set it: an admin, or its owner (without Manage agents, only your own agent).",
+            }),
+            email: z.boolean().optional().openapi({
+              description:
+                "Whether its own email address starts on. Off keeps the address for it. Default: the workspace's `newAgents` (`GET …/email`). Ignored where agents have no email.",
             }),
             setup: z
               .object({
@@ -1255,10 +1316,12 @@ export function agentRoutes(deps: AppDeps) {
       responses: { 201: json(Agent, "Created"), ...errors },
     }),
     async (c) => {
-      const { monthlyBudgetUsd, audience, editors, appearance, proposal, brakes, ...input } = c.req.valid("json");
+      const { monthlyBudgetUsd, audience, audienceChosen, editors, appearance, proposal, brakes, ...input } =
+        c.req.valid("json");
       const orgId = c.req.valid("param").orgId;
-      // `proposed`: who its proposal's card says may talk to it, over what the app sent.
-      const make = (proposed?: AudienceInput) =>
+      // A phone app that never asks who talks to a new agent sends everyone by itself: nobody shared it.
+      const filledIn = fromApp(c) && audience?.mode === "everyone" && !audienceChosen;
+      const make = (talks?: AudienceInput) =>
         createAgent(
           db,
           c.get("user").id,
@@ -1269,7 +1332,7 @@ export function agentRoutes(deps: AppDeps) {
             ...(brakes ? { autonomyBrakes: brakes } : {}),
             // Who talks to it, who edits it besides its owner (ADR 0085 addendum of 2026-11-17) and its look, made
             // with it: an audience that leaves its creator out never refuses the rest, and a value refused makes none.
-            ...(proposed ? { audience: { ...audience, ...proposed } } : audience ? { audience } : {}),
+            ...(talks ? { audience: talks } : {}),
             ...(editors ? { editors } : {}),
             ...(appearance ? { appearance } : {}),
           },
@@ -1279,13 +1342,16 @@ export function agentRoutes(deps: AppDeps) {
           { remember: true, pubsub: adapters.pubsub },
         );
       const agent = proposal
-        ? await createAgentFromProposal({ db, pubsub: adapters.pubsub }, c.get("user").id, orgId, proposal, make)
-        : await make();
-      // Born on the workspace's own computer: it lists its agents again.
-      if (agent.machineId) await publishMachineAgentsChanged(adapters.pubsub, orgId);
-      const userId = c.get("user").id;
-      const [seesCost, viewer] = await Promise.all([canViewCost(db, userId, orgId), getMembership(db, userId, orgId)]);
-      return c.json(toAgent(agent, userId, seesCost, undefined, undefined, viewer), 201);
+        ? await createAgentFromProposal(
+            { db, pubsub: adapters.pubsub },
+            c.get("user").id,
+            orgId,
+            proposal,
+            make,
+            audienceChosen ? audience : undefined,
+          )
+        : await make(filledIn ? undefined : audience);
+      return c.json(await madeAgent(agent, c.get("user").id), 201);
     },
   );
 
@@ -1345,7 +1411,7 @@ export function agentRoutes(deps: AppDeps) {
         "The agent from the draft, owned by whoever creates it, with each line they may give it: its AI (an account of theirs), its channels, its access to the connected apps (an admin's), the mailboxes (only their owner's) and its routine. The card (`applied`, `routineId`) says what it got; the agent that proposed it is told what waits for whom. With `test` (\"Criar e testar\") and a card that has a `firstTask`, the task is then sent from you in your DM with it (`testChannelId`).",
       request: {
         params: ProposalParams,
-        body: { ...body(z.object({ test: z.boolean().optional() })), required: false },
+        body: { ...body(z.object({ test: z.boolean().optional(), audience: NewAudience })), required: false },
       },
       responses: {
         201: json(
@@ -1369,9 +1435,10 @@ export function agentRoutes(deps: AppDeps) {
       const { orgId, messageId } = c.req.valid("param");
       const userId = c.get("user").id;
       const gateway = deps.extras?.context?.gateway;
-      const test = c.req.valid("json")?.test === true;
+      const { test, audience } = c.req.valid("json") ?? {};
       const made = await createProposedAgent({ db, pubsub: adapters.pubsub, gateway }, userId, orgId, messageId, {
-        test,
+        test: test === true,
+        ...(audience ? { audience } : {}),
       });
       if (made.agent.machineId) await publishMachineAgentsChanged(adapters.pubsub, orgId);
       return c.json(
@@ -1383,6 +1450,7 @@ export function agentRoutes(deps: AppDeps) {
             undefined,
             undefined,
             await getMembership(db, userId, orgId),
+            await agentEmails(db, orgId, made.agent.id),
           ),
           proposal: made.proposal,
           ai: made.ai,
@@ -1468,12 +1536,16 @@ export function agentRoutes(deps: AppDeps) {
       summary: 'Create the whole team on the right hand\'s team card ("Criar o time", who may create agents)',
       description:
         "Its channels, agents, their channels and routines, its skills (admins) and the right hand's weekly check (who manages its routines), as you, in one transaction. A step that fails creates nothing: the card stays open with `error` (which step, and why). Created, the card carries `created` (for Desfazer and what was left out).",
-      request: { params: TeamParams },
+      request: {
+        params: TeamParams,
+        body: { ...body(z.object({ audience: NewAudience })), required: false },
+      },
       responses: { 200: json(TeamCardResult), ...errors },
     }),
     async (c) => {
       const { orgId, messageId } = c.req.valid("param");
-      return c.json(await createTeam(teamDeps(), c.get("user").id, orgId, messageId), 200);
+      const { audience } = c.req.valid("json") ?? {};
+      return c.json(await createTeam(teamDeps(), c.get("user").id, orgId, messageId, audience), 200);
     },
   );
 
@@ -1508,6 +1580,22 @@ export function agentRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, messageId } = c.req.valid("param");
       return c.json(await undoTeam(teamDeps(), c.get("user").id, orgId, messageId), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/team-proposals/{messageId}/later",
+      tags,
+      security,
+      summary: "Put off the first tasks under a team I created from its card: they don't show again",
+      request: { params: TeamParams },
+      responses: { 200: json(TeamCardResult), ...errors },
+    }),
+    async (c) => {
+      const { orgId, messageId } = c.req.valid("param");
+      return c.json(await putOffTeamTasks(teamDeps(), c.get("user").id, orgId, messageId), 200);
     },
   );
 
@@ -1583,7 +1671,10 @@ export function agentRoutes(deps: AppDeps) {
         "No model call, so it works on a billing hold too: the team is made, and its card in your DM with the right hand reads created, with Undo for a day (ADR 0155 §6). `state` is `pending` with the card's error when a step failed.",
       request: {
         params: OrgParams.extend({ templateId: z.enum(TEAM_TEMPLATES) }),
-        body: { ...body(z.object({ locale: z.string().max(20).optional() })), required: false },
+        body: {
+          ...body(z.object({ locale: z.string().max(20).optional(), audience: NewAudience })),
+          required: false,
+        },
       },
       responses: {
         200: json(
@@ -1609,8 +1700,9 @@ export function agentRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, templateId } = c.req.valid("param");
       const context = deps.extras?.context;
-      const input = c.req.valid("json");
-      const out = await useTeamTemplate({ ...teamDeps(), context }, c.get("user").id, orgId, templateId, input?.locale);
+      const { locale, audience } = c.req.valid("json") ?? {};
+      const userId = c.get("user").id;
+      const out = await useTeamTemplate({ ...teamDeps(), context }, userId, orgId, templateId, locale, audience);
       return c.json(out, 200);
     },
   );
@@ -1726,6 +1818,35 @@ export function agentRoutes(deps: AppDeps) {
   );
   app.openapi(
     createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/agents/{agentId}/usage-queue/retry",
+      tags,
+      security,
+      summary: "Ask the agent's plan again now for what waits on its limit (Try now)",
+      description:
+        "What waits at the limit of the agent's plan goes on now, in line, in the conversations the caller reads and where they may (who asked, the agent's owner, an admin). A routine's run in a conversation the caller doesn't read isn't counted: it goes on once a turn gets through. The plan itself is asked, whatever its last reading says, until it refuses a turn. Still at the limit, they wait as before, with no new note, or, with the workspace's switch to go on with its API key at a plan's limit on, they go on with that key, as any turn does. Work paused near a limit stays paused. `resumed`: how many go on; 403 `run.answer_forbidden` when none is the caller's to continue; 409 `run.retry_may_charge` when the turn could be charged to the plan's owner and the agent may not spend that: nothing is tried.",
+      request: { params: AgentParams },
+      responses: {
+        200: json(z.object({ resumed: z.number().int() })),
+        429: errorResponse("Too many requests"),
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const { orgId, agentId } = c.req.valid("param");
+      const user = c.get("user");
+      // It sends the waiting messages again, in effect: the same limit as posting.
+      const limit = await adapters.rateLimiter.consume(`post:${user.id}`, { limit: 30, windowMs: 10_000 });
+      if (!limit.allowed) return apiError(c, 429, "rate_limited", "Slow down");
+      const resumed = await resumePlanWaits({ db, pubsub: adapters.pubsub }, user.id, orgId, agentId, Date.now(), {
+        limitsOnly: true,
+      });
+      deps.wakeWorkers?.();
+      return c.json({ resumed }, 200);
+    },
+  );
+  app.openapi(
+    createRoute({
       method: "patch",
       path: "/organizations/{orgId}/agents/{agentId}",
       tags,
@@ -1796,6 +1917,8 @@ export function agentRoutes(deps: AppDeps) {
         editors,
         appearance,
       });
+      const calls = deps.extras?.calls;
+      if (calls && rest.callPace) await tellPace(calls, { orgId, agentId, pace: rest.callPace });
       // Its computer shows its name and look (the desktop app, ADR 0036) and names its folder by its handle, and a new
       // owner may take its plan away.
       if (
@@ -1805,16 +1928,17 @@ export function agentRoutes(deps: AppDeps) {
         await publishMachineAgentsChanged(adapters.pubsub, orgId);
       }
       const aiBefore = was ? aiBeforeOwnerChange(was, agent) : null;
-      const [seesCost, brains, viewer, old, rooms] = await Promise.all([
+      const [seesCost, brains, viewer, old, rooms, emails] = await Promise.all([
         canViewCost(db, actor, orgId),
         agentBrainLines(db, actor, orgId, [agent]),
         getMembership(db, actor, orgId),
         oldHandlesByAgent(db, orgId),
         cameraScenes(db, orgId),
+        agentEmails(db, orgId, agent.id),
       ]);
       return c.json(
         {
-          ...toAgent(agent, actor, seesCost, undefined, brains.get(agent.id), viewer),
+          ...toAgent(agent, actor, seesCost, undefined, brains.get(agent.id), viewer, emails),
           cameraScene: rooms.get(agent.id) ?? null,
           previousHandles: old.get(agent.id) ?? [],
           ...(aiBefore ? { aiBefore } : {}),
@@ -1872,14 +1996,15 @@ export function agentRoutes(deps: AppDeps) {
     await publishAgentsChanged(adapters.pubsub, orgId);
     const agent = await getAgent(db, orgId, agentId);
     if (!agent) throw new NotFoundError("Agent not found");
-    const [seesCost, brains, viewer, old] = await Promise.all([
+    const [seesCost, brains, viewer, old, emails] = await Promise.all([
       canViewCost(db, actor, orgId),
       agentBrainLines(db, actor, orgId, [agent]),
       getMembership(db, actor, orgId),
       oldHandlesByAgent(db, orgId),
+      agentEmails(db, orgId, agent.id),
     ]);
     return {
-      ...toAgent(agent, actor, seesCost, undefined, brains.get(agent.id), viewer),
+      ...toAgent(agent, actor, seesCost, undefined, brains.get(agent.id), viewer, emails),
       previousHandles: old.get(agent.id) ?? [],
     };
   }
@@ -1940,6 +2065,26 @@ export function agentRoutes(deps: AppDeps) {
       await archiveAgent(db, actor, orgId, agentId, adapters.pubsub);
       await publishMachineAgentsChanged(adapters.pubsub, orgId);
       return c.body(null, 204);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/agents/{agentId}/duplicate",
+      tags,
+      security,
+      summary:
+        "Duplicate an agent (its owner or who manages it, and may create agents): a new agent with its settings, never its memories, chats, channels, routines or files. What you may not give stays out of the copy, named in `left` (`ai`: the copy thinks through the API)",
+      request: { params: AgentParams, body: body(AgentFields.pick({ name: true })) },
+      responses: { 201: json(z.object({ agent: Agent, left: z.array(z.enum(COPY_LEFT)) }), "Created"), ...errors },
+    }),
+    async (c) => {
+      const { orgId, agentId } = c.req.valid("param");
+      const userId = c.get("user").id;
+      const { name } = c.req.valid("json");
+      const { agent, left } = await duplicateAgent({ db, pubsub: adapters.pubsub }, userId, orgId, agentId, { name });
+      return c.json({ agent: await madeAgent(agent, userId), left }, 201);
     },
   );
 
@@ -2066,8 +2211,29 @@ export function agentRoutes(deps: AppDeps) {
         icon: z.string().openapi({ description: "One of the roles' icons." }),
         leadUserId: z.string().nullable().openapi({ description: "Who leads the setor (ADR 0148)." }),
         backupUserId: z.string().nullable().openapi({ description: "Who covers for the lead." }),
+        budgetUsedPercent: z.number().optional().openapi({
+          description: "With a monthly budget: the share its agents used this month, those out of sight included.",
+        }),
+        monthlyBudgetUsd: z
+          .number()
+          .nullable()
+          .optional()
+          .openapi({ description: "Its monthly budget (null: none), only for who sees money (`view_usage`)." }),
+        spentUsd: z
+          .number()
+          .optional()
+          .openapi({ description: "What its agents spent this month, beside `monthlyBudgetUsd`." }),
       }),
     ),
+  });
+  const groupsOut = (list: AgentGroupView[]) => ({
+    groups: list.map(({ monthlyBudgetNanoUsd, spentNanoUsd, ...g }) => ({
+      ...g,
+      ...(monthlyBudgetNanoUsd === undefined
+        ? {}
+        : { monthlyBudgetUsd: monthlyBudgetNanoUsd === null ? null : nanoUsdToUsd(monthlyBudgetNanoUsd) }),
+      ...(spentNanoUsd === undefined ? {} : { spentUsd: nanoUsdToUsd(spentNanoUsd) }),
+    })),
   });
   const GroupLook = {
     color: z.string().max(20).optional(),
@@ -2088,7 +2254,7 @@ export function agentRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const { orgId } = c.req.valid("param");
-      return c.json({ groups: await listAgentGroups(db, c.get("user").id, orgId) }, 200);
+      return c.json(groupsOut(await listAgentGroups(db, c.get("user").id, orgId)), 200);
     },
   );
 
@@ -2117,7 +2283,7 @@ export function agentRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const { orgId } = c.req.valid("param");
-      return c.json({ groups: await createAgentGroup(groups, c.get("user").id, orgId, c.req.valid("json")) }, 201);
+      return c.json(groupsOut(await createAgentGroup(groups, c.get("user").id, orgId, c.req.valid("json"))), 201);
     },
   );
 
@@ -2128,7 +2294,7 @@ export function agentRoutes(deps: AppDeps) {
       tags,
       security,
       summary:
-        "Rename a group, move it among the groups (`index`), or set its color, icon, lead or substitute (owners and admins)",
+        "Rename a group, move it among the groups (`index`), or set its color, icon, lead, substitute or monthly budget (owners and admins)",
       request: {
         params: GroupParams,
         body: body(
@@ -2138,6 +2304,10 @@ export function agentRoutes(deps: AppDeps) {
             ...GroupLook,
             leadUserId: z.string().min(1).max(200).nullable().optional(),
             backupUserId: z.string().min(1).max(200).nullable().optional(),
+            monthlyBudgetUsd: z.number().positive().nullable().optional().openapi({
+              description:
+                "What its agents may spend in a calendar month (UTC), in US$; null: none. It warns at 80% and 100% and stops nobody. Takes seeing money too (`view_usage`).",
+            }),
           }),
         ),
       },
@@ -2145,8 +2315,14 @@ export function agentRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const { orgId, groupId } = c.req.valid("param");
+      const { monthlyBudgetUsd, ...patch } = c.req.valid("json");
       return c.json(
-        { groups: await updateAgentGroup(groups, c.get("user").id, orgId, groupId, c.req.valid("json")) },
+        groupsOut(
+          await updateAgentGroup(groups, c.get("user").id, orgId, groupId, {
+            ...patch,
+            monthlyBudgetNanoUsd: budget(monthlyBudgetUsd),
+          }),
+        ),
         200,
       );
     },
@@ -2164,7 +2340,7 @@ export function agentRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const { orgId, groupId } = c.req.valid("param");
-      return c.json({ groups: await deleteAgentGroup(groups, c.get("user").id, orgId, groupId) }, 200);
+      return c.json(groupsOut(await deleteAgentGroup(groups, c.get("user").id, orgId, groupId)), 200);
     },
   );
 
@@ -2182,7 +2358,7 @@ export function agentRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, groupId } = c.req.valid("param");
       const { into } = c.req.valid("json");
-      return c.json({ groups: await mergeAgentGroups(groups, c.get("user").id, orgId, groupId, into) }, 200);
+      return c.json(groupsOut(await mergeAgentGroups(groups, c.get("user").id, orgId, groupId, into)), 200);
     },
   );
 
@@ -2239,7 +2415,7 @@ export function agentRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, agentId } = c.req.valid("param");
       return c.json(
-        { groups: await moveAgentToGroup(groups, c.get("user").id, orgId, agentId, c.req.valid("json")) },
+        groupsOut(await moveAgentToGroup(groups, c.get("user").id, orgId, agentId, c.req.valid("json"))),
         200,
       );
     },
@@ -2423,7 +2599,7 @@ export function agentRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId } = c.req.valid("param");
       const input = c.req.valid("json");
-      const results = await applyAgentSetup({ db }, c.get("user").id, orgId, input);
+      const results = await applyAgentSetup({ db, pubsub: adapters.pubsub }, c.get("user").id, orgId, input);
       // Their computers hear which account each agent thinks with now (system mode lends the folders by it).
       if (!input.preview && results.some((r) => r.status === "applied")) {
         await publishMachineAgentsChanged(adapters.pubsub, orgId);

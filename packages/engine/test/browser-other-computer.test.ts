@@ -153,6 +153,9 @@ async function shareStudio(b: Awaited<ReturnType<typeof twoComputers>>, mode: "e
   await f.db.update(schema.machines).set({ audienceMode: mode }).where(eq(schema.machines.id, b.samMac.machineId));
 }
 
+const agentBrowser = async () =>
+  (await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id)))[0]?.browserMachineId;
+
 const runBrowser = async (runId: string) =>
   (
     await f.db
@@ -225,13 +228,38 @@ test("access taken back during the run stops the next browser call there, withou
 test("once the run ends, the agent's browser is its own computer's again", async () => {
   const b = await twoComputers();
   expect((await b.call("browser_open", { url: "https://shop.example/", computer: "MacBook Air" })).isError).toBeFalsy();
-  const agentBrowser = async () =>
-    (await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id)))[0]?.browserMachineId;
   expect(await agentBrowser()).toBe(b.laptop.machineId);
   // Still going: kept for the live view.
   await forgetMovedBrowser(f.db, b.ctx.runId);
   expect(await agentBrowser()).toBe(b.laptop.machineId);
   await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, b.ctx.runId));
   await forgetMovedBrowser(f.db, b.ctx.runId);
+  expect(await agentBrowser()).toBeNull();
+});
+
+test("access taken back, then no further browser call: nothing of the agent's points at that computer", async () => {
+  const b = await twoComputers();
+  await shareStudio(b, "everyone");
+  expect((await b.call("browser_open", { url: "https://shop.example/", computer: "Studio" })).isError).toBeFalsy();
+  expect(await agentBrowser()).toBe(b.samMac.machineId);
+
+  await shareStudio(b, "owner");
+  expect((await b.call("browser_read", {})).isError).toBe(true);
+  // Cleared with the refusal: the run no longer names the computer, so its end would not find it.
+  expect(await agentBrowser()).toBeNull();
+  await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, b.ctx.runId));
+  await forgetMovedBrowser(f.db, b.ctx.runId);
+  expect(await agentBrowser()).toBeNull();
+});
+
+test("sent home while its own browser is off: the agent no longer points at the other computer", async () => {
+  const b = await twoComputers();
+  expect((await b.call("browser_open", { url: "https://shop.example/", computer: "MacBook Air" })).isError).toBeFalsy();
+  expect(await agentBrowser()).toBe(b.laptop.machineId);
+
+  b.off.add(b.home.machineId);
+  const back = await b.call("browser_open", { url: "https://shop.example/", computer: "Mac mini" });
+  expect(back.isError).toBe(true);
+  expect(await runBrowser(b.ctx.runId)).toBeNull();
   expect(await agentBrowser()).toBeNull();
 });

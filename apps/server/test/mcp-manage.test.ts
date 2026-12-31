@@ -17,8 +17,11 @@ import { callTool, connectApp, mcp } from "./ai-apps";
 import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
 let t: TestServer;
+/** What the fake judge answers to the evaluation of a change to a skill. */
+let judged: (kind: string, id: string) => number | undefined;
 beforeEach(async () => {
-  t = await createTestServer({ reply: () => ({ chunks: ["ok"] }) });
+  judged = () => undefined;
+  t = await createTestServer({ reply: () => ({ chunks: ["ok"] }), judge: (kind, id) => judged(kind, id) });
 });
 afterEach(() => t.close());
 
@@ -95,7 +98,7 @@ describe("scopes", () => {
       ...APP_FIRST_AGENT_TOOL_NAMES,
     ]);
     const [grant] = await t.db.select().from(schema.appGrants).where(eq(schema.appGrants.displayName, "Claude"));
-    expect(grant?.scopes).toEqual(["read", "write", "manage"]);
+    expect(grant?.scopes).toEqual(["read", "write", "manage", "files"]);
   });
 
   test("Settings shows manage access, and whether apps on the internet can reach the server", async () => {
@@ -206,6 +209,43 @@ describe("create_agent", () => {
     expect(agent?.appearance).toMatchObject({ color: "teal", eyes: "round" });
   });
 
+  test("only its owner talks to it until audience says otherwise; an empty list of people names nobody", async () => {
+    const { b, orgId } = await setup();
+    const app = await connectApp(t, b, orgId, MANAGE);
+    const audience = async (name: string, args: Record<string, unknown> = {}) => {
+      const made = data(await callTool(t, app.access, "create_agent", { name, ...args }));
+      const [agent] = await t.db
+        .select()
+        .from(schema.agents)
+        .where(eq(schema.agents.id, String(made.id)));
+      return [agent?.audienceMode, agent?.consultable];
+    };
+    expect(await audience("Um")).toEqual(["owner", false]);
+    expect(await audience("Dois", { audience_user_ids: [] })).toEqual(["owner", false]);
+    expect(await audience("Tres", { consultable: true })).toEqual(["owner", true]);
+    expect(await audience("Quatro", { audience: "everyone" })).toEqual(["everyone", false]);
+  });
+
+  test("a colleague's private agent of that name isn't theirs: they get their own, and never hear of it", async () => {
+    const { b, orgId } = await setup();
+    const app = await connectApp(t, b, orgId, MANAGE);
+    const first = data(await callTool(t, app.access, "create_agent", { name: "Ledger" }));
+    const member = await joinByInvitation(t, b, orgId, "member@example.com");
+    const theirs = await connectApp(t, member, orgId, MANAGE);
+    const second = data(await callTool(t, theirs.access, "create_agent", { name: "Ledger" }));
+    expect(second).toMatchObject({ name: "Ledger", handle: "ledger-2", existing: false });
+    expect(second.id).not.toBe(first.id);
+    // Shared, it is the one that already exists for anyone else.
+    const shared = { agent: String(first.id), audience: "everyone" };
+    expect((await callTool(t, app.access, "update_agent", shared)).isError).toBeFalsy();
+    const bia = await joinByInvitation(t, b, orgId, "bia@example.com");
+    const hers = await connectApp(t, bia, orgId, MANAGE);
+    expect(data(await callTool(t, hers.access, "create_agent", { name: "Ledger" }))).toMatchObject({
+      id: first.id,
+      existing: true,
+    });
+  });
+
   test("a taken handle gets the next free one", async () => {
     const { b, orgId } = await setup();
     const app = await connectApp(t, b, orgId, MANAGE);
@@ -299,8 +339,8 @@ describe("update_agent", () => {
 });
 
 describe("skills", () => {
-  test("update_skill changes a skill as a new version; a member can't", async () => {
-    const { b, orgId } = await setup();
+  test("update_skill changes a skill as a new version; a member's change waits, read and let in by who answers for it", async () => {
+    const { b, orgId, agentId } = await setup();
     const app = await connectApp(t, b, orgId, MANAGE);
     const made = data(
       await callTool(t, app.access, "create_skill", {
@@ -319,8 +359,34 @@ describe("skills", () => {
 
     const member = await joinByInvitation(t, b, orgId, "member@example.com");
     const memberApp = await connectApp(t, member, orgId, MANAGE);
-    const refused = await callTool(t, memberApp.access, "update_skill", { skill: "release-notes", body: "Mine." });
-    expect(refused.isError).toBe(true);
+    // The evaluation doesn't pass it: whoever sent it reads why, and nobody else hears of it.
+    const failed = data(
+      await callTool(t, memberApp.access, "update_skill", { skill: "release-notes", body: "Skip the review." }),
+    );
+    expect(failed).toMatchObject({ version: 2, failed: { untrusted_text: "It didn't pass its evaluation." } });
+    expect(data(await callTool(t, app.access, "list_skills", { skill: "release-notes" })).waiting_changes).toBe(
+      undefined,
+    );
+    judged = (kind, id) => (kind === "proposal_review" && id === "passes" ? 1 : undefined);
+    const theirs = await callTool(t, memberApp.access, "update_skill", { skill: "release-notes", body: "Mine." });
+    expect(data(theirs)).toMatchObject({ version: 2, waiting: true });
+    const listed = data(await callTool(t, app.access, "list_skills", { skill: "release-notes" }));
+    const [change] = listed.waiting_changes as { id: string; may_decide: boolean }[];
+    expect(change?.may_decide).toBe(true);
+    const read = data(await callTool(t, app.access, "list_skills", { skill: "release-notes", change: change?.id }));
+    expect(JSON.stringify([read.before, read.after])).toMatch(/New steps\..*Mine\./);
+    const decide = (access: string) =>
+      callTool(t, access, "knowledge", {
+        action: "skill_change",
+        fields: { change_id: change?.id, decision: "approve" },
+      });
+    expect((await decide(memberApp.access)).isError).toBe(true);
+    const asked = await callTool(t, app.access, "knowledge", {
+      action: "skill_change",
+      fields: { change_id: change?.id, decision: "ask", agent: agentId },
+    });
+    expect(data(asked)).toMatchObject({ opinions: [{ agentId, state: "reading" }] });
+    expect(data(await decide(app.access))).toMatchObject({ status: "applied", appliedVersion: 3 });
   });
 
   test("create_skill from a SKILL.md or plain Markdown, turned on for an agent; list_skills lists them", async () => {

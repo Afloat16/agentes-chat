@@ -144,6 +144,12 @@ test("a CLI's failure says who failed it: the provider as a key's failure reads,
     errorParams: { brain: "Claude Code", detail: "ENOSPC: no space left on device, write 'abc.jsonl'" },
   });
   expect(routineFailureCode(full)).toBe("cli_failed");
+  // Its session couldn't hold the work: never its advice to type a command nobody here can.
+  const thrashing = "Autocompact is thrashing: a file is too large.";
+  expect(runErrorDetail(cliFailureText(cli(thrashing, { cause: "unknown" })))).toEqual({
+    errorCode: "run.cli_full",
+    errorParams: { brain: "Claude Code" },
+  });
   // Ended without its answer: its error line when it left one, else how it ended.
   const crashed = cliFailureText(
     cli("Claude Code ended without an answer (exit 1): TypeError: Cannot read properties of undefined (reading 'x')"),
@@ -206,6 +212,11 @@ test("a CLI's failure says who failed it: the provider as a key's failure reads,
   });
   expect(cliFailureText(cli("Codex stopped", { cause: "empty_answer" }, "codex_failed"))).toBe("cli_empty: Codex");
   expect(other("Claude Code ended with an error", "claude_failed")).toBe("cli_failed: Claude Code");
+  // Its model said no: said as that, in the person's language, and not as an error of the program's.
+  const stopped = cliFailureText(
+    cli("API Error: Sonnet 5.5's safeguards flagged this message (https://www.anthropic.com/legal/aup).\n\nLearn more"),
+  );
+  expect(runErrorDetail(stopped)).toEqual({ errorCode: "run.model_refused" });
   // A model the sign-in or its endpoint doesn't serve reads as a key's would: that model isn't available there.
   const noModel = cliFailureText(
     cli("There's an issue with the selected model (claude-x). It may not exist or you may not have access to it.", {
@@ -360,5 +371,17 @@ test("a provider refusing the tool count, even after the rest moved behind tool 
   expect(runErrorDetail(stored)).toEqual({
     errorCode: "run.provider_too_many_tools",
     errorParams: { provider: "OpenRouter", detail: said },
+  });
+});
+
+test("a model server's window too small for an agent keeps the server's words, with why for the apps that word it", () => {
+  const said = "request (9000 tokens) exceeds the available context size (4096 tokens), try increasing it";
+  const stored = providerFailureText(
+    "provider_error",
+    failure(`provider rejected the request (400): ${said}`, 400, said),
+  );
+  expect(runErrorDetail(stored)).toEqual({
+    errorCode: "run.provider_said",
+    errorParams: { provider: "OpenRouter", detail: said, why: "small_context" },
   });
 });

@@ -3,17 +3,21 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { type AccessInput, type ApiClient, ApiError } from "@agenteschat/client";
+import { type AccessInput, type AccessTool, type ApiClient, ApiError } from "@agenteschat/client";
 import {
+  type AccessResource,
   asksAt,
   inputWithLevels,
   levelIn,
   levelOf,
   levelsOf,
   resourcesOf,
+  toolLabel,
   toolsAt,
 } from "@agenteschat/client/lib/access-levels";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import type { TFunction } from "i18next";
+import { createI18n } from "@/i18n";
 import { ADA_ID, ATLAS_ID, createFakeApi, type FakeState, ORG_ID, seedState } from "./fake-api";
 import { fakeAccessTree } from "./fakes/access";
 import { proceed, startAs } from "./new-agent-flow";
@@ -45,6 +49,21 @@ const gh = (name: string) => ({ connectionId: "conn-gh", name });
 const builtin = (scope: string) => ({ connectionId: null, scope });
 
 describe("one level per connector and built-in area", () => {
+  test("a tool reads without its connection's name, a connector's whose id has a hyphen too", () => {
+    const i18n = createI18n("en");
+    const t = i18n.t.bind(i18n) as TFunction;
+    const words = (connector: string, name: string) =>
+      toolLabel(
+        t,
+        { kind: "connector", connector, custom: false } as AccessResource,
+        { name, label: "" } as AccessTool,
+      );
+    const bare = words("meta-ads", "list_campaigns");
+    expect(words("meta-ads", "meta_ads_list_campaigns")).toBe(bare);
+    expect(words("meta-ads", "meta_ads_2_list_campaigns")).toBe(bare);
+    expect(words("telegram", "telegram_send_message")).toBe(words("telegram", "send_message"));
+  });
+
   test("resources come from the tree: connectors first, then the built-in areas with the levels they offer", () => {
     const access = fakeAccessTree(input({ scopes: [builtin("context:read"), builtin("memory:write")] }), conns);
     const resources = resourcesOf(access);
@@ -63,6 +82,9 @@ describe("one level per connector and built-in area", () => {
     expect(toolsAt(github, "read").map((t) => t.name)).toEqual(["github_list_pull_requests"]);
     expect(asksAt(github, "read")).toEqual([]);
     expect(asksAt(github, "write").map((t) => t.name)).toEqual(["github_merge_pull_request"]);
+    // An agent that never asks: nothing it is given asks first.
+    expect(asksAt(github, "write", "never")).toEqual([]);
+    expect(asksAt(github, "write", "risky").map((t) => t.name)).toEqual(["github_merge_pull_request"]);
     expect(levelsOf(access)).toMatchObject({
       "connector:conn-gh": "none",
       "area:context": "write",
@@ -199,7 +221,7 @@ describe("Configurações → Agentes e acesso: the agents, each with the apps i
   const saves = (state: FakeState) => state.calls.filter((c) => c.method === "access.set");
   const lastSaved = (state: FakeState) => saves(state).at(-1)?.args[2] as AccessInput;
 
-  test("one line an agent: its name, what it does and the apps it uses, the ones past the third counted", async () => {
+  test("one line an agent: its name, what it does and the apps it uses, the ones past the second counted", async () => {
     const state = seedState();
     const api = createFakeApi(state);
     const [linear, notion, drive, desk] = await connect(api, ["Linear", "Notion", "Google Drive", "Support desk"]);
@@ -214,7 +236,7 @@ describe("Configurações → Agentes e acesso: the agents, each with the apps i
     await openAgent(/^Atlas/);
     await pick("Support desk", "Sem acesso");
     await settle(6);
-    expect(rows()[1]).toEqual(["Atlas", "Ops", "GitHub, Linear, Notion, Google\u00a0Drive"]);
+    expect(rows()[1]).toEqual(["Atlas", "Ops", "GitHub, Linear e mais 2"]);
   });
 
   test("a click opens the agent at its address, closing goes back to the list and Back leaves the page", async () => {
@@ -263,7 +285,7 @@ describe("Configurações → Agentes e acesso: the agents, each with the apps i
     await pick("GitHub", "Ler e escrever");
     await settle(6);
     expect(lastSaved(state).connectors["conn-gh"]).toBe(true);
-    expect(dialog().getByText("Pede aprovação: Fazer merge de um PR")).toBeTruthy();
+    expect(dialog().getByText("Pede aprovação: Fazer merge de um PR").closest("[hidden]")).toBeNull();
     await pick("Linear", "Ler e escrever");
     await settle(6);
     const toast = screen().getByText("Ada agora lê e escreve em GitHub.").closest(".ac-toast") as HTMLElement;
@@ -275,6 +297,19 @@ describe("Configurações → Agentes e acesso: the agents, each with the apps i
     expect(rows()[1]).toEqual(["Atlas", "Ops", "Nenhum app ainda"]);
   });
 
+  test("an agent that never asks: no level says it asks for approval", async () => {
+    const state = seedState();
+    const ada = state.agents.find((a) => a.id === ADA_ID);
+    if (!ada) throw new Error("ada");
+    ada.approvalsLevel = "never";
+    await goAccess(state);
+    await openAgent(/^Ada/);
+    await pick("GitHub", "Ler e escrever");
+    await settle(6);
+    expect(levelNow("GitHub")).toBe("Ler e escrever");
+    expect(dialog().queryByText(/Pede aprovação/)).toBeNull();
+  });
+
   test("levels picked one right after another are all saved", async () => {
     const state = seedState();
     const api = createFakeApi(state);
@@ -284,11 +319,12 @@ describe("Configurações → Agentes e acesso: the agents, each with the apps i
     await pick("GitHub", "Ler e escrever");
     await pick("Linear", "Ler e escrever");
     await pick("Notion", "Ler e escrever");
-    // Each shows as picked before the server answers.
+    // Each shows as picked, the last one from the next turn on (the pending saves are read on a timer).
+    await settle(1);
     expect(["GitHub", "Linear", "Notion"].map(levelNow)).toEqual(Array(3).fill("Ler e escrever"));
     await settle(12);
     expect(["GitHub", "Linear", "Notion"].map(levelNow)).toEqual(Array(3).fill("Ler e escrever"));
-    expect(rows()[0]).toEqual(["Ada", "Dev", "GitHub, Linear, Notion"]);
+    expect(rows()[0]).toEqual(["Ada", "Dev", "Todos os 3 apps"]);
   });
 
   test("a level that couldn't be saved says so and is back where it was", async () => {
@@ -310,10 +346,10 @@ describe("Configurações → Agentes e acesso: the agents, each with the apps i
     const state = seedState();
     await goAccess(state);
     const atlas = await openAgent(/^Atlas/);
-    const fold = atlas.getByText("Nativos do agentes").closest("details") as HTMLDetailsElement;
+    const fold = atlas.getByText("Ferramentas nativas").closest("details") as HTMLDetailsElement;
     const head = () => fold.querySelector("summary")?.textContent;
-    expect([fold.open, head()]).toEqual([false, "Nativos do agentes 2 de 5 ligados"]);
-    await click(atlas.getByText("Nativos do agentes"));
+    expect([fold.open, head()]).toEqual([false, "Ferramentas nativas 2 de 5 ligados"]);
+    await click(atlas.getByText("Ferramentas nativas"));
     await settle(2);
     expect(fold.open).toBe(true);
     const areas = within(atlas.getByRole("list", { name: "Nativos" })).getAllByRole("radiogroup");
@@ -326,7 +362,7 @@ describe("Configurações → Agentes e acesso: the agents, each with the apps i
     expect(saves(state).at(-1)?.args[1]).toBe(ATLAS_ID);
     expect(lastSaved(state).scopes).toContainEqual(builtin("drive:write"));
     expect(screen().getByText("Atlas em Drive: Ler e escrever")).toBeTruthy();
-    expect(head()).toBe("Nativos do agentes 3 de 5 ligados");
+    expect(head()).toBe("Ferramentas nativas 3 de 5 ligados");
   });
 
   test("running code says what its level leaves an agent that thinks with a coding program, and nothing on a model's", async () => {
@@ -384,7 +420,7 @@ describe("Configurações → Agentes e acesso: the agents, each with the apps i
       input({ connectors: Object.fromEntries(["conn-gh", ...ids].slice(0, 4).map((id) => [id, true as const])) }),
     );
     await goAccess(state, { api });
-    expect(rows()[1]).toEqual([name, role, `GitHub, ${servers[0]}, ${servers[1]}, Google\u00a0Drive`]);
+    expect(rows()[1]).toEqual([name, role, `GitHub, ${servers[0]} e mais 2`]);
     const open = await openAgent(/^Atlas/);
     expect(open.getByText(role)).toBeTruthy();
     for (const server of servers) expect(open.getByRole("radiogroup", { name: `Nível em ${server}` })).toBeTruthy();
@@ -395,7 +431,7 @@ describe("Configurações → Agentes e acesso: the agents, each with the apps i
     state.agents = [];
     await goAccess(state);
     expect(screen().getByText("Dê a cada agente o acesso certo")).toBeTruthy();
-    expect(screen().getByRole("button", { name: "Criar agente" })).toBeTruthy();
+    expect(within(screen().getByRole("main")).getByRole("button", { name: "Criar agente" })).toBeTruthy();
     expect(screen().queryByRole("list", { name: "Agentes e acesso" })).toBeNull();
   });
 

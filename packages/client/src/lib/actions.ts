@@ -16,6 +16,14 @@ function ruleOf(value: unknown): ApiRule | null {
   return typeof r.freq === "string" && typeof r.timezone === "string" ? (r as ApiRule) : null;
 }
 
+/** What a surface says in the reader's language and on their clock, for a receipt's sentence. */
+interface ReceiptWords {
+  /** A routine's rule (the web's sentence); without it, no schedule. */
+  schedule?: (rule: ApiRule) => string;
+  /** The moment an action is set for (`setFor`). */
+  when?: (iso: string) => string;
+}
+
 /** "4:58" for a countdown. */
 export function formatTimeLeft(ms: number) {
   const s = Math.ceil(ms / 1000);
@@ -57,6 +65,10 @@ export const actionErrorKey = (code: string) => `agentActions.errors.${code.repl
 
 const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
 
+/** A receipt of one action set for its time (a post): Undo takes it back until it goes out. */
+export const isScheduled = (a: Pick<AgentAction, "kind" | "params">) =>
+  a.kind === "routine.created" && typeof a.params.scheduledFor === "string";
+
 /** A created routine's actions in connected apps it does without asking (its receipt's `ownActions`). */
 export const routineOwnActions = (a: Pick<AgentAction, "kind" | "params">): string[] =>
   a.kind === "routine.created" && Array.isArray(a.params.ownActions)
@@ -79,8 +91,7 @@ export function actionTextValues(
   a: Pick<AgentAction, "kind" | "target" | "params">,
   t: TFunction,
   viewerUserId?: string,
-  /** Says a routine's rule in the person's language (the web's sentence); without it, no schedule. */
-  options: { schedule?: (rule: ApiRule) => string } = {},
+  options: ReceiptWords = {},
 ): Record<string, string> {
   const p = a.params;
   const fields = Array.isArray(p.fields) ? p.fields : [];
@@ -136,6 +147,13 @@ export function actionTextValues(
     case "memory.forgotten":
       return { text: str(p.text) };
     case "routine.created": {
+      // One action set for its time ("Scheduled for today 18:30: …"), not work that repeats.
+      if (isScheduled(a))
+        return {
+          name: str(p.name) || title,
+          when: options.when?.(str(p.scheduledFor)) ?? "",
+          context: "scheduled",
+        };
       // When it runs, from its rule in the person's language; the server's `schedule` is English, never shown.
       const rule = ruleOf(p.rule);
       const schedule = rule && options.schedule ? options.schedule(rule) : "";
@@ -143,7 +161,8 @@ export function actionTextValues(
     }
     case "routine.updated": {
       const v: Record<string, string> = { name: str(p.name) || title, fields: fieldWords("routineFields") };
-      if (fields.length === 1 && fields[0] === "active") v.context = p.active ? "resumed" : "paused";
+      if (fields.length === 1 && fields[0] === "active")
+        v.context = p.ended === true ? "ended" : p.active ? "resumed" : "paused";
       return v;
     }
     case "channel.agent_added":
@@ -202,7 +221,22 @@ export function actionTextValues(
 
 /** A catalog action's sentence with its variant when it has one (`archive_channel_back`, `set_action_check_on`). */
 export const workspaceActionContext = (action: string, words: Record<string, string>) =>
-  words.variant ? `${action}_${words.variant}` : action;
+  // Whom the saved list lets write, when the change names nobody.
+  action === "set_agent_email" && words.variant === "list" && !words.list
+    ? "set_agent_email_listed"
+    : // "Agents can call me when it's urgent" is a sentence of its own, no kind of notification to name in another.
+      action === "set_notifications" && words.category === "agentCalls"
+      ? `set_notifications_calls_${words.variant}`
+      : words.variant
+        ? `${action}_${words.variant}`
+        : action;
+
+/** The mark of a workspace change that threw something away or brought it back, whatever it was; null for any other. */
+export function removalIcon(a: Pick<AgentAction, "kind" | "params">): "trash" | "undo" | null {
+  if (a.kind !== "workspace.changed") return null;
+  const done = `${workspaceActionContext(str(a.params.action), { variant: str(a.params.variant) })}_`;
+  return done.includes("delete_") ? "trash" : done.includes("restore_") ? "undo" : null;
+}
 
 /**
  * A catalog action's words in the reader's language: what the server can't say (a bare availability, a kind of
@@ -224,6 +258,9 @@ export function workspaceActionWords(action: string, words: Record<string, strin
   // `approve_always` (and `_off`, taking it back): what "Aprovar sempre" keeps, as its approval card's button words it.
   if ((action === "approve_always" || action === "approve_always_off") && words.tool)
     return { ...words, actions: approveAlwaysWords(t, { approveAlways: alwaysKindOfWords(words) }) };
+  // A person's Home by its screen's name ("Início"). A card applied before servers sent `board` kept it with no name.
+  if (action === "dashboard" && (words.board === "home" || words.name === ""))
+    return { ...words, name: t("shell.home") };
   if (action === "set_notifications" && words.category)
     return {
       ...words,
@@ -316,10 +353,10 @@ const BLENDS: Partial<Record<AgentActionKind, Blend>> = {
 };
 
 /**
- * A sentence that says what changed (a status, a priority, paused or resumed): a
+ * A sentence that says what changed (a status, a priority, paused or resumed, set for its time): a
  * row of several would drop it, so each such change keeps its row.
  */
-const SAYS_WHAT = new Set(["status", "priority", "paused", "resumed"]);
+const SAYS_WHAT = new Set(["status", "priority", "paused", "resumed", "scheduled"]);
 /** Fields whose words are one routine's ("o que pode fazer sozinha", "quando posta"): never said of several. */
 const OWN_FIELDS = new Set(["access", "report"]);
 
@@ -437,7 +474,7 @@ export function receiptPieces(
   row: ReceiptRow,
   t: TFunction,
   viewerUserId?: string,
-  options: { schedule?: (rule: ApiRule) => string } = {},
+  options: ReceiptWords = {},
 ): ReceiptPiece[] {
   const [first] = row.actions;
   if (!first) return [];
@@ -501,7 +538,7 @@ export function receiptLines(
   row: ReceiptRow,
   t: TFunction,
   viewerUserId?: string,
-  options: { schedule?: (rule: ApiRule) => string } = {},
+  options: ReceiptWords = {},
 ): { action: AgentAction; text: string; files: string | null }[] {
   return row.actions.map((a) => {
     const text = receiptPieces({ actions: [a], refs: null }, t, viewerUserId, options)

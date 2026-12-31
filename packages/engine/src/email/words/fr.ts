@@ -23,7 +23,7 @@ export const words: EmailWords = {
     headline: "Confirmez votre e-mail",
     body: "Plus qu’une étape : confirmer que cette adresse est bien la vôtre.",
     button: "Confirmer l’e-mail",
-    small: "Le lien est valable une heure. Si vous ne vous êtes pas inscrit, vous pouvez ignorer cet e-mail.",
+    small: "Le lien est valable une heure. Si ce n’était pas vous, ignorez cet e-mail.",
     why: (host) =>
       host
         ? atHost("Vous recevez cet e-mail car cette adresse a servi à créer un compte", "sur", host)
@@ -35,7 +35,7 @@ export const words: EmailWords = {
     headline: "Choisissez un nouveau mot de passe",
     body: "Nous avons reçu une demande de réinitialisation du mot de passe pour cette adresse.",
     button: "Choisir un nouveau mot de passe",
-    small: "Le lien est valable une heure. Vous n’avez rien demandé ? Ignorez cet e-mail.",
+    small: "Le lien est valable une heure. Si ce n’était pas vous, ignorez cet e-mail.",
     why: (host) =>
       host
         ? atHost(
@@ -83,15 +83,32 @@ export const words: EmailWords = {
   },
   inviteRequest: {
     subject: "Quelqu’un demande une nouvelle invitation",
-    preheader: "Son invitation a expiré. Vous pouvez en envoyer une nouvelle depuis Membres.",
+    preheader: "Son invitation a expiré. Vous pouvez en envoyer une nouvelle.",
     headline: "Quelqu’un demande une nouvelle invitation",
     body: (email, org) =>
       email
         ? [{ b: email }, " a ouvert une invitation expirée pour ", { b: org }, " et en demande une nouvelle."]
         : ["Une personne avec un lien d’invitation expiré pour ", { b: org }, " en demande un nouveau."],
-    next: "Si vous attendez cette personne, envoyez-lui une nouvelle invitation depuis Membres.",
-    button: "Ouvrir Membres",
+    next: "Si vous attendez cette personne, envoyez-lui une nouvelle invitation.",
+    button: "Envoyer une nouvelle invitation",
     why: (org) => `Vous recevez cet e-mail car vous avez créé cette invitation, ou vous gérez les membres de ${org}.`,
+    full: {
+      seats: {
+        headline: "Quelqu’un attend une place",
+        body: (email) => [
+          { b: email },
+          " a ouvert son invitation à votre espace de travail, mais il n’y a plus de place.",
+        ],
+        next: "La personne qui gère l’espace de travail peut ajouter une place, et le même lien fonctionnera.",
+      },
+      link: {
+        headline: "Un lien d’invitation a atteint sa limite",
+        body: () =>
+          "Quelqu’un a ouvert un lien d’invitation à votre espace de travail, mais il a déjà fait entrer toutes les personnes prévues.",
+        next: "Augmentez sa limite et le même lien fonctionnera à nouveau.",
+      },
+      button: "Ouvrir les invitations",
+    },
     personal: {
       body: (email) =>
         email
@@ -122,8 +139,16 @@ export const words: EmailWords = {
         ? ["Nous avons reçu une demande pour inscrire ", { b: email }, " sur la liste d’attente d’agentes.chat."]
         : "Nous avons reçu une demande pour inscrire cette adresse sur la liste d’attente d’agentes.chat.",
     button: "Confirmer mon e-mail",
-    small: "Le lien est valable 48 heures. Ce n’était pas vous ? Ignorez cet e-mail.",
+    small: "Le lien est valable 48 heures. Si ce n’était pas vous, ignorez cet e-mail.",
     why: "Vous recevez cet e-mail car cette adresse a été inscrite sur la liste d’attente d’agentes.chat.",
+  },
+  partnerWaitlist: {
+    subject: "Nous avons bien reçu votre inscription au Programme Partenaires",
+    preheader: "Nous vous préviendrons à l’ouverture de la première promotion.",
+    headline: "Nous avons bien reçu votre inscription",
+    body: "Vous êtes sur la liste d’attente du Programme Partenaires d’agentes.chat. La première promotion n’est pas encore ouverte et aucune date n’est fixée.",
+    next: "Nous allons étudier votre profil. À l’ouverture de la première promotion, nous vous préviendrons à cette adresse et sur WhatsApp.",
+    why: "Vous recevez cet e-mail car cette adresse a été indiquée dans une inscription au Programme Partenaires d’agentes.chat. Si ce n’était pas vous, ignorez cet e-mail.",
   },
   earlyAccess: {
     subject: "Votre invitation à agentes.chat est arrivée",
@@ -173,8 +198,7 @@ export const words: EmailWords = {
     preheader: "Demandez à un agent d’effacer ce que plus personne n’utilise.",
     used: (used, size, computer, org) =>
       `${used} utilisés sur ${size} sur ${computer} (${org}). Une fois plein, les agents ne peuvent plus rien enregistrer.`,
-    fills:
-      "Ce qui le remplit d’habitude : les fichiers et projets des agents, les caches des gestionnaires de paquets, des navigateurs et des outils de build, les dossiers node_modules et les images de conteneurs. Demandez à un agent de vider les caches et les fichiers temporaires et d’effacer ce que plus personne n’utilise.",
+    fills: "Demandez à un agent d’effacer les caches et les fichiers que personne n’utilise.",
     bigger: (gb) => `Une autre offre inclut ${gb} de stockage.`,
     button: "Voir ce qui prend la place",
     why: (org) => `Vous recevez cet e-mail parce que vous êtes propriétaire ou admin de ${org}.`,
@@ -211,7 +235,7 @@ export const words: EmailWords = {
   ready: {
     subject: "L’ordinateur de vos agents est prêt",
     preheader: {
-      ai: "Prochaine étape : connectez votre IA pour que vos agents puissent réfléchir.",
+      ai: "Prochaine étape : connectez une IA pour que vos agents puissent réfléchir.",
       task: "Prochaine étape : confiez une première tâche à vos agents.",
       create: "Prochaine étape : créez votre premier agent.",
     },
@@ -225,7 +249,7 @@ export const words: EmailWords = {
     next: "Prochaines étapes",
     steps: {
       ai: [
-        "Connectez votre IA.",
+        "Connectez une IA.",
         "Connectez-vous avec votre abonnement Claude ou ChatGPT, l’abonnement de code d’une autre IA, ou une clé API. C’est avec elle que vos agents réfléchissent.",
       ],
       task: [
@@ -238,7 +262,7 @@ export const words: EmailWords = {
       ],
       create: ["Créez un agent.", "Il travaille sur cet ordinateur dès le départ."],
     },
-    button: { ai: "Connecter votre IA", task: "Confier une première tâche", create: "Créer un agent" },
+    button: { ai: "Connecter une IA", task: "Confier une première tâche", create: "Créer un agent" },
     why: (org) => `Vous recevez cet e-mail car vous êtes propriétaire de ${org} sur agentes.chat.`,
     personal: {
       body: () => "L’ordinateur de vos agents est allumé et configuré, avec un utilisateur dédié pour chaque agent.",
@@ -253,7 +277,7 @@ export const words: EmailWords = {
   },
   joinRequest: {
     subject: "Quelqu’un demande à rejoindre votre espace de travail",
-    preheader: "Approuvez ou refusez dans Membres. Rien ne se passe tant que vous n’avez pas répondu.",
+    preheader: "Approuvez ou refusez. Rien ne se passe tant que vous n’avez pas répondu.",
     headline: "Une demande pour rejoindre vous attend",
     body: (org) => [
       "Cette personne a ouvert le lien d’invitation de ",
@@ -320,9 +344,9 @@ export const words: EmailWords = {
   joinCode: {
     subject: (code) => `${code} est votre code agentes.chat`,
     preheader: "Saisissez-le sur la page pour demander à rejoindre. Il est valable 10 minutes.",
-    headline: "Votre code",
+    headline: "Demander à rejoindre",
     body: (org) => ["Saisissez ce code sur la page pour demander à rejoindre ", { b: org }, "."],
-    small: ["Il est valable 10 minutes. Si vous n’avez rien demandé, ", { nobr: "ignorez cet e-mail." }],
+    small: ["Il est valable 10 minutes. Si ce n’était pas vous, ", { nobr: "ignorez cet e-mail." }],
     why: (org) =>
       `Vous recevez cet e-mail car quelqu’un a saisi cette adresse pour demander à rejoindre ${org} sur agentes.chat.`,
     personal: {
@@ -343,7 +367,11 @@ export const words: EmailWords = {
     whyReset: (org) =>
       `Vous recevez cet e-mail car votre compte a demandé la réinitialisation de ${org} sur agentes.chat.`,
     preheader: "Saisissez-le dans agentes.chat pour confirmer. Il est valable 10 minutes.",
-    headline: "Votre code",
+    headline: {
+      account: "Supprimer votre compte",
+      workspace: "Supprimer un espace de travail",
+      reset: "Réinitialiser un espace de travail",
+    },
     workspace: (org) => [
       "Saisissez ce code pour supprimer l’espace de travail ",
       { b: org },
@@ -379,11 +407,95 @@ export const words: EmailWords = {
       "Il est valable 10 minutes. Si ce n’était pas vous, ne le donnez à personne et prévenez les personnes qui gèrent ce serveur.",
     why: "Vous recevez cet e-mail car quelqu’un a demandé un code pour se connecter à votre compte agentes.chat.",
   },
+  twoStep: {
+    preheader: "Si ce n'était pas vous, vérifiez votre compte maintenant.",
+    on: {
+      subject: "La validation en deux étapes est activée",
+      body: (email) => [
+        "Le compte ",
+        { b: email },
+        " demande désormais un code de votre application d'authentification à la connexion.",
+      ],
+    },
+    off: {
+      subject: "La validation en deux étapes est désactivée",
+      body: (email) => ["Le compte ", { b: email }, " ne demande plus de second code à la connexion."],
+    },
+    codes: {
+      subject: "Vous avez de nouveaux codes de récupération",
+      body: (email) => [
+        "De nouveaux codes de récupération ont été créés pour le compte ",
+        { b: email },
+        ". Les anciens ne fonctionnent plus.",
+      ],
+    },
+    recovery: {
+      subject: "Un code de récupération a servi à se connecter",
+      body: (email, left) => [
+        "Quelqu'un s'est connecté au compte ",
+        { b: email },
+        ` avec un code de récupération. Codes restants : ${left}.`,
+      ],
+    },
+    ending: {
+      subject: "La validation en deux étapes va être désactivée",
+      body: (email, day) => [
+        "Quelqu'un qui peut ouvrir cette boîte mail a dit avoir perdu l'application d'authentification et les codes de récupération du compte ",
+        { b: email },
+        ". La validation en deux étapes sera désactivée le ",
+        { nobr: `${day}.` },
+      ],
+      keep: "Ce n'était pas vous, ou vous avez retrouvé l'application ? Ouvrez Votre compte avant ce jour et appuyez sur Garder activée. Si ce n'était pas vous, changez aussi votre mot de passe.",
+    },
+    locked: {
+      subject: "Des codes erronés ont bloqué votre deuxième étape",
+      body: (email) => [
+        "Quelqu'un a passé la première étape de connexion au compte ",
+        { b: email },
+        " puis a saisi 10 codes erronés. Cette personne n'est pas entrée. Pendant 15 minutes, aucun code ne fonctionne, même le bon.",
+      ],
+      notYou:
+        "Ce n'était pas vous ? Quelqu'un connaît peut-être votre mot de passe. Créez-en un nouveau : si vous êtes déconnecté, appuyez sur Mot de passe oublié sur la page de connexion.",
+      why: "Vous recevez cet e-mail à cause de codes erronés à la deuxième étape de votre compte agentes.chat.",
+    },
+    provider: {
+      subject: (provider) => `${provider} permet maintenant de se connecter à votre compte`,
+      body: (email, provider) => [
+        "On peut maintenant se connecter au compte ",
+        { b: email },
+        ` avec ${provider}, qui a sa propre deuxième étape. Cette connexion ne demande pas le code de votre application.`,
+      ],
+      notYou: (provider) =>
+        `Ce n'était pas vous ? Dissociez ${provider} dans Votre compte et changez votre mot de passe.`,
+    },
+    code: {
+      subject: (code) => `${code} est votre code pour désactiver la validation en deux étapes`,
+      preheader: "Saisissez-le sur la page de connexion. Il est valable 10 minutes.",
+      headline: "Application et codes de récupération perdus ?",
+      body: (email) => [
+        "Saisissez ce code sur la page de connexion pour désactiver la validation en deux étapes du compte ",
+        { b: email },
+        ". Elle sera désactivée 7 jours plus tard.",
+      ],
+      why: "Vous recevez cet e-mail parce que quelqu'un qui se connectait à votre compte agentes.chat a dit avoir perdu l'application d'authentification.",
+    },
+    codeOn: {
+      subject: (code) => `${code} est votre code pour configurer la validation en deux étapes`,
+      preheader: "Saisissez-le dans agentes.chat. Il est valable 10 minutes.",
+      headline: "Configurer la validation en deux étapes",
+      body: (email) => ["Saisissez ce code pour configurer la validation en deux étapes du compte ", { b: email }, "."],
+      why: "Vous recevez cet e-mail parce que votre compte a demandé à configurer la validation en deux étapes sur agentes.chat.",
+    },
+    notYou:
+      "Ce n'était pas vous ? Changez votre mot de passe et vérifiez la validation en deux étapes dans Votre compte.",
+    button: "Ouvrir Votre compte",
+    why: "Vous recevez cet e-mail parce que la validation en deux étapes a changé sur votre compte agentes.chat.",
+  },
   emailChange: {
     code: {
       subject: (code) => `${code} est votre code pour changer votre e-mail`,
       preheader: "Saisissez-le dans agentes.chat pour confirmer. Il est valable 10 minutes.",
-      headline: "Votre code",
+      headline: "Changer votre e-mail",
       body: (email, newEmail) => [
         "Saisissez ce code pour remplacer l’e-mail du compte ",
         { b: email },
@@ -399,7 +511,7 @@ export const words: EmailWords = {
       headline: "Confirmez votre nouvel e-mail",
       body: "Plus qu’une étape : confirmer que cette adresse est bien la vôtre. Votre compte se connectera ensuite avec elle.",
       button: "Confirmer le nouvel e-mail",
-      small: "Le lien est valable une heure. Si vous n’avez rien demandé, vous pouvez ignorer cet e-mail.",
+      small: "Le lien est valable une heure. Si ce n’était pas vous, ignorez cet e-mail.",
       why: "Vous recevez cet e-mail car quelqu’un a demandé à utiliser cette adresse pour un compte agentes.chat.",
     },
     changed: {
@@ -648,6 +760,20 @@ export const words: EmailWords = {
       },
     },
   },
+  /** A sign-in from a browser or app new to the account (ADR 0353). */
+  newSignIn: {
+    subject: "Nouvelle connexion à votre compte agentes.chat",
+    preheader: "Depuis un navigateur ou une app que votre compte n'avait jamais utilisé.",
+    headline: "Nouvelle connexion à votre compte",
+    body: "Une connexion à votre compte a eu lieu depuis un navigateur ou une app qu'il n'avait jamais utilisé.",
+    facts: { when: "Quand", using: "Avec", place: "Depuis" },
+    notYou:
+      "Ce n'était pas vous ? Déconnectez vos autres appareils, puis créez un nouveau mot de passe. Les deux se trouvent derrière ce bouton.",
+    button: "Voir les connexions récentes",
+    why: "Vous recevez cet e-mail parce qu'une connexion à votre compte agentes.chat a eu lieu depuis un nouveau navigateur ou une nouvelle app.",
+    phoneApp: "App mobile",
+    desktopApp: "App de bureau",
+  },
   githubLinked: {
     subject: "Un compte GitHub a été associé à votre compte agentes.chat",
     preheader: "Si ce n’était pas vous, vous pouvez le dissocier pendant 7 jours.",
@@ -661,6 +787,18 @@ export const words: EmailWords = {
       "Ce n’était pas vous ? Appuyez sur le bouton sous 7 jours. Le compte GitHub est dissocié et toutes les sessions de votre compte sont fermées.",
     button: "Ce n’était pas moi",
     why: "Vous recevez cet e-mail car un compte GitHub a été associé à votre compte agentes.chat.",
+  },
+  googleLinked: {
+    subject: "Un compte Google a été associé à votre compte agentes.chat",
+    headline: "Un compte Google a été associé",
+    body: (login, day, time) => [
+      "Le compte Google ",
+      { b: login },
+      ` a été connecté à votre compte le ${day} à ${time}. Lodi vous reconnaît désormais grâce à lui dans Google Meet. Il ne permet pas de se connecter à votre compte.`,
+    ],
+    notYou:
+      "Ce n’était pas vous ? Appuyez sur le bouton sous 7 jours. Le compte Google est dissocié et toutes les sessions de votre compte sont fermées.",
+    why: "Vous recevez cet e-mail car un compte Google a été associé à votre compte agentes.chat.",
   },
   surface: {
     linked: {
@@ -681,10 +819,11 @@ export const words: EmailWords = {
     },
     unlinked: {
       subject: (surface) => `${surface} a été délié de votre compte agentes.chat`,
-      preheader: "Son identité a changé. Liez-le à nouveau dans les Paramètres si c’était vous.",
+      preheader: "Son identité a changé. Si c’était vous, liez-le à nouveau.",
       headline: (surface) => `${surface} a été délié`,
       body: (surface, display) => [{ b: display }, ` sur ${surface} a été délié parce que son identité a changé.`],
-      small: "Liez-le à nouveau dans les Paramètres si c’était vous.",
+      next: "Si c’était vous, liez-le à nouveau.",
+      button: "Lier à nouveau",
       why: (surface) => `Vous recevez cet e-mail car ${surface} était lié à votre compte agentes.chat.`,
       picture: "Votre assistant, plus sur votre téléphone",
     },
@@ -717,6 +856,7 @@ export const words: EmailWords = {
       why: (surface) => `Vous recevez cet e-mail car ${surface} est lié à votre compte agentes.chat.`,
     },
     code: {
+      headline: "Créer votre compte",
       preheader: "Saisissez-le dans la conversation pour créer votre compte. Il est valable 10 minutes.",
       body: (surface, display) => [
         { b: display },
@@ -727,6 +867,7 @@ export const words: EmailWords = {
         `Vous recevez cet e-mail car quelqu’un sur ${surface} a saisi cette adresse pour créer un compte agentes.chat.`,
     },
     codeAccount: {
+      headline: "Lier votre compte",
       preheader: "Saisissez-le dans la conversation pour lier votre compte. Il est valable 10 minutes.",
       body: (surface, display) => [
         { b: display },

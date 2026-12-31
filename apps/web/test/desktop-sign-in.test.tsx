@@ -206,7 +206,7 @@ describe("in the Mac app's window", () => {
       expect(held).toHaveLength(1);
       await act(async () => held.shift()?.());
       await settle(3);
-      expect(heading()).toBe("O login expirou");
+      expect(heading()).toBe("O login expirou.");
       expect(document.querySelector(".auth__codeValue")).toBeNull();
       // Stopped asking: back in front, nothing is redeemed any more.
       const redeems = calls.filter((c) => c.method === "desktopRedeem").length;
@@ -297,7 +297,7 @@ describe("in the browser, for the app", () => {
     expect(heading()).toBe("O login não terminou.");
     // Its why ends in its own way on: no second one after it.
     expect(document.querySelector(".auth__lead")?.textContent).toBe(
-      "Essa conta não informou um email confirmado. Tente outro jeito de entrar.",
+      "Essa conta não informou um e-mail confirmado. Tente outro jeito de entrar.",
     );
   });
 
@@ -319,7 +319,7 @@ describe("in the browser, for the app", () => {
     });
   });
 
-  test("for an app that takes the link back: once done, back to the app, with a button for when the browser didn't", async () => {
+  test("for an app that takes the link back: once done, back to the app, and the tab says it can be closed", async () => {
     const first = createFakeAuth();
     await renderApp(`/desktop/sign-in?provider=github&request=${request}&back=1`, {
       api: createFakeApi(seedState({ me: null })),
@@ -342,11 +342,12 @@ describe("in the browser, for the app", () => {
       await act(async () => fireEvent.click(screen().getByRole("button", { name: /Sim, entrar no app/ })));
       await settle(3);
       expect(heading()).toBe("Tudo certo.");
-      expect(document.querySelector(".auth__lead")?.textContent).toBe("Voltando para o app.");
-      expect(assign.urls).toEqual(["agenteschat://desktop/signed-in"]);
-      expect(screen().getByRole("link", { name: "Abrir o app" }).getAttribute("href")).toBe(
-        "agenteschat://desktop/signed-in",
+      expect(document.querySelector(".auth__lead")?.textContent).toBe(
+        "Você entrou no app agentes.chat. Pode fechar esta aba.",
       );
+      expect(assign.urls).toEqual(["agenteschat://desktop/signed-in"]);
+      // The app's window signed itself in and comes forward on its own: no button to open it.
+      expect(screen().queryByRole("link", { name: "Abrir o app" })).toBeNull();
     } finally {
       assign.restore();
     }

@@ -1,18 +1,18 @@
-import { breaksAfterAt } from "@agenteschat/client/lib/text";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import {
+  Button,
   GroupedList,
   GroupedRow,
   haptics,
   Icon,
-  IconButton,
   ProviderLogo,
   ROW_MARK,
   ROW_TILE,
   Sheet,
-  SheetBar,
+  SheetFoot,
+  SheetTitle,
   useTheme,
 } from "@/ui";
 import { type AgentAccountOption, accountCaption, accountPickerState } from "./logic";
@@ -28,9 +28,9 @@ interface Props {
 
 function accountLabel(row: AgentAccountOption, compact = false) {
   return {
-    label: breaksAfterAt(row.label),
+    label: row.label,
     labelLines: 0,
-    ...(row.mark ? { leading: <ProviderLogo id={row.mark} size="row" off={row.off} /> } : {}),
+    ...(row.mark ? { logo: <ProviderLogo id={row.mark} size="row" off={row.off} /> } : {}),
     ...(row.icon ? { icon: row.icon } : {}),
     ...accountCaption(row, compact),
   };
@@ -98,26 +98,8 @@ export function AgentAccountPicker({ rows, canEdit, busy, add, ownFirst }: Props
           after.current = null;
           action?.();
         }}
-        header={
-          <SheetBar
-            title={t("mobile.aiHub.choice.account")}
-            onClose={close}
-            trailing={
-              <IconButton
-                bar
-                icon="check"
-                label={t("common.save")}
-                disabled={!confirm || busy || !canEdit}
-                onPress={() => {
-                  if (!confirm || busy || !canEdit || after.current) return;
-                  close();
-                  confirm();
-                }}
-              />
-            }
-          />
-        }
       >
+        <SheetTitle title={t("mobile.aiHub.choice.account")} />
         <GroupedList>
           {rows.map((row) => (
             <GroupedRow
@@ -144,6 +126,19 @@ export function AgentAccountPicker({ rows, canEdit, busy, add, ownFirst }: Props
             />
           ) : null}
         </GroupedList>
+        <SheetFoot>
+          <Button
+            variant="primary"
+            wide
+            label={t("common.save")}
+            disabled={!confirm || busy || !canEdit}
+            onPress={() => {
+              if (!confirm || busy || !canEdit || after.current) return;
+              close();
+              confirm();
+            }}
+          />
+        </SheetFoot>
       </Sheet>
     </>
   );

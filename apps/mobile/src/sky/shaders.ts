@@ -23,7 +23,6 @@ export type DitherKind =
   | "workspace"
   | "forming"
   | "card"
-  | "ask"
   | "ripples";
 
 const PRELUDE = `
@@ -60,6 +59,10 @@ float4 tone(float idx) {
   }
   return c;
 }
+
+half4 shown(float4 c, float a) {
+  return half4(c.rgb * a, a);
+}
 `;
 
 const MAIN = `
@@ -74,17 +77,17 @@ half4 main(float2 pos) {
   float s = f * last;
   float b = floor(s);
   float idx = (s - b > bayer(x, y)) ? b + 1.0 : b;
-  if (clear > 0.5 && idx < 0.5) return half4(0.0);
   float4 c = tone(min(idx, last));
+  if (clear > 0.5 && idx < 0.5) return shown(c, 0.0);
   float yy = pos.y / size.y;
-  if (fadeTop > 0.0 && yy < fadeTop && (yy / fadeTop) * (yy / fadeTop) < bayer(x, y)) return half4(0.0);
+  if (fadeTop > 0.0 && yy < fadeTop && (yy / fadeTop) * (yy / fadeTop) < bayer(x, y)) return shown(c, 0.0);
   float xx = pos.x / size.x;
   if (fadeLeft.y > 0.0 && xx < fadeLeft.y) {
     float r = clamp((xx - fadeLeft.x) / max(0.001, fadeLeft.y - fadeLeft.x), 0.0, 1.0);
-    if (r * r < bayer(x, y)) return half4(0.0);
+    if (r * r < bayer(x, y)) return shown(c, 0.0);
   }
   float a = yy < fade ? 1.0 : clamp(1.0 - (yy - fade) / max(0.001, 1.0 - fade), 0.0, 1.0);
-  return half4(c.rgb * a, a);
+  return shown(c, a);
 }
 `;
 
@@ -106,17 +109,17 @@ half4 main(float2 pos) {
   float idx = min((s - b > bayer(x, y)) ? b + 1.0 : b, top);
   float o = overlay(x, y, w, h);
   if (o > 0.5) idx = o > 1.5 ? 7.0 : 6.0;
-  if (clear > 0.5 && idx < 0.5) return half4(0.0);
   float4 c = tone(idx);
+  if (clear > 0.5 && idx < 0.5) return shown(c, 0.0);
   float yy = pos.y / size.y;
-  if (fadeTop > 0.0 && yy < fadeTop && (yy / fadeTop) * (yy / fadeTop) < bayer(x, y)) return half4(0.0);
+  if (fadeTop > 0.0 && yy < fadeTop && (yy / fadeTop) * (yy / fadeTop) < bayer(x, y)) return shown(c, 0.0);
   float xx = pos.x / size.x;
   if (fadeLeft.y > 0.0 && xx < fadeLeft.y) {
     float r = clamp((xx - fadeLeft.x) / max(0.001, fadeLeft.y - fadeLeft.x), 0.0, 1.0);
-    if (r * r < bayer(x, y)) return half4(0.0);
+    if (r * r < bayer(x, y)) return shown(c, 0.0);
   }
   float a = yy < fade ? 1.0 : clamp(1.0 - (yy - fade) / max(0.001, 1.0 - fade), 0.0, 1.0);
-  return half4(c.rgb * a, a);
+  return shown(c, a);
 }
 `;
 
@@ -250,14 +253,6 @@ float overlay(float x, float y, float w, float h) {
   return 0.0;
 }
 `,
-  // A request card's top (the web's `CardSky`, the same field): its agent's color from the top, deeper to the right,
-  // with no stars (in a card's short band they read as stray specks).
-  ask: `
-float field(float u, float v, float x, float y) {
-  float k = max(0.0, 1.0 - v);
-  return k * k * (0.18 + 0.32 * u * u + 0.06 * sin(u * 7.0 + t * 0.5));
-}
-`,
   // Behind an agent's computer while its screen opens: the web's `ComputerSky`, the same field.
   computer: `
 float field(float u, float v, float x, float y) {
@@ -348,12 +343,6 @@ float field(float u, float v, float x, float y) {
 /** The full SkSL source of one drawing. */
 export const shaderSource = (kind: DitherKind) =>
   `${PRELUDE}${FIELDS[kind]}${OVERLAID.has(kind) ? MAIN_OVERLAY : MAIN}`;
-
-/**
- * A drawing's uniforms, helpers and field without its `main`: for a shader that draws the same field on the same
- * palette its own way (the swipe to You's sky, `features/you-sky/shader.ts`).
- */
-export const fieldSource = (kind: DitherKind) => `${PRELUDE}${FIELDS[kind]}`;
 
 /**
  * The trackpad's surface: a grid of dots that light up in the agent's color under each finger and along its trail,

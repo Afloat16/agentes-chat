@@ -155,6 +155,8 @@ function fakeGitLab(
     descends?: string[];
     /** Tokens GitLab refuses for git. */
     refuses?: string[];
+    /** The type its answer to `info/refs` carries. */
+    refsType?: string;
   } = {},
 ) {
   const calls: { url: string; method: string; auth: string | null; text?: string }[] = [];
@@ -219,7 +221,10 @@ function fakeGitLab(
           .toString("utf8")
           .split(":")[1] ?? "";
       if (options.refuses?.includes(token)) return new Response("denied", { status: 403 });
-      if (url.includes("/info/refs")) return new Response("001e# service=git-upload-pack\n0000");
+      if (url.includes("/info/refs"))
+        return new Response("001e# service=git-upload-pack\n0000", {
+          headers: { "content-type": options.refsType ?? "application/x-git-upload-pack-advertisement" },
+        });
       if (url.endsWith("/git-receive-pack")) return new Response("000eunpack ok\n0000");
       return new Response("0008NAK\n");
     }
@@ -590,6 +595,20 @@ describe("a git host at an address of one's own", () => {
       }),
     ).rejects.toMatchObject({ code: "url.https_required" });
   });
+
+  test("a host that answers no question: its own address may be the wrong one, gitlab.com is only busy", async () => {
+    f = await setup();
+    const deps = depsOf({
+      http: (async () => new Response("", { status: 404 })) as unknown as typeof fetch,
+      resolveHost: async () => ["93.184.216.34"],
+    });
+    const connect = (serverUrl?: string) =>
+      createApiKeyConnection(deps, f.owner.id, f.org.id, { connector: "gitlab", apiKey: TEAM_TOKEN, serverUrl });
+    await expect(connect("https://wrong.example.com")).rejects.toMatchObject({
+      code: "connector.address_unreachable",
+    });
+    await expect(connect()).rejects.toMatchObject({ code: "connector.busy" });
+  });
 });
 
 describe("the git proxy on another host", () => {
@@ -609,6 +628,17 @@ describe("the git proxy on another host", () => {
       url: "https://gitlab.com/acme/web/app.git/info/refs?service=git-upload-pack",
       auth: basicOf(`oauth2:${TEAM_TOKEN}`),
     });
+  });
+
+  test("only git's own types are passed on: whatever else a host answers with is plain text", async () => {
+    const refs = async (refsType?: string) => {
+      const w = await world(fakeGitLab(refsType ? { refsType } : {}));
+      const res = await w.call("acme/web/app.git/info/refs", { query: "?service=git-upload-pack" });
+      return res.headers.get("content-type");
+    };
+    expect(await refs()).toBe("application/x-git-upload-pack-advertisement");
+    for (const type of ["text/html", "image/svg+xml", "application/x-git-x, text/html"])
+      expect(await refs(type)).toBe("text/plain; charset=utf-8");
   });
 
   test("the agent's own branch goes; another one is refused with this host's tool named", async () => {

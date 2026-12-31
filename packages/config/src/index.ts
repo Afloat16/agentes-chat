@@ -1,6 +1,6 @@
 import { createECDH } from "node:crypto";
 import type { z } from "zod";
-import { type Config, configSchema, envVars } from "./schema";
+import { type Config, configSchema, type EnvVarDefinition, envVars } from "./schema";
 
 export { composioAuthConfigs, connectorOAuthApps, githubAppConfig, mcpCallerIdentity } from "./connectors";
 export { type Config, type EnvVarDefinition, type EnvVarName, envVars } from "./schema";
@@ -32,8 +32,13 @@ export class ConfigError extends Error {
  * their `.env` in a single pass.
  */
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
-  // Treat empty strings as unset so `FOO=` in a .env file falls back to the default.
-  const raw = Object.fromEntries(Object.keys(envVars).map((key) => [key, env[key] === "" ? undefined : env[key]]));
+  // Treat empty strings as unset so `FOO=` in a .env file falls back to the default, but where empty means off.
+  const raw = Object.fromEntries(
+    Object.entries<EnvVarDefinition>(envVars).map(([key, def]) => [
+      key,
+      env[key] === "" && !def.offWhenEmpty ? undefined : env[key],
+    ]),
+  );
   const result = configSchema.safeParse(raw);
   if (!result.success) {
     throw new ConfigError(
@@ -122,6 +127,16 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (new Set(extraTokens).size !== extraTokens.length || extraTokens.some((t) => otherTokens.includes(t))) {
     throw new ConfigError(["SURFACES: every token must differ from the others and from every other token"]);
   }
+  const agentMail = [
+    "AGENT_MAIL_API_KEY",
+    "AGENT_MAIL_API_URL",
+    "AGENT_MAIL_WEBHOOK_SECRET",
+    "AGENT_MAIL_DOMAIN",
+  ] as const;
+  const missingMail = agentMail.filter((name) => !config[name]);
+  if (missingMail.length > 0 && missingMail.length < agentMail.length) {
+    throw new ConfigError([`${agentMail.join(", ")} go together: set ${missingMail.join(", ")} too, or none`]);
+  }
   const voiceSet = [config.VOICE_SERVICE_URL, config.VOICE_SERVICE_TOKEN, config.VOICE_BRIDGE_TOKEN].filter(Boolean);
   if (voiceSet.length > 0 && voiceSet.length < 3) {
     throw new ConfigError([
@@ -143,6 +158,23 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new ConfigError([
       "VOICE_REPLY_STYLE needs VOICE_REPLY_URL, VOICE_REPLY_API_KEY, VOICE_REPLY_MODEL and VOICE_REPLY_PRICES",
     ]);
+  }
+  if (Boolean(config.VOICE_TALK_MODEL) !== Boolean(config.VOICE_TALK_PRICES)) {
+    throw new ConfigError(["VOICE_TALK_MODEL and VOICE_TALK_PRICES go together: set both or none"]);
+  }
+  if (config.VOICE_TALK_MODEL && replySet.length === 0) {
+    throw new ConfigError([
+      "VOICE_TALK_MODEL needs VOICE_REPLY_URL, VOICE_REPLY_API_KEY, VOICE_REPLY_MODEL and VOICE_REPLY_PRICES",
+    ]);
+  }
+  for (const [address, key] of [
+    ["MEETING_CALENDAR_ADDRESS", "MEETING_CALENDAR_KEY"],
+    ["MEETING_GOOGLE_ADDRESS", "MEETING_GOOGLE_KEY"],
+  ] as const) {
+    if (Boolean(config[address]) !== Boolean(config[key])) {
+      throw new ConfigError([`${address} and ${key} go together: set both or none`]);
+    }
+    if (config[address] && !config.VOICE_SERVICE_URL) throw new ConfigError([`${address} needs VOICE_SERVICE_URL`]);
   }
   // Each token opens one door: equal to another, the voice service could walk through that one too.
   for (const other of [
@@ -242,6 +274,39 @@ export function productAnalyticsOf(
     cookiePrefix: config.ANALYTICS_COOKIE_PREFIX,
     cookieDomain: config.ANALYTICS_COOKIE_DOMAIN ?? null,
     webScriptUrl: config.ANALYTICS_WEB_SCRIPT_URL ?? null,
+  };
+}
+
+/** Agents' own email addresses as this server runs them (`AGENT_MAIL_*`, ADR 0333); null: none. */
+export function agentMailOf(
+  config: Pick<
+    Config,
+    | "AGENT_MAIL_API_KEY"
+    | "AGENT_MAIL_API_URL"
+    | "AGENT_MAIL_WEBHOOK_SECRET"
+    | "AGENT_MAIL_DOMAIN"
+    | "AGENT_MAIL_ONLY_ORGS"
+    | "AGENT_MAIL_NEW_ADDRESSES"
+    | "AGENT_MAIL_OWN_DOMAIN_ORGS"
+    | "AGENT_MAIL_SIGNATURE_ORGS"
+  >,
+) {
+  const { AGENT_MAIL_API_KEY, AGENT_MAIL_API_URL, AGENT_MAIL_WEBHOOK_SECRET, AGENT_MAIL_DOMAIN } = config;
+  if (!AGENT_MAIL_API_KEY || !AGENT_MAIL_API_URL || !AGENT_MAIL_WEBHOOK_SECRET || !AGENT_MAIL_DOMAIN) return null;
+  const allOr = (orgs: string[]) => (orgs.includes("*") ? null : orgs);
+  return {
+    apiKey: AGENT_MAIL_API_KEY,
+    baseUrl: AGENT_MAIL_API_URL,
+    webhookSecret: AGENT_MAIL_WEBHOOK_SECRET,
+    domain: AGENT_MAIL_DOMAIN,
+    /** The only workspaces that have it; null: every one. */
+    onlyOrgs: config.AGENT_MAIL_ONLY_ORGS ?? null,
+    /** Agents get an address by themselves. */
+    newAddresses: config.AGENT_MAIL_NEW_ADDRESSES === "on",
+    /** The workspaces that may have a domain of their own; null: every one. */
+    ownDomainOrgs: allOr(config.AGENT_MAIL_OWN_DOMAIN_ORGS),
+    /** The workspaces whose agents sign with a picture; null: every one. */
+    signatureOrgs: allOr(config.AGENT_MAIL_SIGNATURE_ORGS),
   };
 }
 

@@ -106,7 +106,8 @@ describe("the check's WebView", () => {
     expect(read('{"type":"error","code":300030}')).toEqual({ type: "error", code: "300030" });
     // The script's own failure carries no code.
     expect(read('{"type":"error"}')).toEqual({ type: "error" });
-    for (const type of ["expired", "interactive", "done"]) expect(read(JSON.stringify({ type }))).toEqual({ type });
+    for (const type of ["expired", "interactive", "done"] as const)
+      expect(read(JSON.stringify({ type }))).toEqual({ type });
     for (const junk of [
       "",
       "not json",
@@ -260,7 +261,7 @@ describe("refusals in the phone's words", () => {
     const pt = await translator("pt-BR");
     const en = await translator("en");
     expect(socialReturnText(pt, { error: null }, false, true)).toBe(
-      "O login não terminou. Tente de novo ou use seu email.",
+      "O login não terminou. Tente de novo ou use seu e-mail.",
     );
     expect(socialReturnText(en, {}, false, true)).toBe("Sign-in didn't finish. Try again or use your email.");
     expect(socialReturnText(en, { error: null }, true, true)).toBeNull();
@@ -291,6 +292,10 @@ describe("refusals in the phone's words", () => {
     const unconfirmed = { status: 401, code: "OAUTH_LINK_ERROR", message: "account not linked" };
     expect(socialRefusalText(pt, unconfirmed, true)).toBe(
       "Este e-mail já tem uma conta com senha que ainda não foi confirmada. Entre com a senha ou crie uma nova pelo e-mail.",
+    );
+    // Apple's answer on an account with two-step sign-in it isn't linked to (ADR 0352).
+    expect(socialRefusalText(pt, { code: "two_step.link_first", message: "" }, true)).toContain(
+      "depois vincule este login em Sua conta",
     );
     // A server that sends no email never confirmed it: only the password signs in.
     expect(socialRefusalText(pt, unconfirmed, false)).toBe(

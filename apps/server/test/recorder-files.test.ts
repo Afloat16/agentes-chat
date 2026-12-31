@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { createFakeVoiceService } from "@agenteschat/adapters";
-import { forgetVoiceConfig } from "@agenteschat/engine";
+import { eq, schema } from "@agenteschat/db";
+import { forgetVoiceConfig, voiceHandoff } from "@agenteschat/engine";
 import { SYSTEM } from "@agenteschat/live";
 import { createLogger } from "../src/logger";
 import { operatorFetch } from "../src/operator/app";
@@ -52,6 +53,7 @@ async function recorded() {
   const joined = await api(`/channels/${org.channelId}/call`, { json: { clientId: "laptop" } });
   const callId = ((await joined.json()) as { call: { id: string } }).call.id;
   await api(`/calls/${callId}/agents`, { json: { agentId: org.agentId } });
+  const speaker = `u:${((await (await owner("/api/app/me")).json()) as { user: { id: string } }).user.id}`;
   const bridge = operatorFetch({
     db: srv.db,
     config: srv.config,
@@ -71,7 +73,7 @@ async function recorded() {
             id: "u",
             type: "participant",
             callId,
-            identity: `u:${((await (await owner("/api/app/me")).json()) as { user: { id: string } }).user.id}`,
+            identity: speaker,
             joined: true,
             at: new Date().toISOString(),
           },
@@ -83,7 +85,13 @@ async function recorded() {
   const token = voice.recordings[0]?.token ?? "";
   const makeFile = async (kind: string, title: string) =>
     ((await (await api("/live-files", { json: { kind, title } })).json()) as { id: string }).id;
-  const who = { agentId: org.agentId, runId: crypto.randomUUID() };
+  if (!srv.engine.calls) throw new Error("no calls");
+  const asked = await voiceHandoff(srv.engine.calls, { callId, agentId: org.agentId, speaker, text: "Open the file." });
+  const [run] = await srv.db
+    .select({ id: schema.agentRuns.id })
+    .from(schema.agentRuns)
+    .where(eq(schema.agentRuns.triggerMessageId, asked.messageId));
+  const who = { agentId: org.agentId, runId: run?.id ?? "" };
   const stage = async () =>
     ((await (await api(`/calls/${callId}`)).json()) as { work: { fileId: string } | null }).work?.fileId ?? null;
   /** The agent comes into the file, or leaves it, and the call's stage follows. */
@@ -169,6 +177,32 @@ test("a file some in the conversation can't read is never filmed, and leaves the
   expect(share.status).toBe(200);
   expect((await film.closed).code).toBe(4404);
   expect((await s.recorder(file)).status).toBe(404);
+});
+
+test("a file the agent opened for another conversation's work never reaches the film", async () => {
+  const s = await recorded();
+  const file = await s.makeFile("spreadsheet", "Budget");
+  const [run] = await s.srv.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: s.org.orgId,
+      agentId: s.org.agentId,
+      channelId: crypto.randomUUID(),
+      threadRootId: crypto.randomUUID(),
+      triggerMessageId: crypto.randomUUID(),
+      trigger: "mention",
+      hop: 1,
+      status: "running",
+    })
+    .returning();
+  const other = { agentId: s.org.agentId, runId: run?.id ?? "" };
+  await s.srv.engine.live.setAgentPresence(s.org.orgId, file, other, { mode: "editing" });
+  await Bun.sleep(500);
+  expect((await s.recorder(file)).status).toBe(404);
+  expect(await upgradeStatus(s.socketUrl(file), s.view)).toBe(404);
+  // The same file, once the call's own work is in it.
+  await s.works(file);
+  expect((await s.recorder(file)).status).toBe(200);
 });
 
 test("an open view closes when the file goes to the trash and when the recording stops, and never opens for another workspace", async () => {

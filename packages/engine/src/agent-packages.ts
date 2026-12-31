@@ -14,6 +14,7 @@ import { createIssue } from "./issues";
 import { can, requirePermission } from "./organizations";
 import { readsAlone, rightHandId } from "./right-hand";
 import { createRoutine } from "./routines";
+import { workspaceOwnerId } from "./skill-access";
 import { saveSkill, setAgentSkills } from "./skills";
 import { createWikiPage } from "./wiki";
 
@@ -195,6 +196,7 @@ function choose(parsed: Prepared, choices: PackageChoices, taken: Set<string>) {
   const board = details.board && !choices.noBoard ? details.board : undefined;
   return {
     handles,
+    audience: choices.audience,
     /** In the package's order, keyed by their package handle (`from`): what routines, tasks and requests name. */
     agents: coming.map(({ agent, edit, handle }) => ({
       from: agent.handle,
@@ -286,7 +288,8 @@ async function install(deps: PackageDeps, userId: string, orgId: string, via: st
   if (chosen.wiki.length) await requirePermission(db, userId, orgId, "edit_wiki");
   const made = new Map<string, string>();
   for (const { from, skills: _, ...agent } of chosen.agents) {
-    const row = await createAgent(db, userId, orgId, agent, NEW_AGENT_DEFAULTS, {
+    const input = { ...agent, ...(chosen.audience ? { audience: chosen.audience } : {}) };
+    const row = await createAgent(db, userId, orgId, input, NEW_AGENT_DEFAULTS, {
       via,
       pubsub,
       fromPackage: true,
@@ -328,8 +331,15 @@ async function install(deps: PackageDeps, userId: string, orgId: string, via: st
     });
   }
   const skills = new Map<string, string>();
+  // What comes with an agent nobody here wrote: the workspace's owner answers for it, and may pass it on (ADR 0348).
+  const responsibleUserId = (chosen.bundles.length && (await workspaceOwnerId(db, orgId))) || userId;
   for (const { scripts: _, ...bundle } of chosen.bundles) {
-    const row = await saveSkill(deps, userId, orgId, { ...bundle, source: "upload", createOnly: true });
+    const row = await saveSkill(deps, userId, orgId, {
+      ...bundle,
+      source: "upload",
+      createOnly: true,
+      responsibleUserId,
+    });
     skills.set(bundle.name, row.id);
   }
   for (const agent of chosen.agents) {

@@ -1,10 +1,12 @@
 import { formatInt } from "@agenteschat/client/lib/format";
 import type { NativeStackNavigationOptions } from "expo-router";
-import { createContext, type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, StyleSheet, View } from "react-native";
 import { ScrollToTopGuard } from "react-native-screens/experimental";
 import { needsHeaderBlur } from "@/lib/nav";
+import { useScreenReaderOn } from "@/lib/screen-reader";
+import { ComposeMenu } from "./ComposeMenu";
 import { Icon } from "./Icon";
 import { IconButton } from "./IconButton";
 import type { IconName } from "./icons.data";
@@ -13,6 +15,7 @@ import { HeaderSlot, useHeaderSlot } from "./navigation";
 import { PressScale } from "./PressScale";
 import { Text } from "./Text";
 import { useTheme } from "./theme";
+import { forgetTouch } from "./touched";
 import { CHROME_MAX_SCALE } from "./type-scale";
 
 export type { SFSymbolName };
@@ -91,19 +94,6 @@ const IOS = Platform.OS === "ios";
  */
 const BADGES = !IOS || !needsHeaderBlur(Platform.OS, Platform.Version);
 
-/**
- * Jetpack Compose's Material 3 views through Expo UI, for what Android draws of its own over the screen from a bar
- * button (its menu). Loaded only there.
- */
-const compose =
-  Platform.OS === "android" ? (require("@expo/ui/jetpack-compose") as typeof import("@expo/ui/jetpack-compose")) : null;
-const composeModifiers =
-  Platform.OS === "android"
-    ? (require("@expo/ui/jetpack-compose/modifiers") as typeof import("@expo/ui/jetpack-compose/modifiers"))
-    : null;
-/** The menu's anchor is the button's whole box (Compose places the menu from its anchor's edges). */
-const ANCHOR = composeModifiers ? [composeModifiers.fillMaxSize()] : [];
-
 /** A count on a button as the bar is set with it: its words and, amber, its fill (`HeaderAction.badge`). */
 interface DescribedBadge {
   count: number;
@@ -177,23 +167,15 @@ function sectioned<T>(menu: readonly Pick<HeaderMenuItem, "section">[], rows: T[
 }
 
 /**
- * The close of the sheet a screen is the first screen of (a section sheet on the iPhone, `features/dock`): on iOS the
- * system's own bar button with its xmark, first on the bar's leading side, where a screen pushed inside the sheet has
- * the system's back. The screen's own leading view (the tab roots' workspace mark) gives way to it. Given by the sheet
- * around its first screen; none anywhere else.
- */
-export const SheetClose = createContext<HeaderAction | null>(null);
-
-/**
  * Header options for a screen's actions. On iOS the right actions are native `UIBarButtonItem`s
  * (`unstable_headerRightItems`): UIKit places, sizes and groups them in the bar, where a React view in
  * `headerRight` could be laid out in the wrong place on iOS 26. `lead` is a view of our own that has no system form (a
  * count beside a mark: an agent's tasks, a computer's line), first in the same group: a custom item that shares the
- * buttons' glass, so the bar is one capsule whether it shows or not. `left` is a custom element (the avatar on
- * Início), shown without the shared glass behind it; on a sheet's first screen its close stands there instead
- * (`SheetClose`), the system's buttons on the left. On Android both are React views in the bar, the right ones
- * (`lead` first) Material 3's top app bar actions: icon buttons side by side with no container around them
- * (`HeaderCapsule`), a `menu` opening Material 3's menu from its button (`BarMenu`).
+ * buttons' glass, so the bar is one capsule whether it shows or not. `left` and `tail` are custom elements at the bar's
+ * two ends (Conversas: the workspace's name, and you), shown without the shared glass behind them. On Android both sides
+ * are React views in the bar, the right ones (`lead` first, `tail` last) Material 3's top app bar actions: icon buttons
+ * side by side with no container around them (`HeaderCapsule`), a `menu` opening Material 3's menu from its button
+ * (`BarMenu`).
  * The options only change when what the actions show changes (their icons, labels, counts, menus' words); presses
  * always reach the latest handlers. Each change sets the bar again, and react-native-screens 4.30 then drops its items
  * and makes new ones, which may close a menu open from one: a bar's words should change when someone acts, not with
@@ -204,12 +186,15 @@ export const SheetClose = createContext<HeaderAction | null>(null);
 export function useHeaderActionOptions({
   right,
   lead,
+  tail,
   left,
   leftActions,
 }: {
   right?: HeaderAction[] | undefined;
   /** Our own view first among the right actions, in their group (see above). */
   lead?: ReactNode;
+  /** Our own view at the bar's end, past the right actions and out of their group (you, on a tab's root). */
+  tail?: ReactNode;
   left?: ReactNode;
   /**
    * Buttons on the left: on iOS native ones (unlike a custom `left` view, they keep the large title collapsing), on
@@ -219,20 +204,18 @@ export function useHeaderActionOptions({
 }): NativeStackNavigationOptions {
   const { i18n } = useTranslation();
   const { colors } = useTheme();
-  // A sheet's close leads its first screen's bar (iOS: the sheets that hold a stack are the iPhone's).
-  const sheetClose = useContext(SheetClose);
-  const close = IOS ? sheetClose : null;
-  const leading = close ? [close, ...(leftActions ?? [])] : leftActions;
   const latest = useRef(right);
-  const latestLeft = useRef(leading);
+  const latestLeft = useRef(leftActions);
   useLayoutEffect(() => {
     latest.current = right;
-    latestLeft.current = leading;
+    latestLeft.current = leftActions;
   });
-  const leftSlot = useHeaderSlot(close ? null : (left ?? null));
-  const hasLeft = left != null && !close;
+  const leftSlot = useHeaderSlot(left ?? null);
+  const hasLeft = left != null;
   const leadSlot = useHeaderSlot(lead ?? null);
   const hasLead = lead != null;
+  const tailSlot = useHeaderSlot(tail ?? null);
+  const hasTail = tail != null;
   const describe = (list: HeaderAction[] | undefined): Described[] =>
     (list ?? []).map(({ icon, sf, label, disabled, menu, menuTitle, badge, id, accessibilityLabel, text }) => ({
       icon,
@@ -266,13 +249,30 @@ export function useHeaderActionOptions({
         section,
       })),
     }));
-  const signature = JSON.stringify([describe(right), describe(leading)]);
+  const signature = JSON.stringify([describe(right), describe(leftActions)]);
+  // A word that can't be pressed yet ("Save" before anything changed) is quiet but still read: over the bar's glass the
+  // system dims one it has off to a shade off the page, whatever its color. So it stays on there and does nothing here,
+  // but where a screen reader has to say it is off.
+  const off = colors.faint;
+  const reader = useScreenReaderOn();
   return useMemo<NativeStackNavigationOptions>(() => {
     const [actions, lefts] = JSON.parse(signature) as Described[][];
-    const press = (i: number) => () => latest.current?.[i]?.onPress();
+    // The system's own bar hears its buttons' taps (iOS), and its menus their rows' (both): what those open grows from
+    // no part of ours.
+    const press = (i: number) => () => {
+      if (IOS) forgetTouch();
+      const action = latest.current?.[i];
+      if (!action?.disabled) action?.onPress();
+    };
     // The row at that place in the latest menu: the same row as long as the menu keeps its rows in their places.
-    const pick = (i: number, j: number) => () => latest.current?.[i]?.menu?.[j]?.onPress();
-    const pressLeft = (i: number) => () => latestLeft.current?.[i]?.onPress();
+    const pick = (i: number, j: number) => () => {
+      forgetTouch();
+      latest.current?.[i]?.menu?.[j]?.onPress();
+    };
+    const pressLeft = (i: number) => () => {
+      if (IOS) forgetTouch();
+      latestLeft.current?.[i]?.onPress();
+    };
     const options: NativeStackNavigationOptions = {};
     if (IOS) {
       // Shares the buttons' glass (no `hidesSharedBackground`): one capsule with them.
@@ -284,12 +284,22 @@ export function useHeaderActionOptions({
           </BarPressable>
         ),
       };
+      const tailItem = {
+        type: "custom" as const,
+        element: (
+          <BarPressable>
+            <HeaderSlot slot={tailSlot} />
+          </BarPressable>
+        ),
+        hidesSharedBackground: true,
+      };
       options.unstable_headerRightItems =
-        actions.length || hasLead
+        actions.length || hasLead || hasTail
           ? () => [
               ...(hasLead ? [leadItem] : []),
               ...actions.map((a, i) =>
-                a.menu
+                // While it is off it opens nothing, and looks as any other button that is.
+                a.menu && !a.disabled
                   ? {
                       type: "menu" as const,
                       label: a.label,
@@ -298,6 +308,8 @@ export function useHeaderActionOptions({
                       ...itemExtras(a),
                       menu: {
                         ...(a.menuTitle ? { title: a.menuTitle } : {}),
+                        // Else the system takes the rows for one choice among several, and ticks the last one picked.
+                        multiselectable: true,
                         items: sectioned(
                           a.menu,
                           a.menu.map((m, j) => ({
@@ -324,10 +336,11 @@ export function useHeaderActionOptions({
                       accessibilityLabel: a.accessibilityLabel ?? a.label,
                       ...(a.text ? {} : { icon: barIcon(a) }),
                       ...itemExtras(a),
-                      disabled: a.disabled,
+                      ...(a.text && a.disabled && !reader ? { labelStyle: { color: off } } : { disabled: a.disabled }),
                       onPress: press(i),
                     },
               ),
+              ...(hasTail ? [tailItem] : []),
             ]
           : undefined;
       options.unstable_headerLeftItems = lefts.length
@@ -355,7 +368,7 @@ export function useHeaderActionOptions({
           : undefined;
     } else {
       options.headerRight =
-        actions.length || hasLead
+        actions.length || hasLead || hasTail
           ? () => (
               <HeaderCapsule>
                 {hasLead ? <HeaderSlot slot={leadSlot} /> : null}
@@ -393,6 +406,7 @@ export function useHeaderActionOptions({
                     button
                   );
                 })}
+                {hasTail ? <HeaderSlot slot={tailSlot} /> : null}
               </HeaderCapsule>
             )
           : undefined;
@@ -433,109 +447,29 @@ export function useHeaderActionOptions({
           : undefined;
     }
     return options;
-  }, [signature, hasLeft, leftSlot, hasLead, leadSlot, colors.ink]);
+  }, [signature, hasLeft, leftSlot, hasLead, leadSlot, hasTail, tailSlot, colors.ink, off, reader]);
 }
 
-/** A menu row's icon: Material 3's list item leading icon (ListTokens.ItemLeadingIconSize). */
-const MENU_ICON = 24;
-
 /**
- * A bar button with a menu on Android: Material 3's menu from the button itself (Jetpack Compose's `DropdownMenu`
- * through Expo UI), as the system's opens from it on iOS. It drops under the button and stays on the screen (at the
- * bar's end, its end on the button's), in the bars' tone (SurfaceContainer), with the rest Compose's own (MenuDefaults:
- * 4-point corners, its shadow, rows 112 to 280 wide); each row a 24-point icon and the choice in Label Large. The choice
- * in effect is a selectable row (the check in place of its icon, a tonal fill, read as selected), a destructive one is
- * in the danger color. A pick closes the menu, then does its thing; a tap outside it or back only closes it. The menu's
- * Compose view lies under the button, the button's size, and takes no touch: the button presses as every other one.
+ * A bar button with a menu on Android: Material 3's menu from the button itself (`ComposeMenu`), as the system's opens
+ * from it on iOS. A pick closes the menu, then does its thing; a tap outside it or back only closes it. The button
+ * presses as every other one.
  */
 export function BarMenu({ action, onPick }: { action: Described; onPick: (index: number) => void }) {
-  const { colors, scheme } = useTheme();
   const [open, setOpen] = useState(false);
-  if (!compose) return null;
-  const { Column, DropdownMenu, DropdownMenuItem, Host, HorizontalDivider, RNHostView, SelectableDropdownMenuItem } =
-    compose;
-  const { Text: Label } = compose;
+  if (IOS) return null;
   const menu = action.menu ?? [];
-  const choose = (j: number) => () => {
-    setOpen(false);
-    onPick(j);
-  };
-  // A row's words, in the row's Label Large (Compose's text takes no style from the row: it is set here), in ink or,
-  // destructive, the danger color; its second line (`sub`) under them in Body Small, in the menu's icon color.
-  const label = (m: Omit<HeaderMenuItem, "onPress">) => (
-    <Label color={m.destructive ? colors.danger : colors.ink} style={{ typography: "labelLarge" }}>
-      {m.label}
-    </Label>
-  );
-  const words = (m: Omit<HeaderMenuItem, "onPress">) =>
-    m.sub ? (
-      <Column>
-        {label(m)}
-        <Label color={colors.muted} style={{ typography: "bodySmall" }}>
-          {m.sub}
-        </Label>
-      </Column>
-    ) : (
-      label(m)
-    );
-  // A new group (`section`) starts under Material 3's divider, 8 above and below it.
-  const startsGroup = (j: number) => j > 0 && menu[j]?.section !== menu[j - 1]?.section;
-  // Our icon in the row: React Native's drawing hosted in the Compose row (it is the app's own on Android), in the
-  // menu's icon color or, destructive, the danger color.
-  const glyph = (name: IconName, color: string) => (
-    <RNHostView matchContents>
-      <Icon name={name} size={MENU_ICON} color={color} />
-    </RNHostView>
-  );
-  const tint = (m: Omit<HeaderMenuItem, "onPress">) => (m.destructive ? colors.danger : colors.muted);
   return (
     <View>
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <Host colorScheme={scheme} style={StyleSheet.absoluteFill}>
-          <DropdownMenu
-            expanded={open}
-            onDismissRequest={() => setOpen(false)}
-            color={colors.chrome}
-            modifiers={ANCHOR}
-          >
-            <DropdownMenu.Items>
-              {menu.flatMap((m, j) => [
-                ...(startsGroup(j) && composeModifiers
-                  ? [
-                      <HorizontalDivider
-                        key={`divider:${m.label}`}
-                        color={colors.separator}
-                        modifiers={[composeModifiers.padding(0, 8, 0, 8)]}
-                      />,
-                    ]
-                  : []),
-                m.checked !== undefined ? (
-                  <SelectableDropdownMenuItem
-                    key={m.label}
-                    selected={m.checked}
-                    enabled={!m.disabled}
-                    onClick={choose(j)}
-                    colors={{ containerColor: colors.chrome, selectedContainerColor: colors.tonal }}
-                  >
-                    <SelectableDropdownMenuItem.LeadingIcon>
-                      {glyph(m.icon, tint(m))}
-                    </SelectableDropdownMenuItem.LeadingIcon>
-                    <SelectableDropdownMenuItem.SelectedLeadingIcon>
-                      {glyph("check", m.destructive ? colors.danger : colors.ink)}
-                    </SelectableDropdownMenuItem.SelectedLeadingIcon>
-                    <SelectableDropdownMenuItem.Text>{words(m)}</SelectableDropdownMenuItem.Text>
-                  </SelectableDropdownMenuItem>
-                ) : (
-                  <DropdownMenuItem key={m.label} enabled={!m.disabled} onClick={choose(j)}>
-                    <DropdownMenuItem.LeadingIcon>{glyph(m.icon, tint(m))}</DropdownMenuItem.LeadingIcon>
-                    <DropdownMenuItem.Text>{words(m)}</DropdownMenuItem.Text>
-                  </DropdownMenuItem>
-                ),
-              ])}
-            </DropdownMenu.Items>
-          </DropdownMenu>
-        </Host>
-      </View>
+      <ComposeMenu
+        open={open}
+        rows={menu.map(({ section, ...m }, j) => ({ ...m, key: m.label, starts: section !== menu[j - 1]?.section }))}
+        onClose={() => setOpen(false)}
+        onPick={(j) => {
+          setOpen(false);
+          onPick(j);
+        }}
+      />
       {action.text ? (
         <BarTextButton
           label={action.label}
@@ -620,8 +554,8 @@ export function HeaderCapsule({ children }: { children: ReactNode }) {
 /**
  * A count on a bar button's icon (Android: a conversation's counted buttons, its agent's tasks and the computer's
  * line), around the button. Material 3's large badge (BadgeTokens): 16 tall and at least as wide, round, the count in
- * Label Small (11/16, medium, +0.5) on the error color, in the page's color (white on the light theme's red, near black
- * on the dark theme's). Where BadgedBox puts it on the 24-point icon centred in the button: its start on the icon's
+ * Label Small (11/16, medium, +0.5) in the page's color, on the ink as every count of the app (its own error color says
+ * something is wrong). Where BadgedBox puts it on the 24-point icon centred in the button: its start on the icon's
  * middle, its top 2 over the icon (14 over the button's middle). It takes no touch: the button under it does. `amber`:
  * it counts what waits on the person, in the app's one color for that (its darker ink, which keeps the page's color
  * readable on it).
@@ -654,7 +588,7 @@ export function BadgedBarButton({
           {words}
         </View>
       ) : (
-        <View pointerEvents="none" style={[styles.badge, { backgroundColor: colors.danger }]}>
+        <View pointerEvents="none" style={[styles.badge, { backgroundColor: colors.ink }]}>
           {words}
         </View>
       )}
@@ -689,5 +623,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  badgeText: { fontSize: 11, lineHeight: 16, fontWeight: "500", letterSpacing: 0.5, textAlign: "center" },
+  badgeText: { fontSize: 11, lineHeight: 16, fontWeight: "500", textAlign: "center" },
 });

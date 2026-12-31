@@ -72,7 +72,7 @@ const mine = (over = {}) =>
     author: { type: "person", id: "u-walter" },
     body: "@atlas can you look?",
     mentionedAgentIds: [ATLAS_ID],
-    receipts: { read: [], blocked: [ATLAS_ID] },
+    receipts: { seenBy: [], pickedBy: [], handled: [], blocked: [ATLAS_ID] },
     ...over,
   });
 
@@ -119,4 +119,13 @@ test("the server's live notice for its plan gives way to that line, any other no
   expect(words()).toBe("");
   await show(<UnavailableLines notices={[notice("audience.nobody")]} />, { state });
   expect(words()).toContain("Atlas");
+});
+
+test("in a channel whose exceptions keep me from agents: my message says why, with nothing to ask", async () => {
+  const { state } = planOfJoao();
+  const channel = state.channels.find((c) => c.id === GENERAL_ID);
+  if (channel) channel.can = { post: true, callAgents: false, manage: false };
+  await show(<TalkAskLines message={mine()} />, { state });
+  expect(words()).toBe("You can't call agents in this channel");
+  expect(pressable("Ask João")).toBeNull();
 });

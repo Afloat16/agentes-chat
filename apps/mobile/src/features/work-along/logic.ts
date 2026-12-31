@@ -4,7 +4,6 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import type { WorkItem } from "@agenteschat/client/lib/working";
 import type { TFunction } from "i18next";
 import { needsHeaderBlur } from "@/lib/nav";
-import { TOOLBAR_SPACING, TOOLBAR_TOP } from "@/ui/toolbar-glass";
 import { latestFirst } from "../chats/logic";
 import { type AppHref, chatHref } from "../links/logic";
 
@@ -40,7 +39,7 @@ export function workAlong(work: readonly WorkItem[], now: number): { lead: WorkI
 }
 
 /**
- * The line's words: "Theo · esperando você", "Atlas · ajudando a Ada" (work Ada handed it, `forName`), "Atlas ·
+ * The line's words: "Theo · esperando você", "Atlas · a pedido da Ada" (work Ada handed it, `forName`), "Atlas ·
  * Corrigir o link", "Atlas está trabalhando". `mark` wraps what may give way on a short line (the names, a title), so
  * the words between them stay whole (`markInk`, then `markedPieces`).
  */
@@ -54,7 +53,7 @@ export function alongWords(
   if (lead.waiting) return t("mobile.along.waits", { name: mark(name) });
   if (forName) {
     const g = agentGrammar(forName);
-    const what = t("chat.consultPanel.helping", { name: mark(g.name), context: g.context });
+    const what = t("chat.consultPanel.asked", { name: mark(g.name), context: g.context });
     return t("mobile.along.on", { name: mark(name), what });
   }
   return lead.what
@@ -100,17 +99,3 @@ const LEGACY_TAB_BAR = 49;
  * older iOS lays it under its translucent bar.
  */
 export const alongStripBottom = (os: string, safeBottom: number) => (os === "ios" ? safeBottom + LEGACY_TAB_BAR : 0);
-
-/** The line's capsule over the system's bottom toolbar on the iPhone (`features/dock/SectionBar`): its height. */
-export const ALONG_LINE = 44;
-
-/**
- * How far the capsule's foot stands over the screen's bottom edge: over the top of the toolbar's glass (`TOOLBAR_TOP`),
- * which the system places from that edge whatever the bottom safe area (the iPhone SE has none), by the same room the
- * toolbar keeps between its items (`TOOLBAR_SPACING`), so the capsule reads as one group with the bar under it, as
- * the system's tab bar accessory does over its bar.
- */
-export const TOOLBAR_RISE = TOOLBAR_TOP + TOOLBAR_SPACING;
-
-/** The room the tab roots' lists keep at their end for the capsule over the toolbar (the toolbar's own is the system's). */
-export const ALONG_OVER_TOOLBAR = ALONG_LINE + 12;

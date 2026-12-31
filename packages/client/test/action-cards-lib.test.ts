@@ -15,15 +15,16 @@ import {
   agentProposalOf,
   cardInstallAgent,
   cardInstallOf,
-  cardKeepsWords,
   connectAppDone,
   connectAppItem,
+  connectAppToRenew,
   connectSignInLine,
   draftLevels,
   draftMailLevels,
   installSkillDone,
   installSkillSource,
   inviteDone,
+  madeDraft,
   mayApplyCard,
   memberRowDone,
   memberRowNeeds,
@@ -34,6 +35,7 @@ import {
   packageFan,
   proposalLines,
   proposalStatus,
+  proposedOwner,
   type RuleChoiceCard,
   rolesAfter,
   ruleChoiceDecision,
@@ -326,6 +328,17 @@ test("connect-an-app and invite cards: read from the message, a plain http addre
   expect(connectAppItem(asked, [first, second])).toBe(second);
   expect(connectAppItem(app, [first, second])).toBe(first);
 
+  // None works: the one to sign in again is the button's, for whoever may change it.
+  const dead = { ...first, needsReconnect: true, ownerUserId: null };
+  const admin = { userId: "u1", managesConnectors: true };
+  const member = { userId: "u2", managesConnectors: false };
+  expect(connectAppToRenew(app, [dead], admin)).toBe(dead);
+  expect(connectAppToRenew(app, [dead], member)).toBeUndefined();
+  const hers = { ...dead, ownerUserId: "u2" };
+  expect(connectAppToRenew(app, [hers], member)).toBe(hers);
+  expect(connectAppToRenew(app, [hers], admin)).toBeUndefined();
+  expect(connectAppToRenew(app, [{ ...dead, needsReconnect: false }], admin)).toBeUndefined();
+
   const invite = actionCardOf({
     actionCard: { kind: "invite_people", forUserId: "u1", params: { emails: ["ana@x.com", 3], why: "Design" } },
   });
@@ -567,6 +580,18 @@ test("a card of a workspace change shows all it changes, and a card of their own
     "↑ Vendas",
   );
   expect(actionCardDetail(card("set_channel_permissions", { allow: [], deny: [] }), t)).toBe("channel.perms.clear");
+  // A department: who leads and covers and its color; its icon is drawn, never named.
+  const look = { op: "create", name: "Support", leadUserId: "u2", backupUserId: null, color: "rose", icon: "code" };
+  const words = { name: "Support", variant: "create", lead: "Bia", backup: "", color: "rose", icon: "code" };
+  expect(actionCardDetail(card("department", look, { words }), t)).toBe(
+    "team.sectors.leadLabel: Bia · team.sectors.backupLabel: team.sectors.nobody · look.color: look.colors.rose",
+  );
+  expect(actionCardDetail(card("department", { op: "update", name: "Care" }, { words: { name: "Support" } }), t)).toBe(
+    "→ Care",
+  );
+  expect(
+    actionCardDetail(card("department", { op: "create", name: "Support" }, { words: { variant: "create" } }), t),
+  ).toBe("");
   const status = card("set_my_status", { availability: "busy" }, { needs: null, self: true });
   expect(mayApplyCard(status, { userId: "u1", may: () => false })).toBe(true);
   expect(mayApplyCard(status, { userId: "u2", may: () => true })).toBe(false);
@@ -792,30 +817,6 @@ describe("the right hand's rule card", () => {
   });
 });
 
-describe("cards whose message words carry their meaning", () => {
-  test("only the week's card keeps its message's words: an Open card says it all, with a line of its own or not", () => {
-    const open = (why: string) =>
-      actionCardOf({ actionCard: { kind: "open_page", forUserId: null, params: { page: "roles", why } } });
-    expect(cardKeepsWords(open(""))).toBe(false);
-    expect(cardKeepsWords(open("Os cargos."))).toBe(false);
-    const rule = (key: string) =>
-      actionCardOf({
-        actionCard: {
-          kind: "rule_choice",
-          forUserId: null,
-          proposalIds: ["p1"],
-          choices: [
-            { key, accept: ["p1"], agentIds: [] },
-            { key: key === "line" ? "line" : "just", accept: [], agentIds: ["a"] },
-          ],
-        },
-      });
-    expect(cardKeepsWords(rule("all"))).toBe(false);
-    expect(cardKeepsWords(rule("line"))).toBe(false);
-    expect(cardKeepsWords(null)).toBe(false);
-  });
-});
-
 describe("an Open card's words (`offer_open_page`)", () => {
   const i18n = i18next.createInstance();
   void i18n.init({ lng: "pt-BR", fallbackLng: "en", resources, initAsync: false });
@@ -829,8 +830,10 @@ describe("an Open card's words (`offer_open_page`)", () => {
 
   test("it leads with the step the person takes there, and its button names where it goes", () => {
     expect(openPageWords(pt, open("vault", why), offer, { screen: "Cofre" })).toEqual({
+      title: "",
       lead: why,
       button: "Abrir “Cofre”",
+      full: "Abrir “Cofre”",
     });
     expect(openPageWords(en, open("vault", "Share the token."), offer, { screen: "Vault" }).button).toBe(
       "Open “Vault”",
@@ -852,9 +855,25 @@ describe("an Open card's words (`offer_open_page`)", () => {
     expect(openPageWords(en, channel, offer, { screen: "support" }).button).toBe("Open #support");
   });
 
-  test("with no reason the button says it alone", () => {
-    expect(openPageWords(pt, open("vault", " "), offer, { screen: "Cofre" }).lead).toBe("");
-    expect(openPageWords(en, open("vault", ""), { body: "" }, { screen: "Vault" }).lead).toBe("");
+  test("with no reason: its button alone under the reply that says it, else the screen's name leads it", () => {
+    const under = { ...offer, meta: { ...offer.meta, mediaAfter: "m-reply" } };
+    const whole = "Abrir “Cofre”";
+    expect(openPageWords(pt, open("vault", " "), under, { screen: "Cofre" })).toEqual({
+      title: "",
+      lead: "",
+      button: whole,
+      full: whole,
+    });
+    expect(openPageWords(pt, open("vault", " "), offer, { screen: "Cofre" })).toEqual({
+      title: "Cofre",
+      lead: "",
+      button: "Abrir",
+      full: whole,
+    });
+    const channel = open("channel", "", { channelId: "c" });
+    expect(openPageWords(en, channel, { body: "" }, { screen: "support" }).title).toBe("#support");
+    // A screen only the website has: the button still says where it goes.
+    expect(openPageWords(en, open("billing", ""), offer, { screen: "Plan", web: true }).button).toContain("Plan");
     // The right hand's note on messages nobody answered: its words lead the card.
     const note = {
       body: "Your messages got no answer today.",
@@ -889,10 +908,10 @@ describe("an agent package's review", () => {
   const en = i18n.getFixedT("en") as unknown as TFunction;
   test("each routine says when it runs on its own: its days, its time on the zone's clock, and the zone", () => {
     expect(routineWhen(en, "en", { time: "09:00", timezone: "UTC", weekdays: ["MO", "FR"] })).toBe(
-      "Mon, Fri\u00a009:00 (UTC)",
+      "Mon, Fri\u00a09:00\u00a0AM · UTC",
     );
     expect(routineWhen(en, "en", { time: "18:30", timezone: "America/Sao_Paulo", weekdays: [] })).toBe(
-      "Every day\u00a018:30 (America/Sao_Paulo)",
+      "Every day\u00a06:30\u00a0PM · Brasília time",
     );
   });
   test("a skill's whole text is its body, then its files with their sizes", () => {
@@ -905,4 +924,50 @@ describe("an agent package's review", () => {
     expect(skillText("en", skill, "Keep cuts short.")).toBe("Keep cuts short.\n\nrefs/a.csv · 2 kB");
     expect(skillText("en", { ...skill, files: [] }, "Keep cuts short.")).toBe("Keep cuts short.");
   });
+});
+
+test("a proposal made with someone else picked says whom it answers now, and whose the agent is", () => {
+  const { draft } = card().params;
+  const said = { field: "audience" as const, to: { mode: "everyone", userIds: [], roleIds: [] } };
+  const asked = card({ params: { draft: { ...draft, settings: [said] }, why: "" } });
+  const audience = { mode: "people" as const, userIds: ["u2"], roleIds: [] };
+  const applied = { channelIds: [], connectionIds: [], mailAccountIds: [], audience };
+  // Open, or made as proposed: the draft's own words.
+  expect(madeDraft(asked).settings).toEqual([said]);
+  expect(madeDraft({ ...asked, applied }).settings).toEqual([said]);
+  expect(madeDraft({ ...asked, state: "created", applied }).settings).toEqual([{ field: "audience", to: audience }]);
+
+  expect(proposedOwner(draft, "u1")).toEqual({ ownerUserId: "u1", ownerRoleId: null });
+  const owned = (settings: typeof draft.settings) => proposedOwner({ ...draft, settings }, "u1");
+  expect(owned([{ field: "owner", to: "u3" }])).toEqual({ ownerUserId: "u3", ownerRoleId: null });
+  expect(owned([{ field: "owner_role", to: { userId: null, roleId: "r1" } }])).toEqual({
+    ownerUserId: null,
+    ownerRoleId: "r1",
+  });
+});
+
+test("a card that takes a widget off the Home names its screen, before and after it is applied; a board, its title", () => {
+  const card = (state: WorkspaceActionCard["state"], words: Record<string, string>): WorkspaceActionCard => ({
+    kind: "workspace_action",
+    forUserId: "u1",
+    params: {
+      action: "dashboard",
+      input: { dashboardId: "d1", widgetId: "w1", op: "remove_widget" },
+      words: { widget: "Despesas", variant: "remove_widget", ...words },
+      needs: null,
+      why: "",
+    },
+    state,
+    decidedByUserId: null,
+    decidedAt: null,
+  });
+  const t = ((key: string) => key) as unknown as TFunction;
+  for (const state of ["pending", "applied"] as const) {
+    const home = card(state, { name: "Home", board: "home" });
+    expect(actionCardKey(home)).toBe("rightHand.action.dashboard_remove_widget");
+    expect(actionCardWords(home, t)).toMatchObject({ name: "shell.home", widget: "Despesas" });
+    expect(actionCardWords(card(state, { name: "Vendas" }), t)).toMatchObject({ name: "Vendas" });
+  }
+  // Applied before servers kept the Home's name: never "off the dashboard , with its history".
+  expect(actionCardWords(card("applied", { name: "" }), t)).toMatchObject({ name: "shell.home" });
 });

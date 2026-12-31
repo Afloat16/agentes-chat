@@ -7,6 +7,7 @@ import {
   archiveAgent,
   getAgent,
   HANDLE_PATTERN,
+  HANDLES_KEPT,
   takenHandles,
   unarchiveAgent,
   updateAgent,
@@ -288,7 +289,10 @@ export async function setValue(
         getAgent(db, orgId, agentId),
       ]);
       if (!can(membership, "review_memory") && !(agent && editsAgent(agent, actorId, membership)))
-        throw new ForbiddenError("Only its owner or an admin can put its instructions back", "action.not_allowed");
+        throw new ForbiddenError(
+          "Only the agent's owner or an admin can put the agent's instructions back",
+          "action.not_allowed",
+        );
       await db
         .update(agents)
         .set({ instructions: String(value), updatedAt: new Date() })
@@ -715,7 +719,7 @@ async function refusal(
     case "handle": {
       const handle = String(w.to ?? "");
       if (!HANDLE_PATTERN.test(handle)) return "a handle is 2–32 lower-case letters, digits, - or _.";
-      return (await takenHandles(db, orgId, agent.id)).has(handle) ? `@${handle} is taken.` : null;
+      return (await takenHandles(db, orgId, agent.id)).has(handle) ? `@${handle} is taken (${HANDLES_KEPT}).` : null;
     }
     case "owner_role": {
       const roleId = (w.to as OwnerValue | null)?.roleId;
@@ -763,7 +767,7 @@ async function refusal(
       if (named.length > 1) return `two departments are called "${name}": ask the person to rename one of them first.`;
       return named.length
         ? null
-        : `there is no department called "${name}" here: create it first (workspace_action department, or ask the person to), then propose the move again.`;
+        : `there is no department called "${name}" here: create it first (workspace_action department, or ask the person to), then propose the move again. Already asked for and not made yet: wait, you are woken once it is.`;
     }
     default: {
       const [channel] = await db

@@ -5,6 +5,7 @@ setupDom();
 
 import type { LiveWork, Run, RunStep } from "@agenteschat/client";
 import { agentStateIn, agentStateOfRun, type LiveRun } from "@agenteschat/client";
+import { serverIconPath } from "@agenteschat/client/lib/connected";
 import { workFromSteps, workHeader } from "@agenteschat/client/lib/work";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { LiveTools, SavedTools } from "@/components/ToolCalls";
@@ -275,7 +276,7 @@ describe("the block's logos are the services' own", () => {
     // One call: its line's logo.
     const logos = document.querySelector(".ac-tools__row .ac-tools__logo") as HTMLElement;
     const img = logos.querySelector(".connector-icon__img") as HTMLImageElement;
-    expect(img.getAttribute("src")).toBe(icon);
+    expect(img.getAttribute("src")).toBe(serverIconPath(icon, "light") as string);
     await act(async () => {
       img.dispatchEvent(new Event("error"));
     });
@@ -353,7 +354,7 @@ describe("⌘K palette", () => {
     const input = screen().getByRole("combobox", { name: "Ir para, ou pedir a um agente" });
     await type(input, "Ada, resume a semana");
     const ask = within(screen().getByRole("listbox", { name: "Resultados" })).getByRole("option", {
-      name: /Ada, resume a semana/,
+      name: /Pedir a Ada: resume a semana/,
     });
     await click(ask);
     await settle(8);
@@ -383,7 +384,8 @@ describe("composer in a DM", () => {
       expect.stringContaining("/relatório"),
       expect.stringContaining("/rotina"),
       expect.stringContaining("/pc"),
-      expect.stringContaining("/mission"),
+      // The skills Ada has on, after the commands.
+      expect.stringContaining("/Revisão de PR"),
     ]);
     await act(async () => fireEvent.keyDown(composer, { key: "Enter" }));
     expect(composer.value).toBe("monte um relatório sobre ");

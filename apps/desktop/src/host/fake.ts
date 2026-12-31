@@ -88,6 +88,8 @@ export const SCENARIOS: readonly Scenario[] = ["first", "windows", "linux", "clo
 /** The fake server here's options (`?phase=`, `?reach=1`, …, see above). */
 export interface HereOptions {
   phase?: LocalPhase;
+  /** With `foreign`: another app's data, which the person may use. */
+  keepable?: boolean;
   reach?: boolean;
   back?: string | null;
   run?: boolean;
@@ -98,8 +100,14 @@ export interface HereOptions {
   installed?: "terminal";
   claim?: boolean;
   serving?: boolean;
-  /** The step that fails, or `foreign`: another app's database in the data folder (the database step). */
-  fail?: SetupStep | "foreign";
+  /**
+   * The step that fails, or whose data is in the folder (the database step): `foreign`, a database another build
+   * migrated; `otherApp`, another app's data, which the person may use; `oldProcessor`, a processor the
+   * runner refused; `slowDatabase`, a database not ready within its limit.
+   */
+  fail?: SetupStep | "foreign" | "otherApp" | "oldProcessor" | "slowDatabase";
+  /** `?old=1`: this computer's processor can't run the server or agents' work. */
+  oldProcessor?: boolean;
   /** Why reach didn't turn on (`?reason=`; HTTPS off by default). */
   reason?: ServeProblem["reason"];
   hold?: SetupStep;
@@ -160,6 +168,8 @@ export interface FakeHost extends Host {
     networkAsks: number;
     /** Screen Recording asked for (`requestScreenAccess`): macOS's prompt the first time, its pane after that. */
     screenAsks: number;
+    /** The same for Accessibility (`requestAccessibilityAccess`). */
+    accessibilityAsks: number;
     setup: SetupState | null;
     panes: (MacPermission | OsPermission)[];
   };
@@ -292,12 +302,14 @@ export function createFakeHost(
     bundled: true,
     dir: "/Users/voce/.agentes",
     usage: here.usage !== false,
+    oldProcessor: !!here.oldProcessor,
     ...(scenario === "here"
       ? {
           installed: "app" as const,
           run: running,
           owner: here.owner !== false,
           phase: running ? (here.phase ?? "running") : "off",
+          keepable: !!here.keepable,
           url: LOCAL_URL,
           localUrl: running ? LOCAL_URL : null,
           publicUrl: here.reach ? peopleOf(savedWay) : null,
@@ -767,6 +779,10 @@ export function createFakeHost(
           reject("cancelled");
         };
       }),
+    // Someone is at the computer.
+    updateMoment: async () => ({ idleSecs: 0, cuts: false, unopened: false, busy: false, serverHere: local.run }),
+    fetchUpdate: async () => false,
+    finishUpdate: async () => {},
     cancelUpdate: async () => dropUpdate?.(),
     onUpdateProgress: (cb) => {
       progressListeners.add(cb);
@@ -869,9 +885,15 @@ export function createFakeHost(
           say({ step, state: "warn", reason });
           continue;
         }
-        if (here.fail === "foreign" && step === "database") {
+        if (
+          (here.fail === "foreign" ||
+            here.fail === "otherApp" ||
+            here.fail === "oldProcessor" ||
+            here.fail === "slowDatabase") &&
+          step === "database"
+        ) {
           say({ step, state: "failed" });
-          throw "foreign";
+          throw here.fail;
         }
         if (here.fail === step) {
           say({ step, state: "failed" });
@@ -1015,6 +1037,10 @@ export function createFakeHost(
       setLocal({ ...NO_SERVER, bundled: true, dir, systemName: "Ana Souza" });
       return dir;
     },
+    keepLocalFolder: async () => {
+      here.fail = undefined;
+      if (local.run) await host.startLocalServer();
+    },
     syncLocalHomes: async () => {},
     onLocalReach: (cb) => {
       reachListeners.add(cb);
@@ -1067,6 +1093,7 @@ export function createFakeHost(
       notifyAsks: 0,
       networkAsks: 0,
       screenAsks: 0,
+      accessibilityAsks: 0,
       setup: null,
       panes: [],
     },
@@ -1079,6 +1106,11 @@ export function createFakeHost(
     },
     diskAccess: async () => platform !== "mac" || host.mac.disk,
     accessibilityAccess: async () => platform !== "mac" || host.mac.accessibility,
+    requestAccessibilityAccess: async () => {
+      if (host.mac.accessibility) return true;
+      if (host.mac.accessibilityAsks++ > 0) host.mac.panes.push("accessibility");
+      return false;
+    },
     askLocalNetwork: async () => {
       host.mac.networkAsks++;
     },

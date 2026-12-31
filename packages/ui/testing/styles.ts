@@ -60,8 +60,8 @@ interface Page {
  * What happy-dom lacks is written as what it has. The pointer is a mark (`hover` puts it on; `data-pointer-down` is
  * `:active`), `::before` and `::after` are a child of their element (`drawn` gives it), which matches with the same
  * weight, and each part of a selector list, which it weighs by its first match, is a rule of its own. It lays nothing
- * out: with no `container`, `styleOf` throws where a `@container` rule could change the answer. A `@layer`'s rules
- * weigh as any other's.
+ * out: with no `container`, `styleOf` throws where a `@container` rule could change the answer, by the property, by a
+ * variable it is made of or by what it inherits. A `@layer`'s rules weigh as any other's.
  */
 export function applyStyles(css: string, { width = 1280, height = 900, touch = false, container }: Page = {}) {
   const { happyDOM, innerWidth, innerHeight } = domWindow();
@@ -141,21 +141,85 @@ function refresh(el: Element) {
   }
 }
 
-/** The style rules inside the `@container` blocks of `rules`. */
-const contained = (rules: Iterable<CSSRule>, within = ""): [string, CSSStyleRule][] =>
+/** A style rule, and the `@container` it waits on. */
+type Ruled = [box: string, rule: CSSStyleRule];
+
+const flat = (rules: Iterable<CSSRule>, box = ""): Ruled[] =>
   [...rules].flatMap((rule) => {
-    if (rule instanceof CSSStyleRule) return within ? [[within, rule]] : [];
+    if (rule instanceof CSSStyleRule) return [[box, rule] as Ruled];
     const { cssRules = [], conditionText } = rule as CSSContainerRule;
-    return contained(cssRules, rule instanceof CSSContainerRule ? conditionText : within);
+    if (rule instanceof CSSMediaRule && conditionText === "print") return [];
+    return flat(cssRules, rule instanceof CSSContainerRule ? conditionText : box);
   });
+
+/** What a rule says of a property, through its shorthand too (`background` for `background-color`). */
+const said = (style: CSSStyleDeclaration, name: string) =>
+  style.getPropertyValue(name) || (name.startsWith("--") ? "" : style.getPropertyValue(name.replace(/-[^-]+$/, "")));
+
+const variables = (value: string) => [...value.matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1] as string);
+
+/** The page's rules, and the variables a `@container` decides, themselves or by one they are made of. */
+function rulesOf(sheets: CSSStyleSheet[]) {
+  const rules = sheets.flatMap((sheet) => flat(sheet.cssRules));
+  const own = rules.flatMap(([box, { style }]) =>
+    Array.from(style)
+      .filter((name) => name.startsWith("--"))
+      .map((name) => ({ name, box, of: variables(style.getPropertyValue(name)) })),
+  );
+  const boxed = new Set(own.filter((v) => v.box).map((v) => v.name));
+  for (let size = -1; size !== boxed.size; ) {
+    size = boxed.size;
+    for (const { name, of } of own) if (of.some((v) => boxed.has(v))) boxed.add(name);
+  }
+  const waits = ([box, { style }]: Ruled, name: string) =>
+    box || variables(said(style, name)).some((v) => boxed.has(v));
+  const known = new Map<string, Ruled[]>();
+  /** The rules that say a property; none when no `@container` can reach it. */
+  const saying = (name: string) => {
+    let own = known.get(name);
+    if (!own) {
+      own = rules.filter(([, rule]) => said(rule.style, name));
+      if (!own.some((rule) => waits(rule, name))) own = [];
+      known.set(name, own);
+    }
+    return own;
+  };
+  return { sheets, saying };
+}
+
+/** Kept until the page's sheets change. */
+let page = rulesOf([]);
+function pageNow() {
+  const sheets = [...document.styleSheets];
+  if (sheets.length !== page.sheets.length || sheets.some((sheet, i) => sheet !== page.sheets[i]))
+    page = rulesOf(sheets);
+  return page;
+}
+
+/** What an element takes from the ones around it when nothing says it of the element itself. */
+const PASSED_DOWN =
+  /^(--(?!webkit-)|(color|cursor|letter-spacing|line-height|overflow-wrap|pointer-events|visibility|white-space)$|font|text-(align|indent|transform|wrap)|word-)/;
+
+/** Throws when what `name` is on `el` waits on how wide a box is: set there, on what it inherits from or in a variable. */
+function sure(el: Element, name: string, asked = name) {
+  const named = pageNow().saying(name);
+  if (named.length === 0) return;
+  for (const e of PASSED_DOWN.test(name) ? around(el) : [el]) {
+    const own = named.filter(([, rule]) => e.matches(rule.selectorText));
+    const waits = own.find(([box]) => box);
+    if (waits)
+      throw new Error(
+        `${asked === name ? name : `${asked} is made of ${name}, which`} of ${waits[1].selectorText} depends on @container ${waits[0]}: say how wide its \`container\` is`,
+      );
+    const values = [...own.map(([, rule]) => rule.style), (e as HTMLElement).style].map((style) => said(style, name));
+    for (const variable of new Set(values.flatMap(variables))) if (variable !== name) sure(e, variable, asked);
+    if (values.some((value) => value && value !== "inherit" && value !== INHERITED)) return;
+  }
+}
 
 function read(el: Element, name: string): string {
   const property = name.replace(/^-webkit-/, "--webkit-");
-  for (const [box, rule] of [...document.styleSheets].flatMap((sheet) => contained(sheet.cssRules)))
-    if (rule.style.getPropertyValue(property) && el.matches(rule.selectorText))
-      throw new Error(
-        `${name} of ${rule.selectorText} depends on @container ${box}: say how wide its \`container\` is`,
-      );
+  sure(el, property);
   const value = getComputedStyle(el).getPropertyValue(property);
   return value === INHERITED && el.parentElement ? read(el.parentElement, name) : value;
 }
@@ -170,11 +234,15 @@ export function styleOf(el: Element, property: string) {
 export const drawn = (el: Element, where: "before" | "after") =>
   el.querySelector(`:scope > x-${where}`) ?? el.appendChild(document.createElement(`x-${where}`));
 
+/** Faded this far, nobody sees it. */
+const FADED = 0.05;
+const faded = (opacity: string) => Number.parseFloat(opacity) / (opacity.endsWith("%") ? 100 : 1) <= FADED;
+
 /** Whether a person sees `el` under `applyStyles`: nothing around it hides it or fades it out. */
 export function seen(el: Element) {
   refresh(el);
   return around(el).every(
-    (e) => read(e, "display") !== "none" && read(e, "visibility") !== "hidden" && read(e, "opacity") !== "0",
+    (e) => read(e, "display") !== "none" && read(e, "visibility") !== "hidden" && !faded(read(e, "opacity")),
   );
 }
 

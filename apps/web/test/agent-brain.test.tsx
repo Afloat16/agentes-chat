@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import type { Agent, AgentBrain, BrowserUnavailableReason, Machine, MachineAccount } from "@agenteschat/client";
+import type { AgentBrain, BrowserUnavailableReason, Machine, MachineAccount } from "@agenteschat/client";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -37,14 +37,14 @@ async function open(state = seedState(), api = createFakeApi(state)) {
   return { state, api, services };
 }
 /** The overview's "Como trabalha": when it asks, who thinks, its computer, where it works, the browser. */
-const sentence = () => screen().getByRole("region", { name: "Como trabalha" });
+const sentence = () => screen().getByRole("region", { name: "Como a Ada trabalha" });
 /** A row of it by the start of its title. */
 const rowOf = (title: string) =>
   [...sentence().querySelectorAll(".ac-setrow")].find((r) =>
     r.querySelector(".ac-setrow__title")?.textContent?.startsWith(title),
   ) as HTMLElement | undefined;
 /**
- * Who thinks: the plan that pays in the title, the model (picked there, or read), its effort and speed, and the
+ * Who thinks: the plan that pays in the title, the model (picked there, or read), its effort, and the
  * account it thinks with, whose row opens Quem pensa.
  */
 const brainRows = () => {
@@ -86,15 +86,14 @@ describe("Como trabalha on the overview", () => {
     });
     // The model's maker beside the title.
     expect(rowOf("Pensa com")?.querySelector(".ac-setrow__lead .ac-brand")).toBeTruthy();
-    // "Trabalha no" with no computer too: the computer's own row above it is the one named "Computador".
-    expect(sentence().textContent).toContain("Trabalha noNenhum computador");
-    expect(sentence().textContent).toContain("Navegadornão navega em sites");
+    expect(sentence().textContent).toContain("ComputadorNenhum computador");
+    expect(sentence().textContent).toContain("NavegadorDesligado");
     expect(sentence().textContent?.indexOf("Pensa com")).toBeLessThan(
-      sentence().textContent?.indexOf("Trabalha no") ?? 0,
+      sentence().textContent?.indexOf("Computador") ?? 0,
     );
     for (const [row, title] of [
       [/^Conta/, /^Quem pensa/],
-      [/^Trabalha no/, "Onde a Ada trabalha?"],
+      [/^Computador/, "Computador"],
       [/^Navegador/, "A Ada pode navegar em sites?"],
     ] as const) {
       await click(within(sentence()).getByRole("button", { name: row }));
@@ -214,7 +213,7 @@ describe("Onde trabalha and the browser (their dialogs)", () => {
     const api = createFakeApi(state);
     pairMac(api, true);
     await open(state, api);
-    const d = await dialog(/^Trabalha no/, "Onde a Ada trabalha?");
+    const d = await dialog(/^Computador/, "Computador");
     const mac = within(d).getByRole("radio", { name: /^MacBook/ });
     expect(mac.textContent).toContain("Ligado · Claude Code · Codex · Navegador");
     // Portraits are as wide as their drawings: each sits in the same column, so the names line up, and the drawing
@@ -222,7 +221,7 @@ describe("Onde trabalha and the browser (their dialogs)", () => {
     const options = within(d).getAllByRole("radio");
     expect(options.length).toBeGreaterThan(1);
     const none = within(d).getByRole("radio", { name: /^Nenhum computador/ });
-    expect(none.querySelector(".ac-optrow__lead > .machine-row__pic > svg.ac-icon")).toBeTruthy();
+    expect(none.querySelector(".ac-optrow__lead > .machine-row__pic > .agp-wdlg__key > svg.ac-icon")).toBeTruthy();
     for (const option of options.filter((o) => !o.textContent?.startsWith("Nenhum computador")))
       expect(option.querySelector(".ac-optrow__lead > .machine-row__pic > canvas.ac-computer")).toBeTruthy();
     const css = await Bun.file(new URL("../src/layout.css", import.meta.url).pathname).text();
@@ -370,9 +369,9 @@ describe("Quem pensa: the draft", () => {
   const api: BrainChoice = { brain: "model", model: null };
 
   test("only real differences count", () => {
-    expect(changedKeys(saved, { brain: { ...api } })).toEqual([]);
+    expect(changedKeys(saved, { brain: { ...api } }, "pt-BR")).toEqual([]);
     expect(sameBrain(api, { ...api, model: "opus" })).toBe(true);
-    expect(changedKeys(saved, { brain: { brain: "claude_code", model: null } }).map((c) => c.key)).toEqual(["brain"]);
+    expect(changedKeys(saved, { brain: { brain: "claude_code", model: null } }, "pt-BR")).toEqual(["brain"]);
   });
 });
 
@@ -397,27 +396,5 @@ describe("Quem pensa: Automático", () => {
   test("with no effort saved, Esforço reads the model's default, as Quem pensa does", async () => {
     await onClaude();
     expect(brainRows()).toMatchObject({ label: "Pensa com Claude", effort: "Padrão do modelo" });
-  });
-});
-
-describe("Velocidade (ADR 0149)", () => {
-  async function onChatGpt(patch: Partial<AgentBrain> = {}, line?: Partial<NonNullable<Agent["brain"]>>) {
-    const state = seedState();
-    const api = createFakeApi(state);
-    pairMac(api, true);
-    await api.sandbox.setTarget(ORG_ID, ADA_ID, "machine_1");
-    const ada = state.agents.find((a) => a.id === ADA_ID);
-    if (ada && line) ada.brain = { kind: "codex", model: "GPT-6 Sol", ...line };
-    api.agents.brain = async () =>
-      fakeAgentBrain(ADA_ID, { brain: "codex", effectiveModel: "gpt-6-sol", onlyOwner: true, ...patch });
-    return open(state, api);
-  }
-
-  test("its row says Rápida under the plan, where it applies", async () => {
-    await onChatGpt({ speed: "fast" }, { speed: "fast" });
-    expect(brainRows()).toMatchObject({ model: "GPT-6 Sol", status: "Rápida" });
-    cleanup();
-    await onChatGpt();
-    expect(brainRows()).toMatchObject({ model: "GPT-6 Sol", status: undefined });
   });
 });

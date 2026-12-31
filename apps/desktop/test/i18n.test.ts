@@ -6,7 +6,7 @@ import { checkLocale } from "@agenteschat/i18n/testing";
 import identical from "../../../packages/i18n/test/identical.json";
 import { leaves as entries } from "../../../packages/i18n/test/leaves";
 import { filesNamingMakers } from "../../../packages/i18n/test/maker-words";
-import { unplainLeaves } from "../../../packages/i18n/test/plain-marks";
+import { EMAIL_WITHOUT_HYPHEN, unplainLeaves } from "../../../packages/i18n/test/plain-marks";
 import { misplaced, staleLines } from "../../../packages/i18n/test/setups";
 import {
   createDesktopI18n,
@@ -70,6 +70,10 @@ describe("desktop strings", () => {
 
   test("no semicolon, no em dash", () => {
     expect([desktopEn, desktopPtBR].flatMap((tree) => unplainLeaves(tree))).toEqual([]);
+  });
+
+  test("Portuguese spells it e-mail", () => {
+    expect(unplainLeaves(desktopPtBR, EMAIL_WITHOUT_HYPHEN)).toEqual([]);
   });
 
   test("words true in every setup", () => {
@@ -222,7 +226,10 @@ describe("desktop strings", () => {
       "prefs.general.notifySiteTitle",
       "prefs.general.notifySiteDesc",
       "prefs.general.menuBarTitle",
-      ...leaves(desktopEn.prefs.updates).map((k) => `prefs.updates.${k}`),
+      // When the app updates itself is about whoever is at the computer, in the Cloud too.
+      ...leaves(desktopEn.prefs.updates)
+        .filter((k) => k !== "autoInstallAway")
+        .map((k) => `prefs.updates.${k}`),
       // Settings with no computer of this app's own: App settings and its parts.
       "settings.nav.label",
       "settings.nav.app",

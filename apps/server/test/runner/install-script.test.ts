@@ -8,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -22,9 +23,10 @@ import {
   CHROME_NEEDED,
 } from "@agenteschat/adapters/machine-protocol";
 import { checkRequirements, failedRequirements, installSteps, lastLine } from "@agenteschat/setup/src/lib";
-import { DESKTOP_PROGRAMS, REQUIREMENTS_INCOMPLETE } from "@agenteschat/setup/src/programs";
+import { DESKTOP_PROGRAMS, DESKTOP_USE_PACKAGES, REQUIREMENTS_INCOMPLETE } from "@agenteschat/setup/src/programs";
 import { TERM_SH } from "@agenteschat/setup/src/term-sh";
 import {
+  DESKTOP_APT_PACKAGES,
   expiredLinkScript,
   expiredLinkScriptPowerShell,
   GOOGLE_APT,
@@ -41,7 +43,7 @@ import {
   withoutTrailingSlashes,
 } from "../../runner/install-script";
 import { launchdPlist, systemdUnit, windowsTaskCommand } from "../../runner/service";
-import { removeDirs, tempDir } from "./helpers";
+import { installerPath, removeDirs, tempDir } from "./helpers";
 
 const dirs: string[] = [];
 afterEach(() => removeDirs(dirs));
@@ -347,7 +349,7 @@ test.skipIf(process.platform === "win32")(
       input: installScript(`file://${site}`),
       env: {
         ...process.env,
-        PATH: `${path.dirname(process.execPath)}:${process.env.PATH}`,
+        PATH: installerPath(dirs),
         AGENTES_RUNNER_HOME: path.join(dir, "home"),
       },
       encoding: "utf8",
@@ -377,7 +379,7 @@ test.skipIf(process.platform === "win32")(
       stderr: "pipe",
       env: {
         ...process.env,
-        PATH: `${path.dirname(process.execPath)}:${process.env.PATH}`,
+        PATH: installerPath(dirs),
         AGENTES_RUNNER_HOME: path.join(dir, "home"),
       },
       // A process group of its own, which the interrupt stays in.
@@ -418,10 +420,10 @@ test.skipIf(process.platform === "win32")("--enroll-file reaches pair, also in a
   const site = path.join(dir, "site");
   const calls = path.join(dir, "calls");
   mkdirSync(path.join(site, "runner"), { recursive: true });
-  // Stands in for the runner: notes the arguments of each run.
+  // Stands in for the runner: notes the arguments of each run, and whether it trusts the system's certificates.
   writeFileSync(
     path.join(site, "runner", "agentes-runner.mjs"),
-    `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");\n`,
+    `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(calls)}, [...process.argv.slice(2), "CA=" + process.env.NODE_USE_SYSTEM_CA].join(" ") + "\\n");\n`,
   );
   const home = path.join(dir, "home");
   mkdirSync(home);
@@ -429,8 +431,7 @@ test.skipIf(process.platform === "win32")("--enroll-file reaches pair, also in a
   const install = (...args: string[]) =>
     spawnSync("sh", ["-s", "--", ...args, "--no-service"], {
       input: installScript(`file://${site}`),
-      // The test's own Bun first: it has Bun.Terminal, so the installer fetches none.
-      env: { ...process.env, PATH: `${path.dirname(process.execPath)}:${process.env.PATH}`, AGENTES_RUNNER_HOME: home },
+      env: { ...process.env, PATH: installerPath(dirs), AGENTES_RUNNER_HOME: home },
       encoding: "utf8",
     });
 
@@ -440,7 +441,7 @@ test.skipIf(process.platform === "win32")("--enroll-file reaches pair, also in a
   expect(run.stderr).toBe("");
   expect(run.status).toBe(0);
   expect(readFileSync(calls, "utf8")).toBe(
-    `pair --server file://${site} --enroll-file /run/agentes/enroll-code --dir /srv/work\n`,
+    `pair --server file://${site} --enroll-file /run/agentes/enroll-code --dir /srv/work CA=1\n`,
   );
 });
 
@@ -649,6 +650,118 @@ exit 0
 
 const read = (file: string) => readFileSync(file, "utf8");
 
+/** The apt call that installs the agents' screens, as the fake apt-get logs it. */
+const SCREENS_APT = `apt-get -qq -o DPkg::Lock::Timeout=600 install -y --no-install-recommends ${[
+  ...DESKTOP_APT_PACKAGES,
+  ...DESKTOP_USE_PACKAGES,
+].join(" ")}\n`;
+
+test.skipIf(process.platform === "win32")(
+  "a person's install on Linux: the agents' screens out of the box, as root or with sudo asking no password, else the one command",
+  () => {
+    const linux = (opts: { uid?: number; sudo?: boolean; apt?: boolean; broken?: boolean } = {}) => {
+      const pc = fakeComputer({ bun: fakeBun(RUNNER_BUN_VERSION, true) });
+      const fake = (name: string, text: string) => writeFileSync(path.join(pc.fake, name), text, { mode: 0o755 });
+      if (opts.uid !== undefined) fake("id", `#!/bin/sh\necho ${opts.uid}\n`);
+      const bin = path.join(pc.home, "bin-of-all");
+      mkdirSync(bin, { recursive: true });
+      // apt-get puts the screens' programs where the agents look for them, unless it installs none (`broken`).
+      const programs = DESKTOP_PROGRAMS.map(
+        ([cmd]) => `printf '#!/bin/sh\\n' > '${bin}/${cmd}'; chmod 755 '${bin}/${cmd}'`,
+      );
+      if (opts.apt !== false) {
+        fake("apt-get", `#!/bin/sh\necho "apt-get $*" >> "$LOG"\n${opts.broken ? "" : programs.join("\n")}\n`);
+      }
+      // What the installer checks them with, on a computer whose PATH has the fakes alone.
+      const find = Bun.which("find");
+      if (find && !existsSync(path.join(pc.sys, "find"))) symlinkSync(find, path.join(pc.sys, "find"));
+      // sudo without a password: it says what it was asked, and runs apt-get (env's job) itself.
+      if (opts.sudo) {
+        fake("sudo", '#!/bin/sh\necho "sudo $*" >> "$LOG"\n[ "$2" = env ] || exit 0\nshift 3\nexec "$@"\n');
+      }
+      const script = installScript("https://x.test").replace(/^AGENT_BINS=.*$/m, `AGENT_BINS=${shQuote(bin)}`);
+      return { ...pc, install: (args: string[] = []) => pc.install(script, args) };
+    };
+    const command = "curl -fsSL https://x.test/api/machines/install.sh | sudo sh -s -- --requirements desktop";
+
+    // As root: apt as it is.
+    let r = linux({ uid: 0 }).install();
+    expect(r.status).toBe(0);
+    expect(r.log).toContain(SCREENS_APT);
+    expect(r.out).toContain("◇  The packages for the agents' screens\n");
+
+    // apt says it went well, but a program is still missing: named, and the computer connects all the same.
+    r = linux({ uid: 0, broken: true }).install();
+    expect(r.status).toBe(0);
+    expect(r.out).toContain("The agents' screens still need Xtigervnc");
+    expect(r.out).toContain("Done in ");
+
+    // A person whose sudo asks no password: through sudo, the same packages.
+    r = linux({ uid: 1000, sudo: true }).install();
+    expect(r.status).toBe(0);
+    expect(r.log).toContain("sudo -n true\n");
+    expect(r.log).toContain(`sudo -n env DEBIAN_FRONTEND=noninteractive ${SCREENS_APT}`);
+    expect(r.log).toContain(SCREENS_APT);
+
+    // Neither: nothing installed, the one command that does it.
+    r = linux({ uid: 1000 }).install();
+    expect(r.status).toBe(0);
+    expect(r.log).not.toContain("apt-get");
+    expect(r.out).toContain(
+      `The agents' screens need packages only root installs. To install them:\n     ${command}\n`,
+    );
+
+    // No apt (not Debian or Ubuntu): their Debian names for this computer's package manager.
+    r = linux({ uid: 0, apt: false }).install();
+    expect(r.status).toBe(0);
+    expect(r.out).toContain("This computer has no apt (Debian, Ubuntu), so the agents' screens weren't installed.");
+    expect(r.out).toContain(DESKTOP_APT_PACKAGES.join(" "));
+
+    // --no-desktop: none of it, and their tool off on the computer.
+    r = linux({ uid: 0 }).install(["--no-desktop"]);
+    expect(r.status).toBe(0);
+    expect(r.log).not.toContain("apt-get");
+    expect(r.log).toContain(" tools disable desktop\n");
+    expect(r.out).not.toContain(command);
+
+    // A Mac: nothing of it.
+    const mac = fakeComputer({ bun: fakeBun(RUNNER_BUN_VERSION, true) }, "Darwin");
+    r = mac.install(installScript("https://x.test"));
+    expect(r.out).not.toContain("agents' screens");
+  },
+  60_000,
+);
+
+test.skipIf(process.platform === "win32")(
+  "install.sh --system: the agents' screens by default, none with --no-desktop",
+  () => {
+    const isolation = "apt-get -qq -o DPkg::Lock::Timeout=600 install -y --no-install-recommends nftables iproute2 acl";
+    // By default the screens go in a call of their own, after the isolation's, whose failure only warns.
+    const pc = rootX64();
+    const r = pc.run();
+    expect(r.status).toBe(0);
+    expect(r.log).toContain(`${isolation}\n`);
+    expect(r.log).toContain(SCREENS_APT);
+    expect(read(pc.at("applications/google-chrome.desktop"))).toContain("NoDisplay=true\n");
+    const failing = rootX64({ aptFails: "tigervnc-standalone-server" }).run(undefined, ["--no-start"]);
+    expect(failing.status).toBe(0);
+    expect(failing.out).toContain("Installing the packages for the agents' screens failed");
+    // Asked for (--desktop, as the fleet's and the setup's installs do): one call, and its failure fails the install.
+    const asked = rootX64().run(undefined, ["--desktop", "--no-start"]);
+    expect(asked.log).toContain(`${isolation} ${[...DESKTOP_APT_PACKAGES, ...DESKTOP_USE_PACKAGES].join(" ")}\n`);
+    const askedFailing = rootX64({ aptFails: "tigervnc-standalone-server" }).run(undefined, [
+      "--desktop",
+      "--no-start",
+    ]);
+    expect(askedFailing.status).not.toBe(0);
+    const off = rootX64().run(undefined, ["--no-desktop", "--no-start"]);
+    expect(off.status).toBe(0);
+    expect(off.log).toContain("install -y --no-install-recommends nftables iproute2 acl\n");
+    expect(off.log).not.toContain("tigervnc");
+  },
+  30_000,
+);
+
 test.skipIf(process.platform === "win32")(
   "install.sh --system: Google Chrome stable from Google's apt repository, its key checked, updated like the rest",
   () => {
@@ -719,7 +832,15 @@ test.skipIf(process.platform === "win32")(
     expect(existsSync(pc.browser(`agent-browser-${AGENT_BROWSER_VERSION}`))).toBe(false);
     expect(r.log).toContain("service install --system --no-start");
     expect(existsSync(pc.at("opt/agentes-runner.mjs"))).toBe(true);
-    // Without --system it is refused, as --desktop is.
+    // No room for the agents' screens either: none installed, and their tool off so the runner installs none later.
+    expect(r.log).not.toContain("tigervnc");
+    expect(r.log).toContain(" tools disable desktop\n");
+    // Asked for by name, in either order, they are installed.
+    const both = rootX64().run(undefined, ["--desktop", "--no-browser", "--no-start"]);
+    expect(both.status).toBe(0);
+    expect(both.log).toContain("tigervnc-standalone-server");
+    expect(both.log).not.toContain("google-chrome-stable");
+    // Without --system it is refused.
     const alone = pc.install(pc.script, ["--no-browser"]);
     expect(alone.status).not.toBe(0);
     expect(alone.out).toContain("--no-browser");
@@ -975,6 +1096,23 @@ esac
     expect(partial.status).toBe(0);
     expect(partial.out).toContain("Installing Codex again, whole");
     expect(existsSync(pc.at("lib/codex/bin/codex-code-mode-host"))).toBe(true);
+
+    // One that is there but doesn't start is installed again, whatever it printed.
+    for (const [id, name, version] of [
+      ["claude", "Claude Code", "2.1.319"],
+      ["codex", "Codex", "0.167.0"],
+    ] as const) {
+      const where = pc.at(`bin/${id}`);
+      for (const dead of ["#!/bin/sh\necho 9.9.9\nexit 1\n", "\u007fELF damaged", "#!/bin/sh\n"]) {
+        writeFileSync(realpathSync(where), dead, { mode: 0o755 });
+        const mended = pc.install(script, ["--requirements", id]);
+        expect(mended.status).toBe(0);
+        expect(mended.out).toContain(`Installing ${name} again: the one in ${where} doesn't start`);
+        expect(mended.out).toContain(`${name} ${version}, in ${where}`);
+        expect(mended.out).not.toContain("9.9.9");
+        expect(readFileSync(where, "utf8")).toContain(version);
+      }
+    }
     lone();
 
     // A download that doesn't match the release's sums is never installed, and the lone binary stays as it was.
@@ -994,6 +1132,32 @@ esac
     expect(readdirSync(pc.at("lib"))).toEqual([]);
   },
   30_000,
+);
+
+test.skipIf(process.platform === "win32")(
+  "--requirements on a Mac: a Claude Code that doesn't start is installed again, and the version said is the new one's",
+  () => {
+    const mac = fakeComputer({}, "Darwin");
+    for (const tool of ["bash", "head", "mktemp", "rm"]) {
+      const real = Bun.which(tool);
+      if (real && !existsSync(path.join(mac.sys, tool))) symlinkSync(real, path.join(mac.sys, tool));
+    }
+    const claude = path.join(mac.home, ".local/bin/claude");
+    mkdirSync(path.dirname(claude), { recursive: true });
+    writeFileSync(claude, "#!/bin/sh\necho 9.9.9\nexit 1\n", { mode: 0o755 });
+    writeFileSync(
+      path.join(mac.fake, "curl"),
+      `#!/bin/sh
+while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift 2 ;; *) shift ;; esac; done
+echo 'printf "#!/bin/sh\\necho 2.1.319\\n" > "$HOME/.local/bin/claude"' > "$out"
+`,
+      { mode: 0o755 },
+    );
+    const r = mac.install(installScript("https://agentes.test"), ["--requirements", "claude"]);
+    expect(r.out).toContain(`Installing Claude Code again: the one in ${claude} doesn't start`);
+    expect(r.out).toContain(`Claude Code 2.1.319, in ${claude}`);
+    expect(r.status).toBe(0);
+  },
 );
 
 test.skipIf(process.platform === "win32")(
@@ -1053,7 +1217,9 @@ test.skipIf(process.platform === "win32")(
     expect(r.status).toBe(REQUIREMENTS_INCOMPLETE);
     expect(r.out).toContain("Installing Google Chrome failed");
     expect(r.out).toContain("Installing the packages for the agents' screens failed");
-    expect(r.out).toContain("but didn't start");
+    expect(r.out).toContain(`Installing Claude Code again: the one in ${pc.at("bin/claude")} doesn't start`);
+    expect(r.out).toContain("Installing Claude Code failed");
+    expect(readFileSync(pc.at("bin/claude"), "utf8")).toContain("exit 127");
     expect(r.out).toContain("Installing Codex failed");
     expect(r.out).toContain("Installing Git, ripgrep, Python 3 and Node.js failed");
     expect(lastLine(r.err)).toBe("Still missing for the agents: browser desktop claude codex tools");
@@ -1143,6 +1309,7 @@ test("service files: systemd unit, launchd plist and the Windows task command", 
   // Restarting the runner (an update) leaves background tasks running.
   expect(unit).toContain("KillMode=process");
   expect(unit).toContain('Environment="AGENTES_RUNNER_HOME=/home/me/.agentes-runner"');
+  expect(unit).toContain('Environment="NODE_USE_SYSTEM_CA=1"');
   expect(unit).toContain("Description=agentes.chat runner (connected computer)");
   // The server's own computer as a user unit: the setup's simple mode (ADR 0153 §5).
   expect(systemdUnit(launch, ["host", "--server", "http://127.0.0.1:3000"])).toContain(
@@ -1157,6 +1324,7 @@ test("service files: systemd unit, launchd plist and the Windows task command", 
   expect(plist).toContain("<string>chat.agentes.runner</string>");
   expect(plist).toContain("<string>/Users/me/a&amp;b/agentes-runner.mjs</string>");
   expect(plist).toContain("<key>RunAtLoad</key>");
+  expect(plist).toContain("<key>NODE_USE_SYSTEM_CA</key>\n    <string>1</string>");
   expect(plist).toContain("<key>AbandonProcessGroup</key>\n  <true/>");
   expect(plist).toContain("<string>/home/me/.agentes-runner/runner.log</string>");
 
@@ -1192,7 +1360,7 @@ test.skipIf(process.platform === "win32")(
         input: text,
         env: {
           ...process.env,
-          PATH: `${path.dirname(process.execPath)}:${process.env.PATH}`,
+          PATH: installerPath(dirs),
           AGENTES_RUNNER_HOME: home,
         },
         encoding: "utf8",
@@ -1360,7 +1528,7 @@ const WINDOWS_CMDLETS: Record<string, string[] | "builtin"> = {
 };
 /** Variables Windows sets for every signed-in user, and the installer's own. */
 const WINDOWS_ENV = ["PROCESSOR_ARCHITECTURE", "PROCESSOR_ARCHITEW6432", "USERPROFILE"];
-const OWN_ENV = ["AGENTES_RUNNER_HOME", "AGENTES_FRAME"];
+const OWN_ENV = ["AGENTES_RUNNER_HOME", "AGENTES_FRAME", "NODE_USE_SYSTEM_CA"];
 /** .NET Framework 4.x types (what Windows PowerShell 5.1 runs on) the installer uses. */
 const FRAMEWORK_TYPES = [
   "Net.ServicePointManager",

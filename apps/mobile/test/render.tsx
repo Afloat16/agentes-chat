@@ -18,7 +18,21 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 import { type ReactNode, useEffect, useState } from "react";
 import * as testing from "../../../packages/ui/node_modules/@testing-library/react";
 import { createFakeApi, createFakeHttpApi, type FakeState, ORG_ID, seedState } from "../../web/test/fake-api";
-import { back, phone, pullDown, resetPhone, ScreenBar, Stacked, SystemAlerts, session, spokenActions } from "./native";
+import {
+  back,
+  finger,
+  holdsUnder,
+  phone,
+  pullDown,
+  resetPhone,
+  ScreenBar,
+  ScreenFoot,
+  Stacked,
+  SystemAlerts,
+  SystemMenu,
+  session,
+  spokenActions,
+} from "./native";
 
 export {
   ADA_ID,
@@ -36,7 +50,8 @@ export { phone, Stacked, session };
 setupDom();
 
 const { act, cleanup, configure, fireEvent, render, within } = testing;
-const { ApiProvider } = await import("@agenteschat/client");
+const { ApiProvider, createSnapshot } = await import("@agenteschat/client");
+const { busyRetryDelay, retryBusy } = await import("@agenteschat/client/lib/busy-retry");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { I18nextProvider } = await import("react-i18next");
 const { setupI18n } = await import("../src/providers/i18n");
@@ -44,8 +59,10 @@ const { SessionProvider, useSession } = await import("../src/providers/session")
 const { OrgProvider, useOrgGate } = await import("../src/providers/org");
 const { router } = await import("../src/ui/navigation");
 const { authClient } = await import("../src/lib/auth");
+const { savedSnapshotFor, setActiveSnapshot, snapshotStoreFor } = await import("../src/lib/snapshot");
 const { WorkspaceRowData } = await import("../src/features/chat/row-data");
 const { RowEnvProvider } = await import("../src/features/chat/row-env");
+const { AiSharingHost } = await import("../src/features/ai-sharing/AiSharingHost");
 const { PickerHost } = await import("../src/features/shared/PickerSheet");
 const { ToastHost } = await import("../src/ui/Toast");
 const { ThemeProvider } = await import("../src/ui/theme");
@@ -65,8 +82,11 @@ beforeAll(() => {
     { preconnect: () => {} },
   );
 });
+/** Stops the snapshot of the last screen drawn from following its cache. */
+let unfollow = () => {};
 afterEach(() => {
   cleanup();
+  unfollow();
   session.cookies = {};
   // The app takes the same push twice in a moment as one double tap: the last test's is not this one's.
   router.push("/");
@@ -80,10 +100,30 @@ export async function agentFor(state: FakeState, id: string) {
   return agent;
 }
 
+/** Something outside the screen says something, and the screen draws it. */
+export async function tell(what: () => void) {
+  await act(async () => what());
+  await settle();
+}
+
 /** Lets answers arrive and the screen draw them. */
 export async function settle(times = 4) {
   for (let i = 0; i < times; i++) await act(() => new Promise((r) => setTimeout(r, 0)));
 }
+
+/** A part of the app one can leave while the rest of it stays: `go()` takes it away, and what it asked goes on. */
+export function leavable(ui: ReactNode) {
+  let away = () => {};
+  function Place() {
+    const [there, setThere] = useState(true);
+    away = () => setThere(false);
+    return there ? ui : null;
+  }
+  return { place: <Place />, go: () => tell(() => away()) };
+}
+
+/** Leaves the screen drawn: everything on it goes. */
+export const leave = () => cleanup();
 
 /** Waits for `check` to pass: for what takes real time (sealing a secret). */
 export const until = (check: () => void) => testing.waitFor(check, { timeout: 10_000 });
@@ -102,8 +142,9 @@ function InWorkspace({ children }: { children: ReactNode }) {
 
 /**
  * Draws `ui` for the person `state` has signed in (the seed's: an owner of "Acme"), on its fake server. `server` changes
- * what that one answers; `width`: the window's (`phone.width`); `seed: false` leaves out the content it makes up (files,
- * tasks, wiki pages).
+ * what that one answers; `width` and `height`: the window's, `fontScale`: the system's text size; `seed: false` leaves
+ * out the content it makes up (files, tasks, wiki pages); `retries`: a read that fails is tried again as in the app,
+ * where without it it has failed for good; `kept`: opened on what this phone saved (`saved`), as at a launch.
  */
 export async function show(
   ui: ReactNode,
@@ -112,7 +153,11 @@ export async function show(
     server?: (api: ApiClient) => void;
     params?: Record<string, string>;
     width?: number;
+    height?: number;
+    fontScale?: number;
     seed?: boolean;
+    retries?: boolean;
+    kept?: boolean;
   } = {},
 ) {
   const { state = seedState(), server, params = {} } = options;
@@ -124,9 +169,24 @@ export async function show(
   resetPhone();
   phone.params = params;
   if (options.width) phone.width = options.width;
+  if (options.height) phone.height = options.height;
+  if (options.fontScale) phone.fontScale = options.fontScale;
   session.user = state.me?.user ?? null;
   if (state.me) state.me.user = { locale: "en", localeAuto: false, ...state.me.user };
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // Back in the app, only what asks for it is read again, as in the app's own (`createQueryClient`).
+  const retry = options.retries ? retryBusy((count) => count < 1) : false;
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { retry, retryDelay: busyRetryDelay, refetchOnWindowFocus: false, networkMode: "always" },
+    },
+  });
+  // Followed as in the app, and never saved by its clock: a test says when (`saved`).
+  const snapshot = createSnapshot(client, snapshotStoreFor("test"), { revalidate: "stale", saveAfterMs: 2 ** 31 - 1 });
+  const kept = options.kept ? savedSnapshotFor("test") : null;
+  if (kept) snapshot.restoreSaved(kept);
+  setActiveSnapshot(snapshot);
+  unfollow();
+  unfollow = snapshot.start();
   render(
     <ThemeProvider>
       <I18nextProvider i18n={i18n}>
@@ -140,8 +200,10 @@ export async function show(
                       <InWorkspace>
                         <ScreenBar />
                         {ui}
+                        <ScreenFoot />
                       </InWorkspace>
                       <PickerHost />
+                      <AiSharingHost />
                     </ToastHost>
                   </RowEnvProvider>
                 </WorkspaceRowData>
@@ -150,24 +212,45 @@ export async function show(
           </ApiProvider>
         </QueryClientProvider>
       </I18nextProvider>
+      <SystemMenu />
       <SystemAlerts />
     </ThemeProvider>,
   );
   await settle(8);
-  return { state, api, org: ORG_ID };
+  return { state, api, org: ORG_ID, client };
+}
+
+/** This phone saves what `client` holds, as it does when the app leaves the screen, in place of all it had saved. */
+export async function saved(client: InstanceType<typeof QueryClient>) {
+  const store = snapshotStoreFor("test");
+  const before = savedSnapshotFor("test");
+  if (before) {
+    const old = createSnapshot(new QueryClient(), store);
+    old.restoreSaved(before);
+    await old.wipe();
+  }
+  await createSnapshot(client, store).flush();
+}
+
+/** A server that hears every request and answers none. */
+export function silent(api: ApiClient) {
+  for (const part of Object.values(api) as Record<string, unknown>[])
+    for (const [name, call] of Object.entries(part))
+      if (typeof call === "function") part[name] = () => new Promise(() => {});
 }
 
 /** What is on screen, by role, name or text (Testing Library's queries). */
 export const on = (part: HTMLElement = document.body) => within(part);
 
-const PRESSED = ["button", "radio", "checkbox", "switch", "menuitem", "tab", "link"];
+const PRESSED = ["button", "radio", "checkbox", "switch", "menuitem", "menuitemradio", "tab", "link"];
 /** A row is named by its label, then what it says ("Approvals, Only what is risky"): the label alone finds it. */
 const named = (name: string | RegExp) => (said: string) =>
   typeof name === "string" ? said === name || said.startsWith(`${name}, `) : name.test(said);
 
-/** What a finger reaches: the alert or the sheet on top when one is up, else the screen. */
+/** What a finger reaches: the alert, the menu or the sheet on top when one is up, else the screen. */
 const inFront = () =>
   (document.querySelector("[role=alertdialog]") ??
+    document.querySelector("[role=menu]") ??
     [...document.querySelectorAll("[role=dialog]")].at(-1) ??
     document.body) as HTMLElement;
 
@@ -179,6 +262,12 @@ export function pressable(name: string | RegExp, part = inFront()): HTMLElement 
   if (found.length > 1) throw new Error(`${found.length} controls are named ${name}`);
   return found[0] && !isOff(found[0]) ? found[0] : null;
 }
+/** What can be pressed under this name, there to be pressed: none fails. */
+export function toPress(name: string | RegExp, part = inFront()): HTMLElement {
+  const el = pressable(name, part);
+  if (!el) throw new Error(`nothing to press is named ${name}. On screen: ${controls(part).join(" | ")}`);
+  return el;
+}
 /** Off, or in a part no finger reaches: folded away, or `pointerEvents="none"` (what `Locked` holds). */
 const isOff = (el: HTMLElement) =>
   el.getAttribute("aria-disabled") === "true" ||
@@ -187,20 +276,31 @@ const isOff = (el: HTMLElement) =>
 
 /**
  * Presses what has this name (or this element), as a finger does; one that is missing or off fails. `hold`: the finger
- * stays down for this long (ms), a long press.
+ * stays down for this long (ms), a long press. `rests`: it stays down this long on a phone too busy to hear it, which
+ * gets its landing and its lift at once. `slides`, `across`: it lifts this far down, or aside, from where it landed
+ * (points). The part's own long presses hear it land and leave; one that takes the finger is `rest`'s.
  */
-export async function press(target: string | RegExp | HTMLElement, { hold = 0 } = {}) {
-  const el = typeof target === "string" || target instanceof RegExp ? pressable(target) : target;
-  if (!el || isOff(el)) throw new Error(`nothing to press is named ${target}. On screen: ${controls().join(" | ")}`);
+export async function press(
+  target: string | RegExp | HTMLElement,
+  { hold = 0, rests = 0, slides = 0, across = 0 } = {},
+) {
+  const lift = { clientX: across, clientY: slides };
+  const el = typeof target === "string" || target instanceof RegExp ? toPress(target) : target;
+  if (isOff(el)) throw new Error(`${target} is off. On screen: ${controls().join(" | ")}`);
+  const heard = holdsUnder(el);
+  const at = { x: 0, y: 0, absoluteX: 0, absoluteY: 0 };
   await act(async () => {
+    for (const one of heard) one.onBegin?.(at);
     fireEvent.touchStart(el);
     fireEvent.mouseDown(el);
   });
   if (hold) await act(() => new Promise((r) => setTimeout(r, hold)));
+  finger.time += hold || rests;
   await act(async () => {
     if (hold) fireEvent.contextMenu(el);
-    fireEvent.mouseUp(el);
-    if (!hold) fireEvent.click(el);
+    fireEvent.mouseUp(el, lift);
+    if (!hold) fireEvent.click(el, lift);
+    for (const one of heard) one.onFinalize?.({ ...at, canceled: hold < (one.minDuration ?? 500) });
   });
   await settle();
 }
@@ -223,10 +323,19 @@ export const controls = (part = inFront()) =>
     .sort((a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1))
     .map((el) => `${el.getAttribute("aria-label") ?? el.textContent}${isOff(el) ? " (off)" : ""}`);
 
+/** The actions on the row with this name: on the part the finger presses, or on the whole row of that name around it. */
+function spokenOn(name: string) {
+  const part = pressable(name);
+  const said = part?.getAttribute("aria-label");
+  for (let el: HTMLElement | null = part; el; el = el.parentElement) {
+    const spoken = el === part || el.getAttribute("aria-label") === said ? spokenActions.get(el) : undefined;
+    if (spoken?.labels.length) return spoken;
+  }
+}
 /** What a screen reader offers on the row with this name: a row's "…" and its ×. */
-export const actionsOf = (name: string) => spokenActions.get(pressable(name) as HTMLElement)?.labels ?? [];
+export const actionsOf = (name: string) => spokenOn(name)?.labels ?? [];
 export async function pressAction(name: string, action: string) {
-  await act(async () => spokenActions.get(pressable(name) as HTMLElement)?.run(action));
+  await act(async () => spokenOn(name)?.run(action));
   await settle();
 }
 

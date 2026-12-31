@@ -3,11 +3,13 @@ import { and, count, eq, inArray, isNull, or, schema, sql } from "@agenteschat/d
 import { isKnownProvider, PROVIDERS } from "@agenteschat/providers";
 import { ROUTINE_PROMPT_MAX } from "@agenteschat/tokens/routines";
 import { actWithUndo, recordAgentActions, WORKSPACE_ACTION_KIND } from "./agent-actions";
+import { agentMailFor } from "./agent-mail/addresses";
 import {
   AGENT_PROPOSAL_CARD,
   type AgentProposalCard,
   agentsLike,
   agentsLikeText,
+  answersWords,
   askAgentProposal,
   checkAgentDraft,
   createProposedAgent,
@@ -22,12 +24,16 @@ import { accountDisplayName } from "./ai-accounts/name";
 import type { AiStatusDeps } from "./ai-status";
 import { AGENT_LOOK } from "./appearance";
 import { listApprovals } from "./approvals";
+import { closedToRun, thatItReads } from "./calls/asked";
 import { createChannel, listChannels, namesChannel, typedChannelName } from "./channels";
 import { findMember } from "./chat-tools";
 import { CONNECTOR_CATALOG } from "./connectors/catalog";
+import { activeConnections } from "./connectors/connections";
+import { isCustom } from "./connectors/custom";
 import { connectorListing, type ServerCatalog, signsInByOAuth } from "./connectors/listing";
-import type { ServerProbe } from "./connectors/oauth-mcp";
-import { MCP_PRESETS, presetForServer } from "./connectors/presets";
+import { type ServerProbe, serverKey } from "./connectors/oauth-mcp";
+import { isOwnGitAccount } from "./connectors/own-github";
+import { MCP_PRESETS, presetForServer, presetOf } from "./connectors/presets";
 import { CONNECTOR_NAMES } from "./connectors/sites";
 import { cardPlace, NO_PERSON_READS } from "./consultations";
 import { askedActionLater, askedFor, settleRequested } from "./context/asked";
@@ -35,24 +41,30 @@ import { askedWords, proposeSettings } from "./context/proposals";
 import type { ContextDeps } from "./context/summaries";
 import { showRows } from "./context/tools";
 import { publishMessageCreated } from "./events";
-import { explainTools } from "./explain-tools";
+import { EXPLAIN_AGENT_TOOL, explainsEmail, explainTools } from "./explain-tools";
 import { agentNamed, editDistance, firstOf } from "./format";
+import { isGitHostId } from "./git/hosts/refs";
+import { heldOffers } from "./held-offers";
+import { createDepartmentAction } from "./lodi-actions/channels";
 import { updateChannel } from "./management";
 import { insertMessage, messageView, parseMentionHandles } from "./messages";
 import { adminsOf } from "./notification-producers";
+import { postOffer } from "./offer-cards";
 import { can, getMembership } from "./organizations";
+import { inTheApp } from "./own-reach";
 import type { RolePermission } from "./permissions";
 import { place } from "./places";
 import { offerProxyTool } from "./proxy-card";
 import { personBehindCall, relayedRefusal, relayedRequest } from "./requester";
 import { isRightHand } from "./right-hand";
-import { queueRightHandLook } from "./right-hand-approvals";
 import { liveLodiSwitches } from "./right-hand-lane";
 import { type LodiPrefsPatch, readLodiPrefs, setLodiPrefs } from "./right-hand-prefs";
 import { bodyCode } from "./run-tools";
+import { askedByRunOf } from "./runs";
 import { REPORT_SCHEMA, SCHEDULE_INPUT } from "./schedule-tools";
 import type { WantedLine } from "./settings-proposals";
-import { AGENT_SKILLS_PER_SAVE } from "./skills";
+import { SKILL_ACCESS_COLUMNS } from "./skill-access";
+import { AGENT_SKILLS_PER_SAVE, seenByPerson } from "./skills";
 import { speechOwnerIn } from "./speech-settings";
 import { CREATED_AGENT_ACTION } from "./surfaces/config";
 import { DONE_ON_SURFACE, notSaidOnSurface, surfaceSetup, undoOnSurface, waitsInApp } from "./surfaces/setup-words";
@@ -68,6 +80,7 @@ import { SET_TEAM_WEEK_TOOL } from "./team-week";
 import { OFFER_CONNECT_APP_TOOL } from "./tools/connector-first";
 import { APPROVAL_TTL_MS } from "./tools/gateway";
 import { APPROVALS_LEVELS, type ApprovalsLevel } from "./tools/run-policy";
+import { ALL_TOOLS, grantedScopeKeys, grantKey } from "./tools/scopes";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 import { whyNoAnswerTool } from "./why-no-answer";
 import {
@@ -125,10 +138,11 @@ export const OPEN_PAGE_CARD = "action_open_page";
  * the phone).
  */
 export const APP_PAGES = {
-  billing: "Billing: the plan, payment method and invoices (Stripe's checkout and portal open from there)",
+  billing: "Billing: the plan, payment method, invoices and canceling (Stripe's checkout and portal open from there)",
   delete_workspace: "Deleting this workspace (owners): its email code, typed name and grace period",
   delete_account: "Deleting their whole account, not one workspace: it goes at once and for good after its email code",
   account: "Their profile, password and sign-in methods",
+  appearance: "How the app looks to them: theme, sounds, how conversations read, the sidebar's list of agents",
   ai_accounts: "AI accounts and API keys, typed only in our dialogs",
   workspace: "Workspace settings: name, logo, time zone and the context every agent reads",
   members: "People: members, invitations, requests to join",
@@ -142,7 +156,7 @@ export const APP_PAGES = {
   storage: "File storage",
   notifications: "Their notifications",
   linked_accounts:
-    "Their accounts on outside apps linked to agentes.chat (a chat app, a social network): link, unlink, the workspace that answers there, the unread reminder",
+    "Their accounts on outside apps linked to agentes.chat (a chat app, a social network) and the Google account you know them by in Google Meet: link, unlink, the workspace that answers there, the unread reminder",
   right_hand: "Your own settings (name, AI, budget, who may use you)",
   import: "Importing agents",
   approvals: "Approvals, waiting and decided",
@@ -406,6 +420,45 @@ async function surfaceMailOrDatabase(ctx: ToolContext, where: "Email" | "Databas
   return surfaceConnectView(ctx, { kind: "connect", app: { connector, label, personal } });
 }
 
+/**
+ * What `offer_connect_app` answers for an app that is connected and working already, for the team or as the person's
+ * own: its card would show done with nothing to press, so the way out is said instead. Null when it isn't connected,
+ * or its sign-in stopped working (the card then signs it in again).
+ */
+async function connectedAlready(
+  ctx: ToolContext,
+  known: { id: string; label: string } | null,
+  url: string | null,
+  forUserId: string | null,
+): Promise<ToolOutput | null> {
+  const same = (c: { connector: string; serverUrl: string }) =>
+    known
+      ? c.connector === known.id || (isCustom(c) && presetOf(c)?.id === known.id)
+      : url !== null && serverKey(c.serverUrl) === serverKey(url);
+  const working = (await activeConnections(ctx.db, ctx.orgId)).filter(
+    (c) =>
+      c.status !== "needs_reconnect" &&
+      (!c.ownerUserId || (c.ownerUserId === forUserId && !isOwnGitAccount(c))) &&
+      same(c),
+  );
+  if (working.length === 0) return null;
+  const granted = await grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId);
+  // "All tools" never covers a person's own connection.
+  const on = (c: (typeof working)[number]) =>
+    (!c.ownerUserId && granted.has(grantKey(null, ALL_TOOLS))) || [...granted].some((k) => k.startsWith(`${c.id}|`));
+  const c = working.find(on) ?? working.find((x) => !x.ownerUserId) ?? working[0];
+  if (!c) return null;
+  const access = on(c)
+    ? "It is on for you: use its tools."
+    : c.ownerUserId
+      ? "It isn't on for you: the person gives it to you on your page, under Apps."
+      : `It isn't on for you: ask for it now with request_permission (connector:${c.id}).`;
+  return {
+    content: `No card was posted: ${known?.label ?? new URL(c.serverUrl).host} is already connected${c.ownerUserId ? " as the person's own" : ""}. ${access} Another account, or a new sign-in for this one, is made in ${place("connectors")}: when that is what they want, tell the person exactly this.`,
+    isError: true,
+  };
+}
+
 /** How long a Connect card waits for its server to say how it signs in. */
 export const CARD_PROBE_MS = 2_500;
 
@@ -465,6 +518,14 @@ export async function hopOf(ctx: ToolContext) {
  */
 const ASKING_CARDS = ["connect_ai", "connect_app", "invite_people", "team_proposal"];
 
+const asksPerson = (meta: Record<string, unknown>) => {
+  const card = meta.actionCard as { kind?: string; params?: { action?: unknown } } | undefined;
+  return (
+    ASKING_CARDS.includes(card?.kind ?? "") ||
+    (card?.kind === "workspace_action" && card.params?.action === INVITE_ACTION)
+  );
+};
+
 /**
  * The run's cards so far (Connect cards and proposals alike), or an error once it has made its share. `asks`: this
  * card waits on the person, and the right hand waits for one answer before the next thing (ADR 0137 §10), so a second
@@ -472,7 +533,7 @@ const ASKING_CARDS = ["connect_ai", "connect_app", "invite_people", "team_propos
  */
 export async function cardsLeft(ctx: ToolContext, asks = false): Promise<ToolOutput | null> {
   const here = and(eq(messages.orgId, ctx.orgId), eq(messages.agentRunId, ctx.runId));
-  const [[made], [asked], self] = await Promise.all([
+  const [[made], [asked], held, self] = await Promise.all([
     ctx.db
       .select({ n: count() })
       .from(messages)
@@ -493,14 +554,17 @@ export async function cardsLeft(ctx: ToolContext, asks = false): Promise<ToolOut
           ),
         ),
       ),
+    heldOffers(ctx.db, ctx.runId),
     getAgentCached(ctx.db, ctx.orgId, ctx.agentId),
   ]);
   const rightHand = isRightHand(self);
-  if (asks && rightHand && (asked?.n ?? 0) > 0) {
+  if (asks && rightHand && ((asked?.n ?? 0) > 0 || held.some(asksPerson))) {
     return { content: "Not posted: one thing at a time. End your turn now and bring this up after they answer." };
   }
   const cap = rightHand ? MAX_CARDS_PER_RUN_RIGHT_HAND : MAX_CARDS_PER_RUN;
-  return (made?.n ?? 0) >= cap ? { content: `You already offered ${cap} cards in this turn.`, isError: true } : null;
+  return (made?.n ?? 0) + held.length >= cap
+    ? { content: `You already offered ${cap} cards in this turn.`, isError: true }
+    : null;
 }
 
 /** How the tool result names the suggested AI to the agent. */
@@ -571,7 +635,7 @@ export function createSetupToolSource(deps: {
       },
     ]);
     return {
-      content: `Made at once, as they asked: ${agentNamed(agent)}.${made.ai === "none" ? " It has no AI to think with yet." : ""} ${inApp ? "Its card shows it made. Say it is made, in one line." : undoOnSurface()}`,
+      content: `Made at once, as they asked: ${agentNamed(agent)}. ${answersWords(agent)}${made.ai === "none" ? " It has no AI to think with yet." : ""} ${inApp ? "Its card shows it made. Say it is made, in one line." : undoOnSurface()}`,
       data: { agentProposal: { messageId }, agentId: agent.id },
     };
   };
@@ -645,17 +709,14 @@ export function createSetupToolSource(deps: {
             },
           };
           const names = targets.map((a) => a.name).join(", ");
-          const message = await insertMessage(ctx.db, {
-            orgId: ctx.orgId,
-            ...at,
-            author: { type: "agent", agentId: ctx.agentId, runId: ctx.runId, hop: await hopOf(ctx) },
+          const { messageId, where } = await postOffer(deps, ctx, at, {
             body: `Connect ${what ? STEPS[what] : "an AI"}${names ? ` for ${names}` : ""}: ${why}`,
             meta: { ...bodyCode(CONNECT_AI_CARD), actionCard: card },
           });
-          if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
           return {
-            content: `Posted the card${names ? ` for ${names}` : ""}: a person connects it from its button. Tell them in your reply; don't ask for keys or codes here.`,
-            data: { actionCard: { messageId: message.id } },
+            content:
+              `Posted the card${names ? ` for ${names}` : ""}: a person connects it from its button. Tell them in your reply; don't ask for keys or codes here. ${where}`.trim(),
+            data: { actionCard: { messageId } },
           };
         } catch (error) {
           return failed(error);
@@ -974,27 +1035,33 @@ export function createSetupToolSource(deps: {
             decidedAt: null,
             expiresAt: new Date(Date.now() + APPROVAL_TTL_MS).toISOString(),
           };
-          const message = await insertMessage(ctx.db, {
-            orgId: ctx.orgId,
-            ...at,
-            author: { type: "agent", agentId: ctx.agentId, runId: ctx.runId, hop: await hopOf(ctx) },
-            body: `Proposed a new agent, ${draft.name}: ${why}`,
-            meta: {
-              ...bodyCode(AGENT_PROPOSAL_CARD, { name: draft.name }),
-              actionCard: card,
-              ...(makeNow && !inApp ? DONE_ON_SURFACE : {}),
-            },
+          const body = `Proposed a new agent, ${draft.name}: ${why}`;
+          const meta = { ...bodyCode(AGENT_PROPOSAL_CARD, { name: draft.name }), actionCard: card };
+          if (makeNow) {
+            const message = await insertMessage(ctx.db, {
+              orgId: ctx.orgId,
+              ...at,
+              author: { type: "agent", agentId: ctx.agentId, runId: ctx.runId, hop: await hopOf(ctx) },
+              body,
+              meta: { ...meta, ...(inApp ? {} : DONE_ON_SURFACE) },
+            });
+            if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
+            await supersedeOlderProposals({ db: ctx.db, pubsub: deps.pubsub }, message, draft.handle);
+            return await createOnSurface(ctx, makeNow.person, message.id, Boolean(inApp));
+          }
+          const { messageId, where } = await postOffer(deps, ctx, at, {
+            body,
+            meta,
+            waits: { what: "agent", forUserId, why, of: { label: draft.name } },
+            lookFor: forUserId,
           });
-          if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
-          await supersedeOlderProposals({ db: ctx.db, pubsub: deps.pubsub }, message, draft.handle);
-          if (makeNow) return await createOnSurface(ctx, makeNow.person, message.id, Boolean(inApp));
-          await queueRightHandLook(ctx.db, ctx.orgId, message.id, forUserId);
           const asks = rightHand
             ? " The person who asked can't create agents: the card lets them send it to an admin or owner, who creates it."
             : " The person who asked can't create agents: an admin or owner reviews it.";
           return {
-            content: `Posted the proposal of ${draft.name} (@${draft.handle}). A person creates it from the card, in one click or after reviewing it: nothing exists until they do, and you'll be told what they decided and what it got.${(await mayCreateAgents(ctx.db, ctx.orgId, forUserId)) ? "" : asks}${draft.routine ? ` Its routine «${draft.routine.name}» runs: ${draft.routine.description}.` : ""} Suggested AI: ${aiWords(draft.ai)}.${onSurface ? waitsInApp(onSurface.name) : " The card shows the agent, your why and all it gets: never repeat or describe any of it. Write at most one short line, only for what the card can't show (a step left once it is created)."}`,
-            data: { agentProposal: { messageId: message.id } },
+            content:
+              `Posted the proposal of ${draft.name} (@${draft.handle}). A person creates it from the card, in one click or after reviewing it: nothing exists until they do, and you'll be told what they decided and what it got.${(await mayCreateAgents(ctx.db, ctx.orgId, forUserId)) ? "" : asks}${draft.routine ? ` Its routine «${draft.routine.name}» runs: ${draft.routine.description}.` : ""} Suggested AI: ${aiWords(draft.ai)}.${onSurface ? waitsInApp(onSurface.name) : " The card shows the agent, your why and all it gets: never repeat or describe any of it. Write at most one short line, only for what the card can't show (a step left once it is created)."} ${where}`.trim(),
+            data: { agentProposal: { messageId } },
           };
         } catch (error) {
           return failed(error);
@@ -1153,13 +1220,15 @@ export function createSetupToolSource(deps: {
           if (!at) return NOBODY_READS;
           const forUserId = await personBehindCall(ctx);
           const acts = await whoActs(ctx, forUserId, "manage_connectors", at.channelId);
-          // Anyone may connect their own (GitHub stays the team's): the card opens on "Pessoal" for them.
+          // Anyone may connect their own (a git host stays the team's): the card opens on "Pessoal" for them.
           const own =
             acts !== "person" &&
-            known?.id !== "github" &&
+            !isGitHostId(known?.id) &&
             !!forUserId &&
             !!(await getMembership(ctx.db, forUserId, ctx.orgId));
+          const already = await connectedAlready(ctx, known, url, forUserId);
           if (!acts && !own) {
+            if (already) return already;
             return {
               content:
                 "Nothing was posted: connecting apps is for admins, and none of them can open this conversation. Tell the person an admin connects it, and offer to ask one (request_approval, or in a channel an admin reads).",
@@ -1172,10 +1241,11 @@ export function createSetupToolSource(deps: {
             const { surfaceConnectView } = await import("./surfaces/views");
             const personal = acts !== "person" && own;
             const app = { connector: known.id, label: known.label, personal };
-            const byKey = !signsInByOAuth(known.id, deps.catalog?.oauthApps);
+            const byKey = !signsInByOAuth(known.id, deps.catalog);
             const onSurface = await surfaceConnectView(ctx, { kind: "connect", app, byKey });
             if (onSurface) return onSurface;
           }
+          if (already) return already;
           const full = await cardsLeft(ctx, true);
           if (full) return full;
           // Who may connect it for the team, named on the card for whoever can't (they ask them from there).
@@ -1192,17 +1262,26 @@ export function createSetupToolSource(deps: {
             },
           };
           const name = known?.label ?? (url ? new URL(url).host : null);
-          const message = await insertMessage(ctx.db, {
-            orgId: ctx.orgId,
-            ...at,
-            author: { type: "agent", agentId: ctx.agentId, runId: ctx.runId, hop: await hopOf(ctx) },
+          const { messageId, where } = await postOffer(deps, ctx, at, {
             body: `Connect ${name ?? "an MCP server"}: ${why}`,
             meta: { ...(name ? bodyCode(CONNECT_APP_CARD, { name }) : bodyCode(ADD_MCP_CARD)), actionCard: card },
+            // A card with no address keeps nothing that says which server answers it, so its row would never leave.
+            ...(name
+              ? {
+                  waits: {
+                    what: "card" as const,
+                    forUserId,
+                    ...(own ? {} : { needs: "manage_connectors" as const }),
+                    why,
+                    of: { action: card.kind, label: name },
+                  },
+                }
+              : {}),
           });
-          if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
           return {
-            content: `Posted the card to connect ${name ?? "an MCP server"}: a person signs in or adds its key in the app's dialog, then picks its tools and which agents use it. Once it is connected you get a notice here: go on then with what needs it.${acts === "person" ? "" : own ? " The person who asked connects it as their own: their agents use it when they ask, in their own conversation with them. Connecting it for the whole team is an admin's." : " The person who asked can't connect apps: an admin here does it from the card. Say so, and offer to ask one."} Don't ask for keys or tokens here, and don't say it's connected until you can use its tools.`,
-            data: { actionCard: { messageId: message.id } },
+            content:
+              `Posted the card to connect ${name ?? "an MCP server"}: a person signs in or adds its key in the app's dialog, then picks its tools and which agents use it. Once it is connected you get a notice here: go on then with what needs it.${acts === "person" ? "" : own ? " The person who asked connects it as their own: their agents use it when they ask, in their own conversation with them. Connecting it for the whole team is an admin's." : " The person who asked can't connect apps: an admin here does it from the card. Say so, and offer to ask one."} Don't ask for keys or tokens here, and don't say it's connected until you can use its tools. ${where}`.trim(),
+            data: { actionCard: { messageId } },
           };
         } catch (error) {
           return failed(error);
@@ -1240,17 +1319,14 @@ export function createSetupToolSource(deps: {
           const full = await cardsLeft(ctx, true);
           if (full) return full;
           const card: InviteCard = { kind: "invite_people", forUserId, params: { emails, why } };
-          const message = await insertMessage(ctx.db, {
-            orgId: ctx.orgId,
-            ...at,
-            author: { type: "agent", agentId: ctx.agentId, runId: ctx.runId, hop: await hopOf(ctx) },
+          const { messageId, where } = await postOffer(deps, ctx, at, {
             body: `Invite ${emails.join(", ")}: ${why}`,
             meta: { ...bodyCode(INVITE_CARD), actionCard: card },
           });
-          if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
           return {
-            content: `Posted the invite card for ${emails.join(", ")}: nobody is invited until a person sends it from the dialog.${acts === "person" ? "" : " The person who asked can't invite: someone who may does it from the card. Say so."}`,
-            data: { actionCard: { messageId: message.id } },
+            content:
+              `Posted the invite card for ${emails.join(", ")}: nobody is invited until a person sends it from the dialog.${acts === "person" ? "" : " The person who asked can't invite: someone who may does it from the card. Say so."} ${where}`.trim(),
+            data: { actionCard: { messageId } },
           };
         } catch (error) {
           return failed(error);
@@ -1261,8 +1337,13 @@ export function createSetupToolSource(deps: {
   // Any agent that may set the team up proposes teammates' settings too: the right hand decides another agent's card
   // for the person who asked (ADR 0139), never its own.
   const all = [...tools, offerProxyTool(deps, SETUP_SCOPE), settingsTool(deps)];
-  // The right hand changes its own settings with the card above; every other agent asks for its own here.
-  const others = [...all, settingsTool(deps, true)];
+  // The right hand changes its own settings with the card above, and makes departments with its catalog; every other
+  // agent does both here.
+  const others = [
+    ...all,
+    settingsTool(deps, true),
+    workspaceActionTool({ ...deps, cardsLeft, hopOf }, createDepartmentAction),
+  ];
   // The right hand's own invite card takes the place of the dialog's.
   const lodiInvites = rightHandInvites(deps);
   const rightHand = [
@@ -1280,7 +1361,10 @@ export function createSetupToolSource(deps: {
     // out (it lives in its DM with the person). Only words and that one field: a read that fails keeps the team's.
     tools: async (ctx) => {
       const lodi = isRightHand(await getAgentCached(ctx.db, ctx.orgId, ctx.agentId));
-      const listed = lodi ? rightHand : others;
+      const email = lodi && agentMailFor(ctx.orgId) !== null;
+      const listed = lodi
+        ? rightHand.map((t) => (email && t.name === EXPLAIN_AGENT_TOOL ? explainsEmail(t) : t))
+        : others;
       if (!(await isPersonalWorkspace(ctx.db, ctx.orgId).catch(() => false))) return listed;
       return listed.map((t) => {
         const description =
@@ -1443,25 +1527,6 @@ const SETUP_TOOLS_PERSONAL: Record<string, string> = {
     "Propose several agents for this person with ONE card in this conversation: each agent with its face, name, role, a line on what it does, 1 to 3 routines, plus 1 or 2 skills, and a line on what waits for the person's approval. Each agent lives in its DM with the person, where its routines report: leave its `channel` out, unless they asked for a group conversation for it (a new channel is then created with them). Whoever may create agents creates them all in one click on the card, adjusts an agent first or dismisses it. Use it to set up or redo their agents (2 to 4 agents usually), never one propose_agent card per agent then. Nothing exists until they click: never say it does. A newer card here replaces the open one.",
 };
 
-/** Posts an agent's card where it goes (`cardPlace`) and announces it. */
-async function postCard(
-  deps: { pubsub?: PubSub },
-  ctx: ToolContext,
-  at: { channelId: string; threadId: string | null },
-  body: string,
-  meta: Record<string, unknown>,
-): Promise<string> {
-  const message = await insertMessage(ctx.db, {
-    orgId: ctx.orgId,
-    ...at,
-    author: { type: "agent", agentId: ctx.agentId, runId: ctx.runId, hop: await hopOf(ctx) },
-    body,
-    meta,
-  });
-  if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
-  return message.id;
-}
-
 /** A custom role by name, or the names there are. */
 async function rolesByName(ctx: ToolContext, wanted: string[]): Promise<string[] | string> {
   if (wanted.length === 0) return [];
@@ -1509,10 +1574,14 @@ function rightHandCards(deps: { pubsub?: PubSub; context?: ContextDeps }): ToolD
           const named = await agentsByHandle(ctx.db, ctx.orgId, input.agents);
           if (named.missing.length > 0) return noAgents(ctx, named.missing);
           const only = new Set(named.rows.map((a) => a.id));
+          const closed = await closedToRun(ctx.db, ctx.orgId, askedByRunOf(ctx));
           const waiting = (await listApprovals(ctx.db, forUserId, ctx.orgId, { status: "pending", limit: 200 }))
-            .filter((a) => a.canDecide && (only.size === 0 || only.has(a.agentId)))
+            .filter((a) => a.canDecide && (only.size === 0 || only.has(a.agentId)) && !closed.includes(a.channelId))
             .slice(0, MAX_ROWS_PER_CARD);
-          if (waiting.length === 0) return { content: "Nothing waits for their decision: no card was posted." };
+          if (waiting.length === 0) {
+            const readable = await thatItReads(ctx.db, ctx.orgId, askedByRunOf(ctx));
+            return { content: `Nothing${readable} waits for their decision: no card was posted.` };
+          }
           const at = await cardPlace(ctx);
           if (!at) return NOBODY_READS;
           const full = await cardsLeft(ctx);
@@ -1524,12 +1593,13 @@ function rightHandCards(deps: { pubsub?: PubSub; context?: ContextDeps }): ToolD
           };
           // No titles in the body: in a channel everyone reads it (and its notifications), while each viewer's card
           // shows only the approvals they may see.
-          const messageId = await postCard(deps, ctx, at, `Approvals waiting: ${waiting.length}`, {
-            ...bodyCode(APPROVALS_CARD),
-            actionCard: card,
+          const { messageId, where } = await postOffer(deps, ctx, at, {
+            body: `Approvals waiting: ${waiting.length}`,
+            meta: { ...bodyCode(APPROVALS_CARD), actionCard: card },
           });
           return {
-            content: `Posted ${waiting.length} approval${waiting.length > 1 ? "s" : ""} on a card: ${waiting.map((a) => a.title).join("; ")}. They decide each there; nothing is decided yet.`,
+            content:
+              `Posted ${waiting.length} approval${waiting.length > 1 ? "s" : ""} on a card: ${waiting.map((a) => a.title).join("; ")}. They decide each there; nothing is decided yet. ${where}`.trim(),
             data: { actionCard: { messageId } },
           };
         } catch (error) {
@@ -1692,16 +1762,17 @@ function rightHandCards(deps: { pubsub?: PubSub; context?: ContextDeps }): ToolD
             params: { rows: kept, why: str(input.why).trim() },
           };
           const who = [...new Set(kept.map((r) => r.name))].join(", ");
-          const messageId = await postCard(deps, ctx, at, `Proposed a change to ${who}: ${card.params.why}`, {
-            ...bodyCode(MEMBER_CHANGES_CARD, { names: who }),
-            actionCard: card,
+          const { messageId, where } = await postOffer(deps, ctx, at, {
+            body: `Proposed a change to ${who}: ${card.params.why}`,
+            meta: { ...bodyCode(MEMBER_CHANGES_CARD, { names: who }), actionCard: card },
           });
           const membership = await getMembership(ctx.db, forUserId, ctx.orgId);
           const may = kept.every((r) =>
             "role" in r ? membership?.role === "owner" : can(membership, "manage_members"),
           );
           return {
-            content: `${now ? `${now} ` : ""}Posted the card for ${who}.${may ? " They apply each row there." : " Some rows need someone with more rights (an owner for ownership, an admin for the rest): say so."} ${now ? "Nothing on it has changed yet." : "Nothing has changed yet."}`,
+            content:
+              `${now ? `${now} ` : ""}Posted the card for ${who}.${may ? " They apply each row there." : " Some rows need someone with more rights (an owner for ownership, an admin for the rest): say so."} ${now ? "Nothing on it has changed yet." : "Nothing has changed yet."} ${where}`.trim(),
             data: { actionCard: { messageId } },
           };
         } catch (error) {
@@ -1731,10 +1802,10 @@ function rightHandCards(deps: { pubsub?: PubSub; context?: ContextDeps }): ToolD
             minLength: 1,
             maxLength: 300,
             description:
-              "The card's first line, above a button that names the screen: the step this person takes there, one sentence addressed to them in their language (\"Add a payment method so your plan renews\"), never the screen's name alone.",
+              "The card's first line, above a button that names the screen: the step this person takes there, one sentence addressed to them in their language (\"Add a payment method so your plan renews\"), never the screen's name alone. Leave it out when your text says the step, as a setting's path does: the card is then its button alone, under your words.",
           },
         },
-        required: ["page", "why"],
+        required: ["page"],
         additionalProperties: false,
       },
       async execute(input, ctx) {
@@ -1750,7 +1821,7 @@ function rightHandCards(deps: { pubsub?: PubSub; context?: ContextDeps }): ToolD
           if (page === "channel") {
             const forUserId = await personBehindCall(ctx);
             const name = typedChannelName(str(input.channel));
-            const seen = forUserId ? await listChannels(ctx.db, forUserId, ctx.orgId) : [];
+            const seen = forUserId ? await inTheApp(() => listChannels(ctx.db, forUserId, ctx.orgId)) : [];
             const channel = seen.find((c) => namesChannel(c.name, name));
             if (!channel) return { content: `They see no channel #${name}.`, isError: true };
             params.channelId = channel.id;
@@ -1761,15 +1832,16 @@ function rightHandCards(deps: { pubsub?: PubSub; context?: ContextDeps }): ToolD
           if (full) return full;
           const forUserId = await personBehindCall(ctx);
           const card: OpenPageCard = { kind: "open_page", forUserId, params };
-          const messageId = await postCard(deps, ctx, at, `Open ${page}: ${params.why}`, {
-            ...bodyCode(OPEN_PAGE_CARD),
-            actionCard: card,
+          const { messageId, where } = await postOffer(deps, ctx, at, {
+            body: params.why ? `Open ${page}: ${params.why}` : `Open ${page}`,
+            meta: { ...bodyCode(OPEN_PAGE_CARD), actionCard: card },
           });
           const needs = PAGE_PERMISSION[page];
           const membership = forUserId ? await getMembership(ctx.db, forUserId, ctx.orgId) : null;
           const may = !needs || (needs === "manage_owners" ? membership?.role === "owner" : can(membership, needs));
           return {
-            content: `Posted the card that opens ${APP_PAGES[page].split(":")[0]}.${may ? "" : " This person can't use that screen: say who can (an owner or an admin)."} Nothing changed: they act there.`,
+            content:
+              `Posted the card that opens ${APP_PAGES[page].split(":")[0]}. ${params.why ? `It reads "${params.why}": don't say that again in your text.` : "It is its button alone: the step is yours to say, once."}${may ? "" : " This person can't use that screen: say who can (an owner or an admin)."} Nothing changed: they act there. ${where}`.trim(),
             data: { actionCard: { messageId } },
           };
         } catch (error) {
@@ -1798,14 +1870,15 @@ function rightHandCards(deps: { pubsub?: PubSub; context?: ContextDeps }): ToolD
           if (full) return full;
           const forUserId = await personBehindCall(ctx);
           const card: VoiceSetupCard = { kind: "voice_setup", forUserId, params: { why: str(input.why).trim() } };
-          const messageId = await postCard(deps, ctx, at, `Voice messages: ${card.params.why}`, {
-            ...bodyCode(VOICE_SETUP_CARD),
-            actionCard: card,
+          const { messageId, where } = await postOffer(deps, ctx, at, {
+            body: `Voice messages: ${card.params.why}`,
+            meta: { ...bodyCode(VOICE_SETUP_CARD), actionCard: card },
           });
           const owner = await speechOwnerIn(ctx.db, ctx.orgId);
           const theirs = owner !== null && owner.userId === forUserId;
           return {
-            content: `Posted the card.${theirs ? " They turn voice on from it in one click: nothing is downloaded until they press it." : ` Only ${owner ? owner.name : "whoever runs this server"} can choose what turns voice into text: this person asks them from the card.`}`,
+            content:
+              `Posted the card.${theirs ? " They turn voice on from it in one click: nothing is downloaded until they press it." : ` Only ${owner ? owner.name : "whoever runs this server"} can choose what turns voice into text: this person asks them from the card.`} ${where}`.trim(),
             data: { actionCard: { messageId } },
           };
         } catch (error) {
@@ -1996,8 +2069,10 @@ async function wantedLines(ctx: ToolContext, change: SettingsChangeInput): Promi
   if (change.who_talks) {
     const roles = names(change.who_talks.roles);
     const named = names(change.who_talks.people);
-    if (change.who_talks.everyone === true || roles.length + named.length === 0)
+    if (change.who_talks.everyone === true)
       lines.push({ field: "audience", to: { mode: "everyone", userIds: [], roleIds: [] } });
+    else if (roles.length + named.length === 0)
+      return "Say in who_talks who may talk to it: everyone: true, or roles or people by name.";
     else {
       const rows = await ctx.db
         .select({ id: orgRoles.id, name: orgRoles.name })
@@ -2070,11 +2145,17 @@ async function wantedLines(ctx: ToolContext, change: SettingsChangeInput): Promi
       seat("reply_mode", str(r.channel), r.without_mention === true);
   const wantedSkills = [...names(change.add_skills), ...names(change.remove_skills)];
   if (wantedSkills.length > 0) {
-    const installed = await ctx.db
-      .select({ id: skills.id, name: skills.name })
-      .from(skills)
-      .where(and(eq(skills.orgId, ctx.orgId), isNull(skills.deletedAt), isNull(skills.ownerUserId)))
-      .orderBy(skills.name);
+    // One not for the person who asked isn't named, nor given to an agent for them.
+    const installed = await seenByPerson(
+      ctx.db,
+      ctx.orgId,
+      await personBehindCall(ctx),
+      await ctx.db
+        .select({ id: skills.id, name: skills.name, ...SKILL_ACCESS_COLUMNS })
+        .from(skills)
+        .where(and(eq(skills.orgId, ctx.orgId), isNull(skills.deletedAt), isNull(skills.ownerUserId)))
+        .orderBy(skills.name),
+    );
     // Exactly as written first: the slug drops hyphens, so "pdftools" would also match "pdf-tools".
     const skillOf = (n: string) =>
       installed.find((k) => k.name === n.trim().toLowerCase()) ?? installed.find((k) => slug(k.name) === slug(n));
@@ -2291,7 +2372,7 @@ const CHANGE_PROPERTIES = {
   media_replies: { type: "boolean", description: "Whether it may follow a light reply with a sticker or a GIF." },
   learns_skills: {
     type: "boolean",
-    description: "Learns on its own: skills it repeats become its own, and it fixes the ones it uses.",
+    description: "Learns on their own: skills it repeats become its own, and it fixes the ones it uses.",
   },
   approvals: {
     enum: ["always", "risky", "never", "workspace"],
@@ -2339,7 +2420,9 @@ const NEW_AGENT_SETTINGS = {
       ] as const
     ).map((k) => {
       const { description, ...bare } = CHANGE_PROPERTIES[k] as { description?: string };
-      return [k, k === "who_talks" || k === "approvals" ? { ...bare, description } : bare];
+      if (k === "who_talks")
+        return [k, { ...bare, description: `Left out: only whoever creates it, who may pick others. ${description}` }];
+      return [k, k === "approvals" ? { ...bare, description } : bare];
     }),
   ),
   additionalProperties: false,

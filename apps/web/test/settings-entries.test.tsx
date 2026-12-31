@@ -1,16 +1,25 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { fakeBillingService } from "./billing-service";
 import { createFakeApi, LODI_ID, ORG_ID, seedState, withRightHand } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 /* A team's settings: a short list of entries, each a page whose tabs are the sections it holds, the rest under
    Advanced. Every section keeps its address, which opens its entry on that tab. */
 
-afterEach(() => cleanup());
+let billingBack = () => {};
+beforeEach(() => {
+  billingBack = fakeBillingService();
+});
+afterEach(() => {
+  billingBack();
+  cleanup();
+  localStorage.clear();
+});
 
 type State = ReturnType<typeof seedState>;
 const go = async (path: string, state: State = seedState()) => {
@@ -45,7 +54,7 @@ describe("the list", () => {
     expect(advanced.getAttribute("aria-expanded")).toBe("false");
     await act(async () => fireEvent.click(advanced));
     expect(rows().slice(9)).toEqual([
-      "Aprovações",
+      "Quem aprova por mim",
       "Dispositivos",
       "Armazenamento",
       "Importar e exportar",
@@ -69,7 +78,7 @@ describe("the list", () => {
       "Avançado",
     ]);
     await act(async () => fireEvent.click(within(nav()).getByRole("button", { name: "Avançado" })));
-    expect(rows().slice(10)).toEqual(["Aprovações", "Armazenamento", "Importar e exportar", "Auditoria"]);
+    expect(rows().slice(10)).toEqual(["Quem aprova por mim", "Armazenamento", "Importar e exportar", "Auditoria"]);
   });
 
   test("a member keeps the entries they open, each with only their tabs", async () => {
@@ -101,11 +110,25 @@ describe("the list", () => {
   });
 });
 
+test("⌘K finds the Wiki, Threads and Unreads pages", async () => {
+  await go("home");
+  await act(async () => fireEvent.keyDown(window, { key: "k", metaKey: true }));
+  const palette = screen().getByRole("combobox", { name: "Ir para, ou pedir a um agente" });
+  for (const page of ["Wiki", "Threads", "Não lidas"]) {
+    await act(async () => fireEvent.change(palette, { target: { value: page } }));
+    const found = within(screen().getByRole("listbox", { name: "Resultados" })).getAllByRole("option");
+    expect({ page, found: found.some((o) => o.textContent?.startsWith(`${page}página`)) }).toEqual({
+      page,
+      found: true,
+    });
+  }
+});
+
 describe("every old address opens its new home", () => {
   const homes: [section: string, entry: string, tab: string | undefined][] = [
     ["account", "Sua conta", "Perfil"],
     ["notifications", "Sua conta", "Notificações"],
-    ["approvals", "Aprovações", undefined],
+    ["approvals", "Quem aprova por mim", undefined],
     ["apps", "Sua conta", "Apps de IA"],
     ["appearance", "Aparência", undefined],
     ["general", "Workspace", "Geral"],
@@ -144,28 +167,14 @@ describe("every old address opens its new home", () => {
     expect(screen().getByRole("tab", { name: "Notificações" }).getAttribute("aria-selected")).toBe("true");
   });
 
-  test("billing stands under IA e uso: its own address opens that page, at it, and marks that entry", async () => {
+  test("Plano e cobrança is an entry of its own: its address opens it, and IA e uso no longer holds it", async () => {
     const state = seedState({ authConfig: { cloud: true, billingUrl: "https://billing.example.com" } });
     await go("settings/usage", state);
-    expect(screen().getByRole("heading", { level: 2, name: "Plano e cobrança" })).toBeTruthy();
+    expect(screen().queryByRole("button", { name: "Abrir página de cobrança" })).toBeNull();
     cleanup();
-    const scrolled: Element[] = [];
-    const native = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = function (this: Element) {
-      scrolled.push(this);
-    };
-    try {
-      await go("settings/billing", state);
-      // The entry marked is the page shown: IA e uso's, its Plano e cobrança brought into view.
-      expect(marked()).toBe("IA e uso");
-      expect(screen().getByRole("heading", { level: 2, name: "IA e uso" })).toBeTruthy();
-      // The part: its card, named by the card's title.
-      const part = screen().getAllByRole("region", { name: "Plano e cobrança" })[0] as HTMLElement;
-      await settle(4);
-      expect(scrolled).toContain(part);
-    } finally {
-      Element.prototype.scrollIntoView = native;
-    }
+    await go("settings/billing", state);
+    expect(marked()).toBe("Plano e cobrança");
+    expect(screen().getByRole("heading", { level: 2, name: "Plano e cobrança" })).toBeTruthy();
   });
 
   test("AI accounts and Computers still open where they moved", async () => {

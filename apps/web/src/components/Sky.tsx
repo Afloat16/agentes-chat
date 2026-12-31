@@ -1,10 +1,13 @@
-import type { Message } from "@agenteschat/client";
+import type { Message, SignatureBackground } from "@agenteschat/client";
 import { useOverview } from "@agenteschat/client";
 import { namesText, whenAt } from "@agenteschat/client/lib/format";
 import {
   type AgentColor,
   AvatarStack,
+  agentCoverSky,
   agentGradient,
+  agentLightGround,
+  agentProfileSky,
   agentTones,
   Button,
   bayerAt,
@@ -13,7 +16,6 @@ import {
   cloudAt,
   cx,
   formingField,
-  gradientOf,
   HEADER_AREA,
   headerField,
   Icon,
@@ -32,9 +34,11 @@ import {
   softTones,
   spriteTone,
   starAt,
+  teamSky,
   workspaceInk,
   workspaceTones,
 } from "@agenteschat/ui";
+import { WALLPAPER_PAGE } from "@agenteschat/ui/sky/wallpaper";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -45,6 +49,8 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { lookOf } from "@/lib/look";
 import { agentActivitySince, claimGreeting, dayPart } from "@/lib/welcome";
+
+export { agentLightGround };
 
 /*
  * The pixel sky inside the app. The sky is the
@@ -214,43 +220,39 @@ export function ChannelWelcome({
           <CloseButton label={t("sky.welcome.dismiss")} glass className="sky-welcome__close" onClick={close} />
         </div>
         <ul className="sky-welcome__facts">
-          {/* The faces or the glyph lead each fact, outside its words and their way there: "Ler" that wraps goes
-              under the words, from their edge. */}
-          <li className="sky-welcome__fact ac-iconline">
-            {crew.length > 0 ? (
+          {/* The faces or the glyph lead each fact, outside its words; its way there ends its first line. */}
+          {activity.count > 0 && (
+            <li className="sky-welcome__fact ac-iconline">
               <AvatarStack aria-hidden="true">
                 {crew.map((id) => (
                   <AgentAvatar key={id} agentId={id} name={dir.agentById.get(id)?.name ?? ""} size="sm" />
                 ))}
                 {more > 0 && <span className="ac-avatar-stack__more">+{more}</span>}
               </AvatarStack>
-            ) : (
-              <span className="sky-welcome__glyph" aria-hidden="true">
-                <Icon name="message" size={16} />
-              </span>
-            )}
-            <span className="sky-welcome__line ac-actline">
-              <span id={`${factId}-read`}>
-                {activity.count === 0
-                  ? t("sky.welcome.quiet")
-                  : activity.agentIds.length === 1
+              <span className="sky-welcome__line ac-actrow">
+                <span id={`${factId}-read`} className="ac-actrow__text">
+                  {activity.agentIds.length === 1
                     ? t("sky.welcome.activityOne", { names, count: activity.count })
                     : t("sky.welcome.activityMany", { names, count: activity.count })}
+                </span>
+                {read && (
+                  <Button variant="link" onClick={read} aria-describedby={`${factId}-read`}>
+                    {t("sky.welcome.read")}
+                  </Button>
+                )}
               </span>
-              {read && (
-                <Button variant="link" onClick={read} aria-describedby={`${factId}-read`}>
-                  {t("sky.welcome.read")}
-                </Button>
-              )}
-            </span>
-          </li>
+            </li>
+          )}
           {waiting > 0 && (
-            <li className="sky-welcome__fact ac-iconline">
+            // Not while the conversation under it says a request waits: once is enough (`layout.css`).
+            <li className="sky-welcome__fact sky-welcome__waits ac-iconline">
               <span className="sky-welcome__glyph" aria-hidden="true">
                 <Icon name="approve" size={16} />
               </span>
-              <span className="sky-welcome__line ac-actline">
-                <span id={`${factId}-see`}>{t("sky.welcome.approvals", { count: waiting })}</span>
+              <span className="sky-welcome__line ac-actrow">
+                <span id={`${factId}-see`} className="ac-actrow__text">
+                  {t("sky.welcome.approvals", { count: waiting })}
+                </span>
                 <Button variant="link" onClick={seeWaiting} aria-describedby={`${factId}-see`}>
                   {t("sky.welcome.see")}
                 </Button>
@@ -293,9 +295,6 @@ export function AgentCover({
   );
 }
 
-/** A deep navy the cover's tones are pulled toward at night (a new agent waiting for its AI, ADR 0164). */
-const NIGHT_NAVY = "#040818";
-
 /**
  * Where a cover's face is, in shares of its box (the face's upper quarter, which sits on the sky): the first element
  * `clear` gives; without one, `at` across near the bottom.
@@ -321,85 +320,17 @@ export function facePool(
 }
 
 /**
- * What a face standing in its own color's light stands on, for the ink beside its body (`Avatar`'s `ground`): that
- * light end of its color, in either theme, dark only on a deep custom color.
- */
-export const agentLightGround = (color: AgentColor) => (isDarkSurface(gradientOf(color)[0]) ? "dark" : "light");
-
-/**
  * What the face inside a cover (`agentCoverOptions`) stands on: the pool of light behind it, near white in the light
  * theme and its color's light end in the dark one (`agentLightGround`). On a deep custom color that end is as dark as
  * the dark page (undefined: the page's own).
  */
 export const agentCoverGround = (color: AgentColor) => (agentLightGround(color) === "light" ? "light" : undefined);
 
-/**
- * The agent page's cover sky (AgentCover), as options: only the light tones of its color, fading into the page at the
- * bottom, a pool of light behind its face so the face's own dither never melts into the sky's, 2 px pixels and a few
- * faint pixel agents. The new agent's card and its conversation's band use it too (ADR 0164): `night` (0..1, read on
- * every frame) pulls the tones toward a deep navy while the agent has no AI, and back as it gets one.
- *
- * `surface` is the token of what the sky sits on (the page by default; the card's well, the chat card's face), so its
- * last tone is that color and it ends with no seam. On a dark surface it is the window's surface rising into its
- * color, as the app's other skies are there (`softTones`): the color near the top and as a glow behind the face, the
- * rest melting into the dark below. The light theme's sky is the same as before.
- *
- * `stage`: a sky taller than wide with the agent in its middle ("Criar agente", ADR 0164): level from side to side,
- * its color at the top fading to the surface at the bottom, and a pool of light the agent's size around its face, not
- * one that washes most of a tall sky out.
- */
-export function agentCoverOptions(
+/** The agent page's cover sky (`agentCoverSky`), its pixel agents kept off the faces and buttons on it (`clear`). */
+export const agentCoverOptions = (
   color: AgentColor,
-  o: {
-    busy?: boolean;
-    clear?: Clear;
-    pool: () => [number, number];
-    night?: () => number;
-    surface?: string;
-    stage?: boolean;
-  },
-): SkyOptions {
-  const busy = o.busy ?? false;
-  // Read with the tones on each frame (the theme can change), before the field is drawn.
-  let dark = false;
-  return {
-    pixel: 2,
-    surface: o.surface ?? "--bg",
-    palette: (surface) => {
-      dark = isDarkSurface(surface);
-      const night = o.night?.() ?? 0;
-      const toNight = (tones: string[]) =>
-        night <= 0.001 ? tones : tones.map((tone, i) => mix(tone, NIGHT_NAVY, night * (0.9 - i * 0.07)));
-      // Dark: from the surface (0) up to the color (last); the field puts the color on top and behind the face.
-      if (dark) return toNight(softTones(color, surface));
-      // Light: mid to near white, then most of the way to the surface: no deep tones on the cover.
-      const light = agentTones(color).slice(3);
-      return toNight([...light, mix(light[light.length - 1] ?? surface, surface, 0.6)]);
-    },
-    body: spriteTone(color),
-    speed: busy ? 2.6 : 1,
-    rise: busy ? 2.4 : 1,
-    near: 0,
-    faint: 1,
-    sprites: busy ? { area: 5300, max: 14 } : { area: 10560, max: 8 },
-    clear: o.clear,
-    light: 0,
-    // Light: lighter toward the bottom and the right, where the page's text starts. Dark: the color at the top, the
-    // surface at the bottom (the pool lifts the face's glow back toward the color).
-    base: (u, v, tt) =>
-      o.stage
-        ? dark
-          ? 0.92 - 0.9 * v + 0.05 * S(u * 4 + tt * 0.5)
-          : 0.1 + 0.82 * v ** 1.4 + 0.05 * S(u * 4 + tt * 0.5)
-        : dark
-          ? 0.86 - 0.16 * u - 0.82 * v + 0.05 * S(u * 4 + tt * 0.5)
-          : 0.28 + 0.3 * u + 0.62 * v * v + 0.05 * S(u * 4 + tt * 0.5),
-    blobs: () => {
-      const [x, y] = o.pool();
-      return [[x, y, o.stage ? 0.05 : 0.3, dark ? 0.55 : o.stage ? 0.6 : 0.75]];
-    },
-  };
-}
+  { clear, ...o }: { clear?: Clear } & Parameters<typeof agentCoverSky>[1],
+): SkyOptions => ({ ...agentCoverSky(color, o), clear });
 
 /**
  * The banner of a profile card: an agent's cover sky in its color (faster while it works, no sprites in so short a
@@ -417,13 +348,7 @@ export function ProfileSky({ color, person, busy = false }: { color: AgentColor;
               light: 0.04,
               base: (u, v, tt) => Math.max(0, 1 - v * 0.9) * (0.5 + 0.3 * u + 0.06 * S(u * 7 + tt * 0.5)),
             }
-          : {
-              pixel: 4,
-              palette: agentTones(color),
-              speed: busy ? 2.6 : 1,
-              light: 0,
-              base: (u, v, tt) => 0.86 - 0.22 * u - 0.46 * v + 0.06 * S(u * 5 + tt * 0.6),
-            }
+          : agentProfileSky(color, busy)
       }
     />
   );
@@ -452,6 +377,34 @@ export function ComputerSky({ color, clear, still = false }: { color: AgentColor
       />
     </span>
   );
+}
+
+/**
+ * What stands behind an agent in the picture under its emails, in small: over a light page in either theme, as the
+ * server draws it, since an email has no dark side.
+ */
+export function SignatureSky({
+  background,
+  color,
+}: {
+  background: Extract<SignatureBackground, string>;
+  color: AgentColor;
+}) {
+  const options = useMemo(() => {
+    const sky =
+      background === "light"
+        ? agentCoverOptions(color, { pool: () => [0.1, 0.83] })
+        : teamSky(background === "day" ? 1 : 0);
+    const { palette } = sky;
+    return {
+      ...sky,
+      pixel: 4,
+      sprites: 0,
+      still: true,
+      palette: typeof palette === "function" ? () => palette(WALLPAPER_PAGE.light) : palette,
+    } satisfies SkyOptions;
+  }, [background, color]);
+  return background === "color" ? <ProfileSky color={color} /> : <PixelSky options={options} />;
 }
 
 /* ---------- Sign in and sign up ---------- */
@@ -624,6 +577,8 @@ export function SidebarHorizon({ working, total }: { working: number; total: num
   const opts = useMemo<SkyOptions>(
     () => ({
       pixel: 4,
+      // Always on screen, and a slow drift.
+      every: 125,
       surface: "--side",
       palette: (bg) => softTones("sky", bg),
       near: 0,
@@ -637,7 +592,7 @@ export function SidebarHorizon({ working, total }: { working: number; total: num
       },
       blobs: (tt) => {
         const l = level.current;
-        l.now += (l.target - l.now) * 0.04;
+        l.now += (l.target - l.now) * 0.15;
         return [
           [0.3 + 0.2 * S(tt * 0.2), 0.95, 0.05, 0.1 * l.now],
           [0.75 + 0.15 * C(tt * 0.17), 0.9, 0.04, 0.1 * l.now],
@@ -684,6 +639,8 @@ export function WorkspaceSky({ part, rail = false }: { part: "bar" | "side"; rai
   const opts = useMemo<SkyOptions>(
     () => ({
       pixel: WORKSPACE_SKY_PX,
+      // Always on screen: a star twinkles over seconds, a cloud moves about one of its cells a second.
+      every: 250,
       // The icon rail is its own glass; the title bar keeps the sidebar's paper.
       surface: rail && part === "side" ? "--glass-solid" : "--side",
       palette: (bg) => {

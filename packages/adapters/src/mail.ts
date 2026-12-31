@@ -4,7 +4,8 @@
  *
  * - `MailConnector.open` gives a `MailProvider` for one account: Gmail and
  *   Outlook through Composio (`via = composio`), anything else over IMAP/SMTP
- *   (`via = imap`).
+ *   (`via = imap`); a server without Composio also reaches Gmail that way, with
+ *   an app password (ADR 0038 addendum of 2026-11-20).
  * - `MailPoller` (IMAP) lists messages that arrived since the last check.
  * - `ComposioClient` is the Composio-specific part (connect links, connected
  *   accounts, triggers, webhooks).
@@ -42,6 +43,8 @@ export interface MailSummary {
   subject: string;
   /** ISO 8601. */
   date: string;
+  /** When the server got it, ISO 8601: `date` may be only what its sender wrote. Absent where the server doesn't say. */
+  receivedAt?: string;
   /** Up to ~200 characters of plain text. */
   snippet: string;
   unread: boolean;
@@ -71,6 +74,8 @@ export interface MailMessage extends MailSummary {
   messageIdHeader?: string;
   references?: string[];
   attachments: MailAttachment[];
+  /** What else a forward carries that `attachment` can't fetch: an email attached to this one, a file set in its text. */
+  attachedToo?: Pick<MailAttachment, "filename" | "size">[];
 }
 
 export interface MailQuery {
@@ -90,6 +95,13 @@ export interface MailQuery {
   limit?: number;
 }
 
+/** A file with its bytes, as an email carries it. */
+export interface MailFile {
+  filename: string;
+  contentType: string;
+  data: Uint8Array;
+}
+
 export interface OutgoingMail {
   /** An address of this mailbox (alias); absent = the mailbox address. */
   from?: string;
@@ -102,16 +114,15 @@ export interface OutgoingMail {
   inReplyTo?: string;
   /** Forward this message (provider id): its text quoted below, its attachments attached. */
   forwardOf?: string;
+  /** Files of ours, beside those of a forwarded message. All of them go, or the email doesn't. */
+  attachments?: MailFile[];
 }
 
 export interface MailProvider {
   listFolders(): Promise<MailFolder[]>;
   search(query: MailQuery): Promise<MailSummary[]>;
   read(id: string): Promise<MailMessage>;
-  attachment(
-    messageId: string,
-    attachmentId: string,
-  ): Promise<{ filename: string; contentType: string; data: Uint8Array }>;
+  attachment(messageId: string, attachmentId: string): Promise<MailFile>;
   /** Saves a draft (never sends). */
   createDraft(mail: OutgoingMail): Promise<{ id: string }>;
   /** Sends, and keeps a copy in the sent folder when the protocol doesn't (IMAP). */

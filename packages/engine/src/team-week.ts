@@ -40,6 +40,7 @@ import { cutText, stringsOf } from "./format";
 import { commentIssue } from "./issues";
 import { hasKpis, type KpiReading, kpiBetter, kpiSourcesExist, readKpis, sharpKpi, stopKpi } from "./kpis";
 import { getMessage, postPersonMessage } from "./messages";
+import { adminReadsSql, withOwnReach } from "./own-reach";
 import { maySql } from "./permissions";
 import { pushStrings } from "./push-messages";
 import { personLocale } from "./requester";
@@ -61,9 +62,10 @@ import {
 import { lodiFor, postFromLodi, saidOnce, setCardOnMessage } from "./right-hand-proactive";
 import { createRoutine, type RoutineDeps } from "./routines";
 import { localDate, nextOccurrence, type ScheduleRule } from "./rrule";
+import { AGENTS_PAUSED_WAIT } from "./run-state";
 import { runErrorDetail } from "./runs";
 import { userVisibleChannels } from "./search";
-import { openOrg } from "./standing";
+import { agentsOn, openOrg } from "./standing";
 import { channelReaderSql, taskSeenSql } from "./task-access";
 import { leadFromFacts, type WeekFacts, type WeekLeadWriter } from "./team-week-lead";
 import { listWaiting } from "./waiting";
@@ -423,7 +425,7 @@ export async function buildTeamWeek(db: Database, w: Window): Promise<BuiltCard 
   const monthStart = new Date(Date.UTC(w.end.getUTCFullYear(), w.end.getUTCMonth(), 1)).toISOString();
   const [spent] = rowsOf<{ n: number | string | null }>(
     await db.execute(sql`select coalesce(sum(cost_nano_usd), 0) as n from usage_records
-      where org_id = ${w.orgId} and created_at >= ${monthStart}::timestamptz`),
+      where org_id = ${w.orgId} and created_at >= ${monthStart}::timestamptz and billed_to <> 'server'`),
   );
 
   const rows: TeamWeekRow[] = [];
@@ -577,7 +579,7 @@ export async function buildTeamWeek(db: Database, w: Window): Promise<BuiltCard 
 /** A channel this person reads: public, theirs, or any channel for an administrator. Over `channels c`. */
 const visibleSql = (w: Window) => sql`(c.visibility = 'public' or exists (select 1 from channel_members vm
     where vm.channel_id = c.id and vm.user_id = ${w.userId})
-    or (c.kind = 'channel' and ${maySql(w.orgId, sql`${w.userId}::text`, "administrator")}))`;
+    or (c.kind = 'channel' and ${adminReadsSql(w.orgId, sql`${w.userId}::text`)}))`;
 
 /** The team's runs (no built-in agent's) that began between two moments. Over `agent_runs r`. */
 const teamRunsSql = (w: Window, start: Date, end: Date) => sql`r.org_id = ${w.orgId}
@@ -835,7 +837,8 @@ export async function buildTeamDay(
             and r.created_at >= ${new Date(w.start.getTime() - DAY_REACH_MS).toISOString()}::timestamptz
             and ${ended} >= ${start}::timestamptz and ${ended} < ${end}::timestamptz)
           or (r.status = 'waiting_input'
-            and coalesce(coalesce(r.state, r.transcript)->'waitingForBrain'->>'code', 'work_queue') <> 'work_queue'
+            and coalesce(coalesce(r.state, r.transcript)->'waitingForBrain'->>'code', 'work_queue')
+              not in ('work_queue', ${AGENTS_PAUSED_WAIT})
             and coalesce(case when jsonb_typeof(coalesce(r.state, r.transcript)->'waitingForBrain'->'since') = 'number'
                 then (coalesce(r.state, r.transcript)->'waitingForBrain'->>'since')::numeric end,
               extract(epoch from r.updated_at) * 1000) <= ${w.end.getTime() - HELD_MS}))
@@ -1245,7 +1248,7 @@ export async function nearTeamWeeks(db: Database, now: Date): Promise<NearTeamWe
             ${weekly} and ${hoursSince(lodiPrefsSql.weekHour, tz)} <= ${window}
               and not ${queued(weekKeySql)} as week_near
           from organization_members m
-          join organizations on organizations.id = m.org_id and ${openOrg}
+          join organizations on organizations.id = m.org_id and ${openOrg} and ${agentsOn}
           left join organization_settings s on s.org_id = m.org_id
           cross join lateral (select ${zoneSql(sql`s.timezone`, sql`'UTC'`)} as tz,
             ${zoneSql(sql`m.timezone`, zoneSql(sql`s.timezone`, sql`'UTC'`))} as day_tz) z
@@ -1367,7 +1370,7 @@ export async function postTeamWeek(
       quiet,
     });
   } else {
-    const week = await buildTeamWeek(db, w);
+    const week = await withOwnReach(() => buildTeamWeek(db, w));
     if (week && deps.writeLead) week.lead = (await weekLead(deps, w, week)) ?? undefined;
     built = week && { card: week, push: true };
   }
@@ -1713,10 +1716,16 @@ export async function actOnTeamWeek(
       done.routineId = routine.id;
     } else if (row.kind === "unanswered" || row.kind === "quality") {
       if (!text) throw new ValidationError("Say what to ask");
-      await postPersonMessage({ db, pubsub: deps.pubsub }, actorId, orgId, message.channelId, { body: text });
+      await postPersonMessage({ db, pubsub: deps.pubsub }, actorId, orgId, message.channelId, {
+        body: text,
+        // Its card wrote it; the person may have changed it.
+        meta: { untyped: true },
+      });
     } else if (row.kind === "stalled") {
       if (!text) throw new ValidationError("Say what to tell its agent");
-      await commentIssue({ db, pubsub: deps.pubsub }, { type: "person", userId: actorId }, orgId, row.issueId, text);
+      await commentIssue({ db, pubsub: deps.pubsub }, { type: "person", userId: actorId }, orgId, row.issueId, text, {
+        untyped: true,
+      });
     } else if (row.kind === "howto") {
       // The person vouches for it (ADR 0167): trusted and verified, the day's pass makes it the agent's skill.
       await editContextItem(db, actorId, orgId, row.itemId, { confirmed: true });

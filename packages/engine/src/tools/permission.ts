@@ -1,10 +1,13 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, eq, isNull, schema } from "@agenteschat/db";
 import { browsersForRun } from "../browser/device-link";
-import { browserGivable, notifyBrowser } from "../browser/devices";
+import { browserGivable, notifyBrowser, shownName } from "../browser/devices";
 import { browserProfilesFor, grantBrowserProfile } from "../browser/profiles";
+import type { ServedAgents } from "../connectors/mcp";
 import { getChannelCached } from "../context";
-import { ownerApprovers } from "../personal-use";
+import { closedToRun, ownerApprovers } from "../personal-use";
+import { onlyServesText } from "../team";
+import { REQUEST_PERMISSION_TOOL } from "./permission-name";
 import {
   ALL_TOOLS,
   BUILTIN_SCOPES,
@@ -18,7 +21,7 @@ import {
 } from "./scopes";
 import type { ListedFor, ToolContext, ToolDefinition, ToolSource } from "./types";
 
-export const REQUEST_PERMISSION_TOOL = "request_permission";
+export { REQUEST_PERMISSION_TOOL };
 
 export interface MissingPermission {
   /** A built-in scope (`browser:use`) or `connector:<connectionId>`. */
@@ -56,7 +59,7 @@ async function browsersToGive(
     if (!(await browserGivable(ctx.db, device, ctx.agentId).catch(() => false))) continue;
     out.push({
       id: `${PERSONAL_BROWSER_PREFIX}${device.id}`,
-      label: `Your own browser "${device.name || "Chrome"}"`,
+      label: `Your own browser "${await shownName(ctx.db, device)}"`,
       connectionId: null,
       scope: "",
       browser: { deviceId: device.id, ownerUserId: device.ownerUserId },
@@ -106,7 +109,10 @@ export async function missingPermissions(
 }
 
 /** The team's connectors the agent has no grant on at all, mailboxes and databases aside. */
-async function connectionsToGive(ctx: Pick<ToolContext, "db" | "orgId">, granted: Set<string>) {
+async function connectionsToGive(
+  ctx: Pick<ToolContext, "db" | "orgId" | "agentId"> & Partial<Pick<ToolContext, "runId">>,
+  granted: Set<string>,
+) {
   const held = new Set([...granted].map((k) => k.split("|")[0]));
   const connections = await ctx.db
     .select({ id: schema.connectorConnections.id, label: schema.connectorConnections.label })
@@ -119,7 +125,9 @@ async function connectionsToGive(ctx: Pick<ToolContext, "db" | "orgId">, granted
         isNull(schema.connectorConnections.ownerUserId),
       ),
     );
-  const free = connections.filter((c) => !held.has(c.id));
+  // One for some people only is offered to them alone (ADR 0350).
+  const closed = ctx.runId ? await closedToRun({ ...ctx, runId: ctx.runId }) : null;
+  const free = connections.filter((c) => !held.has(c.id) && !closed?.has(c.id));
   const own = await mailConnectionIds(
     ctx.db,
     ctx.orgId,
@@ -134,9 +142,10 @@ async function connectionsToGive(ctx: Pick<ToolContext, "db" | "orgId">, granted
  * você", push); approving turns it on for the agent (a connector: all its
  * tools, sensitive ones still ask every time). Only those who give it access on the agent's page decide
  * (`decidingKeys` in approvals.ts), and the grant is theirs. Always listed (an
- * approved card still finds it once nothing is missing), with what is.
+ * approved card still finds it once nothing is missing), with what is. A connection whose key serves other agents
+ * (`servedAgents`) is refused before any card: approved, its tools would only fail.
  */
-export function createPermissionToolSource(deps: { pubsub?: PubSub } = {}): ToolSource {
+export function createPermissionToolSource(deps: { pubsub?: PubSub; servedAgents?: ServedAgents } = {}): ToolSource {
   return {
     name: "permissions",
     async tools(ctx, run) {
@@ -164,6 +173,13 @@ export function createPermissionToolSource(deps: { pubsub?: PubSub } = {}): Tool
         describe(input) {
           const id = String(input.permission ?? "");
           return { title: `Turn on: ${labels.get(id) ?? id}` };
+        },
+        async checkCall(input, c) {
+          const id = String(input.permission ?? "");
+          if (!deps.servedAgents || !id.startsWith("connector:")) return { ok: true };
+          const serves = await deps.servedAgents(c, id.slice("connector:".length));
+          if (!serves || serves.includes(c.agentId)) return { ok: true };
+          return { ok: false, message: `Not turned on: ${await onlyServesText(c, labels.get(id) ?? id, serves)}` };
         },
         // The person's own browser is theirs alone to give: only they decide its card, admins included.
         async approvers(input, c, requestedBy) {

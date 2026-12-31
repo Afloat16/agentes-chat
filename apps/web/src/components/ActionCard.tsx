@@ -1,4 +1,11 @@
-import type { AgentDraft, AgentProposalCard, AudienceMode, Message, SkillSourceUpdate } from "@agenteschat/client";
+import type {
+  AgentAudience,
+  AgentDraft,
+  AgentProposalCard,
+  AudienceMode,
+  Message,
+  SkillSourceUpdate,
+} from "@agenteschat/client";
 import {
   proxyTestLine,
   useAgentProxyMutations,
@@ -25,16 +32,20 @@ import {
   type ConnectAppCard,
   connectAiDone,
   connectAppItem,
+  connectAppToRenew,
   connectSignInLine,
   type InstallSkillCard,
   type InviteCard,
   installSkillDone,
   installSkillSource,
   inviteDone,
+  madeDraft,
   type ProposalLine,
   type ProxyCard,
   proposalLines,
   proposalStatus,
+  proposedAudience,
+  proposedOwner,
   routineLeft,
   settingKey,
   skillUpdateState,
@@ -42,29 +53,38 @@ import {
   type UpdateSkillsCard,
 } from "@agenteschat/client/lib/action-cards";
 import { delegateUndoLine } from "@agenteschat/client/lib/approval-words";
-import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
-import { connectedItems, connectedSummary, itemName, personalServesAgents } from "@agenteschat/client/lib/connected";
+import { audiencePatch, createsRoutinesFor, startingAudience } from "@agenteschat/client/lib/audience";
+import { connectedItems, itemName, personalServesAgents } from "@agenteschat/client/lib/connected";
 import { setDraftFor } from "@agenteschat/client/lib/drafts";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { joinNames, whenAt } from "@agenteschat/client/lib/format";
 import { hostOf } from "@agenteschat/client/lib/import/shared";
 import { choiceOf } from "@agenteschat/client/lib/mail";
+import { PLAN_BRAIN } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
 import { sentToText, settingLineText } from "@agenteschat/client/lib/proposals";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { holdersOf } from "@agenteschat/client/lib/roles";
 import { connectorName } from "@agenteschat/client/lib/scopes";
 import { SKILL_UPDATE_TOAST } from "@agenteschat/client/lib/skills";
-import { BrainLogo, Button, EventPillAction, Icon } from "@agenteschat/ui";
+import {
+  BrainLogo,
+  Button,
+  codeAndBold,
+  EventPillAction,
+  Icon,
+  MenuItem,
+  MoreMenu,
+  ProviderLogo,
+} from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useConnectedById } from "@/components/AccessLevels";
 import { AskAdminButton } from "@/components/AdminAsk";
-import { AUDIENCE_ICON } from "@/components/AgentAudience";
+import { AUDIENCE_ICON, NewAudience } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { AgentPackageCard } from "@/components/AgentPackageCard";
-import { brainLinkFor, useAgentBrainOpener } from "@/components/agent-brain-opener";
 import { useOpenAgentPanel } from "@/components/agent-panel-context";
 import { ConnectFlow, type FlowState } from "@/components/ConnectFlow";
 import { ConnectorIcon, hasOwnMark } from "@/components/ConnectorIcon";
@@ -74,9 +94,10 @@ import { useConnectAi } from "@/components/connect-ai-context";
 import { useInviteDialog } from "@/components/invite/InviteDialog";
 import { MailIcon } from "@/components/MailConnect";
 import { useNewAgent } from "@/components/new-agent/new-agent-context";
+import { OfferPill } from "@/components/OfferPill";
 import { useOrg } from "@/components/org-context";
 import { PersonLimitCardView } from "@/components/PeopleUsage";
-import { type RequestAnswer, RequestCard, RequestDone, RequestOpen, useExpired } from "@/components/RequestCard";
+import { type RequestAnswer, RequestCard, useExpired } from "@/components/RequestCard";
 import { ApprovalsCardView } from "@/components/RightHandApprovalsCard";
 import {
   MemberChangesCardView,
@@ -104,9 +125,9 @@ import { useToast } from "@/lib/toast";
 
 /**
  * An agent's action card (ADR 0061, `meta.actionCard`) in place of its text: what needs a person's credentials or
- * consent, one click away, as a waiting pill (`RequestOpen`) that turns into a decided one (`RequestDone`). "Connect
- * an AI" waits for the viewer with "Connect", which opens the Connect dialog at the card's step for the agents it names
- * (the dialog says what each person may do), its why under it; "Connected" once they can think. A proposal of a new
+ * consent, one click away, as an offer (`OfferPill`) whose button gives way to how it ended. "Connect an AI" waits for
+ * the viewer with "Connect", which opens the Connect dialog at the card's step for the agents it names (the dialog says
+ * what each person may do), its why under it; "Connected" once they can think. A proposal of a new
  * agent (ADR 0081) is a request card while it is open (`AgentProposalCardView`); a stretch's pause with "Continue"
  * (ADR 0089) is its own pill.
  */
@@ -116,7 +137,6 @@ export function ActionCard({ message }: { message: Message }) {
   const dir = useDirectory(org.id);
   const status = useAiStatus(org.id);
   const connect = useConnectAi();
-  const brainOf = useAgentBrainOpener();
   const card = actionCardOf(message.meta);
   if (!card) return null;
   if (card.kind === "agent_package") return <AgentPackageCard message={message} card={card} />;
@@ -150,6 +170,7 @@ export function ActionCard({ message }: { message: Message }) {
   if (card.kind === "team_week") return <TeamWeekCardView message={message} card={card} />;
   if (card.kind === "calendar_proposal") return <CalendarProposalCardView message={message} card={card} />;
   const done = connectAiDone(card, status.data, dir.agentById);
+  const maker = card.what === "claude" || card.what === "chatgpt" ? PLAN_BRAIN[card.what] : card.provider;
   const agents = joinNames(
     card.agentIds.map((id) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent")),
     t,
@@ -157,42 +178,32 @@ export function ActionCard({ message }: { message: Message }) {
   const title = agents
     ? t("actionCard.connect_ai.title", { context: card.what, agents })
     : t(`connectAi.title.${card.what ?? "any"}`);
-  if (done) {
-    return (
-      <RequestDone done label={title} morphKey={`act:${message.id}`}>
-        {t("actionCard.connected")}: <b>{title}</b>
-      </RequestDone>
-    );
-  }
-  // One agent the person may change: its own "Who thinks", on the step asked. A key named for no agent is the
-  // workspace's: "Add account" on its key, as in Settings. Several agents (or any of the person's): Connect, which gives
-  // each one an AI and says what each person may do.
-  const one = card.agentIds.length === 1 ? card.agentIds[0] : undefined;
-  const toBrain = brainOf(one, brainLinkFor(card.what, card.provider));
+  // A key named for no agent is the workspace's: "Add AI" on its key, as in Settings. Else Connect, which gives each
+  // agent an AI and says what each person may do.
   const orgKey = card.agentIds.length === 0 && card.what === "api_key" && can(org, "manage_credentials");
   return (
-    <RequestOpen
+    <OfferPill
       morphKey={`act:${message.id}`}
       mine={connect !== null}
+      done={done && t("actionCard.connected")}
       icon="plug"
+      logo={maker && <ProviderLogo id={maker} size="xs" />}
       label={title}
       action={
         connect ? (
           <EventPillAction
             primary
-            onClick={
-              toBrain ??
-              (() =>
-                connect.open(
-                  orgKey
-                    ? { account: true, start: "key", ...(card.provider ? { provider: card.provider } : {}) }
-                    : {
-                        intent: card.what,
-                        provider: card.provider,
-                        agentIds: card.agentIds,
-                        agentId: card.agentIds[0],
-                      },
-                ))
+            onClick={() =>
+              connect.open(
+                orgKey
+                  ? { account: true, start: "key", ...(card.provider ? { provider: card.provider } : {}) }
+                  : {
+                      intent: card.what,
+                      provider: card.provider,
+                      agentIds: card.agentIds,
+                      agentId: card.agentIds[0],
+                    },
+              )
             }
           >
             {t("actionCard.connect")}
@@ -202,7 +213,7 @@ export function ActionCard({ message }: { message: Message }) {
       below={card.why ? <p>{inlineWords(card.why)}</p> : undefined}
     >
       {title}
-    </RequestOpen>
+    </OfferPill>
   );
 }
 
@@ -211,12 +222,12 @@ export function ActionCard({ message }: { message: Message }) {
  * Settings, at the catalog entry or at connecting by address with the address filled in; the person signs in or types
  * the key there. Its why, address, how it signs in and the scopes it asks go under it. Every member connects it, as
  * their own when they may not add the team's ("Para quem" there); GitHub connects for the team only, so who may not
- * reads who does, with one tap to ask them. Done once the viewer has it, theirs or the team's: who uses it, in the
- * dialog's own sentence (the agent that posted it was woken to go on, `settleConnectCards`).
+ * reads who does, with one tap to ask them. Done once the viewer has it, theirs or the team's
+ * (the agent that posted it was woken to go on, `settleConnectCards`, which says when).
  */
 function ConnectAppCardView({ card, messageId }: { card: ConnectAppCard; messageId: string }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const catalog = useCatalog();
   const connections = useConnections(org.id);
@@ -227,25 +238,10 @@ function ConnectAppCardView({ card, messageId }: { card: ConnectAppCard; message
   const def = defs.find((d) => d.id === card.connector) ?? null;
   const name = def ? connectorName(t, def) : card.url ? hostOf(card.url) : "";
   const title = name ? t("actionCard.connect_app.title", { name }) : t("actionCard.connect_app.mcp");
-  const item = connectAppItem(card, connectedItems(connections.data ?? [], servers.data ?? [], defs));
-  if (item) {
-    return (
-      <RequestDone
-        done
-        label={title}
-        morphKey={morphKey}
-        note={item.ownerUserId ? t("connectors.personal.done") : connectedSummary(t, item)}
-      >
-        <span className="ac-iconline">
-          <ConnectorIcon def={item.def} label={itemName(t, item)} image={item.image} />
-          <span>
-            {t("actionCard.connected")}: <b>{itemName(t, item)}</b>
-          </span>
-        </span>
-      </RequestDone>
-    );
-  }
+  const items = connectedItems(connections.data ?? [], servers.data ?? [], defs);
+  const item = connectAppItem(card, items);
   const admin = can(org, "manage_connectors");
+  const renew = connectAppToRenew(card, items, { userId: me.user.id, managesConnectors: admin });
   const may = admin || personalServesAgents(card.connector);
   const deciders = joinNames(
     (card.deciderIds ?? []).map((id) => dir.memberById.get(id)?.name).filter((n): n is string => !!n),
@@ -253,22 +249,40 @@ function ConnectAppCardView({ card, messageId }: { card: ConnectAppCard; message
   );
   return (
     <>
-      <RequestOpen
+      <OfferPill
         morphKey={morphKey}
         mine={may}
+        done={item && t("actionCard.connected")}
+        logo={hasOwnMark(def, item?.image) && <ConnectorIcon def={def} label={name} image={item?.image} size="line" />}
         icon="plug"
         label={title}
+        who={
+          !may && (
+            <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <p>
+                {deciders
+                  ? t("actionCard.connect_app.whoCan", { names: deciders })
+                  : t("actionCard.connect_app.adminOnly")}
+              </p>
+              <AskAdminButton ask={{ what: "connector", messageId }} />
+            </div>
+          )
+        }
         action={
           may ? (
             <EventPillAction
               primary
               onClick={() =>
                 setFlow(
-                  def ? { step: 0, def, personal: !admin } : { step: 0, def: null, url: card.url, personal: !admin },
+                  renew
+                    ? { step: 0, def: renew.def, item: renew, mode: "reconnect" }
+                    : def
+                      ? { step: 0, def, personal: !admin }
+                      : { step: 0, def: null, url: card.url, personal: !admin },
                 )
               }
             >
-              {t("actionCard.connect")}
+              {renew ? t("connectors.detail.reconnect") : t("actionCard.connect")}
             </EventPillAction>
           ) : undefined
         }
@@ -281,21 +295,11 @@ function ConnectAppCardView({ card, messageId }: { card: ConnectAppCard; message
               </p>
             )}
             {card.signIn && <p className="muted">{connectSignInLine(t, card)}</p>}
-            {!may && (
-              <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                <p>
-                  {deciders
-                    ? t("actionCard.connect_app.whoCan", { names: deciders })
-                    : t("actionCard.connect_app.adminOnly")}
-                </p>
-                <AskAdminButton ask={{ what: "connector", messageId }} />
-              </div>
-            )}
           </>
         }
       >
         {title}
-      </RequestOpen>
+      </OfferPill>
       <ConnectFlow flow={flow} onChange={setFlow} onClose={() => setFlow(null)} />
     </>
   );
@@ -303,7 +307,7 @@ function ConnectAppCardView({ card, messageId }: { card: ConnectAppCard; message
 
 /**
  * "Use this proxy" (`offer_proxy`, ADR 0262) as a waiting pill: who may set it saves it in one click (the server reads
- * the address from the person's message and hides its password there), then the card says where agents come out.
+ * the address from the person's message and hides its password there), then the card says so, and why it doesn't work.
  * Who may not reads that an admin does.
  */
 function ProxyCardView({ card, messageId }: { card: ProxyCard; messageId: string }) {
@@ -314,27 +318,18 @@ function ProxyCardView({ card, messageId }: { card: ProxyCard; messageId: string
   const morphKey = `act:${messageId}`;
   const title = t("actionCard.proxy.title", { proxy: card.label });
   const where = card.machineName ?? t("actionCard.proxy.everyComputer");
-  if (card.savedAt) {
-    const exit = card.exit
-      ? proxyTestLine(
-          t,
-          "ip" in card.exit ? { ok: true, ...card.exit } : { ok: false, reason: card.exit.failed },
-          i18n.language,
-        )
-      : undefined;
-    return (
-      <RequestDone done label={title} morphKey={morphKey} note={exit}>
-        {t("actionCard.proxy.saved", { proxy: card.label, where })}
-      </RequestDone>
-    );
-  }
+  // Saved, it was tried: only one that doesn't work adds a line (a working one is said on the computer's page).
+  const problem =
+    card.exit && "failed" in card.exit && proxyTestLine(t, { ok: false, reason: card.exit.failed }, i18n.language);
   const may = card.machineId === null ? can(org, "configure") : true;
   return (
-    <RequestOpen
+    <OfferPill
       morphKey={morphKey}
       mine={may}
+      done={card.savedAt && t("common.saved")}
       icon="globe"
       label={title}
+      who={!may && <p>{t("actionCard.proxy.adminOnly")}</p>}
       action={
         may ? (
           <EventPillAction
@@ -350,15 +345,15 @@ function ProxyCardView({ card, messageId }: { card: ProxyCard; messageId: string
         <>
           {card.why && <p>{inlineWords(card.why)}</p>}
           <p className="muted">
-            {t("actionCard.proxy.for", { where })}
-            {card.hasAuth ? ` · ${t("agentProxy.withSignIn")}` : ""}
+            {[t("actionCard.proxy.for", { where }), card.hasAuth && t("agentProxy.withSignIn"), problem]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
-          {!may && <p>{t("actionCard.proxy.adminOnly")}</p>}
         </>
       }
     >
       {title}
-    </RequestOpen>
+    </OfferPill>
   );
 }
 
@@ -383,18 +378,12 @@ function InstallSkillCardView({
   const skills = useSkills(org.id);
   const [open, setOpen] = useState(false);
   const title = t("actionCard.install_skill.title");
-  if (installSkillDone(card, skills.data ?? [])) {
-    return (
-      <RequestDone done label={title} morphKey={morphKey}>
-        {t("actionCard.install_skill.done")}: <b>{installSkillSource(card)}</b>
-      </RequestDone>
-    );
-  }
   return (
     <>
-      <RequestOpen
+      <OfferPill
         morphKey={morphKey}
         mine
+        done={installSkillDone(card, skills.data ?? []) && t("actionCard.install_skill.done")}
         icon="book"
         label={title}
         action={
@@ -421,7 +410,7 @@ function InstallSkillCardView({
         }
       >
         {title}
-      </RequestOpen>
+      </OfferPill>
       <InstallSkillDialog
         open={open}
         onOpenChange={setOpen}
@@ -453,19 +442,7 @@ function UpdateSkillsCardView({ message, card }: { message: Message; card: Updat
     return { id, name: skill ? skillTitle(skill) : "", state: skillUpdateState(skill, message.createdAt) };
   });
   const title = t("actionCard.update_skills.title", { count: rows.length });
-  if (skills.data && rows.every((r) => r.state === "done")) {
-    return (
-      <RequestDone done label={title}>
-        {t("actionCard.update_skills.done")}:{" "}
-        <b>
-          {rows
-            .map((r) => r.name)
-            .filter(Boolean)
-            .join(", ")}
-        </b>
-      </RequestDone>
-    );
-  }
+  const done = Boolean(skills.data) && rows.every((r) => r.state === "done");
   const update = (r: (typeof rows)[number]) =>
     action.mutate(
       { type: "updateFromSource", id: r.id },
@@ -473,8 +450,10 @@ function UpdateSkillsCardView({ message, card }: { message: Message; card: Updat
     );
   const named = rows.filter((r) => r.name);
   return (
-    <RequestOpen
+    <OfferPill
       mine={may}
+      done={done && t("actionCard.update_skills.done")}
+      who={!may && <p>{t("actionCard.update_skills.adminOnly")}</p>}
       icon="book"
       label={title}
       below={
@@ -516,12 +495,11 @@ function UpdateSkillsCardView({ message, card }: { message: Message; card: Updat
               </li>
             ))}
           </ul>
-          {!may && <p>{t("actionCard.update_skills.adminOnly")}</p>}
         </>
       }
     >
       {title}
-    </RequestOpen>
+    </OfferPill>
   );
 }
 
@@ -542,19 +520,14 @@ function InviteCardView({ card, morphKey }: { card: InviteCard; morphKey: string
     ...(invitations.data ?? []).filter((i) => i.status === "pending").map((i) => i.email),
     ...(members.data ?? []).map((m) => m.email),
   ];
-  if (inviteDone(card, known)) {
-    return (
-      <RequestDone done label={title} morphKey={morphKey}>
-        {t("actionCard.invite.done")}: <b>{card.emails.join(", ")}</b>
-      </RequestDone>
-    );
-  }
   return (
-    <RequestOpen
+    <OfferPill
       morphKey={morphKey}
       mine={mayInvite && invite !== null}
+      done={inviteDone(card, known) && t("actionCard.invite.done")}
       icon="personAdd"
       label={title}
+      who={!(mayInvite && invite) && <p>{t("actionCard.invite.adminOnly")}</p>}
       action={
         mayInvite && invite ? (
           <EventPillAction primary onClick={() => invite.open({ emails: card.emails })}>
@@ -566,12 +539,11 @@ function InviteCardView({ card, morphKey }: { card: InviteCard; morphKey: string
         <>
           {card.why && <p>{inlineWords(card.why)}</p>}
           <p>{card.emails.join(", ")}</p>
-          {!(mayInvite && invite) && <p>{t("actionCard.invite.adminOnly")}</p>}
         </>
       }
     >
       {title}
-    </RequestOpen>
+    </OfferPill>
   );
 }
 
@@ -579,12 +551,12 @@ function InviteCardView({ card, morphKey }: { card: InviteCard; morphKey: string
  * "Ada propõe um novo agente". While it is open, a request card like every other: the agent's reason, the draft in the
  * well (its face, name and role), and under "O que Ada recebe" the AI it would think with and what it gets, a line
  * each. Create makes it as it is, in one click, with each line the person may give; Review opens the new agent's
- * dialog filled in with it, the proposal beside the card; Decline says no; all three for who may create agents.
+ * dialog filled in with it, the proposal beside the card; "Not now" says no; all three for who may create agents.
  * Then one line says what was decided, what it got still under "O que Ada recebe"; created, it links to the agent
  * there.
  *
  * The right hand's (ADR 0137) reads Criar e testar when it comes with a first task (created, the task goes from the
- * clicker in their DM with it, which opens), Editar antes and Descartar; a newer one for the same agent greys it out;
+ * clicker in their DM with it, which opens) and Editar antes; a newer one for the same agent greys it out;
  * and a person who can't create agents sends it to whoever may (Pedir a um admin), then reads whom it went to. In
  * their inbox it is the same card (`ChangeRequestCard`).
  */
@@ -611,7 +583,10 @@ export function AgentProposalCardView({
   const deny = useDenyAgentProposal(org.id);
   const toast = useToast();
   const openPanel = useOpenAgentPanel();
-  const { draft, why } = card.params;
+  const { why } = card.params;
+  const draft = madeDraft(card);
+  const [picked, setPicked] = useState<AgentAudience>();
+  const audience = picked ?? startingAudience(card, me.user.id, proposedAudience(draft));
   const status = proposalStatus(card);
   // The right hand looked at it for the person it is for (ADR 0139): its line, Desfazer and "Por quê?".
   const delegate = card.delegate;
@@ -625,7 +600,11 @@ export function AgentProposalCardView({
   const asks = status === "open" && rightHand && !decides && card.forUserId === me.user.id;
   const proposer = agent?.name || t("channel.unknownAgent");
   const title = t("actionCard.agentProposal.title", { agent: proposer });
-  const lines = proposalLines(card, { userId: me.user.id, admin: can(org, "manage_agents") });
+  // Who talks to it is chosen on the card itself while the viewer decides, never said twice.
+  const lines = proposalLines(
+    { ...card, params: { ...card.params, draft } },
+    { userId: me.user.id, admin: can(org, "manage_agents") },
+  ).filter((l) => !(decides && l.key === "setting:audience:"));
   const failed = (error: unknown) => toast.show(errorText(t, error), "error");
   const busy = create.isPending || deny.isPending;
   // Only for the person it was written for: anyone else (an admin from the inbox) gets the plain Criar.
@@ -728,8 +707,19 @@ export function AgentProposalCardView({
       }}
       details={<ProposalLines lines={lines} draft={draft} />}
       body={
-        (open && delegated) || after ? (
+        decides || (open && delegated) || after ? (
           <>
+            {decides && (
+              <div className="rq__who">
+                <NewAudience
+                  value={audience}
+                  onChange={setPicked}
+                  {...proposedOwner(draft, me.user.id)}
+                  idPrefix={messageId}
+                  disabled={busy}
+                />
+              </div>
+            )}
             {open && <DelegateNote d={delegate} />}
             {after}
           </>
@@ -743,10 +733,9 @@ export function AgentProposalCardView({
               variant="primary"
               loading={create.isPending}
               disabled={deny.isPending}
-              icon={test ? "bolt" : undefined}
               onClick={() =>
                 create.mutate(
-                  { messageId, test },
+                  { messageId, test, audience: picked && audiencePatch(picked) },
                   {
                     // Nothing to think with yet (the clicker's accounts decide, not the suggestion): it is
                     // created all the same, and Connect opens for it. Tried: its DM, the task in the composer.
@@ -780,6 +769,7 @@ export function AgentProposalCardView({
                       proposerId,
                       proposerName: proposer,
                       ...(firstTask ? { firstTask } : {}),
+                      ...(picked ? { audience: picked } : {}),
                     },
                   })
                 }
@@ -787,15 +777,11 @@ export function AgentProposalCardView({
                 {t(rightHand ? "rightHand.card.editFirst" : "actionCard.agentProposal.review")}
               </Button>
             )}
-            <Button
-              size="sm"
-              variant={rightHand ? "ghost" : undefined}
-              loading={deny.isPending}
-              disabled={create.isPending}
-              onClick={() => deny.mutate(messageId, { onError: failed })}
-            >
-              {t(rightHand ? "rightHand.card.dismiss" : "approval.refuse")}
-            </Button>
+            <MoreMenu loading={deny.isPending} disabled={create.isPending}>
+              <MenuItem onSelect={() => deny.mutate(messageId, { onError: failed })}>
+                {t("rightHand.card.dismiss")}
+              </MenuItem>
+            </MoreMenu>
           </>
         ) : sent ? (
           <span className="rq__sent ac-iconline">
@@ -806,7 +792,6 @@ export function AgentProposalCardView({
           <Button
             size="sm"
             variant="primary"
-            icon="arrowUp"
             loading={ask.isPending}
             onClick={() => ask.mutate(messageId, { onError: failed })}
           >
@@ -926,7 +911,7 @@ function ProposalLines({ lines, draft }: { lines: ProposalLine[]; draft: AgentDr
           <li key={l.key} className="ac-iconline" data-given={l.given ?? undefined}>
             {l.given ? <Icon name="check" size={14} /> : icon}
             <span>
-              {text}
+              {codeAndBold(text)}
               {who && <span className="waitcard__needs"> · {who}</span>}
               {l.kind === "routine" && l.given === false && (
                 <span className="waitcard__needs"> · {t("actionCard.agentProposal.routineNotMade")}</span>

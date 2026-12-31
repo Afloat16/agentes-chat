@@ -7,7 +7,8 @@ import {
   type LiveRun,
   machineProfiles,
 } from "@agenteschat/client";
-import { sortWaiting, waitingCardOf } from "../../src/features/activity/logic";
+import { sortWaiting } from "@agenteschat/client/lib/notifications";
+import { waitingCardOf } from "../../src/features/activity/logic";
 import {
   browserGranted,
   cardStateOf,
@@ -155,7 +156,7 @@ describe("the page box with no page to show", () => {
   });
 
   test("every reason has its words in both languages (the key is built from the reason); a closed one has none", () => {
-    const reasons: (Exclude<PageGap, "closed" | "ended"> | "stuck" | "noAnswer")[] = [
+    const reasons: (Exclude<PageGap, "closed" | "ended" | "blocked"> | "stuck" | "noAnswer")[] = [
       "reconnecting",
       "offline",
       "no_computer",

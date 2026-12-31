@@ -19,6 +19,9 @@ import {
 } from "../render";
 
 const { AgentProfileScreen } = await import("../../src/features/agents/AgentProfileScreen");
+const { AgentViewScreen } = await import("../../src/features/agents/views/AgentViewScreen");
+const { DidView } = await import("../../src/features/agents/views/DidView");
+const { AgentEditScreen } = await import("../../src/features/agents/AgentEditScreen");
 const { AgentAiScreen } = await import("../../src/features/ai/AgentAiScreen");
 const { AgentToolServersScreen } = await import("../../src/features/agents/AgentToolServersScreen");
 const { AgentEditorsScreen } = await import("../../src/features/agents/AgentEditorsScreen");
@@ -67,7 +70,7 @@ describe("who edits an agent", () => {
     expect(ada(state).ownerUserId).toBe("u-joao");
     await show(<AgentEditorsScreen agentId={ADA_ID} />, { state });
     await press(/Also some people or roles/);
-    expect(controls().slice(-2)).toEqual(["Admin", "Walter"]);
+    expect(controls().slice(-3)).toEqual(["Admin", "Walter", "Save (off)"]);
   });
 
   test("the screen itself, opened by its address, is only read by who may not change it", async () => {
@@ -83,7 +86,7 @@ describe("who edits an agent", () => {
     expect(pressable("Who can edit")).not.toBeNull();
     await show(<AgentEditorsScreen agentId={ADA_ID} />, { state });
     await press(/Also some people or roles/);
-    expect(controls().slice(-3)).toEqual(["Admin", "Walter", "João"]);
+    expect(controls().slice(-4)).toEqual(["Admin", "Walter", "João", "Save (off)"]);
   });
 
   test("nobody edits how the right hand works: no row, and its address goes back", async () => {
@@ -98,7 +101,7 @@ describe("who edits an agent", () => {
 
 describe("when an agent asks before acting", () => {
   test("on its page, only who manages it changes it, for that agent alone", async () => {
-    const page = <AgentProfileScreen id={ADA_ID} view="access" />;
+    const page = <AgentViewScreen id={ADA_ID} view="access" />;
     const { state } = await show(page, { state: as("manage_agents") });
     await press("Approvals");
     expect(words()).toContain("Never asks, merge, deploy and payments included.");
@@ -119,12 +122,12 @@ describe("when an agent asks before acting", () => {
     await show(<GeneralScreen />, { state: admin });
     expect(pressable("Approvals")).not.toBeNull();
     await show(<GeneralScreen />, { state: as("configure", "manage_agents") });
-    expect(words()).toContain("Edit workspace");
+    expect(words()).toContain("Workspace mode");
     expect(words()).not.toContain("Approvals");
   });
 
   test("what it does without asking is listed; its owner and who decides approvals take one back", async () => {
-    const access = <AgentProfileScreen id={ADA_ID} view="access" />;
+    const access = <AgentViewScreen id={ADA_ID} view="access" />;
     const ruled = (state: FakeState) =>
       Object.assign(state, { approvalRules: { [ADA_ID]: [published], ...state.approvalRules } });
     const { state } = await show(access, { state: ruled(as("approve_actions")) });
@@ -212,4 +215,25 @@ describe("what it thinks and works with", () => {
     await press("Use your MCP servers");
     expect(asked(state, "sandbox.setOwnMcp").map((args) => args.slice(1))).toEqual([[ADA_ID, false]]);
   });
+});
+
+test("what an agent may spend is set only by who manages it, not by who else edits it", async () => {
+  const budget = async (canManage: boolean) => {
+    const state = as();
+    Object.assign(ada(state), { canEdit: true, canManage });
+    await show(<AgentEditScreen id={ADA_ID} />, { state });
+    expect(words()).toContain("Instructions");
+    return words().includes("Monthly budget");
+  };
+  expect(await budget(true)).toBe(true);
+  expect(await budget(false)).toBe(false);
+});
+
+test("what an agent did leads to their audit log only for who may read one", async () => {
+  const did = <DidView id={ADA_ID} />;
+  await show(did, { state: as("view_audit") });
+  await press("See what Ada did");
+  expect(phone.opened).toEqual([{ pathname: "/settings/audit", params: { agent: ADA_ID } }]);
+  await show(did, { state: as() });
+  expect(words()).not.toContain("See what Ada did");
 });

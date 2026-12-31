@@ -119,8 +119,11 @@ function Pair({ devices, close }: { devices: MaestriDevices; close: () => void }
               {form.host.trim() && (
                 <Field label={t("coding.maestriKey")} id="wire-key">
                   <Input
+                    type="password"
                     autoComplete="off"
                     spellCheck={false}
+                    data-1p-ignore
+                    data-lpignore="true"
                     value={form.key}
                     onChange={(e) => form.setKey(e.target.value)}
                   />

@@ -1,11 +1,15 @@
 import { PERMISSION_TOOL, type PubSub } from "@agenteschat/adapters";
+import { ownAnswer, STILL_BEING_DONE } from "@agenteschat/adapters/browser-device";
 import { and, type Database, desc, eq, inArray, isNull, or, schema, sql } from "@agenteschat/db";
+import { localeInfo } from "@agenteschat/i18n/locale";
 import type { ModelMessage, SystemBlock } from "@agenteschat/providers";
-import { type Agent, getAgentCached } from "./agents";
-import { answersOthers, audienceOf } from "./audience";
+import { getAgentCached } from "./agents";
+import { unreachableWhy } from "./audience";
 import { accountablePerson, runAuthority } from "./authority";
-import { isComputerBrain } from "./brains/types";
 import { endsAsking } from "./brakes";
+import { PERSONAL_BROWSER } from "./browser/types";
+import { CALL_PERSON_TOOL, INVITE_TO_CALL_TOOL } from "./calls/tool-names";
+import { textNames } from "./chat-tools";
 import { CONFIDENTIAL_NOT_SHOWN, CONFIDENTIAL_OUTBOUND, isConfidential } from "./confidential";
 import { type ContextBlock, getChannelCached } from "./context";
 import { publishDelivery } from "./delivery";
@@ -18,19 +22,21 @@ import {
   MISSION_ASK_NUDGE,
   type RunReturn,
 } from "./follow-through";
-import { cutText, cutTextEnd, writtenLanguage } from "./format";
+import { cutText, cutTextEnd, hasOtherScript, languageName, mostlyOtherScript, writtenLanguage } from "./format";
 import { type Judge, JudgeBudgetError, type JudgeQuestion } from "./judge";
 import { isSelfWake, type NoticeKind, selfWakeSql } from "./notices";
 import { notifyRunFailed } from "./notification-producers";
 import { isPlatformCapError } from "./platform-cap";
 import { ANSWER_NUDGE } from "./reply-policy";
+import { personLocale } from "./requester";
+import { isMailRoomKey } from "./routine-brief";
 import { deliverNoticeToRun } from "./run-resume";
 import type { AgentRun } from "./runs";
-import { isSayNow } from "./say-now";
+import { isSayNow, isWorkCall } from "./say-now";
 import { runStretchOf } from "./stretch";
 import { handOverStep } from "./tools/directory";
 import { type PolicyTool, toolKind } from "./tools/run-policy";
-import { neutralizeUntrusted, untrustedBlock } from "./untrusted";
+import { neutralizeUntrusted, untrustedBlock, withoutMarkers } from "./untrusted";
 
 /**
  * The continuation controller (ADR 0097): every turn of every run kind that reaches its final answer ends in exactly
@@ -77,9 +83,21 @@ export interface ContinuationState {
   unbackedNudged?: boolean;
   /** It was told once to post what it asks people to approve (`UNPOSTED_NUDGE`): the next such reply is posted. */
   unpostedNudged?: boolean;
+  /** It was told once to make the call it was asked for (`UNCALLED_NUDGE`): the next such turn end stands. */
+  callNudged?: boolean;
+  /** It was told once that it never wrote the answer it promised (`owedNudge`): the next such turn end fails the run. */
+  owedNudged?: boolean;
 }
 
-export type ContinuationVerdict = "done" | "continue" | "ask" | "untried" | "secret" | "unbacked" | "unposted";
+export type ContinuationVerdict =
+  | "done"
+  | "continue"
+  | "ask"
+  | "untried"
+  | "secret"
+  | "unbacked"
+  | "unposted"
+  | "uncalled";
 
 /**
  * The end of a nudge to keep trying, from the tools the run has (`tools`, never one its policy held back): how a step
@@ -129,6 +147,29 @@ export const heldNudge = (nudge: string) =>
  */
 export const shownNudge = (nudge: string) =>
   `Posted: they have read your reply above. ${nudge} If that reply already gives them what they asked, end your turn without any text. Otherwise write only what you add: it goes out below it, so never repeat it.`;
+
+/** The run's last message as a nudge quotes it: enough to tell a line on the way from an answer. */
+const QUOTED_MAX_CHARS = 600;
+const quoted = (message: string) =>
+  `"${message.length > QUOTED_MAX_CHARS ? `${message.slice(0, QUOTED_MAX_CHARS)}…` : message}"`;
+
+/**
+ * The same nudge when what the turn wrote was dropped, since it only repeated its last message (`heldWords`): nobody
+ * read it, so it never hears that they did, nor that it may end without any text.
+ */
+export const droppedNudge = (nudge: string, last: string) =>
+  `Not posted: what you just wrote adds nothing to your last message, which is still all they have read: ${quoted(last)}. ${nudge} What you write next goes out below that message: write the result whole.`;
+
+/**
+ * What a run reads, once, when it said it would do more, went on working and ended without a word: what it found is
+ * only in its own work, and the message that promised it would stand as the answer.
+ */
+export const owedNudge = (last: string) =>
+  `You said you would do more, went on working and ended without writing anything. Your last message is all they have read: ${quoted(last)}. Write the answer to what they asked now, whole, with what you found. If you couldn't finish, say what you have and what is missing. If that message already gives them everything, say so in one line.`;
+
+/** The same when that promise is still held, unsent (a background work's draft, an ask in a call): nobody read it. */
+export const owedHeldNudge = (held: string) =>
+  `You said you would do more, went on working and ended without writing anything. Nobody has read anything from you yet, and what you wrote before is no answer to send: ${quoted(held)}. Write the answer to what they asked now, whole, with what you found and whatever of that still holds. If you couldn't finish, say what you have and what is missing.`;
 
 /** What a run posts after a reply it held back: its new words alone, both, or only the held ones. */
 export type HeldReplyRead = "reply" | "both" | "held";
@@ -290,6 +331,16 @@ const RULE_CODES = new Set(["skill.outside_content"]);
  * question the prompt's hand-over rule led to) and not why the run gave up, so other ways stay to try.
  */
 export const POLICY_TAG = "[refused by this run's policy]";
+
+/** What a tried line starts with when its `call_person` rang nobody for a slip the run can mend (`NOT_RUNG_CODES`). */
+export const NOT_RUNG_TAG = "[rang nobody]";
+
+/**
+ * Codes of a `call_person` that never came to a ring: words nobody was found to have written, a field left out, or
+ * `stop`, which only turns calls off. A call it owes is still owed; any other refusal (no device, a limit, the hour)
+ * answers it.
+ */
+const NOT_RUNG_CODES = new Set(["tool.invalid_input", "call.not_asked", "call.incomplete", "call.stop"]);
 
 /**
  * A computer brain's own call the command policy refused because it reads secrets or sends data out
@@ -487,8 +538,6 @@ export const NUDGE_LANGUAGE_LINE =
 export const withLanguageLine = (nudge: string, system: readonly SystemBlock[]) =>
   `${nudge}\n\n${(system as readonly ContextBlock[]).find((b) => b.language)?.text ?? NUDGE_LANGUAGE_LINE}`;
 
-const LANGUAGE_NAMES = new Intl.DisplayNames(["en"], { type: "language" });
-
 /** A request that names English ("em inglês", "in English"): a reply in English is what it asks for. */
 const NAMES_ENGLISH = /\b(?:ingl[eêé]s|english|anglais|englisch|inglese)\b/i;
 
@@ -497,10 +546,61 @@ const NAMES_ENGLISH = /\b(?:ingl[eêé]s|english|anglais|englisch|inglese)\b/i;
  * wrote there yet and its instructions are in another one (`languageHold`): not posted, written again in theirs.
  */
 export function languageNudge(language: string, from: "people" | "instructions") {
-  const name = LANGUAGE_NAMES.of(language) ?? language;
+  const name = languageName(language);
   const theirs =
     from === "people" ? `people here write in ${name}` : `nobody wrote here yet and your instructions are in ${name}`;
   return `Not posted yet: nobody has seen your reply above. It is in English, but ${theirs}: write it again whole in ${name}, with ids, code, names and quotes as they are. If they asked for English, or your instructions say to write in it, end your turn without any text and it is posted as it is.`;
+}
+
+/** What a run reads, once, when its reply is mostly in a script the person doesn't write in (`otherScriptHold`). */
+export const otherScriptNudge = (language: string | null) => {
+  const theirs = language ? languageName(language) : null;
+  return `Not posted yet: nobody has seen your reply above. It is in a language the person doesn't write in here: write it again whole in ${theirs ?? "the language they write in"}, with ids, code, names and quotes as they are. If they asked for the language it is in, or a rule of theirs or your instructions say to write in it, end your turn without any text and it is posted as it is.`;
+};
+
+/**
+ * Words that may ask for a text in another script: a translation or a transcription, or a language, its people or its
+ * country, by the stems they share in the languages people write here.
+ */
+const ASKS_OTHER_SCRIPT =
+  /(?<!\p{L})(?:transl|tradu[cçtz]|übersetz|uebersetz|vertaal|t[łl]umacz|przet[łl]umacz|[çc]evir|terjemah|transcr|trascr|transkr|ocr|chin|cin[ae]s|çin|mandari|canton|kanton|jap|giapp|core[ai]|coré|kore|russ|rus[aoiyç]|rosyj|ukra|ucra|bulgar|búlgar|serb|sérv|cyril|cirill?|kyril|[aá]rab|persa|persia|persan|persisch|farsi|hebr|ibran|hind|bengal|urdu|gr[eè][cg]|gree[ck]|griech|yunan|thai|tail[aâ]n|kanji|hangul|pinyin)/iu;
+
+/**
+ * The nudge for a reply mostly in another script than Latin, to a person who writes only in Latin letters, "" for any
+ * other: nobody in the conversation wrote in another script lately, the person's app isn't in one, and neither what
+ * they wrote nor the agent's instructions name a translation or such a language.
+ * ponytail: only that way round, and only a turn a person started: a reply in Latin letters to someone who doesn't write
+ * in them may be a name or a code they asked for.
+ */
+async function otherScriptHold(
+  db: Database,
+  run: { orgId: string; channelId: string },
+  input: { reply: string; request: string; person: { id: string; text: string } | null; instructions: string },
+): Promise<string> {
+  const { person } = input;
+  if (!person || !mostlyOtherScript(input.reply)) return "";
+  const m = schema.messages;
+  const rows = await db
+    .select({ body: m.body, userId: m.authorUserId, meta: m.meta })
+    .from(m)
+    .where(
+      and(
+        eq(m.orgId, run.orgId),
+        eq(m.channelId, run.channelId),
+        eq(m.authorType, "person"),
+        isNull(m.deletedAt),
+        sql`${m.createdAt} > now() - interval '30 days'`,
+      ),
+    )
+    .orderBy(desc(m.createdAt))
+    .limit(20);
+  const said = [input.request, person.text, ...rows.map((r) => r.body)].join("\n");
+  if (hasOtherScript(said) || !/\p{L}/u.test(person.text)) return "";
+  if (ASKS_OTHER_SCRIPT.test(said) || hasOtherScript(input.instructions) || ASKS_OTHER_SCRIPT.test(input.instructions))
+    return "";
+  if (localeInfo(await personLocale(db, person.id)).script !== "latin") return "";
+  const theirs = rows.filter((r) => r.userId === person.id && !isConfidential(r.meta)).map((r) => r.body);
+  return otherScriptNudge(writtenLanguage(person.text) ?? writtenLanguage(theirs.join("\n")));
 }
 
 /**
@@ -508,14 +608,17 @@ export function languageNudge(language: string, from: "people" | "instructions")
  * English (`writtenLanguage`), and what people need reads clearly as another language. That is the person's own message
  * that started the run, else the latest messages people wrote in this conversation (only theirs on their turn), else,
  * when nobody wrote here yet, the agent's instructions. Never when the request names English.
- * ponytail: only a reply in English is checked, the slip that what a run reads (its prompt, nudges, most tool output)
- * makes; a reply in another language than the people's rests on the prompt.
+ * A reply in another script than the person's has its own check (`otherScriptHold`).
+ * ponytail: any other reply in another language than the people's rests on the prompt; English is the slip that what a
+ * run reads (its prompt, nudges, most tool output) makes.
  */
 export async function languageHold(
   db: Database,
   run: { orgId: string; channelId: string },
   input: { reply: string; request: string; person: { id: string; text: string } | null; instructions: string },
 ): Promise<string> {
+  const slipped = await otherScriptHold(db, run, input);
+  if (slipped) return slipped;
   if (writtenLanguage(input.reply) !== "en" || NAMES_ENGLISH.test(input.request)) return "";
   const own = input.person && writtenLanguage(input.person.text);
   if (own) return own === "en" ? "" : languageNudge(own, "people");
@@ -546,6 +649,10 @@ export async function languageHold(
       : writtenLanguage(input.instructions);
   return language && language !== "en" ? languageNudge(language, rows.length > 0 ? "people" : "instructions") : "";
 }
+
+/** What a run reads when what its calls left behind needs it once more (`ToolDefinition.left`): its reply is not posted. */
+export const undoneNudge = (how: string) =>
+  `Not posted: something of yours is still open.\n${how}\nSee to it now with your tools, then answer. Nobody saw that reply: write your answer whole.`;
 
 /**
  * What a run reads, once, when its reply says something was made, sent or done that none of its calls did (ADR 0167):
@@ -653,7 +760,7 @@ export async function readReturns(
 
 /** The run's last judged turn, kept for the mission's keep-going check (`keepGoingBlocker` reads `waiting`). */
 export const verdictRecord = (v: ContinuationVerdict) =>
-  v === "continue" || v === "untried" || v === "unbacked" || v === "unposted"
+  v === "continue" || v === "untried" || v === "unbacked" || v === "unposted" || v === "uncalled"
     ? "unkept"
     : v === "ask" || v === "secret"
       ? "waiting"
@@ -690,6 +797,34 @@ export const VERDICT_QUESTION = {
 } satisfies JudgeQuestion;
 
 /**
+ * What a run reads, once, when a person asked it for a call that is due and it only wrote (`CALL_QUESTION`). Its reply
+ * stands: the call comes beside it.
+ */
+export const UNCALLED_NUDGE = `They asked you to call, the time for it has come and no call was made. Your reply above stands, but it isn't the call: ring now with \`${CALL_PERSON_TOOL}\`, with their words in \`asked_words\`, then end your turn without any text. If the ring is refused, say so in one line. If nobody asked you for a call, it isn't due yet, or the ask is an earlier one you already answered or rang for, don't ring and end your turn without any text.`;
+
+/** A needless one may ring somebody's phone, so it takes more than the other verdicts. */
+const UNCALLED_SURE = 0.7;
+
+/** Its calls that ring somebody, refused ones too (`NOT_RUNG_TAG` aside): a turn that made one owes no other. */
+const RANG = new RegExp(`^(?:\\[[^\\]]*\\] )?(?:${CALL_PERSON_TOOL}|${INVITE_TO_CALL_TOOL})\\b`);
+
+/**
+ * Asked in the same judge call as `VERDICT_QUESTION`, only of a run that may ring a person and rang nobody: whether a
+ * person's own words, whatever their language, asked for a call that is due. An ask this run doesn't answer never counts:
+ * its call would ring hours later, over another subject.
+ */
+export const CALL_QUESTION = {
+  type: "noul",
+  instructions:
+    "The same agent can also ring a person on their devices, and rang nobody in this turn. Does `request` hold a person's ask for a call that is due now and still not made? A note or a routine's prompt that quotes their ask holds it. An ask in `recent` counts only when `request` carries that same work on: it answers what the agent asked about it, or brings what it waited for.",
+  criteria: {
+    true: "In any language, a person asks the agent to call or ring them (or someone they name): now, or once something is ready, happens or goes wrong, and that has happened by what `reply` says. `reply` only writes the news, promises a call nothing made, or says it can't call: it never tried.",
+    false:
+      "Nobody asks this agent to ring anyone: a phone number, a call to an API or a function, an expression ('call it a day'), a call already held or planned with someone else, someone else's wish for a call, or a person who wants it in writing. Also: the call isn't due (what it waits for is still going on, or didn't happen), or `reply` needs their answer first. Also: the ask is an earlier one in `recent` which the agent already answered in writing, rang for or said it couldn't ring for, and `request` is something else (a thanks, another question).",
+  },
+} satisfies JudgeQuestion;
+
+/**
  * One judge call on a turn's end (kind `follow_through`, recorded on the agent's and the workspace's usage like
  * every judgment, not billed to the agent's budget). `continue` at p ≥ 0.45 and at least p(ask); `untried` at
  * p ≥ 0.45, above p(done) and at least p(continue) and p(ask); `ask` at p ≥ 0.45; otherwise done. A missed
@@ -711,6 +846,8 @@ export async function continuationVerdict(
      * and computer brains through the MCP bridge) plus a computer brain's own tools (`transcript.harnessTried`).
      */
     tried: string[];
+    /** The names of the tools the run has: with `call_person`, the same call asks for a call it owes (`CALL_QUESTION`). */
+    tools?: string[];
     runKind: TurnKind;
     /**
      * The run was woken by a notice of a decision on its card or of a result it waited on (`proposal_result`,
@@ -738,11 +875,15 @@ export async function continuationVerdict(
      * extra model call on any turn.
      */
     onLearn?: (signal: LearnSignal) => void;
-    /** The call with the `learn` question failed and the verdict was asked again without it (error reports). */
+    /** The call with a question beside the verdict failed and the verdict was asked again alone (error reports). */
     onLearnFailed?: (error: unknown) => void;
   },
 ): Promise<ContinuationVerdict> {
-  const ask = (learn: boolean) =>
+  const mayOweCall =
+    input.runKind !== "agents_dm" &&
+    input.tools?.includes(CALL_PERSON_TOOL) === true &&
+    !input.tried.some((line) => !line.startsWith(NOT_RUNG_TAG) && RANG.test(line));
+  const ask = (beside: boolean) =>
     judge.ask({
       orgId: input.orgId,
       agentId: input.agentId,
@@ -763,23 +904,24 @@ export async function continuationVerdict(
       },
       questions: {
         verdict: VERDICT_QUESTION,
-        ...(learn ? { learn: input.personal ? LEARN_QUESTION_PERSONAL : LEARN_QUESTION } : {}),
+        ...(beside && mayOweCall ? { call: CALL_QUESTION } : {}),
+        ...(beside && input.onLearn ? { learn: input.personal ? LEARN_QUESTION_PERSONAL : LEARN_QUESTION } : {}),
       },
     });
-  let learned = input.onLearn !== undefined;
+  let beside = input.onLearn !== undefined || mayOweCall;
   let answers: Awaited<ReturnType<typeof ask>>;
   try {
-    answers = await ask(learned);
+    answers = await ask(beside);
   } catch (error) {
     // Some providers' filters refuse a wording (a Claude subscription sign-in's misleading 400): the follow-through
-    // verdict must never fail because of the extra question, so it is asked again alone. Not past the turn end's wait.
-    if (!learned || error instanceof JudgeBudgetError) throw error;
-    learned = false;
+    // verdict must never fail because of an extra question, so it is asked again alone. Not past the turn end's wait.
+    if (!beside || error instanceof JudgeBudgetError) throw error;
+    beside = false;
     input.onLearnFailed?.(error);
     answers = await ask(false);
   }
   if (input.onLearn) {
-    const choice = learned ? answers.learn?.choice : undefined;
+    const choice = beside ? answers.learn?.choice : undefined;
     input.onLearn(LEARN_SIGNALS.includes(choice as LearnSignal) ? (choice as LearnSignal) : "none");
   }
   const a = answers.verdict;
@@ -809,6 +951,9 @@ export async function continuationVerdict(
               : p("ask") >= 0.45
                 ? "ask"
                 : "done";
+  // The work reads as done, or as missing something: the call. A reply that promises it goes on by its own rule
+  // (`continue`), and one held for what it says is written again first.
+  if ((verdict === "done" || verdict === "untried") && (answers.call?.noul ?? 0) >= UNCALLED_SURE) return "uncalled";
   // What failed was only refused for safety: no way is left to try for that data. Work it said it will still do
   // (`continue`) goes on.
   return verdict === "untried" && onlySafetyRefusals(input.tried.slice(-TRIED_SHOWN)) ? "done" : verdict;
@@ -845,7 +990,10 @@ const LEARN_QUESTION_PERSONAL = {
   },
 };
 
-/** One tool call as the judge reads it: `name(argument) → outcome`, short. */
+/**
+ * One tool call as the judge reads it: `name(argument) → outcome`, short. A run of code shows its code and what it
+ * printed: with neither, a reply that gives the result reads as backed by nothing.
+ */
 export function callLine(name: string, input: unknown, result?: { content: string; isError?: boolean } | null) {
   const i = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   // `use_tool` runs another tool: the judge reads that one.
@@ -855,12 +1003,27 @@ export function callLine(name: string, input: unknown, result?: { content: strin
   const asked = Array.isArray(i.questions)
     ? i.questions.map((q) => (q as { question?: unknown } | null)?.question).filter((q) => typeof q === "string")
     : [];
-  const arg = ["query", "url", "command", "q", "prompt", "question", "message", "text", "path", "name"]
-    .map((k) => i[k])
-    .concat(asked.join(" / "))
+  // A skill's script (run_skill_script) reads as what ran: its skill, its path and its arguments.
+  const script =
+    typeof i.skill === "string" && typeof i.path === "string"
+      ? [`${i.skill}/${i.path}`, ...(Array.isArray(i.args) ? i.args : [])].join(" ")
+      : "";
+  // Antigravity capitalizes its own tools' arguments (`CommandLine`, `Path`).
+  const keys = "query url command CommandLine q prompt question message text path Path name code".split(" ");
+  // A plan in the person's browser is a whole piece of work in one call: cut like the others, work that was done reads
+  // as only claimed, or as still to do.
+  const plan = name === PERSONAL_BROWSER;
+  const arg = [script, ...(plan ? ["do"] : keys).map((k) => i[k])]
+    .concat(asked.join(" / "), Array.isArray(i.urls) ? i.urls.join(" ") : "")
     .find((v): v is string => typeof v === "string" && v.trim() !== "");
-  const outcome = !result ? "" : ` → ${result.isError ? "failed: " : ""}${oneLineCut(result.content, 90) || "(empty)"}`;
-  return `${name}${arg ? `(${oneLineCut(arg, 80)})` : ""}${outcome}`;
+  const [asks, says] = plan ? [600, 900] : [80, 90];
+  const content = withoutMarkers((plan ? result?.content : result?.content.slice(0, 600)) ?? "");
+  // What a plan had left as it was answered is over when a turn ends (`ToolDefinition.left`): read as still being done,
+  // finished work is sent back. What colleagues did in the same tab is none of its own work, and what the page shows
+  // now, which proves the reply, no longer fits after it.
+  const said = plan ? ownAnswer(content).replace(STILL_BEING_DONE, "Done right after:") : content;
+  const outcome = !result ? "" : ` → ${result.isError ? "failed: " : ""}${oneLineCut(said, says) || "(empty)"}`;
+  return `${name}${arg ? `(${oneLineCut(arg, asks)})` : ""}${outcome}`;
 }
 
 const oneLineCut = (text: string, max: number) => cutText(text.replace(/\s+/g, " ").trim(), max);
@@ -873,11 +1036,11 @@ const oneLineCut = (text: string, max: number) => cutText(text.replace(/\s+/g, "
  */
 export async function triedCalls(db: Database, run: { id: string; orgId: string }, harness: string[] = []) {
   const calls = await runCalls(db, run);
-  const tag = (line: string, safety: boolean | undefined, rule?: boolean, policy?: boolean) =>
-    safety ? `${SAFETY_TAG} ${line}` : rule ? `${RULE_TAG} ${line}` : policy ? `${POLICY_TAG} ${line}` : line;
+  const tagOf = (c: RunCall) =>
+    c.safety ? SAFETY_TAG : c.rule ? RULE_TAG : c.policy ? POLICY_TAG : c.notRung ? NOT_RUNG_TAG : "";
   return [
-    ...calls.map((c) => tag(callLine(c.name, c.input, c.result), c.safety, c.rule, c.policy)),
-    ...harness.map((l) => tag(l, !l.startsWith(SAFETY_TAG) && HARNESS_SAFETY.test(l))),
+    ...calls.map((c) => [tagOf(c), callLine(c.name, c.input, c.result)].filter(Boolean).join(" ")),
+    ...harness.map((l) => (!l.startsWith(SAFETY_TAG) && HARNESS_SAFETY.test(l) ? `${SAFETY_TAG} ${l}` : l)),
   ];
 }
 
@@ -926,6 +1089,7 @@ export async function runCalls(db: Database, run: { id: string; orgId: string })
       call.safety = data.isError === true && isSafetyCode(read?.code);
       call.rule = data.isError === true && typeof read?.code === "string" && RULE_CODES.has(read.code);
       call.policy = data.isError === true && read?.code === "tool.not_allowed";
+      call.notRung = call.name === CALL_PERSON_TOOL && typeof read?.code === "string" && NOT_RUNG_CODES.has(read.code);
       calls.set(id, call);
     }
   }
@@ -941,6 +1105,7 @@ export async function repeatedCalls(db: Database, run: { id: string; orgId: stri
   const done = new Set<string>();
   let repeated = 0;
   for (const call of await runCalls(db, run)) {
+    if (!isWorkCall(call.name)) continue;
     const { why: _, ...input } = (
       call.input && typeof call.input === "object" ? call.input : { value: call.input }
     ) as Record<string, unknown>;
@@ -962,6 +1127,8 @@ export interface RunCall {
   rule?: boolean;
   /** Refused by the run's policy (`POLICY_TAG`): that way is closed, others stay open. */
   policy?: boolean;
+  /** A `call_person` that never came to a ring (`NOT_RUNG_CODES`). */
+  notRung?: boolean;
 }
 
 export type TurnKind = "conversation" | "agents_dm" | "routine";
@@ -979,6 +1146,15 @@ export interface TurnEnd {
   decided: string | null;
   /** Addressed directly, it wrote nothing (or only the silence word). */
   unanswered: boolean;
+  /**
+   * It promised more in its last message, or in the reply it holds until it ends, worked since, and this turn wrote
+   * nothing: that promise, all it has told of its work ("" or none: it owes nothing).
+   */
+  owed?: string;
+  /** `owed` is still held, unsent: it goes out only if the run ends on it. */
+  owedHeld?: boolean;
+  /** The run has no turn left after this one. */
+  lastTurn?: boolean;
   /**
    * Its answer names agents or people outside the conversation (`unreachedNote`, "" none): the mention reached nobody.
    * Judged: a hand-off or a message by that mention goes on with this note, a mention that only names them ends as
@@ -1006,6 +1182,8 @@ export interface TurnEnd {
    * says once whether it still needs them before ending.
    */
   openRequest?: string;
+  /** What came to nothing of the work its calls had left under way (`ToolDefinition.left`, "" none). */
+  undone?: string;
   /** A widget's run whose data `update_widget` hasn't taken (ADR 0135 §5): it is told once (`WIDGET_NUDGE`). */
   widgetOwed?: boolean;
   /** Something durable other than its own returns brings it back (`wakesLater`), read only when the judgment would run. */
@@ -1016,6 +1194,13 @@ export interface TurnEnd {
   readReturns?: ((returns: RunReturn[]) => Promise<ReturnRead>) | null;
   /** Whatever run set it, something brings it back to this conversation (`comesBackHere`), read on a promise. */
   comesBack?(): Promise<boolean>;
+  /** A task it started is still at work, and its end wakes it here (`taskStillRuns`), read on work it owes. */
+  taskRuns?(): Promise<boolean>;
+  /**
+   * What it did since its last message shows somewhere else (`shownSinceLastMessage`), read before failing it. Never
+   * read past a promise it still holds (`owedHeld`).
+   */
+  shownElsewhere?(): Promise<boolean>;
   /** The judgment; null when the workspace has no judge. */
   verdict: (() => Promise<ContinuationVerdict>) | null;
   /** Starts what the judgment reads, called beside `wakesLater` once the judgment may run. */
@@ -1025,6 +1210,8 @@ export interface TurnEnd {
    * has, filled by `verdict`.
    */
   evidence?: { means: string[]; tried: string[]; tools?: string[] };
+  /** The names of the team's apps that aren't for who this run works for (`closedToRun`), read on a give-up. */
+  closedApps?(): Promise<string[]>;
 }
 
 export type TurnEndDecision = {
@@ -1055,6 +1242,9 @@ export async function decideTurnEnd(t: TurnEnd): Promise<TurnEndDecision> {
  * it.
  */
 const UNPOSTED = new Set([
+  "owed",
+  "owed_cap",
+  "owed_shown",
   "pause",
   "stuck",
   "widget",
@@ -1069,6 +1259,7 @@ const UNPOSTED = new Set([
   "unbacked_cap",
   "unposted",
   "ask_elsewhere",
+  "undone",
 ]);
 
 /** A person's conversation only: another agent may use a tool's name, read its computer's shared folder, or English. */
@@ -1091,8 +1282,27 @@ async function answerTurnEnd(t: TurnEnd): Promise<TurnEndDecision> {
   if (t.bound) return { outcome: "done", rule: t.bound };
   // Quiet or not, a widget's run speaks only through update_widget: without it, nobody gets anything.
   if (t.widgetOwed && canNudge) return { outcome: "continue", rule: "widget", nudge: WIDGET_NUDGE };
+  if (t.undone && canNudge) return { outcome: "continue", rule: "undone", nudge: undoneNudge(t.undone) };
   if (t.quiet) return { outcome: "done", rule: "quiet" };
   if (t.decided && canNudge) return { outcome: "continue", rule: "decision", nudge: decisionNudge(t.decided) };
+  // Its work went on past its promise and reached nobody. Asked once for the answer, whatever nudges it had before: each
+  // of them needed new work, and this is where that work is told. Still none, the run failed, never done, unless people
+  // see what it did somewhere else (a message it sent, a reminder it set). Not past a promise it still holds: this
+  // conversation read nothing from it, and ending as done would send that promise as its answer.
+  if (t.owed && !t.waitsForChoice) {
+    const [wakes, returns, comesBack, taskRuns] = await Promise.all([
+      t.wakesLater().catch(() => false),
+      t.returns ? t.returns().catch(() => []) : [],
+      t.comesBack ? t.comesBack().catch(() => false) : false,
+      t.taskRuns ? t.taskRuns().catch(() => false) : false,
+    ]);
+    if (wakes || returns.length > 0) return { outcome: "waiting", rule: "wakes_later" };
+    if (comesBack || taskRuns) return { outcome: "waiting", rule: "comes_back" };
+    if (!t.state.owedNudged && !t.lastTurn)
+      return { outcome: "continue", rule: "owed", nudge: (t.owedHeld ? owedHeldNudge : owedNudge)(t.owed) };
+    const shown = !t.owedHeld && t.shownElsewhere ? await t.shownElsewhere().catch(() => false) : false;
+    return { outcome: "done", rule: shown ? "owed_shown" : "owed_cap" };
+  }
   if (t.unanswered && canNudge) return { outcome: "continue", rule: "answer", nudge: ANSWER_NUDGE };
   if (t.openRequest && !t.state.requestNudged)
     return { outcome: "continue", rule: "open_request", nudge: t.openRequest };
@@ -1116,13 +1326,13 @@ async function answerTurnEnd(t: TurnEnd): Promise<TurnEndDecision> {
         : undefined;
     // Whatever brings it back, a result it claims that no call produced is never posted (ADR 0167): judged while it may
     // still be sent back once, never for a routine's record, which reaches nobody. A failed judgment leaves the wait.
-    if (
-      t.kind !== "routine" &&
-      canNudge &&
-      !t.state.unbackedNudged &&
-      (await t.verdict().catch(() => null)) === "unbacked"
-    )
-      return { outcome: "continue", rule: "unbacked", verdict: "unbacked", nudge: UNBACKED_NUDGE };
+    if (t.kind !== "routine" && canNudge && !t.state.unbackedNudged) {
+      const verdict = await t.verdict().catch(() => null);
+      if (verdict === "unbacked") return { outcome: "continue", rule: "unbacked", verdict, nudge: UNBACKED_NUDGE };
+      // A call due now doesn't wait for what brings it back for the rest.
+      if (verdict === "uncalled" && !t.state.callNudged)
+        return { outcome: "continue", rule: "uncalled", verdict, nudge: UNCALLED_NUDGE };
+    }
     if (wakes) return { outcome: "waiting", rule: "wakes_later" };
     const read = (await reading) ?? "wait";
     if (read === "pause") return { outcome: "continue", rule: "pause", nudge: RETURN_PAUSE_NUDGE };
@@ -1179,6 +1389,13 @@ async function answerTurnEnd(t: TurnEnd): Promise<TurnEndDecision> {
       ? { outcome: "waiting", rule: "choice_card", verdict }
       : { outcome: "done", rule: "unposted_cap", verdict };
   }
+  // The call a person asked for, due and not made: once, beside its reply. A pick it waits for comes first.
+  if (verdict === "uncalled") {
+    if (t.waitsForChoice) return { outcome: "waiting", rule: "choice_card", verdict };
+    return t.state.callNudged
+      ? { outcome: "done", rule: "uncalled_cap", verdict }
+      : { outcome: "continue", rule: "uncalled", verdict, nudge: UNCALLED_NUDGE };
+  }
   // A hand-off by mention to an agent that isn't here is an unkept hand-off: it goes on and hands it over.
   if (verdict === "continue" && t.unreached && canNudge)
     return { outcome: "continue", rule: "unreached", verdict, nudge: t.unreached };
@@ -1190,6 +1407,12 @@ async function answerTurnEnd(t: TurnEnd): Promise<TurnEndDecision> {
     (verdict === "ask" || verdict === "continue" || verdict === "untried")
   )
     return { outcome: "waiting", rule: "choice_card", verdict };
+  // What it lacks is in an app that isn't for who it works for (ADR 0350) and it said so, naming it: no other way of
+  // its opens that one, and pushed on it only says the same again and calls whoever manages connectors each time.
+  if (verdict === "untried" || verdict === "ask") {
+    const closed = (await t.closedApps?.().catch(() => [])) ?? [];
+    if (textNames(t.judged, closed, { unspaced: true })) return { outcome: "done", rule: "closed_app", verdict };
+  }
   // Asking means waiting (ADR 0131 §1): a reply that ends asking the person whether to go on waits for their answer,
   // never pushed into going ahead. A secret asked in the chat and an unkept hand-off keep their rules above; one told
   // to ask (`askPending`) still becomes its question card below.
@@ -1253,6 +1476,7 @@ export function advance(state: ContinuationState, d: TurnEndDecision, executed: 
   if (d.rule === "ask") return { ...rest, askNudged: true, askPending: true };
   if (d.rule === "secret") return { ...rest, secretNudged: true };
   if (d.rule === "open_request") return { ...rest, requestNudged: true };
+  if (d.rule === "owed") return { ...rest, owedNudged: true };
   // A reply held for its wording answers no ask: one it was told to ask still becomes the question card.
   if (d.rule === "local_paths") return { ...state, pathsNudged: true };
   if (d.rule === "tool_names") return { ...state, toolsNudged: true };
@@ -1264,12 +1488,13 @@ export function advance(state: ContinuationState, d: TurnEndDecision, executed: 
     ...(d.judgeError ? { uncheckedNudged: true } : {}),
     ...(d.rule === "unbacked" ? { unbackedNudged: true } : {}),
     ...(d.rule === "unposted" ? { unpostedNudged: true } : {}),
+    ...(d.rule === "uncalled" ? { callNudged: true } : {}),
     ...(d.rule === "pause" || d.rule === "meanwhile" ? { paused: (state.paused ?? 0) + 1 } : {}),
   };
 }
 
 /** Run errors the person already sees explained elsewhere, or that no one can act on. */
-const UNREPORTED = new Set(["agent_archived", "no_ai", "person_limit", "canceled"]);
+const UNREPORTED = new Set(["agent_archived", "no_ai", "person_limit", "canceled", "sender_left", "mail_set_aside"]);
 
 /**
  * A conversation run failed for good (I5): the person accountable for it (the person behind it, else the routine's
@@ -1282,17 +1507,20 @@ export async function reportRunFailure(
   deps: { db: Database; pubsub?: PubSub },
   run: AgentRun,
   reason: string,
-  cause?: { code?: string; plan?: string },
+  /** `posted`: how it ended is a message there already, which reaches the person behind the run on its own. */
+  cause?: { code?: string; plan?: string; posted?: boolean },
 ) {
   if (run.background || UNREPORTED.has(reason)) return;
   try {
     const channel = await getChannelCached(deps.db, run.orgId, run.channelId);
-    if (!channel) return;
+    // An email's room: a notification would lead to a conversation nobody can open.
+    if (!channel || isMailRoomKey(channel.dmKey)) return;
     // A hand-off's run in the agents' DM: no person can open that DM, and its failure already reaches the asker
     // and the hand-off's line where the work came from (`onConsultedRunFinished`).
     if (isAgentOnlyDm(channel) && (await handedOffRun(deps.db, run))) return;
-    const person = accountablePerson(await runAuthority(deps.db, run));
-    await notifyRunFailed(deps, run, person, reason, cause);
+    const authority = await runAuthority(deps.db, run);
+    if (!cause?.posted || !authority.personId)
+      await notifyRunFailed(deps, run, accountablePerson(authority), reason, cause);
     if (isAgentOnlyDm(channel)) return;
     const [trigger] = await deps.db
       .select({ agentId: schema.messages.authorAgentId, runId: schema.messages.agentRunId })
@@ -1394,20 +1622,6 @@ export async function tellWakeSkipped(
 /** What the author does about agents its mention didn't wake: hand it over once, in words, and stop. */
 export const WAKE_SKIPPED_STEP =
   "The people here see that under your message. Don't mention it again for this: if the work still needs it, say once what it should do, without the @, so someone who can reach it hands it over, and leave it there.";
-
-/**
- * Why an agent's mention couldn't reach `a` for the person behind it (`person`, null for nobody): the real cause, so
- * the author says it right. Its owner's own plan answering only its owner (ADR 0059 §5) keeps everyone else out,
- * consultations too.
- */
-function unreachableWhy(a: Agent, person: string | null) {
-  if (isComputerBrain(a.brain) && !answersOthers({ ...audienceOf(a), consultable: false }, a.ownerUserId))
-    return "it thinks with its owner's own AI plan, which answers only its owner";
-  const who = person ? "the person you work for isn't one" : "nobody is behind this work";
-  return a.consultable
-    ? `only certain people may talk to it, and ${who}`
-    : `only certain people may talk to it, it takes no requests from other agents for anyone else, and ${who}`;
-}
 
 /**
  * Agents an agent's @mention selected that dispatch couldn't wake because only certain people may talk to them and

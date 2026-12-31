@@ -418,7 +418,7 @@ const Delivery = z
     id: z.uuid(),
     kind: z.enum(["reply", "linked", "nudge", "relay", "reaction"]).openapi({
       description:
-        "`linked`: say in your own words that the link is active. `nudge` (only with `nudges=true`): tell the person something waits unread in the app, by `nudge`'s counts. `relay` (only with `unprompted=true`, and always `unprompted`): a message the right hand sends this person because a teammate asked it, in so many words, to reach them here. Its `text` already starts with a line in the person's language naming who asked. Outside your chat app's window, send your template that names `relay.from` and `orgName`, then `text` once the person opens the window. `reaction` (only with `reactions=true`): set your reaction on the person's own message `messageId` to `reaction.emoji`.",
+        "`linked`: say in your own words that the link is active. `nudge` (only with `nudges=true`): tell the person something waits unread in the app, by `nudge`'s counts. `relay` (only with `unprompted=true`, and always `unprompted`): a message the right hand sends this person because a teammate asked it, in so many words, to reach them here. Its `text` already starts with a line in the person's language naming who asked. Outside your chat app's window, send your template that names `relay.from` and `orgName`, then `text` once the person opens the window. With `relay.own` nobody else asked: the person did, to be told this here, and no daily limit of core's holds it, so bound what sending it costs you yourself. `reaction` (only with `reactions=true`): set your reaction on the person's own message `messageId` to `reaction.emoji`.",
     }),
     linkId: z.uuid(),
     externalId: z.string(),
@@ -519,6 +519,10 @@ const Delivery = z
     relay: z
       .object({
         from: z.string().openapi({ description: "The name of the teammate who asked, as the workspace knows them." }),
+        own: z.literal(true).optional().openapi({
+          description:
+            "The person asked to be told this here themselves: `from` is the agent that tells it, and your template must not say someone sent it. Absent: a teammate asked.",
+        }),
       })
       .optional()
       .openapi({
@@ -1067,7 +1071,7 @@ export function createSurfaceApp(deps: AppDeps, surfaces: readonly BridgedSurfac
       tags,
       summary: "A linked sender's reaction in the chat, added, changed or taken away, as their own in the app",
       description:
-        "As the person's own reaction in the app, with the app's checks: only on a message of their conversation with the assistant in the workspace their link answers in. A reaction to something with no core message (a line of your own, a template) is yours to drop: never call this for it. Never a message: no run starts, nothing is marked read.",
+        "As the person's own reaction in the app, with the app's checks: only on a message of their conversation with the assistant in the workspace their link answers in. A reaction to something with no core message (a line of your own, a template) is yours to drop: never call this for it. Never a message, and nothing is marked read. A run starts only for a 👍, in any skin tone, on a question the assistant asked them: it is their yes.",
       request: { body: { required: true, content: { "application/json": { schema: Reaction } } } },
       responses: {
         200: json(Reacted),
@@ -1238,6 +1242,7 @@ export function createSurfaceApp(deps: AppDeps, surfaces: readonly BridgedSurfac
           judge: deps.extras?.context?.judge,
           talker: deps.extras?.talker,
           publicUrl: deps.config.PUBLIC_URL,
+          calls: deps.extras?.calls,
         },
         { externalId, questionId, option },
       );

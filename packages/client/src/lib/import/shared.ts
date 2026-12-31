@@ -1,3 +1,4 @@
+import { EXPORT_BUNDLE_FILE } from "@agenteschat/tokens/files";
 import {
   AGENT_ACCESSORIES,
   AGENT_COLORS,
@@ -147,7 +148,7 @@ export const IMPORT_TEXT_MAX_BYTES = 32 * 1024 * 1024;
 export const PASTED = "pasted";
 /** One JSON with a whole team in it (OpenBot.run's, OpenMausBot's, ours): its memories can run past `IMPORT_MAX_BYTES`. */
 const MANIFEST_PATH =
-  /(^|\/)(openbot-import\.json|openbot-transfer\.json|agentes-chat-export\.json|[^/]*\.openmaus\.json)$/i;
+  /(^|\/)(openbot-import\.json|openbot-transfer\.json|agentes-chat(-export|-\d{4}-\d\d-\d\d)?\.json|[^/]*\.openmaus\.json)$/i;
 /** The most of one file the import reads. */
 export const importFileCap = (path: string) =>
   path === PASTED || MANIFEST_PATH.test(path) ? IMPORT_TEXT_MAX_BYTES : IMPORT_MAX_BYTES;
@@ -167,6 +168,8 @@ export type LeftOutKind =
   | "messaging"
   | "task"
   | "team"
+  | "owner"
+  | "role"
   | "secret"
   | "redacted"
   | "file"
@@ -176,6 +179,8 @@ export interface LeftOut {
   kind: LeftOutKind;
   /** What it is, in the source's words (a name, a key, a file). */
   label: string;
+  /** The agent it was about, by key. */
+  agent?: string;
 }
 
 export type Trigger = BundleRoutine["trigger"];
@@ -272,7 +277,7 @@ export function resolvePath(dir: string, path: string): string | null {
  * reads them, only lists their names. (Databases and other binaries are never read either: no format keeps what we
  * bring in them.)
  */
-export { isSecretPath };
+export { EXPORT_BUNDLE_FILE, isSecretPath };
 
 // ── Reading text ──────────────────────────────────────────────────────────────
 
@@ -664,6 +669,9 @@ export interface DraftAgent {
   skills?: string[];
   /** How much it asks (`BundleAgent.approvals`); none: it follows the workspace. */
   approvals?: BundleAgent["approvals"];
+  /** Its team or department there, by name. */
+  department?: string;
+  access?: BundleAgent["access"];
 }
 
 export interface DraftNote {
@@ -718,8 +726,8 @@ export class Draft {
     return this.files.filter((f) => f.name.startsWith(prefix));
   }
 
-  left(kind: LeftOutKind, label: string) {
-    if (label.trim()) this.leftOut.push({ kind, label: label.trim() });
+  left(kind: LeftOutKind, label: string, agent?: string) {
+    if (label.trim()) this.leftOut.push({ kind, label: label.trim(), ...(agent ? { agent } : {}) });
   }
 
   /** Words for the person, in their language (`ParseOptions.say`); without them, the values alone. */
@@ -774,6 +782,8 @@ export class Draft {
       appearance: { ...lookFor(a.seed || key, a.color), ...look },
       skills: [...new Set(a.skills ?? [])],
       ...(a.approvals ? { approvals: a.approvals } : {}),
+      ...(a.department?.trim() ? { department: a.department.trim() } : {}),
+      ...(a.access ? { access: a.access } : {}),
     });
     return key;
   }

@@ -73,7 +73,6 @@ test("pair once, on for the owner's agents, and keep browser names and tokens pr
   expect(connected.agents).toContainEqual(expect.objectContaining({ id: agentId, name: "Dev" }));
   expect((await client(code)("status")).status).toBe(401);
   expect((await owner("/api/browser-devices/status")).status).toBe(401);
-  expect((await extension("chat", { agentId })).status).toBe(404);
   const mine = await list();
   expect(mine.browsers).toMatchObject([{ id: connected.id, name: "Work", online: true, paused: false }]);
   expect(mine.browsers[0]?.agentIds.sort()).toEqual(connected.agents.map((a) => a.id).sort());
@@ -87,7 +86,6 @@ test("pair once, on for the owner's agents, and keep browser names and tokens pr
   expect((await edit([agentId])).status).toBe(204);
   const status = await read<PairedBrowser>(await extension("status"));
   expect(status.agents).toMatchObject([{ id: agentId, name: "Dev" }]);
-  expect((await extension("chat", { agentId, message: { body: "No access" } })).status).toBe(404);
   const dmPath = `/api/app/organizations/${orgId}/dms`;
   expect((await t.app.request(dmPath, { headers: { authorization: `Bearer ${token}` } })).status).toBe(401);
   const rows = JSON.stringify([
@@ -376,6 +374,12 @@ test("the real gateway routes only the owner's DM to its chosen browser and acce
   expect((await extension("answer", { id, answer })).status).toBe(409);
   expect(await t.db.select().from(schema.browserDeviceCalls)).toHaveLength(0);
 
+  // A secret's label is not its value: refused before the browser hears of it.
+  const label = { deviceId: browser.id, action: "fill", tab: "order", ref: "e1", text: "[secret:ACME_TOKEN]" };
+  const refused = await invoke(label);
+  expect(refused.isError).toBe(true);
+  expect(refused.content).toContain("browser_type_secret");
+
   const available = async () => (await t.engine.tools.list(ctx)).some((tool) => tool.name === "personal_browser");
   expect(await available()).toBe(true);
   await t.db.update(schema.agentRuns).set({ background: true }).where(eq(schema.agentRuns.id, ctx.runId));
@@ -397,7 +401,9 @@ test("revoking the agent, pausing, cancellation and a scope change all stop acti
   expect((await edit([])).status).toBe(204);
   expect((await first.result).isError).toBe(true);
   expect((await extension("begin", { id: first.id })).status).toBe(409);
-  expect((await extension("chat", { agentId })).status).toBe(404);
+  // Off the browser, the agent's conversation is closed to it too (ADR 0341 §1).
+  expect((await extension(`chat/${agentId}`)).status).toBe(404);
+  expect((await extension(`chat/${agentId}`, { body: "Still there?" })).status).toBe(404);
   expect((await edit([agentId])).status).toBe(204);
   const second = await request();
   expect((await extension("pause", { paused: true })).status).toBe(204);

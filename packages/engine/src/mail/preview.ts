@@ -1,4 +1,15 @@
+import type { schema } from "@agenteschat/db";
 import { oneLine } from "./text";
+
+/** A file that would leave with an email. */
+export interface MailPreviewFile {
+  /** Null for a file the forwarded message came with, which is in no Drive. */
+  id: string | null;
+  /** The state of the file the card names (`SentFile.pin`): a yes sends that one. */
+  pin: string;
+  name: string;
+  size: number;
+}
 
 /**
  * The email an approval would write, as its card shows it (From, To,
@@ -15,7 +26,17 @@ export interface MailPreview {
   body: string;
   /** The message this one answers or forwards (its sender may be unknown). */
   original: { subject: string; from: string | null } | null;
+  /** Absent on one that takes none. */
+  files?: MailPreviewFile[];
+  /** The picture an agent's own email carries, its words the body's last lines too: a yes sends that one. */
+  signature?: schema.AgentMailPicture;
 }
+
+/** Where a file a card or a row names opens (`SentFile`); a live one as it is now, whose state has no version. */
+export const fileAt = (id: string, pin = "") => ({
+  id: id.slice(0, 36),
+  version: /^\d+$/.test(pin) ? Number(pin) : null,
+});
 
 /** "Re: Re: Question" → "Question": the subject of the message being answered. */
 export const withoutReplyPrefix = (subject: string) => subject.replace(/^\s*((re|res|fw|fwd|enc)\s*:\s*)+/i, "");
@@ -28,23 +49,43 @@ const HEADERS = {
   subject: "Subject",
   originalSubject: "Original-Subject",
   originalFrom: "Original-From",
+  file: "File",
+  signature: "Signature",
 } as const;
 
 /** Header lines, a blank line, then the text (already cut by the caller). */
 export function mailDetail(p: MailPreview) {
-  const line = (key: string, value: string) => `${key}: ${oneLine(value, 500)}`;
+  const line = (key: string, value: string, max = 500) => `${key}: ${oneLine(value, max)}`;
+  const whole = (key: string, value: string) => line(key, value, Number.POSITIVE_INFINITY);
+  /** Each address whole: who gets it is part of what is approved. */
+  const people = (key: string, all: string[]) => whole(key, all.join(", "));
   return [
     line(HEADERS.from, p.from),
-    line(HEADERS.to, p.to.join(", ")),
-    ...(p.cc.length > 0 ? [line(HEADERS.cc, p.cc.join(", "))] : []),
-    ...(p.bcc.length > 0 ? [line(HEADERS.bcc, p.bcc.join(", "))] : []),
+    people(HEADERS.to, p.to),
+    ...(p.cc.length > 0 ? [people(HEADERS.cc, p.cc)] : []),
+    ...(p.bcc.length > 0 ? [people(HEADERS.bcc, p.bcc)] : []),
     line(HEADERS.subject, p.subject),
     ...(p.original ? [line(HEADERS.originalSubject, p.original.subject)] : []),
     ...(p.original?.from ? [line(HEADERS.originalFrom, p.original.from)] : []),
+    // The name last: it alone may have spaces.
+    ...(p.files ?? []).map(({ id, pin, size, name }) =>
+      line(HEADERS.file, `${id ?? "-"} ${pin || "-"} ${size} ${name}`),
+    ),
+    ...(p.signature ? [whole(HEADERS.signature, JSON.stringify(p.signature))] : []),
     "",
     p.body,
   ].join("\n");
 }
+
+/**
+ * A detail as people and their apps read it: which file its picture is stays the server's to know. Only an email's own
+ * head loses that line: anywhere else it is part of what is approved.
+ */
+export const shownDetail = (detail: string) => {
+  if (!parseMailDetail(detail)?.signature) return detail;
+  const cut = detail.indexOf("\n\n");
+  return detail.slice(0, cut).replace(/\nSignature: \{"picture":.*$/m, "") + detail.slice(cut);
+};
 
 /** The preview back from `mailDetail`'s text; null when the detail isn't in that format. */
 export function parseMailDetail(detail: string): MailPreview | null {
@@ -52,10 +93,15 @@ export function parseMailDetail(detail: string): MailPreview | null {
   const head = cut === -1 ? detail : detail.slice(0, cut);
   const body = cut === -1 ? "" : detail.slice(cut + 2);
   const values = new Map<string, string>();
+  const files: MailPreviewFile[] = [];
   for (const line of head.split("\n")) {
     const at = line.indexOf(": ");
     if (at <= 0) return null;
-    values.set(line.slice(0, at), line.slice(at + 2));
+    const [key, value] = [line.slice(0, at), line.slice(at + 2)];
+    values.set(key, value);
+    const [, id = "", pin = "", size, name = ""] =
+      (key === HEADERS.file && /^(\S+) (\S+) (\d{1,15})(?: (.*))?$/.exec(value)) || [];
+    if (id) files.push({ id: id === "-" ? null : id, pin: pin === "-" ? "" : pin, name, size: Number(size) });
   }
   if (!values.has(HEADERS.from) || !values.has(HEADERS.subject)) return null;
   const list = (key: string) =>
@@ -64,6 +110,13 @@ export function parseMailDetail(detail: string): MailPreview | null {
       .map((s) => s.trim())
       .filter(Boolean);
   const originalSubject = values.get(HEADERS.originalSubject);
+  let signature: MailPreview["signature"];
+  try {
+    signature = JSON.parse(values.get(HEADERS.signature) ?? "null") ?? undefined;
+  } catch {
+    // Another tool's words, with a line that looks like ours.
+    return null;
+  }
   return {
     from: values.get(HEADERS.from) ?? "",
     to: list(HEADERS.to),
@@ -75,5 +128,7 @@ export function parseMailDetail(detail: string): MailPreview | null {
       originalSubject !== undefined
         ? { subject: originalSubject, from: values.get(HEADERS.originalFrom) ?? null }
         : null,
+    ...(files.length > 0 ? { files } : {}),
+    ...(signature ? { signature } : {}),
   };
 }

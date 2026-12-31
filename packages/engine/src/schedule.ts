@@ -9,7 +9,7 @@ import {
   type ScheduleRule,
   timezoneName,
 } from "./rrule";
-import { type ScheduleReader, splitLocalDateTime } from "./schedule-reader";
+import { localDateTimeOf, type ScheduleReader, splitLocalDateTime } from "./schedule-reader";
 
 /**
  * Schedules and moments people write ("toda segunda às 9h", "amanhã às 9h",
@@ -162,7 +162,8 @@ export async function parseSchedule(
 
 /** `code` is stable (the app or the model can say it in the person's language); `error` is English. */
 export type WhenParse =
-  | { ok: true; at: Date; timezone: string; description: string }
+  /** `hourPassed`: they gave an hour and no day, and it was read as another day's, today's having passed. */
+  | { ok: true; at: Date; timezone: string; description: string; hourPassed?: boolean }
   | { ok: false; error: string; code: string };
 
 const addDays = (y: number, mo: number, d: number, n: number) => {
@@ -217,11 +218,17 @@ export async function parseWhen(
     }
     return done(momentReading(`${iso[1]}-${iso[2]}-${iso[3]}T${iso[4]}:${iso[5]}`, input.timezone, now));
   }
-  const reading = reader
-    ? await reader
-        .readMoment({ orgId: input.orgId, text: raw.slice(0, 300), timezone: input.timezone, now })
-        .catch(() => ({ error: "unreadable" as const }))
-    : ({ error: "unreadable" } as const);
+  // A workspace with no model of its own to read words still takes a date and time.
+  if (!reader)
+    return {
+      ok: false,
+      error:
+        "Couldn't read the time in words. Send it as the local date and time instead: \"2026-10-16T09:00\" is Oct 16, 2026 at 9am in the person's time zone.",
+      code: "when.unreadable",
+    };
+  const reading = await reader
+    .readMoment({ orgId: input.orgId, text: raw.slice(0, 300), timezone: input.timezone, now })
+    .catch(() => ({ error: "unreadable" as const }));
   if ("error" in reading) {
     return reading.error === "time_missing"
       ? { ok: false, error: 'The time of day is missing (for example, "at 9am").', code: "when.time_missing" }
@@ -231,5 +238,8 @@ export async function parseWhen(
           code: "when.unreadable",
         };
   }
-  return done(momentReading(reading.localDateTime, input.timezone, now));
+  const read = done(momentReading(reading.localDateTime, input.timezone, now));
+  if (!read.ok || !reading.hourAlone) return read;
+  const today = localDateTimeOf(now, input.timezone).slice(0, 10);
+  return { ...read, hourPassed: !reading.localDateTime.startsWith(today) };
 }

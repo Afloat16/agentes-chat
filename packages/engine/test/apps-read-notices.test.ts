@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { createMemoryRateLimiter } from "@agenteschat/adapters";
 import { schema } from "@agenteschat/db";
-import { type AppPrincipal, createAppsMcpHandler, insertMessage } from "../src";
+import { type AppPrincipal, createAppsMcpHandler, deleteMessage, insertMessage, postPersonMessage } from "../src";
 import { type Fixture, setup } from "./fixtures";
 
 // A person's connected AI app reads a conversation as the person does in the apps: the server's prompts to an agent
@@ -10,7 +10,7 @@ import { type Fixture, setup } from "./fixtures";
 let f: Fixture;
 afterEach(() => f?.close());
 
-async function readConversation(fx: Fixture) {
+async function readConversation(fx: Fixture, where: Record<string, string> = { channel_id: fx.general.id }) {
   const [grant] = await fx.db
     .insert(schema.appGrants)
     .values({
@@ -44,7 +44,7 @@ async function readConversation(fx: Fixture) {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "read_conversation", arguments: { channel_id: fx.general.id } },
+        params: { name: "read_conversation", arguments: where },
       }),
     }),
     principal,
@@ -80,4 +80,40 @@ test("read_conversation leaves out what only the agent reads and its return line
     "Working on the garden plan in the background.",
     "The garden plan is tidy.",
   ]);
+});
+
+test("read_conversation gives a missed call as a plain fact, never as what the caller wrote", async () => {
+  f = await setup();
+  await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "person", userId: f.owner.id },
+    body: "Verpasster Anruf",
+    origin: "system",
+    meta: {
+      bodyCode: "call_missed",
+      callMissed: {
+        v: 1,
+        callId: crypto.randomUUID(),
+        from: { kind: "person", id: f.owner.id, name: "Ana" },
+        to: { kind: "person", id: "u-bento", name: "Bento" },
+      },
+      notice: { kind: "call_missed" },
+    },
+  });
+  expect(await readConversation(f)).toEqual(["[Missed call: Ana called Bento, who didn't answer]"]);
+});
+
+test("read_conversation opens a thread by its first message's id after that message was deleted", async () => {
+  f = await setup();
+  const say = (body: string, threadId?: string) =>
+    postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body, threadId });
+  const root = await say("The garden plan.");
+  const reply = await say("The roses go first.", root.id);
+  await deleteMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, root.id);
+  const read = await readConversation(f, { thread_id: root.id });
+  expect(read).toContain("The roses go first.");
+  expect(read.join()).not.toContain("garden");
+  await deleteMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, reply.id);
+  expect(await readConversation(f, { thread_id: root.id })).toEqual([]);
 });

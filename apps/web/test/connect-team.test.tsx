@@ -76,9 +76,9 @@ async function withPopup(run: () => Promise<void>) {
 }
 
 /**
- * Settings › AI accounts with Ada, Atlas and Lia, all Walter's and none with an AI: Ada and Atlas on the MacBook, Lia
- * there too or on another computer (`liaElsewhere`). `hand`: the team's right hand too, listed first as the onboarding
- * and the first-run list name it. `ready`: agents that already think. Connect opened from Settings' "Add account".
+ * A workspace with Ada, Atlas and Lia, all Walter's and none with an AI: Ada and Atlas on the MacBook, Lia there too or
+ * on another computer (`liaElsewhere`). `hand`: the team's right hand too, listed first as the onboarding and the
+ * first-run list name it. `ready`: agents that already think. Connect opened by the link of the computer's email.
  */
 async function team({
   hand = false,
@@ -120,10 +120,8 @@ async function team({
   machines?.setAiAccounts({ accounts: [], computers: [MAC] });
   const viewOf = api.agents.brain;
   api.agents.brain = async (orgId, agentId) => ({ ...(await viewOf(orgId, agentId)), ownSignIn: false });
-  const { services } = await renderApp(`/org/${ORG_ID}/settings/keys`, { api });
-  await settle(6);
-  await click(screen().getByRole("button", { name: "Adicionar conta" }));
-  await settle(4);
+  const { services } = await renderApp(`/org/${ORG_ID}?connect=ai`, { api });
+  await settle(10);
   return { state, machines, services, dialog: screen().getByRole("dialog") };
 }
 
@@ -141,7 +139,7 @@ async function pickPlan(dialog: HTMLElement, name: string) {
   await settle(4);
 }
 
-const signIn = async (dialog: HTMLElement, name = "Entrar no Claude") => {
+const signIn = async (dialog: HTMLElement, name = "Entrar com Claude") => {
   await withPopup(() => click(within(dialog).getByRole("button", { name })));
   await settle(8);
 };
@@ -159,7 +157,7 @@ describe("whom it is for: the right hand never picks the computer", () => {
     // The plan signs in for the others, never for the right hand, and the first of them leads.
     expect(faceNames(panel)).toEqual(["Ada", "Atlas"]);
     expect(shownText(panel)).toContain("1 de 2");
-    expect(shownText(panel)).toContain("Entre no Claude para a Ada");
+    expect(shownText(panel)).toContain("Entre com Claude para a Ada");
     await signIn(dialog);
     await signIn(dialog);
     expect(calls(state, "machines.beginAccountLogin").map((c) => c.args[1])).toEqual(["machine_1", "machine_1"]);
@@ -191,13 +189,11 @@ describe("whom it is for: the right hand never picks the computer", () => {
     await settle(4);
     const own = screen().getByRole("dialog", { name: "Conectar uma IA para o Lodi" });
     expect(inBand(own)).toBe(true);
-    expect(own.querySelector(".ai-picker")).toBeNull();
   });
 
   test("the right hand the only one to wake: one agent alone, the narrow dialog named for it", async () => {
     const { dialog } = await team({ hand: true, ready: [ADA_ID, ATLAS_ID, LIA_ID] });
     expect(inBand(dialog)).toBe(true);
-    expect(dialog.querySelector(".ai-picker")).toBeNull();
     // Its own dialog, named for it, never the generic one over agents that already think.
     expect(screen().getByRole("dialog", { name: "Conectar uma IA para o Lodi" })).toBe(dialog);
     expect(within(dialog).queryByRole("combobox", { name: "Agentes que usam este plano" })).toBeNull();
@@ -233,7 +229,7 @@ describe("the arrival's Connect: the right hand never picks the computer either"
     }
     await click(within(screen().getByRole("dialog")).getByRole("button", { name: /^Começar/ }));
     await settle(6);
-    const dialog = screen().getByRole("dialog", { name: "Conecte uma IA para o seu time pensar" });
+    const dialog = screen().getByRole("dialog", { name: "Conectar uma IA para o time" });
     await pickPlan(dialog, "Claude");
     const panel = within(dialog).getByRole("region", { name: "Seu plano do Claude" });
     expect(shownText(panel)).not.toContain("Lodi");
@@ -298,8 +294,9 @@ describe("the end: who woke, why the others stayed, what they think with", () =>
     await click(within(dialog).getByRole("button", { name: "Escolher" }));
     // The list is named as its title asks: whom it is for.
     const boxes = within(within(dialog).getByRole("group", { name: "Para quais agentes" })).getAllByRole("checkbox");
-    await click(boxes[1] as HTMLElement);
+    // "Selecionar todos" first, then Ada, Atlas and Lia.
     await click(boxes[2] as HTMLElement);
+    await click(boxes[3] as HTMLElement);
     await click(within(dialog).getByRole("button", { name: "Usar este agente" }));
     expect(shownText(dialog)).toContain("1 de 3 agentes sem IA");
     await pickPlan(dialog, "Claude");
@@ -320,8 +317,9 @@ describe("one login per agent, one instruction at a time", () => {
       const { dialog } = await team();
       await pickPlan(dialog, "ChatGPT");
       const panel = within(dialog).getByRole("region", { name: "Seu plano do ChatGPT" });
-      await signIn(dialog, "Entrar no ChatGPT");
-      expect([...panel.querySelectorAll(".agp-addacct__step > i")].map((i) => i.textContent)).toEqual(["1", "2"]);
+      await click(within(dialog).getByRole("button", { name: "Já está ligado" }));
+      await signIn(dialog, "Entrar com ChatGPT");
+      expect([...panel.querySelectorAll(".agp-addacct__step > i")].map((i) => i.textContent)).toEqual(["", "2"]);
     } finally {
       (LOGIN_PER_AGENT as { codex: boolean }).codex = was;
     }

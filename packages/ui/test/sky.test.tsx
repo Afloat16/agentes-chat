@@ -6,7 +6,9 @@ setupDom();
 
 import { cleanup, render } from "@testing-library/react";
 import {
+  agentCoverSky,
   agentGradient,
+  agentProfileSky,
   agentTones,
   bootSky,
   callTones,
@@ -27,11 +29,13 @@ import {
   softTones,
   spriteTone,
   startSky,
+  teamSky,
   watchSight,
 } from "../src";
+import { rng } from "../src/person/engine.js";
 import * as sky from "../src/sky/engine";
 import { CLEAR_PX, SKY_FILL_MS } from "../src/sky/engine";
-import { type CalmZone, lightToward, opaque, placeSprite, riseColumn, spriteNear } from "../src/sky/math";
+import { type CalmZone, lightToward, opaque, placeSprite, riseColumn, spriteNear, stillSky } from "../src/sky/math";
 
 afterEach(() => cleanup());
 
@@ -326,6 +330,65 @@ describe("the sky's loop", () => {
       page.frames(500);
       expect(page.draws()).toBeGreaterThan(drawn + 10);
     } finally {
+      page.close();
+    }
+  });
+
+  test("a sky with a pace of its own draws at it, and the page is asked for no frame in between", async () => {
+    await new Promise((r) => setTimeout(r, 100));
+    const page = canvasPage({ width: 40, height: 40 });
+    // The timer the loop waits on, on the page's clock.
+    let due = Number.POSITIVE_INFINITY;
+    let run = () => {};
+    const later = spyOn(globalThis, "setTimeout").mockImplementation(((cb: () => void, ms: number) => {
+      due = performance.now() + ms;
+      run = cb;
+      return 1;
+    }) as unknown as typeof setTimeout);
+    let turn = 0;
+    let moves = true;
+    const stop = startSky(page.canvas, () => ({
+      ...opts,
+      light: 0,
+      sprites: 0,
+      every: 250,
+      // Each frame its own flat picture, or always the same one.
+      base: (u, v) => (u === 0 && v === 0 && moves ? ++turn % 2 : turn % 2),
+    }));
+    /** Runs `ms` of the page; how many of its frames were asked for. */
+    const play = (ms: number) => {
+      let asked = 0;
+      for (const end = performance.now() + ms; performance.now() < end; ) {
+        page.frames(16);
+        if (performance.now() >= due) {
+          due = Number.POSITIVE_INFINITY;
+          run();
+        }
+        asked += page.pending();
+      }
+      return asked;
+    };
+    try {
+      play(300);
+      const before = page.draws();
+      const asked = play(4000);
+      expect(page.draws() - before).toBeGreaterThanOrEqual(14);
+      expect(page.draws() - before).toBeLessThanOrEqual(17);
+      // Three around each picture at most, of the 240 the screen had.
+      expect(asked).toBeLessThan(60);
+      // A picture that came out the same is not painted again, and one that changes is.
+      moves = false;
+      play(500);
+      const still = page.draws();
+      play(2000);
+      expect(page.draws()).toBe(still);
+      moves = true;
+      play(600);
+      expect(page.draws()).toBeGreaterThan(still);
+    } finally {
+      stop();
+      page.frames(100);
+      later.mockRestore();
       page.close();
     }
   });
@@ -627,6 +690,24 @@ describe("pixel agents and what stands on the sky", () => {
     expect(one[0]?.length).toBe(100 * 60);
     expect(one[1]?.length).toBe(100 * 80);
     expect(await load(11)).toEqual(one);
+  });
+
+  test("a sky drawn with no page (the picture under an agent's emails) is the one the apps hold still", () => {
+    const cover = agentCoverSky("teal", { pool: () => [0.1, 0.83] });
+    for (const recipe of [agentProfileSky("teal"), { ...cover, sprites: 0 }, teamSky(1), teamSky(0)]) {
+      const page = canvasPage({ width: 400, height: 100, reduced: true });
+      const stop = startSky(page.canvas, () => recipe);
+      try {
+        const shown = page.image();
+        const [w, h] = [400 / recipe.pixel, 100 / recipe.pixel];
+        // The page's tokens are empty here: a sky then stands on mid gray.
+        expect(shown?.pixels).toEqual(stillSky(recipe, w, h, "#808080", rng("sky")() * 50));
+      } finally {
+        stop();
+        page.frames(100);
+        page.close();
+      }
+    }
   });
 
   test("still, a sky takes no number from Math.random; moving, it takes them as before and its field drifts", async () => {

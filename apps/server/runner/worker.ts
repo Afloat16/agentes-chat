@@ -17,9 +17,11 @@ import {
 import { realFoldersFor } from "./access";
 import { agentAccountHome, agentAccountsDir, grantOf, lentAccounts } from "./accounts";
 import { dropAgySignIns } from "./agy-home";
+import type { AgySandboxState } from "./agy-sandbox";
 import { BrainManager, readyRoom, turnContext } from "./brain";
 import { CodexAppServers } from "./brain-codex-app";
 import { idleCliCandidate, reclaimIdleCli } from "./brain-route";
+import { VoiceBrains } from "./brain-voice";
 import { BrowserManager, type BrowserManagerOptions, launchChrome } from "./browser";
 import type { BrowserPorts } from "./browser-ports";
 import { type Dial, RunnerConnection, type SocketHandlers } from "./connection";
@@ -31,12 +33,12 @@ import { setEgressProxy } from "./egress-relay";
 import { RUNNER_VERSION, RunnerError, toMachineError } from "./errors";
 import type { CacheFill, CloneSlots } from "./git";
 import { type HandlerContext, handleRequest } from "./handlers";
-import { currentProcess, isCompiled, selfCommand } from "./launch";
+import { currentProcess, inOwnFolder, isCompiled, selfCommand } from "./launch";
 import { readLines } from "./lines";
-import { McpBridge, type McpTaskInfo, mcpSocketPath } from "./mcp";
+import { McpBridge, type McpTaskInfo, mcpSocketPath, type WrittenCall } from "./mcp";
 import { type ParkedCli, parkedClis } from "./parked-clis";
 import { agentWorkspace } from "./paths";
-import { type FetchLike, PUSH_STEP_HEADER } from "./push";
+import { type FetchLike, PUSH_DIRECT_HEADER, PUSH_STEP_HEADER } from "./push";
 import { ENTER_MS, type ScopeKind, type Spawn, spawnGated } from "./scope-gate";
 import { type ActivatedSecret, agentSecrets, handleSecret, secretValue } from "./secrets";
 import { AGENTS_CGROUP, agentCgroup, systemdBooted } from "./service";
@@ -51,6 +53,7 @@ import {
   type WorkerState,
 } from "./supervisor";
 import { type HostedExit, TaskManager } from "./tasks";
+import { sweepCertificates } from "./vault";
 
 /**
  * System mode: one agent's runner (`agentes-runner worker --agent <id>`),
@@ -84,7 +87,7 @@ export interface WorkerOptions {
   /** Tests: how `agent-browser` and Chrome start, and Chrome's debugging endpoint. */
   browser?: Pick<
     BrowserManagerOptions,
-    "command" | "chrome" | "startChrome" | "isOurChrome" | "fetch" | "windowDrawMs"
+    "command" | "chrome" | "startChrome" | "isOurChrome" | "fetch" | "connectDevtools" | "windowDrawMs"
   >;
 }
 
@@ -127,6 +130,7 @@ function parseWorkerState(f: Record<string, unknown>): WorkerState | null {
         paused,
         limits,
         desktopViewers: viewers,
+        ...(f.desktopInCall === true ? { desktopInCall: true } : {}),
         ...(f.browserKept === true ? { browserKept: true } : {}),
         privateNetwork: f.privateNetwork === true,
         egressProxy,
@@ -177,6 +181,7 @@ export class WorkerLink {
   };
   onTaskOut: (taskId: string, stream: "stdout" | "stderr", line: string) => void = () => {};
   onTaskExit: (taskId: string, session: string, exit: HostedExit) => void = () => {};
+  onTurnWriting: (process: string, call: WrittenCall) => void = () => {};
   onTurnCancel: (session: string) => void = () => {};
   onTurnDetach: (session: string) => void = () => {};
   /** The supervisor is gone (stdin closed). */
@@ -221,11 +226,11 @@ export class WorkerLink {
     };
   };
 
-  private end(handlers: SocketHandlers | null) {
+  private end(handlers: SocketHandlers | null, code = 1000) {
     if (!handlers || this.session !== handlers) return;
     this.session = null;
     this.unanswered("The computer lost its connection to agentes.chat");
-    queueMicrotask(() => handlers.onClose(1000, ""));
+    queueMicrotask(() => handlers.onClose(code, ""));
   }
 
   private write(data: string) {
@@ -241,7 +246,8 @@ export class WorkerLink {
     }
     switch (f?.type) {
       case "worker.close":
-        this.end(this.session);
+        // As a hand-over, never as a stop (1001): the worker dials root, which is here, and has nothing to wait for.
+        this.end(this.session, f.serverLeft === true ? 1012 : 1000);
         return;
       case "worker.state": {
         const state = parseWorkerState(f);
@@ -332,6 +338,18 @@ export class WorkerLink {
           this.onTaskExit(f.taskId, session, { exitCode, signal, reason, ...(error ? { error } : {}) });
         }
         return;
+      case "turn.writing": {
+        const { id, tool, json, after, end } = (f.call ?? {}) as Partial<WrittenCall>;
+        if (
+          typeof f.process === "string" &&
+          typeof id === "string" &&
+          typeof tool === "string" &&
+          typeof json === "string" &&
+          Array.isArray(after)
+        )
+          this.onTurnWriting(f.process, { id, tool, json, after, ...(end ? { end } : {}) });
+        return;
+      }
       case "turn.cancel":
         if (typeof f.session === "string") this.onTurnCancel(f.session);
         return;
@@ -463,6 +481,14 @@ export class WorkerLink {
     this.write(JSON.stringify({ type: "codex.auth", account, auth } satisfies WorkerLinkFrame));
   }
 
+  /** Whether the Antigravity CLI's terminal sandbox starts here for an agent's user, for root to tell the server. */
+  agySandbox(state: AgySandboxState) {
+    const { starts, profile } = state;
+    this.write(
+      JSON.stringify({ type: "agy.sandbox", starts, appArmor: profile !== undefined } satisfies WorkerLinkFrame),
+    );
+  }
+
   /** A Grok Build sign-in root keeps, refreshed by this agent's Grok: root takes it only for a turn it sent here. */
   grokAuth(account: string, auth: string) {
     this.write(JSON.stringify({ type: "grok.auth", account, auth } satisfies WorkerLinkFrame));
@@ -516,6 +542,7 @@ export class WorkerLink {
           name: headers.get("x-agentes-file-name") ?? "",
           sha256: headers.get("x-agentes-sha256") ?? "",
           ...(headers.has(PUSH_STEP_HEADER) ? { step: headers.get(PUSH_STEP_HEADER) ?? "" } : {}),
+          ...(headers.has(PUSH_DIRECT_HEADER) ? { direct: true } : {}),
         } satisfies WorkerLinkFrame),
       );
     });
@@ -558,11 +585,12 @@ export class WorkerLink {
 export async function runWorker(o: WorkerOptions): Promise<number> {
   const { home, log } = o;
   mkdirSync(home, { recursive: true, mode: 0o700 });
+  void sweepCertificates();
   const workspaceReal = prepareWorkspace(o.dir);
   const self = o.self ?? { command: selfCommand(currentProcess()), compiled: isCompiled(currentProcess()) };
   const secretsDir = path.join(home, "secrets");
   const socketPath = mcpSocketPath(home);
-  const mcpCommand = { socketPath, command: self.command };
+  const mcpCommand = { socketPath, command: inOwnFolder(self.command) };
   let state = NOTHING_ALLOWED;
   const link = new WorkerLink(o.input, o.output);
   link.onSecretInstall = (installId, agent, secret) => {
@@ -592,6 +620,7 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
     noteRateLimit: (account: string, info: unknown) => link.usage("claude_code", account, info),
     codexAuth: (account: string, auth: string) => link.codexAuth(account, auth),
     grokAuth: (account: string, auth: string) => link.grokAuth(account, auth),
+    agySandbox: (state: AgySandboxState) => link.agySandbox(state),
   };
   const tasks = new TaskManager({
     mcp: mcpCommand,
@@ -627,6 +656,7 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
     root: path.join(home, "brains"),
     mcp: mcpCommand,
     prefetchTools: (id) => bridge?.prefetch(id),
+    writing: (id, call) => bridge?.writing(id, call),
     accounts,
     ...(o.claudeCommand ? { claudeCommand: o.claudeCommand } : {}),
     ...brainLimits(),
@@ -634,14 +664,23 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
     readyRoom,
     log,
   });
+  const codexRateLimits = (account: string | null, rateLimits: unknown) => {
+    if (account) link.usage("codex", account, rateLimits);
+  };
+  const voice = new VoiceBrains({
+    root: path.join(home, "voice-brains"),
+    accounts,
+    ...(o.claudeCommand ? { claudeCommand: o.claudeCommand } : {}),
+    ...(cli ? { spawn: cli } : {}),
+    onRateLimits: codexRateLimits,
+    log,
+  });
   const codexRuns = new Map<string, McpTaskInfo>();
   const codexApp = new CodexAppServers({
     runs: codexRuns,
     ...codexLimits(),
     ...(cli ? { spawn: cli } : {}),
-    onRateLimits: (account, rateLimits) => {
-      if (account) link.usage("codex", account, rateLimits);
-    },
+    onRateLimits: codexRateLimits,
     log,
   });
   // Claude Code's own tools for a CLI root runs on a shared sign-in: nothing here until root opens a bridge.
@@ -693,6 +732,7 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
     tasks.hostedExit(taskId, exit);
     delegated.endSession(session);
   };
+  link.onTurnWriting = (process, call) => mcp.writing(process, call);
   link.onTurnCancel = (session) => delegated.cancel(session);
   link.onTurnDetach = (session) => delegated.detach(session);
   const mcp = new McpBridge({
@@ -741,6 +781,7 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
       ensure: ensureDesktop("browser"),
       session: () => desktop,
       status: () => ({ running: desktop !== null, streams: state.desktopViewers ?? 0 }),
+      inCall: () => state.desktopInCall === true,
     },
     onChange: () => queueMicrotask(lease),
     kept: () => state.browserKept === true,
@@ -767,7 +808,8 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
     }
     if (!peek) return { closed: await reclaimIdleCli(brains, codexApp, spare) };
     const idle = idleCliCandidate(brains, codexApp, spare);
-    return { closed: false, ...(idle ? { idle } : {}), ...(spare && brains.warm(spare) ? { warm: true } : {}) };
+    const warm = spare !== undefined && (brains.warm(spare) || voice.warm(spare));
+    return { closed: false, ...(idle ? { idle } : {}), ...(warm ? { warm } : {}) };
   };
   link.onBrowserRoom = (agentId, view) => {
     if (view) viewed.add(agentId);
@@ -817,6 +859,8 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
     cacheFill: link.cacheFill,
     tasks,
     brains,
+    voice,
+    warmBrain: async (key) => brains.warm(key) || voice.warm(key),
     codex: {
       runnerHome: home,
       mcp: mcpCommand,
@@ -848,6 +892,8 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
     mcp,
     log,
     dial: link.dial,
+    // The link is a pipe to root: no server to spare, so no wait. A turn may already wait for this worker.
+    random: () => 0,
     handler: (ctx, req, scope) => {
       if (req.agent?.id !== o.agentId) {
         return Promise.reject(new RunnerError("not_allowed", "This worker serves another agent"));
@@ -871,7 +917,9 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
     // Desktop use needs both switches: its helpers stop with either.
     const use = (s: WorkerState) => s.access.tools.desktop === true && s.access.tools.commands;
     if (use(state) && !use(next)) desktopUse.stopAll();
+    const tabs = state.desktopInCall !== next.desktopInCall;
     state = next;
+    if (tabs) browser.hideTabs(o.agentId);
     setEgressProxy(next.egressProxy ?? null);
     tasks.setLimits({
       maxConcurrent: next.limits.maxConcurrentTasks,
@@ -882,6 +930,7 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
     codexApp.setLimits(codexLimits());
     if (next.account !== undefined) {
       brains.keepAccount(next.account, next.accounts);
+      voice.keepAccount(next.account, next.accounts);
       tasks.keepAccount(next.account, next.accounts);
     }
     // The browser switch went off: the agent's browser closes now, not at its next command.
@@ -895,6 +944,7 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
   desktopUse.stopAll();
   tasks.close();
   brains.close();
+  voice.close();
   codexApp.close();
   delegated.close();
   await browser.close().catch(() => undefined);

@@ -22,7 +22,7 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActorAvatar } from "@/components/AgentAvatar";
+import { ActorAvatar, withAgentFaces } from "@/components/AgentAvatar";
 import { actorKey, useActors } from "@/components/actors";
 import { NavToggle } from "@/components/NavDrawer";
 import { useOrg } from "@/components/org-context";
@@ -31,6 +31,7 @@ import { publicOrigin } from "@/lib/public-origin";
 import { useToast } from "@/lib/toast";
 import { useFollowToggle, useThreadControls, useThreadFlows, useThreadWork } from "./ThreadBits";
 import "./threads.css";
+import { ErrorState } from "@/components/Loading";
 
 /**
  * The thread view's own parts: the header
@@ -70,8 +71,8 @@ function ThreadTitle({ thread }: { thread: ThreadInfo }) {
   // The new title while the server saves it (no flash of the old one).
   const [saving, setSaving] = useState<string | null>(null);
   // Edited as written; shown with its mentions by name, as the message below shows them.
-  const title = threadTitle(thread);
-  const shown = threadTitle(thread, dir.mentionName);
+  const title = threadTitle(thread, undefined, t("channel.deleted"));
+  const shown = threadTitle(thread, dir.mentionName, t("channel.deleted"));
   const canEdit = thread.canManage && thread.state !== "archived";
   const commit = (typed: string) => {
     const next = typed.replace(/\s+/g, " ");
@@ -213,13 +214,11 @@ export function ThreadHeader({
         {(!session || thread.state !== "open") && (
           <span className="channel__topic thread-head__place">
             {!session && <span className="thread-head__where">{where}</span>}
+            {!session && thread.state !== "open" && <span aria-hidden="true">·</span>}
             {thread.state !== "open" && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className={`thread-head__state thread-head__state--${thread.state}`}>
-                  {t(`threads.status.${thread.state}`)}
-                </span>
-              </>
+              <span className={`thread-head__state thread-head__state--${thread.state}`}>
+                {t(`threads.status.${thread.state}`)}
+              </span>
             )}
           </span>
         )}
@@ -405,6 +404,7 @@ export function ContextBlock({ thread }: { thread: ThreadInfo }) {
       {open && (
         <div className="thread-context__body" id={`thread-context-${thread.id}`}>
           {range.isLoading && <p className="thread-context__note">{t("common.loading")}</p>}
+          {range.isError && !range.data && <ErrorState error={range.error} onRetry={() => void range.refetch()} />}
           {list.map((m) => {
             const name = dir.authorName(m.author, m.meta);
             return (
@@ -460,12 +460,15 @@ export function ThreadOrigin({ thread }: { thread: ThreadInfo }) {
     <p className="thread-origin ac-iconline">
       <Icon name="thread" size={14} />
       <span>
-        {t("threads.view.origin", {
-          name,
-          count: thread.context.count,
-          channel: thread.channelName,
-          time: formatTime(i18n.language, thread.createdAt),
-        })}
+        {withAgentFaces(
+          t("threads.view.origin", {
+            name,
+            count: thread.context.count,
+            channel: thread.channelName,
+            time: formatTime(i18n.language, thread.createdAt),
+          }),
+          [{ name, personId: thread.createdBy }],
+        )}
       </span>
     </p>
   );

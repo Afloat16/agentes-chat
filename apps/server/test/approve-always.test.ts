@@ -127,10 +127,43 @@ test("Aprovar sempre over HTTP: who decides approves for good, the next one runs
     ).status,
   ).toBe(404);
   expect((await api(owner, rule, { method: "DELETE" })).status).toBe(204);
+  // Undo is for who removed it, and puts the same rule back.
+  expect((await api(member, rule, { method: "PUT", json: {} })).status).toBe(404);
+  expect((await api(owner, rule, { method: "PUT", json: {} })).status).toBe(204);
+  const { rules } = (await (await api(owner, `/agents/${agentId}/approval-rules`)).json()) as Rules;
+  expect(rules).toMatchObject([{ tool: "close_ticket", action: "" }]);
+  expect(await ask("@dev fecha o 3")).toEqual([]);
+  expect((await api(owner, `/agents/${agentId}/approval-rules/${rules[0]?.id}`, { method: "DELETE" })).status).toBe(
+    204,
+  );
   expect(((await (await api(owner, `/agents/${agentId}/approval-rules`)).json()) as Rules).rules).toEqual([]);
-  const [again] = await ask("@dev fecha o 3");
+  const [again] = await ask("@dev fecha o 4");
   expect(again?.status).toBe("pending");
-  expect(closed).toHaveLength(2);
+  expect(closed).toHaveLength(3);
+});
+
+test("a tool approved for good over HTTP before it asks runs with no card; a member can't, another tool is a 409", async () => {
+  const { owner, orgId, agentId, api, ask } = await workspace();
+  const member = await joinByInvitation(t, owner, orgId, "member@example.com");
+  await t.db.insert(schema.customTools).values({
+    orgId,
+    connectionId: server.connectionId,
+    name: "close_ticket",
+    label: "Close ticket",
+    description: "Close a ticket",
+    access: "approval",
+  });
+  const add = (b: Browser, tool: string) =>
+    api(b, `/agents/${agentId}/approval-rules`, { json: { connectionId: server.connectionId, tool } });
+  expect((await add(member, "close_ticket")).status).toBe(403);
+  const unknown = await add(owner, "open_ticket");
+  expect(unknown.status).toBe(409);
+  expect(await unknown.json()).toMatchObject({ error: { code: "approval.always_unavailable" } });
+  const tree = await (await api(owner, `/agents/${agentId}/access`)).text();
+  expect(tree).toContain('"rule":"close_ticket"');
+  expect((await add(owner, "close_ticket")).status).toBe(204);
+  expect(await ask("@dev fecha o 1")).toEqual([]);
+  expect(closed).toEqual([{ id: 1 }]);
 });
 
 test("approving for good where it isn't offered is a 409, and the request stays waiting", async () => {

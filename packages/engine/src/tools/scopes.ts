@@ -9,6 +9,7 @@ import {
   isNull,
   like,
   ne,
+  not,
   type SQL,
   schema,
   sql,
@@ -17,12 +18,14 @@ import { codingToolBaseName } from "@agenteschat/providers/coding";
 import { managesAgent, REACH_COLUMNS } from "../audience";
 import { recordAudit } from "../audit";
 import { caches } from "../cache";
+import { isForSql } from "../connectors/audience";
+import { fullToolScope } from "../connectors/catalog";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { requirePermission } from "../organizations";
-import { isRightHand, RIGHT_HAND_GRANTS } from "../right-hand";
+import { isRightHand, isRightHandId, RIGHT_HAND_GRANTS } from "../right-hand";
 import type { ToolDefinition } from "./types";
 
-const { agentScopes, agents, mailAccounts, dbConnections, users } = schema;
+const { agentScopes, agents, connectorConnections, mailAccounts, dbConnections, users } = schema;
 
 /**
  * Mail grants (`agent_scopes` rows whose connection is a mailbox, ADR 0038)
@@ -186,7 +189,7 @@ export const BUILTIN_SCOPES: Record<string, { label: string; description: string
     description: "Browse in the agent's own browser or in tabs a person shares through the extension.",
   },
   "desktop:use": {
-    label: "Use its desktop",
+    label: "Use the desktop",
     description:
       "Use any app on its own desktop on the agent's computer; people can watch and take control. It can run anything there, so it also needs Run code, and the desktop turned on on that computer.",
   },
@@ -198,12 +201,12 @@ export const BUILTIN_SCOPES: Record<string, { label: string; description: string
   "vault:read": {
     label: "See the Vault",
     description:
-      "See the logins, keys and contact details the Vault shares with it, and use them: it types saved passwords and uses saved keys without ever seeing them.",
+      "See the logins, keys, certificates and contact details the Vault shares with it, and use them: it types saved passwords and uses saved keys without ever seeing them.",
   },
   "vault:write": {
     label: "Edit Vault contacts",
     description:
-      "Save and update contact details in the Vault, change a saved login's username or a description, make passwords for accounts it creates, and delete what it saved.",
+      "Save and update contact details in the Vault, change a saved login's username or a description, make passwords for accounts it creates and its own key for a person's server, and delete what it saved.",
   },
 };
 
@@ -217,6 +220,15 @@ export const VAULT_WRITE_SCOPE = "vault:write";
 export const VAULT_LIST_TOOL = "vault_list";
 /** The tool whose grant stands for keeping things in the Vault: a password an agent makes checks it. */
 export const VAULT_SAVE_TOOL = "vault_save";
+
+/** A built-in scope's area, as the Access tab groups them (client `builtinArea` in `lib/access-levels.ts`). */
+export const areaOf = (scope: string) => {
+  const prefix = scope.split(":")[0] ?? "";
+  return prefix === "memory" ? "context" : prefix === "artifacts" ? "drive" : prefix;
+};
+
+/** The built-in areas an agent's Access tab shows a level for ("drive", "issues", "sandbox"…). */
+export const ACCESS_AREAS = [...new Set(Object.keys(BUILTIN_SCOPES).map(areaOf))];
 
 /** A built-in scope by name: own keys only, so "constructor" or "toString" never passes as one. */
 export const isBuiltinScope = (scope: string) => Object.hasOwn(BUILTIN_SCOPES, scope);
@@ -353,19 +365,39 @@ export async function freshGrantedKeys(db: Executor, orgId: string, agentId: str
   return loadScopeKeys(db, orgId, agentId);
 }
 
+/**
+ * Agents' grants as everything reads them, oldest first: one tool's under the name the agent calls (`fullToolScope`),
+ * once, however its row was stored. Whoever compares a grant's tool reads it here, never from the table.
+ */
+export async function grantRows(db: Executor, where: SQL | undefined) {
+  const rows = await db
+    .select({
+      agentId: agentScopes.agentId,
+      connectionId: agentScopes.connectionId,
+      scope: agentScopes.scope,
+      connector: connectorConnections.connector,
+      toolPrefix: connectorConnections.toolPrefix,
+    })
+    .from(agentScopes)
+    .leftJoin(connectorConnections, eq(connectorConnections.id, agentScopes.connectionId))
+    .where(where)
+    .orderBy(asc(agentScopes.createdAt), asc(agentScopes.scope));
+  const out = new Map<string, ScopeGrant & { agentId: string }>();
+  for (const { agentId, connectionId, scope: stored, connector, toolPrefix } of rows) {
+    const scope = connector && toolPrefix ? fullToolScope({ connector, toolPrefix }, stored) : stored;
+    const key = `${agentId}|${grantKey(connectionId, scope)}`;
+    if (!out.has(key)) out.set(key, { agentId, connectionId, scope });
+  }
+  return [...out.values()];
+}
+
 async function loadScopeKeys(db: Executor, orgId: string, agentId: string): Promise<Set<string>> {
-  const [rows, [agent]] = await Promise.all([
-    db
-      .select({ connectionId: agentScopes.connectionId, scope: agentScopes.scope })
-      .from(agentScopes)
-      .where(and(eq(agentScopes.orgId, orgId), eq(agentScopes.agentId, agentId))),
-    db
-      .select({ builtin: schema.agents.builtin })
-      .from(schema.agents)
-      .where(and(eq(schema.agents.orgId, orgId), eq(schema.agents.id, agentId))),
+  const [rows, rightHand] = await Promise.all([
+    grantRows(db, and(eq(agentScopes.orgId, orgId), eq(agentScopes.agentId, agentId))),
+    isRightHandId(db, orgId, agentId),
   ]);
   const keys = new Set(rows.map((r) => grantKey(r.connectionId, r.scope)));
-  if (!isRightHand(agent)) return keys;
+  if (!rightHand) return keys;
   // The right hand (ADR 0137) holds its own grants on top of its rows. Its computer's scopes are rows like any
   // agent's (ADR 0175), given when it is made, so an admin turns them off on its page.
   for (const scope of RIGHT_HAND_GRANTS) keys.add(grantKey(null, scope));
@@ -383,11 +415,8 @@ export async function hasScope(
 }
 
 export async function listAgentScopes(db: Database, orgId: string, agentId: string): Promise<ScopeGrant[]> {
-  return db
-    .select({ connectionId: agentScopes.connectionId, scope: agentScopes.scope })
-    .from(agentScopes)
-    .where(and(eq(agentScopes.orgId, orgId), eq(agentScopes.agentId, agentId)))
-    .orderBy(asc(agentScopes.createdAt));
+  const rows = await grantRows(db, and(eq(agentScopes.orgId, orgId), eq(agentScopes.agentId, agentId)));
+  return rows.map(({ connectionId, scope }) => ({ connectionId, scope }));
 }
 
 /**
@@ -419,7 +448,8 @@ export async function setAgentScopes(
   if (!agent) throw new NotFoundError("Agent not found");
   if (!managesAgent(agent, actorId, membership)) throw new ForbiddenError();
   // What is off for the right hand is kept tool by tool (`setAgentAccess`), which a plain list of scopes can't carry.
-  if (isRightHand(agent)) throw new ValidationError("Set what it may use on its page, under what it can use");
+  if (isRightHand(agent))
+    throw new ValidationError("Set what the right hand may use on the agent's page, under what they can use");
   // Mail grants stay as they are (the mail API manages them); any sent back here are ignored.
   const mail = await mailConnectionIds(
     db,
@@ -449,9 +479,18 @@ export async function setAgentScopes(
           ne(schema.connectorConnections.ownerUserId, actorId),
         ),
       );
-    for (const g of grants)
-      if (theirs.some((t) => t.id === g.connectionId) && !held.has(grantKey(g.connectionId, g.scope)))
+    // Nor one of the team for some people only, by who isn't one of them (ADR 0350).
+    const closed = await db
+      .select({ id: schema.connectorConnections.id })
+      .from(schema.connectorConnections)
+      .where(and(inArray(schema.connectorConnections.id, ids), not(isForSql(actorId))));
+    for (const g of grants) {
+      if (held.has(grantKey(g.connectionId, g.scope))) continue;
+      if (theirs.some((t) => t.id === g.connectionId))
         throw new ForbiddenError("Only its person gives a personal connection to an agent");
+      if (closed.some((t) => t.id === g.connectionId))
+        throw new ForbiddenError("Only the people an app is for can give it to an agent", "connector.not_for_you");
+    }
   }
   caches.scopes.delete(`${orgId}:${agentId}`);
   await db.transaction(async (tx) => {

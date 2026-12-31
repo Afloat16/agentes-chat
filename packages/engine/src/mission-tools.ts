@@ -27,11 +27,12 @@ import {
   requestReview,
   updatePlan,
 } from "./missions";
+import { MISSIONS_RETIRED } from "./missions-retired";
 import { replyThreadOf } from "./runs";
 import { SANDBOX_SCOPE } from "./sandbox";
 import { grantedScopeKeys, grantKey, toolAllowScope } from "./tools/scopes";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
-import { cleanProgressNote } from "./works";
+import { cleanProgressNote, progressNoteCut } from "./works";
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const failed = (error: unknown): ToolOutput => ({
@@ -92,7 +93,11 @@ const withProgressNote = (schema: ToolDefinition["inputSchema"]): ToolDefinition
  * `upload_file`), bound to that mission. Each call needs the person behind the run to be the owner or
  * a decider, or the mission itself to have woken the run.
  */
-export function createMissionToolSource(deps: Omit<MissionDeps, "db">): ToolSource {
+export function createMissionToolSource(
+  deps: Omit<MissionDeps, "db">,
+  /** Whether an agent may propose a new mission (`propose_mission`): not since they were retired. */
+  { proposes = !MISSIONS_RETIRED }: { proposes?: boolean } = {},
+): ToolSource {
   const missionDeps = (ctx: ToolContext): MissionDeps => ({ ...deps, db: ctx.db });
 
   const proposeTool = (computer: string, executors: MissionExecutor[]): ToolDefinition => ({
@@ -268,7 +273,7 @@ export function createMissionToolSource(deps: Omit<MissionDeps, "db">): ToolSour
         const out = await updatePlan(missionDeps(ctx), mission, { items: input.items, source: "executor" });
         const c = out.change;
         return {
-          content: `Plan saved (version ${out.version}: ${out.items.length} items; +${c.added.length} −${c.removed.length} ~${c.changed.length}).`,
+          content: `Plan saved (version ${out.version}: ${out.items.length} items; +${c.added.length} −${c.removed.length} ~${c.changed.length}).${progressNoteCut(input.progress_note)}`,
         };
       },
     }),
@@ -445,7 +450,7 @@ export function createMissionToolSource(deps: Omit<MissionDeps, "db">): ToolSour
         getAgentCached(ctx.db, ctx.orgId, ctx.agentId),
         run?.mission?.() ?? missionOfRun(ctx),
       ]);
-      if (agent?.machineId && !mission) {
+      if (proposes && agent?.machineId && !mission) {
         const status = await deps.hub.status(agent.machineId);
         if (status && status.orgId === ctx.orgId) {
           const { available } = missionExecutors(status);

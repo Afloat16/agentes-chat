@@ -8,7 +8,7 @@ import { uncodedCommands } from "../../../packages/i18n/test/command-code";
 import identical from "../../../packages/i18n/test/identical.json";
 import { leaves as entries } from "../../../packages/i18n/test/leaves";
 import { filesNamingMakers } from "../../../packages/i18n/test/maker-words";
-import { unplainLeaves } from "../../../packages/i18n/test/plain-marks";
+import { EMAIL_WITHOUT_HYPHEN, unplainLeaves } from "../../../packages/i18n/test/plain-marks";
 import { misplaced, staleLines } from "../../../packages/i18n/test/setups";
 import appConfig from "../app.config";
 import nativeEn from "../assets/locales/en.json";
@@ -95,6 +95,16 @@ test("no semicolon, no em dash in what the phone shows", () => {
   expect(trees.flatMap((tree) => unplainLeaves(tree))).toEqual([]);
 });
 
+test("in English the phone never calls an agent he or she", () => {
+  const said = [featureKeysEn, mobileEn, nativeEn].flatMap((tree) => entries(tree));
+  expect(said.filter(([, v]) => /\b(he|she|him|his|hers?|himself|herself)\b/i.test(String(v)))).toEqual([]);
+});
+
+test("Portuguese spells it e-mail", () => {
+  const trees = [featureKeysPtBR, mobilePtBR, nativePtBR];
+  expect(trees.flatMap((tree) => unplainLeaves(tree, EMAIL_WITHOUT_HYPHEN))).toEqual([]);
+});
+
 test("every command, path and setting the phone shows is code", () => {
   const trees = [featureKeysEn, featureKeysPtBR, mobileEn, mobilePtBR, nativeEn, nativePtBR];
   expect(trees.flatMap((tree) => uncodedCommands(tree))).toEqual([]);
@@ -132,6 +142,7 @@ test("the plan's notifications have their own Activity line in both languages, n
       "plan_lent",
       "plan_serves",
       "plan_model_dropped",
+      "audience_narrowed",
       "catch_up_closed",
       "catch_up_closed_asker",
       "catch_up_closed_asker_task",

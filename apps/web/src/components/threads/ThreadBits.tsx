@@ -161,7 +161,10 @@ export function useThreadControls() {
     const back = UNDO[action];
     toast.show(
       one
-        ? t(`threads.toast.${action}`, { title: threadTitle(one, dir.mentionName), channel: one.channelName })
+        ? t(`threads.toast.${action}`, {
+            title: threadTitle(one, dir.mentionName, t("channel.deleted")),
+            channel: one.channelName,
+          })
         : t(`threads.toast.${action}Many`, { count: done.length }),
       "info",
       back ? { label: t("threads.undo"), run: () => void run(done, back, { undo: false }) } : undefined,
@@ -190,7 +193,9 @@ export function useThreadControls() {
     <Dialog
       open={Boolean(asking)}
       onOpenChange={(o) => !o && setAsking(null)}
-      title={t("threads.work.titleMany", { count: working.length })}
+      title={
+        asking?.threads.length === 1 ? t("threads.work.title") : t("threads.work.titleMany", { count: working.length })
+      }
       closeLabel={t("common.close")}
     >
       <DialogFooter>

@@ -25,6 +25,10 @@ export class ApiError extends Error {
   }
 }
 
+/** A server from before this app's version has no such route; its other 404s name what it couldn't find. */
+export const noRoute = (error: unknown) =>
+  error instanceof ApiError && error.code === "not_found" && error.message === "Route not found";
+
 /**
  * A request that got no answer at all: `fetch` threw (no network, the address out of reach, the connection cut).
  * Still the `TypeError` that `fetch` throws, so what reads one as "no network" keeps working.
@@ -88,6 +92,11 @@ export interface TransportOptions {
   baseUrl?: string;
   fetch?: FetchLike;
   headers?: HeadersSource;
+  /**
+   * A write was refused with what the person can settle now (the phone's yes to AI companies, ADR 0346): true sends it
+   * once more, as it was.
+   */
+  onRefused?: (error: ApiError) => Promise<boolean>;
   /** `READ_TIMEOUT_MS` unless given. */
   readTimeoutMs?: number;
 }
@@ -231,10 +240,24 @@ let writing = 0;
 /** Writes on their way now (a message sent, an upload), from every requester: a page reloading would cut them. */
 export const writesInFlight = () => writing;
 
+/** `send`, and once more when its refusal was settled (`onRefused`). */
+async function settling<T>(onRefused: TransportOptions["onRefused"], send: () => Promise<T>): Promise<T> {
+  try {
+    return await send();
+  } catch (error) {
+    if (!onRefused || !(error instanceof ApiError) || !(await onRefused(error))) throw error;
+    return await send();
+  }
+}
+
 export function createRequester(options: TransportOptions = {}) {
   const t = transport(options);
   const readTimeoutMs = options.readTimeoutMs ?? READ_TIMEOUT_MS;
-  return async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { onRefused } = options;
+  return <T>(path: string, options: RequestOptions = {}): Promise<T> =>
+    settling(onRefused, () => request<T>(path, options));
+
+  async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
     const method = options.method ?? (options.json === undefined ? "GET" : "POST");
     const headers: Record<string, string> = {
       ...(t.headers ? await t.headers() : {}),
@@ -285,7 +308,7 @@ export function createRequester(options: TransportOptions = {}) {
       if (timer) clearTimeout(timer);
       if (counted) writing--;
     }
-  };
+  }
 }
 
 /** JSON body, or `ApiError` from `{ error: { code, message } }`. */
@@ -295,7 +318,9 @@ export async function parseResponse<T>(res: Response): Promise<T> {
   let data: unknown;
   try {
     data = text ? JSON.parse(text) : undefined;
-  } catch {
+  } catch (error) {
+    // A page where our answer should be (a hotel's Wi-Fi sign-in, a proxy's own page): the server didn't answer.
+    if (res.ok) throw new NetworkError(error);
     data = undefined;
   }
   if (!res.ok) {
@@ -324,33 +349,44 @@ export type Requester = ReturnType<typeof createRequester>;
  */
 export function createFileRequester(options: TransportOptions = {}) {
   const t = transport(options);
+  const download = async (path: string) => {
+    const res = await t.fetch(t.base + path, {
+      method: "GET",
+      headers: t.headers ? await t.headers() : {},
+      credentials: t.credentials,
+    });
+    if (!res.ok) await parseResponse<never>(res);
+    return res;
+  };
+  async function sendForm<T>(path: string, form: FormData, upload?: UploadOptions): Promise<T> {
+    writing++;
+    try {
+      const headers = { ...(t.headers ? await t.headers() : {}), accept: "application/json" };
+      const Xhr = upload?.onProgress && !t.ownFetch ? platformXhr() : undefined;
+      const res =
+        Xhr && upload?.onProgress
+          ? await sendWithProgress(
+              Xhr,
+              t.base + path,
+              { headers, body: form, credentials: t.credentials, signal: upload.signal },
+              upload.onProgress,
+            )
+          : await t.fetch(t.base + path, {
+              method: "POST",
+              headers,
+              credentials: t.credentials,
+              body: form,
+              ...(upload?.signal ? { signal: upload.signal } : {}),
+            });
+      return await parseResponse<T>(res);
+    } finally {
+      writing--;
+    }
+  }
   return {
     /** `POST` a form; the platform sets the multipart boundary. With `onProgress`, by `XMLHttpRequest` where there is one. */
-    async upload<T>(path: string, form: FormData, upload?: UploadOptions): Promise<T> {
-      writing++;
-      try {
-        const headers = { ...(t.headers ? await t.headers() : {}), accept: "application/json" };
-        const Xhr = upload?.onProgress && !t.ownFetch ? platformXhr() : undefined;
-        const res =
-          Xhr && upload?.onProgress
-            ? await sendWithProgress(
-                Xhr,
-                t.base + path,
-                { headers, body: form, credentials: t.credentials, signal: upload.signal },
-                upload.onProgress,
-              )
-            : await t.fetch(t.base + path, {
-                method: "POST",
-                headers,
-                credentials: t.credentials,
-                body: form,
-                ...(upload?.signal ? { signal: upload.signal } : {}),
-              });
-        return await parseResponse<T>(res);
-      } finally {
-        writing--;
-      }
-    },
+    upload: <T>(path: string, form: FormData, upload?: UploadOptions): Promise<T> =>
+      settling(options.onRefused, () => sendForm<T>(path, form, upload)),
     /** `run` counted as one write from its start to its end (`writesInFlight`): an upload of many requests. */
     async asOneWrite<T>(run: () => Promise<T>): Promise<T> {
       writing++;
@@ -396,14 +432,12 @@ export function createFileRequester(options: TransportOptions = {}) {
     },
     /** The bytes of a download. */
     async blob(path: string): Promise<Blob> {
-      const res = await t.fetch(t.base + path, {
-        method: "GET",
-        headers: t.headers ? await t.headers() : {},
-        credentials: t.credentials,
-      });
-      if (!res.ok) await parseResponse<never>(res);
       // Bun's and React Native's Blob types differ from the DOM's; the value is the platform's Blob.
-      return (await res.blob()) as unknown as Blob;
+      return (await (await download(path)).blob()) as unknown as Blob;
+    },
+    /** The same for the phone too, where a Blob gives no bytes back. */
+    async bytes(path: string): Promise<Uint8Array<ArrayBuffer>> {
+      return new Uint8Array(await (await download(path)).arrayBuffer());
     },
   };
 }

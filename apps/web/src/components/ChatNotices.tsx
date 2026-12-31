@@ -1,8 +1,14 @@
-import type { Agent, Message } from "@agenteschat/client";
+import type { Agent, Message, RunAccount } from "@agenteschat/client";
 import { useSurfaceLinks } from "@agenteschat/client";
 import { APP_BRANDS } from "@agenteschat/client/lib/apps";
 import { seesDetails } from "@agenteschat/client/lib/audience";
-import { callRecapOf, callRecordingOf } from "@agenteschat/client/lib/call-card";
+import {
+  callMeetingOf,
+  callMissedOf,
+  callRecapOf,
+  callRecordingOf,
+  meetingInviteOf,
+} from "@agenteschat/client/lib/call-card";
 import type { TalkMention } from "@agenteschat/client/lib/consult-group";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { formatTime, joinNames } from "@agenteschat/client/lib/format";
@@ -10,6 +16,7 @@ import { serverBody } from "@agenteschat/client/lib/message-body";
 import {
   joinLineOf,
   type NoticeView,
+  noticeAgentHandle,
   noticeOf,
   noticeView,
   type StoppedNotice,
@@ -41,11 +48,15 @@ import {
 import { createContext, type ReactNode, useContext, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
+import { MeetingCard } from "@/calls/MeetingCard";
+import { MeetingInvite } from "@/calls/MeetingInvite";
+import { AgentMissedCall, MissedCall } from "@/calls/MissedCall";
 import { RecapCard } from "@/calls/RecapCard";
 import { RecordingCard } from "@/calls/RecordingCard";
+import { AccountRef } from "@/chat/AccountRef";
 import { AgentTalkLine } from "@/chat/AgentTalkLine";
 import { MessageBody } from "@/chat/MessageBody";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { type Named, namedActor, namedStopper, PersonAvatar, withAgentFaces } from "@/components/AgentAvatar";
 import { useOpenAgentPanel } from "@/components/agent-panel-context";
 import { ConsultPairRow } from "@/components/ConsultGroup";
 import { DetailsLink } from "@/components/details-link";
@@ -53,6 +64,7 @@ import { useOrg } from "@/components/org-context";
 import { SurfaceMark } from "@/components/SurfaceLink";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useOpenConversation } from "@/hooks/useOpenConversation";
+import { Trans } from "@/i18n/Trans";
 import { lookOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
 import "./chat-notices.css";
@@ -73,7 +85,14 @@ function EventLine({ message, kind, view }: { message: Message; kind: string; vi
   const [open, setOpen] = useState(false);
   const github = kind === "github_event" || kind === "github_check";
   const mark = github ? <ProviderLogo id="github" size="xs" /> : <Icon name={NOTICE_ICON[kind] ?? "info"} size={14} />;
-  const label = t(view.key as "chat.notice.other", view.values as { name: string });
+  // Who it names, each with their face: the agent whose line it is, and the one that answered it.
+  const author = dir.authorName(message.author, message.meta);
+  const notice = noticeOf(message.meta);
+  const from = dir.agentByHandle.get((notice && noticeAgentHandle(notice)?.toLowerCase()) ?? "");
+  const label = withAgentFaces(t(view.key as "chat.notice.other", view.values as { name: string }), [
+    namedActor(message.author, author),
+    ...(from ? [{ name: from.name, agentId: from.id }] : []),
+  ]);
   const time = formatTime(i18n.language, message.createdAt);
   const { detail, answer } = view;
   const text = detail
@@ -89,7 +108,7 @@ function EventLine({ message, kind, view }: { message: Message; kind: string; vi
         <MessageBody body={text} resolveMention={dir.mentionName} mentionTone={dir.mentionTone} />
       </div>
     ) : null;
-  if (github && (text || answer)) {
+  if (github) {
     // A quiet word and its chevron, as every event's: never a plated button beside the sentence.
     const more = text && (
       <EventPillMore className="cn-github__more" open={open} onClick={toggle}>
@@ -139,7 +158,7 @@ function GitHubEventCard({
 }: {
   message: Message;
   mark: ReactNode;
-  label: string;
+  label: ReactNode;
   time: string;
   action: ReactNode;
   children: ReactNode;
@@ -168,10 +187,13 @@ function GitHubEventCard({
             {!action && clock}
             {label}
             {action && (
-              <span className="cn-github__end">
-                {clock}
-                {action}
-              </span>
+              <>
+                {" "}
+                <span className="cn-github__end">
+                  {clock}
+                  {action}
+                </span>
+              </>
             )}
           </div>
         )}
@@ -239,7 +261,8 @@ function MentionTalkLine({ talk, mention, messageId }: { talk: TalkNotice; menti
 
 /**
  * A line the workspace posts itself (`isSystemLine`): no face, name or time header, whoever it is stored as. A call's
- * recap is its card, its time in the card's facts; the month's voice time used up is a pill with its time.
+ * recap is its card, its time in the card's facts, and so are its recording, an outside meeting and an invitation to
+ * one; a missed call and the month's voice time used up are pills with their time.
  */
 export function SystemLine({ message }: { message: Message }) {
   const { t, i18n } = useTranslation();
@@ -258,6 +281,25 @@ export function SystemLine({ message }: { message: Message }) {
         <RecordingCard message={message} card={recording} time={time} />
       </div>
     );
+  const meeting = callMeetingOf(message.meta);
+  if (meeting)
+    return (
+      <div className="cn-system" data-message-id={message.id}>
+        <MeetingCard message={message} card={meeting} time={time} />
+      </div>
+    );
+  const invite = meetingInviteOf(message.meta);
+  if (invite)
+    return (
+      <div className="cn-system" data-message-id={message.id}>
+        <MeetingInvite message={message} card={invite} time={time} />
+      </div>
+    );
+  const missed = callMissedOf(message.meta);
+  if (missed) {
+    const Line = missed.from.kind === "agent" ? AgentMissedCall : MissedCall;
+    return <Line message={message} line={missed} />;
+  }
   return (
     <EventPill className="cn-pill" mark={<Icon name="micOff" size={14} />} time={time} data-message-id={message.id}>
       {serverBody(t, message.body, message.meta, i18n.language)}
@@ -269,8 +311,8 @@ export function SystemLine({ message }: { message: Message }) {
 const JUST_JOINED_MS = 15_000;
 
 /**
- * Who joined or left the channel, and who added them: one pill for everyone, with the first newcomer's face. Arriving
- * now, an agent's face waves (the kit's wave sticker) for a moment.
+ * Who joined or left the channel, and who added them: one pill for everyone, each with their face before their name.
+ * Arriving now, an agent waves in the mark's place (the kit's wave sticker) for a moment.
  */
 function JoinLine({ message }: { message: Message }) {
   const { t, i18n } = useTranslation();
@@ -291,28 +333,32 @@ function JoinLine({ message }: { message: Message }) {
   if (!view) return null;
   const first = join.members[0];
   const agent = first?.type === "agent" ? dir.anyAgent(first.id) : undefined;
-  const mark = agent ? (
-    fresh && join.kind === "joined" ? (
-      <AgentSticker appearance={lookOf(agent)} mood="wave" playFor={WAVE_SECONDS} size={JOIN_FACE} />
-    ) : (
-      <AgentAvatar agentId={agent.id} name={agent.name} size="xs" />
-    )
-  ) : (
-    // A person: the people mark, as other lines' icons (their initials would read as the line's first letter).
-    <Icon name={join.kind === "joined" ? "personAdd" : "person"} size={14} />
+  // Its plural form needs the count as a number.
+  const label = t(
+    view.key as "chat.notice.left",
+    { ...view.values, count: Number(view.values.count) } as unknown as { who: string },
   );
+  const waves = fresh && join.kind === "joined" ? agent : undefined;
+  // Waving right before its own name, it needs no second face there.
+  const opens = waves && label.startsWith(waves.name) ? waves.id : null;
+  const named: Named[] = [
+    ...join.members.filter((m) => m.id !== opens).map((m) => namedActor(m, nameOf(m) ?? "")),
+    ...(join.byUserId ? [{ name: dir.memberById.get(join.byUserId)?.name ?? "", personId: join.byUserId }] : []),
+  ];
   return (
     <EventPill
       className="cn-pill"
-      mark={mark}
+      mark={
+        waves ? (
+          <AgentSticker appearance={lookOf(waves)} mood="wave" playFor={WAVE_SECONDS} size={JOIN_FACE} />
+        ) : (
+          <Icon name={join.kind === "joined" ? "personAdd" : "person"} size={14} />
+        )
+      }
       time={formatTime(i18n.language, message.createdAt)}
       data-message-id={message.id}
     >
-      {/* Its plural form needs the count as a number. */}
-      {t(
-        view.key as "chat.notice.left",
-        { ...view.values, count: Number(view.values.count) } as unknown as { who: string },
-      )}
+      {withAgentFaces(label, named)}
     </EventPill>
   );
 }
@@ -348,6 +394,18 @@ export function SpilledLine({ text }: { text: string }) {
   );
 }
 
+/**
+ * Under a reply whose run went on with another AI account at its plan's limit (`meta.wentOn`): that account as its pill,
+ * whose card says which plan it is and whose.
+ */
+export function WentOnLine({ account }: { account: RunAccount }) {
+  return (
+    <EventPill className="cn-pill cn-pill--part cn-pill--account" mark={<Icon name="layers" size={14} />}>
+      <Trans i18nKey="accountSwitch.wentOn" components={{ to: <AccountRef account={account} /> }} />
+    </EventPill>
+  );
+}
+
 /** Who stopped a task, as its pill says it: the notice when there is one, else what the stopped reply knows. */
 export interface StopWho {
   /** The notice the agent got (ADR 0128): who, their name and the reason given with the stop. */
@@ -368,6 +426,7 @@ export interface StopWho {
  */
 export function StopPill({
   agent,
+  agentId,
   who,
   fallback,
   cont,
@@ -375,6 +434,8 @@ export function StopPill({
   messageId,
 }: {
   agent: string;
+  /** The stopped agent, for its face; none under its own reply, which has it. */
+  agentId?: string | null;
   who: StopWho;
   fallback?: string | null;
   cont?: ReactNode;
@@ -388,11 +449,11 @@ export function StopPill({
   const byUserId = notice?.byUserId || who.byUserId || null;
   const stopper = stopperOf({ byUserId, byAgentId: notice?.byAgentId || who.byAgentId }, me.user.id);
   const reason = notice?.reason;
-  const sentence =
-    stopLine(t, agent, stopper, {
-      agent: (id) => notice?.byAgentName || dir.anyAgent(id)?.name,
-      person: (id) => notice?.byName || dir.memberById.get(id)?.name,
-    }) ?? (byUserId || !fallback ? t("run.stopped") : fallback);
+  const names = {
+    agent: (id: string) => notice?.byAgentName || dir.anyAgent(id)?.name,
+    person: (id: string) => notice?.byName || dir.memberById.get(id)?.name,
+  };
+  const sentence = stopLine(t, agent, stopper, names) ?? (byUserId || !fallback ? t("run.stopped") : fallback);
   return (
     <EventPill
       className={cx("cn-pill", className)}
@@ -401,7 +462,7 @@ export function StopPill({
       time={who.at ? formatTime(i18n.language, who.at) : undefined}
       actions={cont}
     >
-      {sentence}
+      {withAgentFaces(sentence, [...namedStopper(stopper, names), { name: agent, agentId }])}
       {reason && ` · ${t("taskManager.stopped.reason", { reason })}`}
     </EventPill>
   );
@@ -467,7 +528,13 @@ function StoppedLine({ message, notice }: { message: Message; notice: StoppedNot
   const agent =
     message.author.type === "agent" ? dir.authorName(message.author, message.meta) : t("channel.unknownAgent");
   return (
-    <StopPill agent={agent} who={{ notice, at: message.createdAt }} className="cn-stopped" messageId={message.id} />
+    <StopPill
+      agent={agent}
+      agentId={message.author.type === "agent" ? message.author.id : null}
+      who={{ notice, at: message.createdAt }}
+      className="cn-stopped"
+      messageId={message.id}
+    />
   );
 }
 
@@ -617,11 +684,21 @@ export function AppViaMark({ via, person }: { via: AppVia; person: string }) {
  * An agent's message sent here for a person from another conversation: "on behalf of Ana", so the reader never takes
  * it for the agent's own words to them.
  */
-export function AskedByTag({ person, agent, mine }: { person: string; agent: string; mine: boolean }) {
+export function AskedByTag({
+  person,
+  personId,
+  agent,
+  mine,
+}: {
+  person: string;
+  personId: string;
+  agent: string;
+  mine: boolean;
+}) {
   const { t } = useTranslation();
   return (
     <span className="msg-reminder msg-via" title={t("chat.notice.askedByTip", { person, agent })}>
-      <Icon name="person" size={14} />
+      {mine ? <Icon name="person" size={14} /> : <PersonAvatar id={personId} name={person} size="xs" />}
       {mine ? t("chat.notice.askedByYou") : t("chat.notice.askedBy", { person })}
     </span>
   );

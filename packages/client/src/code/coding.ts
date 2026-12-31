@@ -47,13 +47,27 @@ export interface ConversationCodingTask {
   prState?: CodingTask["prState"];
   updatedAt?: string;
 }
+/** The app a session is in. `id` null: a server that declares its sessions, with the name and picture it gave. */
+export interface SessionApp {
+  id: CodingProvider | null;
+  name: string;
+  icon: string | null;
+}
+/** An older server names the app by its id alone. */
+export const sessionApp = ({ app, provider }: Pick<CodingTask, "app" | "provider">): SessionApp =>
+  app ?? {
+    id: provider === "mcp" ? null : provider,
+    name: provider === "mcp" ? "" : codingAppLabel(provider),
+    icon: null,
+  };
 export interface CodingTask {
   threadId?: string | null;
   branch?: string | null;
   targetLabel?: string | null;
-  changes?: { additions: number; deletions: number } | null;
+  changes?: { additions: number; deletions: number; files?: number } | null;
   id: string;
-  provider: CodingProvider;
+  provider: CodingProvider | "mcp";
+  app?: SessionApp;
   title: string;
   project: string;
   state: "starting" | "working" | "waiting" | "completed" | "failed" | "stopped" | "disconnected";
@@ -64,6 +78,14 @@ export interface CodingTask {
   prState: "open" | "merged" | "closed" | null;
   ci: "pending" | "passed" | "failed" | null;
   canControl: boolean;
+  /** Its app takes a stop from here. Absent on an older server, where whoever writes to it stops it. */
+  canStop?: boolean;
+  /** Started here by an agent, or a session a person mentioned with `@`. Absent on an older server. */
+  kind?: "task" | "link";
+  startedAt?: string;
+  /** Its app says what it does step by step. */
+  tracksSteps?: boolean;
+  canMerge?: boolean;
   updatedAt: string;
 }
 export type CodingAction = { action: "send"; prompt: string } | { action: "stop" | "refresh" };
@@ -100,7 +122,7 @@ export function codingProgressText(
  * Older relays only carried the task id. An empty label asks the view for its localized fallback. */
 export function codingUpdateLabel(
   message: Pick<Message, "author" | "local" | "meta">,
-  fallbackProvider?: CodingProvider | null,
+  fallbackProvider?: CodingTask["provider"] | null,
 ): string | null {
   const update = message.meta?.codingUpdate as { id?: unknown; provider?: unknown; statusOnly?: unknown } | undefined;
   if (
@@ -161,17 +183,6 @@ export function codingIndicator(task: CodingProgress, readOnly = false) {
   return { kind: state, key: codingStateKeys[state], tone } as const;
 }
 
-/** One action below the agent's message. Every action opens the conversation, never the remote app. */
-export function codingThreadLink(task: CodingTask | undefined, readOnly: boolean) {
-  if (!task) return "coding.openThread";
-  const status = codingIndicator(task, readOnly);
-  if (status.kind === "answer" && task.text?.trim() && task.canControl && !readOnly) return "threads.view.composer";
-  if (status.tone === "active") return "coding.followThread";
-  if (status.tone === "danger" || status.kind === "approval") return status.key;
-  if (task.state === "completed") return "coding.viewResult";
-  return "coding.openThread";
-}
-
 export interface OpenConversationThread {
   id: string;
   thread: ThreadInfo | undefined;
@@ -212,15 +223,23 @@ function codingPriority(task?: ConversationCodingTask) {
   return tone === "active" ? 1 : 2;
 }
 
-export type CodingRoot = { id: string; threadId: string; agentId: string; requestId: string | null };
+export interface CodingRoot {
+  id: string;
+  threadId: string;
+  agentId: string;
+  requestId: string | null;
+  /** Its thread holds other sessions too: each shows there as its card, under a plain thread's header. */
+  shared: boolean;
+}
 
-/** Only a dedicated thread gets a session subtitle. Existing discussions keep their own title and options. */
+/** The session a thread was opened for. Existing discussions keep their own title and options. */
 export function codingRoot(
   messages: readonly Pick<Message, "id" | "author" | "threadId" | "meta" | "local" | "channelId">[],
   channelId: string,
   threadId: string,
 ): CodingRoot | null {
   let root: CodingRoot | null = null;
+  let shared = false;
   for (const m of messages) {
     if (
       m.channelId !== channelId ||
@@ -232,11 +251,14 @@ export function codingRoot(
       continue;
     const id = codingTaskId(m.meta);
     if (!id) continue;
-    if (m.threadId) return null;
+    if (m.threadId) {
+      shared = true;
+      continue;
+    }
     const requestId = (m.meta?.codingTask as { requestId?: unknown } | undefined)?.requestId;
-    root = { id, agentId: m.author.id, threadId, requestId: typeof requestId === "string" ? requestId : null };
+    root = { id, agentId: m.author.id, threadId, requestId: typeof requestId === "string" ? requestId : null, shared };
   }
-  return root;
+  return root && { ...root, shared };
 }
 
 /** Show the person's own words if already available in this chat. A brief passed to an app can be private. */
@@ -263,11 +285,11 @@ export function codingRequest(
 /** A shared status is informative. Only a person with control should be asked to act. */
 export function codingStatus(
   t: TFunction,
-  task: CodingProgress & Pick<CodingTask, "provider">,
+  task: CodingProgress & Pick<CodingTask, "provider" | "app">,
   readOnly: boolean,
   agent?: string,
 ) {
-  const app = codingAppLabel(task.provider);
+  const app = sessionApp(task).name;
   const { state } = task;
   if (state === "working" && agent) return t("coding.workingIn", { agent, app });
   const indicator = codingIndicator(task, readOnly);
@@ -277,7 +299,7 @@ export function codingStatus(
 }
 
 /** Session URLs are supplied by the external app. Never hand an arbitrary scheme to the browser or OS. */
-export function codingLink(value: string | null, provider?: CodingProvider): string | null {
+export function codingLink(value: string | null, provider?: CodingTask["provider"]): string | null {
   if (!value) return null;
   if (provider === "t3" && value.startsWith("t3-thread://v2/") && value.length <= 2048) {
     const segments = value.slice("t3-thread://v2/".length).split("/");
@@ -300,14 +322,14 @@ export function codingTaskView(task: CodingTask, readOnly = false) {
   const canControl = task.canControl && !readOnly;
   const running = state === "working" || state === "waiting" || state === "disconnected";
   return {
-    app: codingAppLabel(task.provider),
+    app: sessionApp(task).name,
     stateKey: codingStateKeys[state],
     canSend:
       canControl &&
       state !== "starting" &&
       state !== "disconnected" &&
       (state !== "waiting" || (codingIndicator(task).kind === "answer" && !!task.text?.trim())),
-    canStop: canControl && running,
+    canStop: !readOnly && (task.canStop ?? task.canControl) && running,
     refresh: canControl && state !== "starting",
     url: codingLink(task.url, task.provider),
     prUrl: codingLink(task.prUrl),
@@ -355,6 +377,7 @@ export function useCodingTask(orgId: string, id: string) {
     onSuccess: async (updated, input) => {
       await qc.cancelQueries({ queryKey });
       qc.setQueryData(queryKey, updated);
+      void qc.invalidateQueries({ queryKey: keys.codingActivity(orgId, id) });
       if (input.action === "send" && updated.threadId) {
         // Reconcile a reply sent while the socket was reconnecting, including a follow-up to an old task.
         void qc.invalidateQueries({

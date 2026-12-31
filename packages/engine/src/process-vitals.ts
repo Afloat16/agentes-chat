@@ -1,4 +1,5 @@
 import { and, type Database, desc, eq, gt, lt, rowsOf, schema, sql } from "@agenteschat/db";
+import { ROOM_WAIT } from "./run-timings";
 
 const { serverProcesses, agentRuns, agentRunSteps } = schema;
 
@@ -14,6 +15,8 @@ export const RUN_CLAIM_WINDOW_MS = 5 * 60_000;
 const RUN_CLAIM_HORIZON_MS = 60 * 60_000;
 /** A run claimed within this long of its creation found a worker with room. */
 const RUN_CLAIM_PROMPT_MS = 10_000;
+/** A run still waiting past this waits too long (`queuedLate`). */
+export const RUN_CLAIM_LATE_MS = 60_000;
 
 /** This process's vitals, its row made or updated; rows of processes gone a day go with it. */
 export async function recordProcessVitals(db: Database, vitals: ProcessVitals, now = new Date()) {
@@ -42,7 +45,7 @@ export async function runClaimWaits(db: Database, now = new Date()) {
   // `prompt` reads no further back than a wait can look: its end is at most one window ago, and it looks one more.
   // Latest first, so a waiting run finds its match in the first rows: a burst has hundreds to ask for.
   const [row] = rowsOf<
-    Record<"runs" | "queued" | "p50" | "p95" | "oldest" | "heldRuns" | "heldQueued" | "heldOldest", unknown>
+    Record<"runs" | "queued" | "late" | "p50" | "p95" | "oldest" | "heldRuns" | "heldQueued" | "heldOldest", unknown>
   >(
     await db.execute(sql`
       with waits as materialized (
@@ -51,8 +54,7 @@ export async function runClaimWaits(db: Database, now = new Date()) {
         from ${agentRuns} r
         where r.created_at > ${at(RUN_CLAIM_HORIZON_MS)} and not r.background
           and (r.started_at > ${at(RUN_CLAIM_WINDOW_MS)} or (r.status = 'queued' and r.started_at is null))
-          and not exists (select 1 from ${agentRunSteps} s where s.run_id = r.id
-            and s.kind = 'error' and s.data->>'reason' = 'brain_unavailable' and s.data->>'code' = 'busy')
+          and not exists (select 1 from ${agentRunSteps} s where s.run_id = r.id and ${ROOM_WAIT})
       ), prompt as materialized (
         select other.org_id as org_id, other.created_at as created_at, other.started_at as started_at
         from ${agentRuns} other
@@ -77,6 +79,7 @@ export async function runClaimWaits(db: Database, now = new Date()) {
       )
       select count(*) filter (where not held)::int as runs,
         count(*) filter (where not held and queued)::int as queued,
+        count(*) filter (where not held and queued and ms > ${RUN_CLAIM_LATE_MS})::int as late,
         percentile_cont(0.5) within group (order by ms) filter (where not held) as p50,
         percentile_cont(0.95) within group (order by ms) filter (where not held) as p95,
         max(ms) filter (where not held and queued) as oldest,
@@ -90,6 +93,7 @@ export async function runClaimWaits(db: Database, now = new Date()) {
     windowSeconds: RUN_CLAIM_WINDOW_MS / 1000,
     runs: Number(row?.runs ?? 0),
     queued: Number(row?.queued ?? 0),
+    queuedLate: Number(row?.late ?? 0),
     p50Ms: round(row?.p50),
     p95Ms: round(row?.p95),
     oldestQueuedMs: round(row?.oldest),

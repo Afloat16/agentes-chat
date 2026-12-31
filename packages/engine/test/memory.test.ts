@@ -59,6 +59,7 @@ import {
   updateAgent,
   ValidationError,
 } from "../src";
+import { declineByAgent } from "../src/context/proposals";
 import { addMember, setup as baseSetup, type Fixture, queuedReviews } from "./fixtures";
 
 /** The fake judge hears these two lines (and only them) as trying to change permissions. */
@@ -213,6 +214,24 @@ describe("consolidation", () => {
     await expect(
       consolidateItem(f.db, { ...base(f), content: "the deploy key is sk-ant-api03-abcdefghijklmnopqrstuv" }),
     ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  test("a new number in the same sentence replaces the old one, and two facts apart by a number both stay", async () => {
+    f = await setup();
+    const port = (n: number, was: number) =>
+      `O servidor de testes azul fica na porta ${n} (corrige o valor anterior, ${was}).`;
+    const save = (subject: string, content: string) => consolidateItem(f.db, { ...base(f), subject, content });
+    const first = await save("blue port", port(8230, 8841));
+    const second = await save("blue port", port(8286, 8230));
+    expect([second.action, second.previous?.id]).toEqual(["superseded", first.item.id]);
+    // In a long memory too, whatever letters the number is written with.
+    const words = Array.from({ length: 45 }, (_, i) => `palavra${"abcdefghijklmnopqrstuvwxyz"[i % 26]}${"xyz"[i % 3]}`);
+    const long = (version: string) => `A API roda na ${version}: ${words.join(" ")}.`;
+    await save("api", long("v2"));
+    expect((await save("api", long("v3"))).action).toBe("superseded");
+    await save("store 3", "A loja 3 abre de segunda a sábado das nove às dezoito, sem pausa.");
+    await save("store 4", "A loja 4 abre de segunda a sábado das nove às dezoito, sem pausa.");
+    expect((await consolidateOrg(f.context, f.org.id)).merged).toBe(0);
   });
 
   test("periodic consolidation dedupes, decays unused items and archives stale ones (pinned never)", async () => {
@@ -582,7 +601,7 @@ describe("reflect (capture)", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "QA", handle: qaHandle },
+      { name: "QA", handle: qaHandle, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: qa.id });
@@ -1192,14 +1211,14 @@ describe("outcomes and agent-to-agent signals", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Ada", handle: "ada" },
+      { name: "Ada", handle: "ada", audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     const atlas = await createAgent(
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Atlas", handle: "atlas" },
+      { name: "Atlas", handle: "atlas", audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
 
@@ -1254,21 +1273,21 @@ describe("outcomes and agent-to-agent signals", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Ada", handle: "ada" },
+      { name: "Ada", handle: "ada", audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     const atlas = await createAgent(
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Atlas", handle: "atlas" },
+      { name: "Atlas", handle: "atlas", audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     const bob = await createAgent(
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Bob", handle: "bob" },
+      { name: "Bob", handle: "bob", audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     for (const [i, who] of [atlas, bob, atlas].entries()) {
@@ -1329,6 +1348,7 @@ describe("proposals for teammates (one card, a row per agent and kind of change)
         handle,
         role: "Dev",
         instructions: "Seja breve.",
+        audienceMode: "everyone",
         ...extra,
       },
       { model: "claude-sonnet-5-5" },
@@ -2178,9 +2198,10 @@ describe("proposals for teammates (one card, a row per agent and kind of change)
     /** Proposes, then posts the reply that shows the card, as the run does at its end, with its rows still open. */
     const proposeOnCard = async (input: Record<string, unknown>) => {
       const ctx = await runOn("person");
+      const earlier = new Set((await rows()).map((r) => r.id));
       await propose(ctx, input);
       await f.db.update(schema.contextProposals).set({ status: "pending", review: null, decidedAt: null });
-      const ids = (await rows()).map((r) => r.id);
+      const ids = (await rows()).map((r) => r.id).filter((id) => !earlier.has(id));
       await insertMessage(f.db, {
         orgId: f.org.id,
         channelId: ctx.channelId,
@@ -2272,6 +2293,24 @@ describe("proposals for teammates (one card, a row per agent and kind of change)
       expect(notice?.text).toContain("Not applied, what it was made against changed since: @atlas's role: Infra.");
     });
 
+    test("a card another card's change ends is told to its agent; one about something else isn't", async () => {
+      f = await setup();
+      await teammate("ada");
+      const on = (role: string) => proposeOnCard({ target: "agents", roles: [{ agent: "ada", role }] });
+      await on("Revisora");
+      await on("Designer");
+      await proposeOnCard({ target: "agents", agents: ["ada"], change: "Sempre em português." });
+      const all = await rows();
+      const of = (role: string) => all.find((r) => r.proposedText === role)?.id ?? "";
+      await decide(of("Revisora"));
+      expect((await rows()).map((r) => r.status).sort()).toEqual(["accepted", "pending", "stale"]);
+      const told = (await notices()).map((n) => [n?.refs?.proposalCardId, n?.text]);
+      expect(told).toHaveLength(2);
+      expect(new Map(told as [string, string][]).get(of("Designer"))).toStartWith(
+        "Not applied, what it was made against changed since: @ada's role: Designer. If it still makes sense,",
+      );
+    });
+
     test("refusing says so, and not to propose it again", async () => {
       f = await setup();
       await proposeOnCard({ target: "my_instructions", change: "Sempre em português." });
@@ -2282,6 +2321,22 @@ describe("proposals for teammates (one card, a row per agent and kind of change)
       expect(notice?.text).toContain("Don't propose it again unless someone asks.");
       expect(notice?.text).not.toContain("accepted");
       expect(await woken()).toHaveLength(1);
+    });
+
+    test("what the review left out is told again once a person applies it, and only then", async () => {
+      f = await setup();
+      await proposeOnCard({ target: "my_instructions", change: "Sempre em português." });
+      const [row] = await rows();
+      if (!row) throw new Error("not proposed");
+      await declineByAgent({ db: f.db, pubsub: f.pubsub }, row, null, "Ninguém pediu isso.");
+      expect(await notices()).toHaveLength(1);
+      expect((await notices())[0]?.text).not.toContain("accepted");
+      await decide(row.id);
+      const told = await notices();
+      expect(told).toHaveLength(2);
+      expect(told.filter((n) => n.text.includes("accepted: your instructions: - Sempre em português."))).toHaveLength(
+        1,
+      );
     });
 
     test("a text a person adjusted is not quoted as it was proposed", async () => {

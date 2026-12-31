@@ -1,6 +1,6 @@
 import type { AiComputer, Credential } from "@agenteschat/client";
 import { ApiError, useHealth } from "@agenteschat/client";
-import { existingAi, lendsOthersPlan, pickable } from "@agenteschat/client/lib/ai-accounts";
+import { existingAi, lendsOthersPlan, pickable, signedInToChatGpt } from "@agenteschat/client/lib/ai-accounts";
 import { CUSTOM_PROVIDER } from "@agenteschat/client/lib/endpoints";
 import { errorText, keyRefusal } from "@agenteschat/client/lib/errors";
 import {
@@ -17,14 +17,15 @@ import {
 import { isPlanId } from "@agenteschat/client/lib/plans";
 import { keyName, keyThinks, providerGuess } from "@agenteschat/client/lib/providers";
 import type { ViewApi, ViewConnectAi } from "@agenteschat/client/lib/surface-view";
-import { Button, Card, SettingNote } from "@agenteschat/ui";
+import { Button, Card, Locked, SettingNote } from "@agenteschat/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AddAccount } from "@/components/ai/AddAccountFlow";
-import { AiPicker, ExistingList, type KeyDraft, KeyPanel } from "@/components/ai/ConnectAiSteps";
+import { ExistingList, type KeyDraft, KeyPanel } from "@/components/ai/ConnectAiSteps";
 import { EndpointForm } from "@/components/ai/EndpointForm";
 import { type SignInHost, SignInHostContext } from "@/components/ai/sign-in-host";
+import { ConnectChoices } from "@/components/arrival/ConnectChoices";
 import { haveId } from "@/components/arrival/ConnectHave";
 import { ProviderKeySelect } from "@/components/ProviderKey";
 import { useToast } from "@/lib/toast";
@@ -32,9 +33,10 @@ import { ConnectedSaid, Said } from "./Said";
 
 /**
  * A `connect_ai` view (ADR 0187 §12): the app's own "Conectar uma IA", on the page's session. What the person already
- * has first (`ExistingList`, used in one tap), then every plan the app signs in (`AiPicker`, then `AddAccount` on the
- * workspace's computer, its code sealed here to the computer's key), or the workspace's API key of any maker or its own
- * endpoint (`KeyPanel`, `EndpointForm`), checked and sealed on our server. Nothing typed enters the chat.
+ * has first (`ExistingList`, used in one tap), then the app's own choices (`ConnectChoices`), each opening its steps in
+ * their place: a plan's sign-in (`AddAccount` on the workspace's computer, its code sealed here to the computer's key),
+ * or the workspace's API key of any maker or its own endpoint (`KeyPanel`, `EndpointForm`), checked and sealed on our
+ * server. A link made for one AI opens on that one, unless the person has some already. Nothing typed enters the chat.
  */
 export function ConnectAiView({
   api,
@@ -88,9 +90,6 @@ function ConnectAiForm({
 }) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
-  const [choice, setChoice] = useState<AiChoice>(
-    data.what === "api_key" && data.canKey ? "key" : data.what === "chatgpt" ? "chatgpt" : "claude",
-  );
   const [draft, setDraft] = useState<KeyDraft>(() => ({
     provider: providerGuess(undefined, data.provider ?? undefined),
     apiKey: "",
@@ -124,6 +123,10 @@ function ConnectAiForm({
         : [],
     [data.have],
   );
+  const some = pickable(rows).length > 0;
+  const [choice, setChoice] = useState<AiChoice | null>(
+    some ? null : data.what === "api_key" ? (data.canKey ? "key" : null) : data.what,
+  );
   const [haveRefused, setHaveRefused] = useState<ReturnType<typeof keyRefusal>>(null);
   const use = useMutation({
     meta: { silent: true },
@@ -152,6 +155,7 @@ function ConnectAiForm({
   const edition = useHealth().data?.edition ?? null;
   const computers = useMemo(() => (computer ? [{ ...computer, mine: false } as AiComputer] : []), [computer]);
   const gateOf = (c: PlanChoice) => planGateWithoutAgent({ choice: c, edition, setup: null, computers }).gate;
+  const hasChatGpt = signedInToChatGpt(data.have?.accounts);
   const host = useMemo<SignInHost>(() => {
     // The page ended (another phone connected, newer opens pushed it out): it says so, not "the sign-in didn't finish".
     const ends = <T,>(call: Promise<T>) =>
@@ -162,6 +166,7 @@ function ConnectAiForm({
     return {
       orgId,
       os: computer?.os ?? null,
+      hasChatGpt,
       agents: {
         addCredential: (_org, input) => ends(api.saveKey(input)),
         endpointModels: (_org, input) => ends(api.endpointModels(input)),
@@ -174,14 +179,15 @@ function ConnectAiForm({
         accountLogin: (_org, _machine, login) => ends(api.signInStatus(login)),
       },
     };
-  }, [api, orgId, computer?.os, onError]);
+  }, [api, orgId, computer?.os, hasChatGpt, onError]);
 
   const plan = choice === "key" ? null : choice;
+  const busy = save.isPending || use.isPending;
   const gate = plan ? gateOf(plan) : null;
   const dims = (c: PlanChoice) => gateDims(gateOf(c));
   const [one] = data.agents;
   const dimmed = firstDimmed(rows, gateOf);
-  const have = pickable(rows).length > 0 && (
+  const have = some && (
     <ExistingList
       rows={rows}
       agentName={one ?? ""}
@@ -220,17 +226,23 @@ function ConnectAiForm({
     </>
   );
   const panel = !plan ? (
-    <KeyPanel
-      draft={draft}
-      onDraft={setDraft}
-      locked={!data.canKey}
-      refused={refused}
-      saving={save.isPending}
-      onSave={saveKey}
-      endpoint={endpoint}
-    />
+    <>
+      <ProviderKeySelect
+        value={draft.provider}
+        disabled={save.isPending}
+        onChange={(provider) => setDraft((d) => ({ ...d, provider }))}
+      />
+      <KeyPanel
+        draft={draft}
+        onDraft={setDraft}
+        refused={refused}
+        saving={save.isPending}
+        onSave={saveKey}
+        endpoint={endpoint}
+      />
+    </>
   ) : (
-    // The provider select above already names the plan with its mark: no head repeating it.
+    // The page's title names the plan: no head repeating it.
     <Card as="section" className="ai-panel ai-panel--plan" aria-label={planTitle(t, plan)}>
       {computer && gate?.state === "ready" ? (
         <AddAccount
@@ -251,28 +263,30 @@ function ConnectAiForm({
       )}
     </Card>
   );
-  return (
-    <Said title={t("connectAi.title.any")}>
-      <SignInHostContext.Provider value={host}>
-        <AiPicker
-          choice={choice}
-          onPick={setChoice}
-          busy={save.isPending || use.isPending}
-          have={() => have}
-          dims={dims}
-          offSystem={(c) => planOffSystem(t, gateOf(c))}
-          panel={panel}
-          keySelect={
-            data.canKey && (
-              <ProviderKeySelect
-                value={draft.provider}
-                disabled={save.isPending}
-                onChange={(provider) => setDraft((d) => ({ ...d, provider }))}
+  if (!choice)
+    return (
+      <Said title={t("connectAi.title.any")}>
+        <div className="ai-picker">
+          {have}
+          <Card as="section" aria-label={t("onboarding.keyStep.title")}>
+            <Locked when={busy}>
+              <ConnectChoices
+                mayAddKey={data.canKey}
+                dims={dims}
+                offSystem={(c) => planOffSystem(t, gateOf(c))}
+                onPick={setChoice}
               />
-            )
-          }
-        />
-      </SignInHostContext.Provider>
+            </Locked>
+          </Card>
+        </div>
+      </Said>
+    );
+  return (
+    <Said title={plan ? planTitle(t, plan) : t("connectAi.key.title")}>
+      <SignInHostContext.Provider value={host}>{panel}</SignInHostContext.Provider>
+      <Button variant="link" className="auth__quiet" disabled={busy} onClick={() => setChoice(null)}>
+        {t("common.back")}
+      </Button>
     </Said>
   );
 }

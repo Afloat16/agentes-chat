@@ -4,12 +4,28 @@ import {
   detailsAt,
   firstMentioned,
   headingOf,
+  INLINE,
   internalIds,
   parseMarkdown,
   readsAsPageTitle,
   tableAt,
   taskLines,
 } from "../src/lib/markdown";
+
+describe("bare links beside Chinese, Japanese and Korean", () => {
+  const link = (text: string) => text.match(INLINE)?.[5];
+
+  test.each([
+    ["请看https://example.com/a，然后告诉我。", "https://example.com/a"],
+    ["说明（https://example.com/a）在这里", "https://example.com/a"],
+    ["資料は「https://example.com/a?b=c」です。", "https://example.com/a?b=c"],
+    ["https://example.com/文档。谢谢！", "https://example.com/文档"],
+    ["https://example.com/a%EF%BC%8Cb、次へ", "https://example.com/a%EF%BC%8Cb"],
+    ["문서는 https://example.com/문서, 확인해 주세요.", "https://example.com/문서"],
+  ])("%s", (text, address) => {
+    expect(link(text)).toBe(address);
+  });
+});
 
 describe("mentions", () => {
   test("the first agent a text @mentions, as the backend reads it: any case, never an email", () => {
@@ -18,6 +34,14 @@ describe("mentions", () => {
     expect(firstMentioned("@theo!", team)).toBe(team[0]);
     expect(firstMentioned("mande para lia@acme.com.br", team)).toBeUndefined();
     expect(firstMentioned("bom dia, time", team)).toBeUndefined();
+  });
+
+  test("an accented name mentions nobody by its first letters; a word in another script right after a handle does", () => {
+    const team = [{ handle: "jo" }];
+    for (const text of ["@João, pode ver?", "@João".normalize("NFD"), "@Joệ viu"])
+      expect(firstMentioned(text, team)).toBeUndefined();
+    for (const text of ["@joさん", "@jo你好", "@jo님", "@jo — viu", "“@jo”"])
+      expect(firstMentioned(text, team)).toBe(team[0]);
   });
 });
 
@@ -44,6 +68,14 @@ describe("tables", () => {
     const marked = tableAt(["| a | b | c |", "|:---:|:---|---:|", "| x | 1 | y |"], 0);
     expect(marked?.table.align).toEqual(["center", "left", "right"]);
     expect(marked?.next).toBe(3);
+  });
+
+  test("an escaped pipe stays in its cell, also at the row's end", () => {
+    const table = tableAt(["| Command | Does |", "|---|---|", "| `ls \\| wc` | counts |", "| a | b \\|"], 0)?.table;
+    expect(table?.rows).toEqual([
+      ["`ls | wc`", "counts"],
+      ["a", "b |"],
+    ]);
   });
 
   test("a line with pipes but no rule under it is text", () => {
@@ -144,6 +176,11 @@ test("a title's `code` and **bold**, the rest as typed: no link or mention, noth
     { text: " no " },
     { text: "CI", mark: "bold" },
     { text: " de https://example.com @ana" },
+  ]);
+  expect(codeAndBoldParts("**Run `bun test`, see [docs](https://example.com)**")).toEqual([
+    { text: "Run ", mark: "bold" },
+    { text: "bun test", mark: "code" },
+    { text: ", see [docs](https://example.com)", mark: "bold" },
   ]);
   expect(codeAndBoldParts("um ` sozinho e **meio")).toEqual([{ text: "um ` sozinho e **meio" }]);
   expect(codeAndBoldParts("vazio: ``")).toEqual([{ text: "vazio: ``" }]);
@@ -267,6 +304,9 @@ describe("long lines", () => {
     expect(headingOf("## Notes ##")).toEqual({ level: 2, title: "Notes" });
     expect(headingOf("### Plan #")).toEqual({ level: 3, title: "Plan" });
     expect(headingOf("# Título  ")).toEqual({ level: 1, title: "Título" });
+    // A word's own mark stays.
+    expect(headingOf("## Notes on C#")).toEqual({ level: 2, title: "Notes on C#" });
+    expect(headingOf("## C# ##")).toEqual({ level: 2, title: "C#" });
     expect(headingOf("#NoSpace")).toBeNull();
     expect(headingOf("####### seven")).toBeNull();
   });
@@ -278,6 +318,16 @@ describe("long lines", () => {
     expect(tableAt(["a | b", `${blank}x`], 0)).toBeNull();
     expect(tableAt(["a | b", "--- | ---", `+${blank}x | 1`], 0)?.table.align).toEqual(["left", "right"]);
     parseMarkdown(`<details>\n<summary></summary>${"</summary>x".repeat(10_000)}\r`);
+    // Brackets and addresses nothing closes.
+    expect("[".repeat(100_000).match(INLINE)).toBeNull();
+    expect("[a](".repeat(25_000).match(INLINE)).toBeNull();
+    // An embedded picture's address is a link's whole, however long; many that nothing closes cost their length.
+    const picture = `[Logo](data:image/png;base64,${"iVBORw0KGgo".repeat(2_000)}==)`;
+    expect(`!${picture} of the orchard`.match(INLINE)?.[4]).toBe(picture);
+    expect("[a](data:image/png;base64,".repeat(4_000).match(INLINE)).toBeNull();
+    expect(`${"[".repeat(1_000)}a](data:image/png;base64,${"A".repeat(400_000)}`.match(INLINE)).toBeNull();
+    // A line separator, as documents paste it, ends no line here.
+    expect(parseMarkdown(`<details>${blank}x\u2028y`, { details: true })[0]?.type).toBe("details");
     expect(internalIds(`id${blank}x`)).toEqual([]);
     expect(performance.now() - started).toBeLessThan(1000);
   });

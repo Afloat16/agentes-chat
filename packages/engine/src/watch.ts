@@ -2,11 +2,13 @@ import { and, type Database, desc, eq, inArray, isNull, schema } from "@agentesc
 import { serverText } from "@agenteschat/i18n";
 import { type AgentPresence, type AgentStatusLine, agentStatuses } from "./agent-status";
 import type { AgentAppearance } from "./appearance";
+import { carriesFiles, readFirst, takesCertificate } from "./approvals";
 import { canTalkTo, REACH_COLUMNS, speakerOf } from "./audience";
 import { listChannels } from "./channels";
 import { wordsOf } from "./confidential";
 import { type DmSummary, listDms } from "./dms";
 import { type LiveActivityItem, liveActivityStateOf, liveActivityStepWords } from "./live-activity";
+import { parseMailDetail } from "./mail/preview";
 import { memberPresence, memberStatus } from "./member-status";
 import { previewMediaKind, readableBody, snippetOf } from "./message-preview";
 import { fileIdsOf, listMessages } from "./messages";
@@ -121,7 +123,11 @@ export interface WatchItem {
   /** The agent's line, in the person's language. */
   line: string;
   look: WatchLook;
-  /** An approval waiting on the person: what to decide, so the watch decides it on the spot. */
+  /**
+   * An approval waiting on the person: what to decide, so the watch decides it on the spot. Null on one that has to be
+   * read first (`readFirst`), an email with files or a command that takes a certificate (it could copy it), which the
+   * wrist can't show whole: with none, the watch sends the person to the iPhone.
+   */
   approval: WatchApproval | null;
 }
 
@@ -204,6 +210,9 @@ async function approvalsOf(db: Database, items: LiveActivityItem[]): Promise<Map
       why: approvals.why,
       detail: approvals.detail,
       expiresAt: approvals.expiresAt,
+      origin: approvals.origin,
+      tool: approvals.tool,
+      params: approvals.params,
     })
     .from(approvals)
     .where(
@@ -221,7 +230,9 @@ async function approvalsOf(db: Database, items: LiveActivityItem[]): Promise<Map
     const row =
       rows.find((r) => item.messageId !== null && r.messageId === item.messageId) ??
       rows.find((r) => r.agentId === item.agentId && (item.channelId === null || r.channelId === item.channelId));
-    if (!row) continue;
+    if (!row || readFirst(row) || takesCertificate(row) || carriesFiles(row)) continue;
+    // Nor one that forwards the original's files: the names may not fit here.
+    if (row.tool.startsWith("mail_") && parseMailDetail(row.detail)?.files?.length) continue;
     out.set(item, {
       id: row.id,
       title: clip(row.title, 160),
@@ -248,6 +259,63 @@ function lastOfDm(dm: DmSummary): WatchLast | null {
 }
 
 /**
+ * The agents `userId` can talk to in each of these workspaces, at work first, then the latest active, and any agent's
+ * look there.
+ */
+export async function watchTeams(
+  db: Database,
+  userId: string,
+  memberships: Awaited<ReturnType<typeof listMemberships>>,
+  locale: PushLocale,
+  now: Date,
+): Promise<{ look: (agentId: string) => WatchLook; teams: WatchAgent[][] }> {
+  const orgIds = memberships.map((m) => m.orgId);
+  const [rows, statuses] = await Promise.all([
+    db
+      .select({
+        id: agents.id,
+        orgId: agents.orgId,
+        name: agents.name,
+        role: agents.role,
+        appearance: agents.appearance,
+        ...REACH_COLUMNS,
+      })
+      .from(agents)
+      .where(and(inArray(agents.orgId, orgIds), isNull(agents.archivedAt), isNull(agents.deletedAt))),
+    Promise.all(memberships.map((m) => agentStatuses(db, userId, m.orgId, now).catch(() => []))),
+  ]);
+  const looks = new Map(rows.map((a) => [a.id, lookOf(a.appearance as AgentAppearance | null)]));
+  const look = (agentId: string) => looks.get(agentId) ?? DEFAULT_LOOK;
+  const statusOf = new Map(statuses.flat().map((s) => [s.agentId, s]));
+  const teams = memberships.map((m) => {
+    const speaker = speakerOf(m);
+    return rows
+      .filter((a) => a.orgId === m.orgId && canTalkTo(a, userId, speaker))
+      .map((a): WatchAgent => {
+        const s = statusOf.get(a.id);
+        return {
+          id: a.id,
+          orgId: a.orgId,
+          name: clip(a.name, 40),
+          role: clip(a.role ?? "", 60),
+          look: look(a.id),
+          presence: s?.presence ?? "offline",
+          working: s?.working ?? false,
+          line: watchStatusLine(locale, s?.status ?? null),
+          activeAt: s?.activeAt ? new Date(s.activeAt).getTime() : null,
+        };
+      })
+      .sort(
+        (a, b) =>
+          Number(b.working) - Number(a.working) ||
+          (b.activeAt ?? 0) - (a.activeAt ?? 0) ||
+          a.name.localeCompare(b.name),
+      );
+  });
+  return { look, teams };
+}
+
+/**
  * What `userId`'s watch shows now, worded in `locale`. Empty for a closed account. `online` says who is connected in a
  * workspace (the presence adapter); without it everyone reads as offline.
  */
@@ -262,22 +330,10 @@ export async function watchSnapshotOf(
   if (await accountClosed(db, userId)) return empty;
   const memberships = (await listMemberships(db, userId)).filter((m) => m.permissions.has("read"));
   if (memberships.length === 0) return empty;
-  const orgIds = memberships.map((m) => m.orgId);
 
-  const [state, rows, statuses, places] = await Promise.all([
+  const [state, { look, teams }, places] = await Promise.all([
     liveActivityStateOf(db, userId, now),
-    db
-      .select({
-        id: agents.id,
-        orgId: agents.orgId,
-        name: agents.name,
-        role: agents.role,
-        appearance: agents.appearance,
-        ...REACH_COLUMNS,
-      })
-      .from(agents)
-      .where(and(inArray(agents.orgId, orgIds), isNull(agents.archivedAt), isNull(agents.deletedAt))),
-    Promise.all(memberships.map((m) => agentStatuses(db, userId, m.orgId, now).catch(() => []))),
+    watchTeams(db, userId, memberships, locale, now),
     // Each workspace's people, conversations and who is connected; one that fails to read leaves only its own empty.
     Promise.all(
       memberships.map((m) =>
@@ -291,7 +347,6 @@ export async function watchSnapshotOf(
     ),
   ]);
 
-  const byId = new Map(rows.map((a) => [a.id, a]));
   const shown = state.items.slice(0, WATCH_NOW_MAX);
   const decisions = await approvalsOf(db, shown);
   const nowItems: WatchItem[] = shown.map((item) => ({
@@ -306,40 +361,15 @@ export async function watchSnapshotOf(
     since: item.since,
     resumesAt: item.kind === "paused" ? (item.resumesAt ?? null) : null,
     line: clip(liveActivityStepWords(locale, item), 140),
-    look: lookOf(byId.get(item.agentId)?.appearance as AgentAppearance | null | undefined),
+    look: look(item.agentId),
     approval: decisions.get(item) ?? null,
   }));
 
-  const statusOf = new Map(statuses.flat().map((s) => [s.agentId, s]));
   const team: WatchAgent[] = [];
   const people: WatchPerson[] = [];
   const chats: WatchChat[] = [];
   memberships.forEach((m, at) => {
-    const speaker = speakerOf(m);
-    const mine = rows
-      .filter((a) => a.orgId === m.orgId && canTalkTo(a, userId, speaker))
-      .map((a): WatchAgent => {
-        const s = statusOf.get(a.id);
-        return {
-          id: a.id,
-          orgId: a.orgId,
-          name: clip(a.name, 40),
-          role: clip(a.role ?? "", 60),
-          look: lookOf(a.appearance as AgentAppearance | null),
-          presence: s?.presence ?? "offline",
-          working: s?.working ?? false,
-          line: watchStatusLine(locale, s?.status ?? null),
-          activeAt: s?.activeAt ? new Date(s.activeAt).getTime() : null,
-        };
-      })
-      .sort(
-        (a, b) =>
-          Number(b.working) - Number(a.working) ||
-          (b.activeAt ?? 0) - (a.activeAt ?? 0) ||
-          a.name.localeCompare(b.name),
-      )
-      .slice(0, WATCH_TEAM_MAX);
-    team.push(...mine);
+    team.push(...(teams[at] ?? []).slice(0, WATCH_TEAM_MAX));
 
     const read = places[at];
     if (!read) return;
@@ -402,7 +432,6 @@ export async function watchSnapshotOf(
     for (const dm of dms) {
       const last = lastOfDm(dm);
       if (!last) continue;
-      const agent = dm.with.type === "agent" ? byId.get(dm.with.id) : undefined;
       chats.push({
         id: dm.channelId,
         orgId: m.orgId,
@@ -411,7 +440,7 @@ export async function watchSnapshotOf(
         with: {
           type: dm.with.type,
           id: dm.with.id,
-          look: dm.with.type === "agent" ? lookOf(agent?.appearance as AgentAppearance | null | undefined) : null,
+          look: dm.with.type === "agent" ? look(dm.with.id) : null,
           photo: dm.with.type === "person" ? (photoOf.get(dm.with.id) ?? null) : null,
         },
         unread: dm.unread,

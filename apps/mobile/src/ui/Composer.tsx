@@ -1,4 +1,12 @@
 import { joinDrafts, tooLongText, tooLongToSend } from "@agenteschat/client/lib/message-length";
+import {
+  type DraftQuoteSlice,
+  onDraftQuotes,
+  openDraftQuotes,
+  quotedDraft,
+  rememberedQuotes,
+  withField,
+} from "@agenteschat/client/lib/quotes";
 import { applyFormat, FORMAT_KINDS, type FormatKind } from "@agenteschat/ui/format";
 import { Canvas, Group, Path, Skia, vec } from "@shopify/react-native-skia";
 import {
@@ -8,6 +16,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -17,7 +26,6 @@ import {
 import { useTranslation } from "react-i18next";
 import {
   Platform,
-  Pressable,
   Text as RNText,
   ScrollView,
   StyleSheet,
@@ -55,34 +63,39 @@ import Animated, {
 import Svg, { Circle } from "react-native-svg";
 import { scheduleOnRN } from "react-native-worklets";
 import { PixelStop } from "@/agent/PixelMarks";
+import { drafts } from "@/lib/drafts";
 import { readValueSync, STORED, writeValueSync } from "@/lib/storage";
-import { TINT_TEXT } from "./Button";
-import { composerLayout, recordingHintInset } from "./composer-layout";
-import { FADE_OUT, RISE_IN } from "./entrances";
-import { composerContent, composerGlass, composerSurface, quietFill } from "./field-surface";
+import { ComposerNote } from "./ComposerNote";
+import { composerLayout, hintFits, hintWords, noteHint, recordingHintInset } from "./composer-layout";
+import { PasteAnchor, type PastedImage } from "./EdgeBlur";
+import { FADE_OUT } from "./entrances";
+import { FIELD, FIELD_GAP, INSET, SEND, WORDS_IN } from "./field-columns";
+import { composerContent, composerGlass, composerSurface } from "./field-surface";
+import { focusField } from "./focus-field";
 import { Glass, liquidHere } from "./Glass";
 import { haptics } from "./haptics";
 import { Icon } from "./Icon";
 import { PRESS_IN, PRESS_OUT, PressScale } from "./PressScale";
 import { withAlpha } from "./palette";
-import { TOUCH } from "./rhythm";
+import { RowAction } from "./RowAction";
 import { rippleOf } from "./ripple";
 import { os, systemText } from "./Text";
 import { useToast } from "./Toast";
 import { useTheme } from "./theme";
-import { CHROME_MAX_SCALE, weights } from "./type-scale";
+import { CHROME_MAX_SCALE, CONTENT_MAX_SCALE } from "./type-scale";
+import { OnGlass, Rises } from "./useFieldSurface";
 
-/** The "@" (or, with `sigil: "#"`, the channel) being typed right before the caret. */
+/** The "@" (or, with `sigil`, the channel or the skill) being typed right before the caret. */
 export interface ComposerToken {
   start: number;
   query: string;
-  sigil?: "#";
+  sigil?: "#" | "/";
 }
 
 export interface ComposerMentionState {
-  /** What follows "@" ("th"), or "#" when `sigil` says so. */
+  /** What follows "@" ("th"), or "#" or "/" when `sigil` says so. */
   query: string;
-  sigil?: "#";
+  sigil?: "#" | "/";
   /** Replaces "@th" with "@handle " and puts the caret after it. */
   pick: (handle: string) => void;
 }
@@ -92,6 +105,12 @@ export interface ComposerMentionState {
  * makes it stop what it is doing and read the message at once (the send button held). Without an agent at work it is "join".
  */
 export type SendHow = "join" | "now";
+
+/** The field's words, quotes included, from outside it: taken out to go, and given back when they didn't. */
+export interface ComposerWords {
+  take: () => string;
+  giveBack: (words: string) => void;
+}
 
 /**
  * An agent at work in the conversation: with text, the choice shows (to anyone who writes there); the empty
@@ -114,25 +133,33 @@ export interface PlusAnchor {
   out: SharedValue<number>;
 }
 
+export { FIELD_COLUMNS } from "./field-columns";
+
 export interface ComposerProps {
   /** Liquid Glass over a conversation's soft edge on supported iPhones. */
   liquid?: boolean;
   placeholder: string;
-  /** A short visual hint for larger type. The field keeps its full accessible name. */
+  /** A short visual hint for larger type and for a name too long for the field, which keeps its full accessible name. */
   compactPlaceholder?: string;
-  onSend: (text: string, how: SendHow) => void;
+  /** May return a promise. `false`: the words didn't go, and come back to the field. */
+  onSend: (text: string, how: SendHow) => unknown;
+  /**
+   * Asked before anything leaves the field: true keeps the words (and a take) in it, and `go` sends what is there by
+   * then, without asking again.
+   */
+  hold?: (text: string, go: () => void) => boolean;
+  /**
+   * The words are ones already sent, being changed: the button is a check with this name, and they stay in the field
+   * until the screen takes it away, none of them changing while they save (`busy`).
+   */
+  saves?: { label: string; busy: boolean };
   /** Someone is working here (null otherwise). */
   working?: ComposerWorking | null;
   /**
-   * The "+" for attachments and actions; left out where there are none (the agent's computer). A quiet round button in
-   * the capsule, at its start, so the field is one shape, on both systems.
+   * The "+" for attachments and actions; left out where there are none (the agent's computer). Its glyph alone in the
+   * capsule, at its start, so the field is one shape, on both systems.
    */
   onPlus?: () => void;
-  /**
-   * The send button's own fill under white glyphs: in a conversation with an agent, its color for actions
-   * (`actionTone`). The ink when left out.
-   */
-  accent?: string | undefined;
   /** The "+" as the attachment panel's anchor (`PlusAnchor`). */
   plusAnchor?: PlusAnchor;
   /**
@@ -146,7 +173,7 @@ export interface ComposerProps {
   inputNativeID?: string;
   /** While "@…" is typed right before the caret (and the field is focused): the card above the field. */
   mention?: (state: ComposerMentionState) => ReactNode;
-  /** The "@" (or "#") token at the caret (`mentionQuery`); the composer doesn't know the rules itself. */
+  /** The "@" (or "#", or "/") token at the caret (`mentionQuery`); the composer doesn't know the rules itself. */
   mentionAt?: (text: string, caret: number) => ComposerToken | null;
   /** The text after a pick (`insertMention`). */
   insertMention?: (text: string, token: ComposerToken, handle: string) => { text: string; caret: number };
@@ -163,8 +190,20 @@ export interface ComposerProps {
   insert?: { at: number; apply: (text: string, caret: number) => { text: string; caret: number } | null } | null;
   /** A change here brings the keyboard up ("Responder" on a message). */
   focusAt?: number;
-  /** Right above the field ("Respondendo a Ana"). */
+  /** Right above the field, on a surface of its own (a call going on). */
   banner?: ReactNode;
+  /**
+   * What to know about the message before it goes (an agent it names who isn't here or won't answer), a `ComposerNote`
+   * each: the field's own first rows, over all the rest so that nothing under them moves as one comes.
+   */
+  notes?: ReactNode;
+  /** What the next message answers (a message, part of a live file): the field's own first row, over its files. */
+  quote?: ReactNode;
+  /**
+   * The passages the draft quotes, a card each on the field's own row over the words (`ComposerQuotes`): the field then
+   * holds what comes after the last one. Without it a quote is its lines in the field.
+   */
+  quotes?: (draft: { slices: readonly DraftQuoteSlice[]; onChange: (next: string) => void }) => ReactNode;
   /**
    * What waits to go with the message (photos, videos, files): inside the field on a row of its own across it, over the
    * words and the send button, as the phone's own messages hold them.
@@ -172,11 +211,15 @@ export interface ComposerProps {
   attachments?: ReactNode;
   /** Something waits above the field to go with the message (photos, files): send shows and sends with no words. */
   sendEmpty?: boolean;
+  /** The words in the field, for what sends them by another way than its button (a take, as the finger lifts). */
+  words?: RefObject<ComposerWords | null>;
   /**
    * The words are past the length limit (said above the field, the send held): this takes them as a text file
    * instead ("Enviar como arquivo"), and the field empties. Absent where no more files fit: the words say it.
    */
-  onLongAsFile?: (text: string) => void;
+  onLongAsFile?: (text: string) => string;
+  /** Pictures pasted in the field (iOS), to wait with the message's files. */
+  onPasteImages?: ((images: PastedImage[]) => void) | undefined;
   /** Each change that leaves text in the field ("está digitando…" for the others; the screen throttles it). */
   onType?: (text: string) => void;
   /** The words on opening (a draft put back) and every change of them after (what the draft names, over the field). */
@@ -185,7 +228,7 @@ export interface ComposerProps {
   onFocusField?: () => void;
   /**
    * Where the words wait when the person leaves before sending (a conversation, a thread): they are back in the field
-   * when the person returns, until sent or erased. Kept while the app runs.
+   * when the person returns, until sent or erased. Kept on the phone (`lib/drafts.ts`), as the web keeps them.
    */
   draftKey?: string;
   /** The button in the empty field that opens the GIFs and stickers (null where neither can be sent). */
@@ -212,30 +255,31 @@ export interface ComposerProps {
 const ANDROID = Platform.OS === "android";
 
 /**
- * The capsule's one-line height: 50 on iOS, the round buttons 8 inside it; 52 on Android, Material's 40dp icon buttons
- * 6 inside it.
- */
-const FIELD = ANDROID ? 52 : 50;
-/**
  * The field's one-line height: the dock's first guess at its own height (`ChatScreen`'s `DOCK_LINE`) and the circle
  * the attachment panel grows from (`useAttachPanel`) read it.
  */
 export const COMPOSER_FIELD = FIELD;
 
-/** Keep the native glass behind the controls so their touch targets can extend beyond its edges. */
-export function ComposerBackdrop({ radius = FIELD / 2 }: { radius?: number }) {
-  return <Glass liquid interactive={false} style={[styles.fieldGlass, { borderRadius: radius }]} />;
+/**
+ * Keep the native glass behind the controls so their touch targets can extend beyond its edges. `comes`: behind a part
+ * that comes and goes, whose glass comes in by itself (`Glass`'s `on`) while the part rises (`Rises`) and its words
+ * fade over it (`OnGlass`).
+ */
+export function ComposerBackdrop({ radius = FIELD / 2, comes = false }: { radius?: number; comes?: boolean }) {
+  return (
+    <Glass
+      liquid
+      interactive={false}
+      {...(comes ? { on: true } : {})}
+      style={[styles.fieldGlass, { borderRadius: radius }]}
+    />
+  );
 }
 
 /** The overlay's FADE_IN uses motion.easeOut. On release FADE_OUT uses the default ease-in-out. */
 const COVER = { transitionTimingFunction: cubicBezier(0.23, 1, 0.32, 1) };
 const UNCOVER = { transitionTimingFunction: "ease-in-out" as const };
 
-/**
- * The round buttons in the capsule (the "+", the stickers, send, stop, the mic): 34 on iOS; on Android Material's icon
- * button, a 40dp container (IconButtonSmallTokens).
- */
-const SEND = ANDROID ? 40 : 34;
 /**
  * The formatting bar's buttons: 36 on iOS, the bar 44 tall with its 4 around them (a finger's target); Android's 40dp
  * icon buttons in a 48dp bar.
@@ -246,31 +290,15 @@ const ANDROID_GLYPH = 24;
 /** How far the "+"'s glyph slides as the attachment panel takes its place. */
 const PLUS_SLIDE = 12;
 /**
- * Space around the round buttons inside the capsule: they sit centered on the first line. It is also the slop that
- * takes a button to the capsule's height under the finger, up to its own edges.
- */
-const INSET = (FIELD - SEND) / 2;
-/**
  * The corner of a card in the field's row of files (`attachments`): it sits `INSET` from the field's top and side, so
  * its corner is concentric with the field's.
  */
 export const COMPOSER_FILE_RADIUS = FIELD / 2 - INSET;
-/** Between the capsule's parts: the "+", the words, the stickers and the button at its end. */
-const FIELD_GAP = 8;
-/**
- * The capsule's columns, for what lines up with it over the field (the working line, `WorkingLine`): its inset, the
- * round buttons' size (the "+" at its start, the filled circle at its end) and the gap before the words. The words
- * start at `inset + button + gap` from the capsule's edge; the last button ends `inset` from the other.
- */
-export const FIELD_COLUMNS = { inset: INSET, button: SEND, gap: FIELD_GAP } as const;
 /**
  * The slop of a button's own box in the capsule, on Android: a touch outside a view's box never reaches what is inside
  * it there, so the box takes the button's slop too, and the capsule's height reaches the button.
  */
 const BOX_SLOP = ANDROID ? INSET : undefined;
-
-/** Words left in a conversation's field, by `draftKey`, while the app runs. */
-const DRAFTS = new Map<string, string>();
 
 /** How long the send button is held to stop the agent and send; the ring around it fills meanwhile. */
 const HOLD_SEND_MS = 600;
@@ -290,7 +318,7 @@ const RING_PATH = (() => {
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 /**
  * The send button comes in from 0.85 and fading, on the strong ease-out with no overshoot, and leaves the same way:
- * it shows dozens of times a conversation, so it is quick and plain. Reduced motion keeps only the fade.
+ * it shows dozens of times a conversation, so it is quick and plain. With reduced motion it is simply there, or gone.
  */
 const SEND_MS = 140;
 const SEND_FROM = 0.85;
@@ -314,8 +342,6 @@ const SEND_OUT: EntryExitAnimationFunction = () => {
     },
   };
 };
-const SEND_FADE_IN = FadeIn.duration(SEND_MS);
-const SEND_FADE_OUT = FadeOut.duration(SEND_MS);
 /** The formatting bar and the sticker button fade in and out; built once, never while the field redraws. */
 const BAR_IN = FadeIn.duration(140);
 const BAR_OUT = FadeOut.duration(100);
@@ -326,11 +352,6 @@ const BAR_OUT = FadeOut.duration(100);
  */
 const FORMAT_GAP = ANDROID ? 8 : 2;
 const FORMAT_SLOP = ANDROID ? 4 : { top: 4, bottom: 4 };
-/**
- * "Enviar como arquivo" on Android: its line takes the room of a 48dp target inside its own box, a touch outside the
- * box never reaching it there.
- */
-const AS_FILE_PAD = (TOUCH - (systemText("footnote").lineHeight ?? TOUCH)) / 2;
 
 /** Where a composer's floating parts go when the screen draws them outside its measured box (`ComposerProps.float`). */
 export interface ComposerFloatSlot {
@@ -394,10 +415,9 @@ function useShake(count: number, reduced: boolean) {
 
 /**
  * The center of the app: one raised capsule that holds everything, the "+" for attachments and actions at its start,
- * the words, then its round buttons at the end: the quiet one (stickers) on a neutral fill, the one that acts (the
- * mic, send, stop) in ink, or in the agent's color in a conversation with one (`accent`), the only filled circle. One
- * line keeps them all on the same center line; longer text grows the capsule upward and everything stays at the
- * bottom.
+ * the words, then its buttons at the end: the stickers' glyph alone, as the "+"'s, and the one that acts (the mic, send,
+ * stop) in ink, the only filled circle. One line keeps them all on the same center line; longer text grows the capsule
+ * upward and everything stays at the bottom. What the message answers (`quote`) is the capsule's first row.
  * GIFs and stickers (`media`) have their button at the empty field's end: they go as a message of their own, never
  * with words.
  * Formatting has no button in the row: while words are selected in the field, a bar of them (bold, italic, lists…)
@@ -414,19 +434,20 @@ function useShake(count: number, reduced: boolean) {
  * into an agent's work with a tap, a toast says so, once: a line under the field came and went with the send button
  * and moved the conversation each time.
  *
- * The capsule floats on native glass in chat where available, a raised field elsewhere. 50 tall on iOS with its round
- * buttons 34; on Android Material's outlined text field, 52 tall, its buttons Material's 40dp icon buttons with 24dp
- * glyphs. With nothing typed, the mic at its end is the filled circle (`ComposerProps.voice`), send takes its place.
+ * The capsule floats on native glass in chat where available, a raised field elsewhere. 52 tall, its round buttons 36
+ * on iOS and Material's 40dp icon buttons with 24dp glyphs on Android. With nothing typed, the mic at its end is the
+ * filled circle (`ComposerProps.voice`), send takes its place.
  */
 export function Composer({
   liquid = false,
   placeholder,
   compactPlaceholder,
   onSend,
+  hold,
+  saves,
   working = null,
   onPlus,
   plusAnchor,
-  accent,
   float,
   inputNativeID,
   mention,
@@ -436,9 +457,14 @@ export function Composer({
   insert,
   focusAt,
   banner,
+  notes,
+  quote,
+  quotes,
   attachments,
   sendEmpty = false,
+  words,
   onLongAsFile,
+  onPasteImages,
   onType,
   onText,
   onFocusField,
@@ -454,19 +480,27 @@ export function Composer({
   // An empty field is one line high on iOS (`oneLineIos`): emptied from code right after typing, a multiline field
   // kept the height of the words that had gone (its height is measured from the text the native side last reported,
   // and a late report of the old words won over the empty value: an empty five-line field after a long message).
-  const { fontScale } = useWindowDimensions();
-  const shortHint = fontScale > CHROME_MAX_SCALE && compactPlaceholder ? compactPlaceholder : null;
+  const fontScale = Math.min(useWindowDimensions().fontScale, CONTENT_MAX_SCALE);
   const emptyCap = Platform.OS === "ios" ? { maxHeight: oneLineIos(fontScale) } : null;
   const toast = useToast();
-  const [text, setText] = useState(() => (draftKey ? (DRAFTS.get(draftKey) ?? "") : ""));
+  const [text, setText] = useState(() => {
+    const left = draftKey ? drafts.get(draftKey) : "";
+    if (draftKey && quotes) openDraftQuotes(draftKey, left);
+    return left;
+  });
+  const quoted = useSyncExternalStore(onDraftQuotes, () => rememberedQuotes(quotes && draftKey ? draftKey : ""));
+  const { slices, prefix, field } = quotedDraft(text, quoted);
+  const offset = prefix.length;
+  const fieldStart = useRef(offset);
+  fieldStart.current = offset;
   const tooLong = tooLongToSend(text);
-  // Every change of the words is the draft too; an empty field leaves none behind.
+  // Every change of the words is the draft too, kept on this phone; an empty field leaves none behind.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the key is the conversation the field belongs to
   useEffect(() => {
-    if (!draftKey) return;
-    if (text.trim()) DRAFTS.set(draftKey, text);
-    else DRAFTS.delete(draftKey);
+    if (draftKey) drafts.set(draftKey, text);
   }, [text]);
+  // The conversation closed, or gave its place to another one: its row in the list says what was left here.
+  useEffect(() => () => drafts.left(), []);
   // A draft put back on opening counts too, and so does the screen's own reading changing (agents loaded later).
   useEffect(() => onText?.(text), [text, onText]);
   // The words as the keys left them, and where the caret and the selection are: read by what the next key, a pick or
@@ -496,14 +530,17 @@ export function Composer({
   };
 
   const prefillAt = prefill?.at;
+  const handedAt = useRef(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per request (its time), whatever the text
   useEffect(() => {
-    if (!prefill) return;
+    // Of its two senders (the screen, words that came back), the older one shows again once the newer is taken.
+    if (!prefill || prefill.at <= handedAt.current) return;
+    handedAt.current = prefill.at;
     const handed = prefill.text;
     const current = textRef.current;
     const next = prefill.join ? joinDrafts(handed, current) : current.trim() ? current : handed;
     put(next);
-    input.current?.focus();
+    focusField(input.current);
   }, [prefillAt]);
   const insertAt = insert?.at;
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per request (its time), whatever the text
@@ -511,32 +548,32 @@ export function Composer({
     const next = insert?.apply(textRef.current, caret.current);
     if (!next) return;
     put(next.text, next.caret);
-    input.current?.focus();
+    focusField(input.current);
   }, [insertAt]);
   useEffect(() => {
-    if (focusAt) input.current?.focus();
+    if (focusAt) focusField(input.current);
   }, [focusAt]);
   const typed = text.trim().length > 0;
   const [wraps, setWraps] = useState(false);
-  const { stacked, left, right } = composerLayout(text, wraps, Boolean(onPlus), INSET, SEND, FIELD_GAP);
-  const plus = onPlus ? (
-    <PlusButton label={t("mobile.a11y.attach")} onPress={onPlus} anchor={plusAnchor} glass={glass} />
-  ) : null;
+  const { stacked, left, right } = composerLayout(field, wraps, Boolean(onPlus), INSET, SEND, FIELD_GAP);
+  const plus = onPlus ? <PlusButton label={t("mobile.a11y.attach")} onPress={onPlus} anchor={plusAnchor} /> : null;
   const take = voice?.send ?? null;
   const has = typed || sendEmpty || Boolean(take);
   // The mic held: the field is the recording, nothing else shows around it.
   const holding = Boolean(voice?.overlay);
-  const hintsInTray = recordingHintInset(FIELD, { glass, holding, hasFiles: Boolean(attachments) });
+  const tray = Boolean(notes || tooLong || quote || prefix || attachments);
+  const hintsInTray = recordingHintInset(FIELD, { glass, holding, tray });
   const shownToken = focused && mention ? token : null;
   const stopMode = Boolean(working?.stop) && !has && !voice?.active;
   const button = has || stopMode;
   const mediaButton = media && !has ? media : null;
-  // Files waiting don't take it away: a take started then goes with them.
-  const mic = voice && !typed ? voice.mic : null;
+  // Files and quotes waiting don't take it away: a take started then goes with them.
+  const worded = field.trim().length > 0;
+  const mic = voice && !worded ? voice.mic : null;
   // The mic that comes back for the send button (the words sent or erased) comes in as the button does; the one the
   // field opens with is just there.
   const micReturns = useRef(false);
-  if (typed) micReturns.current = true;
+  if (worded) micReturns.current = true;
   // A take too short to send: the field shakes once, as a refused entry does (with the haptic and the line saying so).
   const shakeStyle = useShake(voice?.nope ?? 0, reducedMotion);
 
@@ -567,24 +604,47 @@ export function Composer({
    */
   const clear = () => put("", 0);
 
-  const send = (how: SendHow) => {
+  /** Words that didn't go, above what was typed since. */
+  const giveBack = (value: string) => {
+    if (value) put(joinDrafts(value, textRef.current));
+  };
+
+  useImperativeHandle(words, () => ({
+    take: () => {
+      const value = textRef.current.trim();
+      if (value) clear();
+      return value;
+    },
+    giveBack,
+  }));
+
+  const send = (how: SendHow, asked = false) => {
     const value = textRef.current.trim();
+    if (!asked && !tooLong && (take || value || sendEmpty) && hold?.(value, () => sendHeld(how))) return;
     if (take) {
       if (tooLong) return;
       clear();
       void take(value).then((sent) => {
-        if (!sent && value) put(joinDrafts(value, textRef.current));
+        if (!sent) giveBack(value);
       });
       return;
     }
     if ((!value && !sendEmpty) || tooLong) return;
+    if (saves) {
+      if (!saves.busy) void onSend(value, "join");
+      return;
+    }
     // The tap answers at once (its haptic is the press's): the field emptied and the button gone in this frame. The
     // send itself (the copy in the conversation, which redraws the whole list) follows on the next one: done in the
     // same render, the field waited for the conversation's redraw and the button felt slow on a long conversation.
     clear();
     const joining = working ? how : "join";
-    requestAnimationFrame(() => onSend(value, joining));
+    requestAnimationFrame(async () => {
+      if ((await onSend(value, joining)) === false) giveBack(value);
+    });
   };
+
+  const sendHeld = useLatest((how: SendHow) => send(how, true));
 
   const wasTaught = () => {
     taught.current ??= readValueSync(STORED.stopSendTaught) === "1";
@@ -629,6 +689,7 @@ export function Composer({
 
   const formatting = focused && selecting && !holding;
   const format = useLatest((kind: FormatKind) => {
+    if (saves?.busy) return;
     if (!ANDROID) haptics.selection();
     const { start, end } = range.current;
     const next = applyFormat(textRef.current, start, end, kind, { link: t("composer.format.linkText") });
@@ -642,7 +703,7 @@ export function Composer({
 
   const pick = useLatest((handle: string) => {
     const at = tokenRef.current;
-    if (!at || !insertMention) return;
+    if (!at || !insertMention || saves?.busy) return;
     if (!ANDROID) haptics.selection();
     const next = insertMention(textRef.current, at, handle);
     put(next.text, next.caret);
@@ -709,42 +770,6 @@ export function Composer({
     <View>
       {float ? null : floating}
       {banner}
-      {tooLong ? (
-        <View
-          accessibilityRole="alert"
-          style={[styles.tooLong, ANDROID && styles.tooLongCentered, glass && styles.glassAlert]}
-        >
-          {glass ? <ComposerBackdrop radius={16} /> : null}
-          <RNText
-            maxFontSizeMultiplier={CHROME_MAX_SCALE}
-            style={[systemText("footnote", weights.regular), { color: colors.danger }]}
-          >
-            {tooLongText(t, i18n.language, text.trim().length)}
-            {onLongAsFile ? "" : ` ${t("channel.tooLong.fix")}`}
-          </RNText>
-          {onLongAsFile ? (
-            // iOS: an 18-point line, 13 of slop around it gives the 44-point target. Android: the line in a 48dp box of
-            // its own (`AS_FILE_PAD`), Material's press drawn over it.
-            <Pressable
-              accessibilityRole="button"
-              hitSlop={ANDROID ? undefined : 13}
-              android_ripple={rippleOf(colors.ripple)}
-              style={ANDROID ? styles.asFile : undefined}
-              onPress={() => {
-                onLongAsFile(textRef.current.trim());
-                clear();
-              }}
-            >
-              <RNText
-                maxFontSizeMultiplier={CHROME_MAX_SCALE}
-                style={[systemText("footnote", weights.semibold), styles.tooLongAct, { color: colors.ink }]}
-              >
-                {t("channel.tooLong.asFile")}
-              </RNText>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
       {hintsInTray ? null : glass && holding && voice?.above ? (
         <View pointerEvents="none" style={styles.guides}>
           <ComposerBackdrop radius={16} />
@@ -754,14 +779,14 @@ export function Composer({
         voice?.above
       )}
       {voice?.bar ? (
-        <Animated.View
-          entering={reducedMotion ? undefined : RISE_IN}
+        <Rises
+          glass={glass}
           exiting={reducedMotion ? undefined : FADE_OUT}
           style={[styles.bar, glass ? null : surface]}
         >
-          {glass ? <ComposerBackdrop /> : null}
-          {voice.bar}
-        </Animated.View>
+          {glass ? <ComposerBackdrop comes /> : null}
+          {glass ? <OnGlass style={styles.barLine}>{voice.bar}</OnGlass> : voice.bar}
+        </Rises>
       ) : null}
       <Animated.View style={[styles.capsule, glass ? null : surface, shakeStyle]}>
         {glass ? <ComposerBackdrop /> : null}
@@ -772,13 +797,44 @@ export function Composer({
           pointerEvents={holding ? "none" : "auto"}
           style={[
             styles.field,
-            { paddingLeft: onPlus ? INSET : 16, paddingRight: button || mediaButton || mic ? INSET : 14 },
+            { paddingLeft: onPlus ? INSET : WORDS_IN, paddingRight: button || mediaButton || mic ? INSET : 14 },
             composerContent(glass, holding, reducedMotion),
             glass && (holding ? COVER : UNCOVER),
           ]}
         >
-          {/* What goes with the message: a row of its own across the field, over the words and the send button. */}
-          {attachments ? <View style={styles.attachRow}>{attachments}</View> : null}
+          {/* What to know before it goes, what the message answers and what goes with it: a row each across the field,
+              over the words and the send button. */}
+          {notes ? <View style={onPlus ? styles.ownRow : styles.noteRow}>{notes}</View> : null}
+          {tooLong ? (
+            <View style={onPlus ? styles.ownRow : styles.noteRow}>
+              <ComposerNote
+                icon="alert"
+                wrong
+                acts={
+                  onLongAsFile ? (
+                    <RowAction
+                      strong
+                      label={t("channel.tooLong.asFile")}
+                      onPress={() => put(onLongAsFile(textRef.current.trim()))}
+                    />
+                  ) : null
+                }
+              >
+                {`${tooLongText(t, i18n.language, text.trim().length)}${onLongAsFile ? "" : ` ${t("channel.tooLong.fix")}`}`}
+              </ComposerNote>
+            </View>
+          ) : null}
+          {quote ? (
+            <View hitSlop={BOX_SLOP} style={styles.ownRow}>
+              {quote}
+            </View>
+          ) : null}
+          {prefix ? (
+            <View collapsable={false} pointerEvents={saves?.busy ? "none" : "auto"} style={styles.ownRow}>
+              {quotes?.({ slices, onChange: put })}
+            </View>
+          ) : null}
+          {attachments ? <View style={styles.ownRow}>{attachments}</View> : null}
           <RNText
             pointerEvents="none"
             accessible={false}
@@ -788,42 +844,44 @@ export function Composer({
             numberOfLines={2}
             onTextLayout={(event) => setWraps(event.nativeEvent.lines.length > 1)}
           >
-            {typed ? text : " "}
+            {field || " "}
           </RNText>
           {stacked ? null : plus}
           <View style={stacked ? styles.wideInput : styles.inputBox}>
-            {!text ? (
-              <View
-                style={styles.placeholder}
-                pointerEvents="none"
-                accessibilityElementsHidden
-                importantForAccessibility="no-hide-descendants"
-              >
-                <RNText
-                  numberOfLines={1}
-                  adjustsFontSizeToFit={shortHint !== null}
-                  minimumFontScale={0.65}
-                  style={[placeholderText, { color: colors.faint }]}
-                >
-                  {shortHint ?? placeholder}
-                </RNText>
-              </View>
+            {!field ? (
+              <FieldHint
+                whole={placeholder}
+                short={compactPlaceholder ?? null}
+                large={fontScale > CHROME_MAX_SCALE}
+                color={colors.faint}
+              />
             ) : null}
             <TextInput
               ref={input}
               {...(inputNativeID ? { nativeID: inputNativeID } : {})}
-              value={text}
-              onChangeText={(next) => {
+              value={field}
+              onChangeText={(words) => {
+                if (saves?.busy) return;
+                const next = withField(prefix, words);
+                fieldStart.current = next.length - words.length;
                 textRef.current = next;
                 setText(next);
                 retoken(next, caret.current);
                 if (next.trim()) onType?.(next);
               }}
-              {...(selection ? { selection } : {})}
+              {...(selection
+                ? {
+                    selection: {
+                      start: Math.max(0, selection.start - offset),
+                      end: Math.max(0, selection.end - offset),
+                    },
+                  }
+                : {})}
               // The caret moves with every key: kept, not drawn. Only a change in what shows (the "@" picker, words
               // selected for the formatting bar) redraws the field.
               onSelectionChange={(e) => {
-                const { start, end } = e.nativeEvent.selection;
+                const start = e.nativeEvent.selection.start + fieldStart.current;
+                const end = e.nativeEvent.selection.end + fieldStart.current;
                 caret.current = end;
                 range.current = { start, end };
                 retoken(textRef.current, end);
@@ -840,8 +898,20 @@ export function Composer({
               }}
               onBlur={() => setFocused(false)}
               accessibilityLabel={placeholder}
-              style={[inputText, styles.inputFill, { color: colors.ink }, text ? null : emptyCap]}
+              // Written at the size it is read at once sent.
+              maxFontSizeMultiplier={CONTENT_MAX_SCALE}
+              style={[inputText, styles.inputFill, { color: colors.ink }, field ? null : emptyCap]}
             />
+            {PasteAnchor && onPasteImages ? (
+              <PasteAnchor
+                pointerEvents="none"
+                collapsable={false}
+                style={styles.pasteAnchor}
+                onPasteImage={({ nativeEvent: { uri, name, type, size, width, height } }) =>
+                  onPasteImages([{ uri, name, type, size, width, height }])
+                }
+              />
+            ) : null}
           </View>
           {stacked ? (
             <>
@@ -856,7 +926,6 @@ export function Composer({
               hitSlop={BOX_SLOP}
               style={styles.sendBox}
             >
-              {/* A quiet round button, as the "+" at the capsule's other end (`quietFill`). */}
               <PressScale
                 to={0.9}
                 unstable_pressDelay={0}
@@ -864,7 +933,7 @@ export function Composer({
                 accessibilityRole="button"
                 accessibilityLabel={mediaButton.label}
                 hitSlop={INSET}
-                style={[styles.media, quietFill(colors, glass)]}
+                style={styles.media}
               >
                 <View style={styles.center}>
                   <Icon name="sticker" size={ANDROID ? ANDROID_GLYPH : 20} color={colors.muted} />
@@ -875,10 +944,11 @@ export function Composer({
           {button ? (
             <SendButton
               stop={stopMode}
-              label={stopMode && working?.stop ? working.stop.label : t("mobile.a11y.send")}
+              label={stopMode && working?.stop ? working.stop.label : (saves?.label ?? t("mobile.a11y.send"))}
+              icon={saves ? "check" : "send"}
+              disabled={saves?.busy}
               onPress={onButton}
               holdHint={holdHint}
-              accent={accent}
               onHold={onHold}
             />
           ) : null}
@@ -893,7 +963,7 @@ export function Composer({
         {voice?.overlay ?? null}
         {mic ? (
           <Animated.View
-            entering={micReturns.current ? (reducedMotion ? SEND_FADE_IN : SEND_IN) : undefined}
+            entering={micReturns.current && !reducedMotion ? SEND_IN : undefined}
             hitSlop={BOX_SLOP}
             style={styles.micBox}
           >
@@ -906,21 +976,18 @@ export function Composer({
 }
 
 /**
- * The "+", in the capsule at its start: a quiet round button on the neutral fill, as the stickers are at its end, so
- * the field reads as one shape and only the button at its end is filled. On Android Material's 40dp icon button with
- * its 24dp glyph. A piece of its own, so the keys typed in the field never draw it again.
+ * The "+", in the capsule at its start: the glyph alone, as the stickers' at its end, so the field reads as one shape and
+ * only the button at its end is filled (a grey disc read as a sticker stuck on the field). On Android Material's 40dp
+ * icon button with its 24dp glyph. A piece of its own, so the keys typed in the field never draw it again.
  */
 const PlusButton = memo(function PlusButton({
   label,
   onPress,
   anchor,
-  glass,
 }: {
   label: string;
   onPress: () => void;
   anchor?: PlusAnchor | undefined;
-  /** The capsule is Liquid Glass: the glyph alone, no disc (`quietFill`). */
-  glass: boolean;
 }) {
   const { colors } = useTheme();
   const out = anchor?.out;
@@ -941,7 +1008,7 @@ const PlusButton = memo(function PlusButton({
       accessibilityRole="button"
       accessibilityLabel={label}
       hitSlop={INSET}
-      style={[styles.media, quietFill(colors, glass)]}
+      style={styles.media}
     >
       {/* Measured where it doesn't move: the glyph inside slides. */}
       <View ref={anchor?.ref} collapsable={false} style={styles.center}>
@@ -1014,23 +1081,24 @@ function HoldRing({ ring, track, ink }: { ring: SharedValue<number>; track: stri
 const SendButton = memo(function SendButton({
   stop,
   label,
+  icon,
+  disabled = false,
   onPress,
   holdHint,
   onHold,
-  accent,
 }: {
   stop: boolean;
   label: string;
+  icon: "send" | "check";
+  disabled?: boolean | undefined;
   onPress: () => void;
   /** What holding does, said to a screen reader; null when holding does nothing more than a tap. */
   holdHint: string | null;
   onHold: () => void;
-  /** Its fill under white glyphs (`ComposerProps.accent`); the ink, under the page's color, when left out. */
-  accent?: string | undefined;
 }) {
   const { colors, reducedMotion } = useTheme();
-  const fill = accent ?? colors.ink;
-  const onFill = accent ? TINT_TEXT : colors.bg;
+  const fill = colors.ink;
+  const onFill = colors.bg;
   const mode = useSharedValue(stop ? 1 : 0);
   useEffect(() => {
     const to = stop ? 1 : 0;
@@ -1048,7 +1116,7 @@ const SendButton = memo(function SendButton({
   const glyphs = (
     <>
       <Animated.View style={[styles.glyph, sendGlyph]}>
-        <Icon name="send" size={ANDROID ? ANDROID_GLYPH : 18} color={onFill} />
+        <Icon name={icon} size={ANDROID ? ANDROID_GLYPH : 18} color={onFill} />
       </Animated.View>
       <Animated.View style={[styles.glyph, stopGlyph]}>
         <PixelStop size={13} color={onFill} moving={stop} />
@@ -1057,8 +1125,8 @@ const SendButton = memo(function SendButton({
   );
   return (
     <Animated.View
-      entering={reducedMotion ? SEND_FADE_IN : SEND_IN}
-      exiting={reducedMotion ? SEND_FADE_OUT : SEND_OUT}
+      entering={reducedMotion ? undefined : SEND_IN}
+      exiting={reducedMotion ? undefined : SEND_OUT}
       hitSlop={BOX_SLOP}
       style={styles.sendBox}
     >
@@ -1072,12 +1140,14 @@ const SendButton = memo(function SendButton({
           unstable_pressDelay={0}
           haptic={false}
           onPress={onPress}
+          disabled={disabled}
           accessibilityRole="button"
           accessibilityLabel={label}
           hitSlop={INSET}
           // Android: Material's state layer in the glyph's color, on the ink (the theme's ripple vanishes on it).
           android_ripple={rippleOf(withAlpha(onFill, 0.2), { foreground: true })}
-          style={[styles.send, { backgroundColor: fill }]}
+          needsOffscreenAlphaCompositing={disabled}
+          style={[styles.send, { backgroundColor: fill }, disabled && styles.off]}
         >
           {glyphs}
         </PressScale>
@@ -1211,9 +1281,9 @@ function HoldSendButton({
  * keeps the font's own height and the padding centers it; Android centers it itself.
  */
 const body = systemText("body");
-/** The field's padding over and under its words on iOS: one line of them (about 21) in the round buttons' 34. */
-const IOS_PAD_V = 6;
-const inputText: TextStyle = {
+/** The field's padding over and under its words on iOS: one line of them (about 21) in the round buttons' 36. */
+const IOS_PAD_V = 7;
+export const inputText: TextStyle = {
   flex: 1,
   minWidth: 0,
   minHeight: SEND,
@@ -1239,11 +1309,61 @@ const inputText: TextStyle = {
  * One line of the field on iOS at the system's text size: the body's line (the font's size and a fifth, as SF draws
  * it) and the padding over and under it, never under the send button's height.
  */
-const oneLineIos = (fontScale: number) =>
+export const oneLineIos = (fontScale: number) =>
   Math.max(SEND, Math.ceil((body.fontSize ?? 17) * fontScale * 1.2) + IOS_PAD_V * 2);
 
+/**
+ * What an empty field says: its whole hint ("Mensagem para Luma") where it fits the one line, else the short one
+ * (`hintWords`). It finds out by laying the whole one out unseen in the same room, and says so by itself: the field, a
+ * large part of the screen, is never drawn again for it.
+ */
+function FieldHint({
+  whole,
+  short,
+  large,
+  color,
+}: {
+  whole: string;
+  short: string | null;
+  large: boolean;
+  color: string;
+}) {
+  const [measured, setMeasured] = useState<{ hint: string; fits: boolean } | null>(null);
+  const fits = measured?.hint === whole ? measured.fits : hintFits(whole);
+  const words = hintWords(whole, short, { large, fits });
+  return (
+    <View
+      style={styles.placeholder}
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <RNText
+        numberOfLines={1}
+        adjustsFontSizeToFit={words !== whole}
+        minimumFontScale={0.65}
+        style={[placeholderText, { color }]}
+      >
+        {words}
+      </RNText>
+      {short !== null && !large && fits !== false ? (
+        <RNText
+          numberOfLines={2}
+          onTextLayout={(event) => {
+            const now = noteHint(whole, event.nativeEvent.lines.length);
+            if (now !== fits) setMeasured({ hint: whole, fits: now });
+          }}
+          style={[placeholderText, styles.hintRoom]}
+        >
+          {whole}
+        </RNText>
+      ) : null}
+    </View>
+  );
+}
+
 /** The placeholder's words, as the field's own text sits on its first line. */
-const placeholderText: TextStyle = {
+export const placeholderText: TextStyle = {
   fontSize: body.fontSize,
   fontWeight: body.fontWeight,
   letterSpacing: body.letterSpacing,
@@ -1251,32 +1371,23 @@ const placeholderText: TextStyle = {
 };
 
 const styles = StyleSheet.create({
-  // Why the words can't go, then the way out after them, or under them when it doesn't fit.
-  tooLong: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    columnGap: 12,
-    rowGap: 4,
-    paddingHorizontal: 16,
-    paddingBottom: 8,
-  },
-  // Android: the line and "Enviar como arquivo" on one middle line, the latter in its 48dp box.
-  tooLongCentered: { alignItems: "center" },
-  glassAlert: { paddingTop: 8, marginBottom: 4 },
   guides: { marginBottom: 4 },
-  asFile: { paddingVertical: AS_FILE_PAD },
-  tooLongAct: { textDecorationLine: "underline" },
   measure: { position: "absolute", top: 0, opacity: 0 },
+  // The whole hint laid out unseen in the shown one's room: a second line says it doesn't fit (`noteHint`).
+  hintRoom: { position: "absolute", top: 0, left: 0, right: 0, opacity: 0 },
   // With flex: 1, Yoga can reuse wideInput's full width after sending or deleting a multiline draft.
   // Reset the width before growing into the space between the buttons.
   inputBox: { width: 0, flexGrow: 1, minWidth: 0 },
   wideInput: { width: "100%", paddingHorizontal: FIELD_GAP },
   spacer: { flex: 1 },
-  // The field's whole width, its cards as far from its top as from its side (`COMPOSER_FILE_RADIUS`).
-  attachRow: { width: "100%" },
+  // The field's whole width: a quote, or its files' cards as far from its top as from its side (`COMPOSER_FILE_RADIUS`).
+  ownRow: { width: "100%" },
+  // Where there is no "+" the words start 16 in: a note's mark does too, and it keeps the field's whole width.
+  noteRow: { flexBasis: "100%", flexGrow: 1, marginLeft: INSET - WORDS_IN },
   trayHints: { ...StyleSheet.absoluteFill, justifyContent: "center" },
   inputFill: { flex: 0, width: "100%" },
   // Over the empty field's one line, centered on it.
+  pasteAnchor: { position: "absolute", width: 0, height: 0 },
   placeholder: { ...StyleSheet.absoluteFill, justifyContent: "center" },
   // To the screen edges (past the composer's own inset), so on a narrow phone the last buttons scroll in instead of
   // being cut at the padding. Two points over the top too: the bar's outline is drawn outside it, and the scroll view
@@ -1306,7 +1417,7 @@ const styles = StyleSheet.create({
   field: {
     minHeight: FIELD,
     flexDirection: "row",
-    // Attachments take a line of their own over the words (`attachRow`).
+    // A quote and the files take a line of their own over the words (`ownRow`).
     flexWrap: "wrap",
     alignItems: "flex-end",
     gap: FIELD_GAP,
@@ -1321,6 +1432,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: INSET,
   },
+  barLine: { flex: 1, flexDirection: "row", alignItems: "center" },
   sendBox: { width: SEND, height: SEND },
   // Around the button, 4 past it on every side.
   ring: { position: "absolute", left: (SEND - RING) / 2, top: (SEND - RING) / 2, width: RING, height: RING },
@@ -1328,6 +1440,7 @@ const styles = StyleSheet.create({
   micBox: { position: "absolute", end: INSET, bottom: INSET, width: SEND, height: SEND, zIndex: 2 },
   // Android: the press's ripple stays in the circle.
   send: { width: SEND, height: SEND, borderRadius: SEND / 2, ...(ANDROID ? { overflow: "hidden" as const } : null) },
+  off: { opacity: 0.4 },
   media: { width: SEND, height: SEND, borderRadius: SEND / 2 },
   glyph: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
 });

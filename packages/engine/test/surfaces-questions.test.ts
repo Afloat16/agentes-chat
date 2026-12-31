@@ -16,6 +16,7 @@ import {
   setSurface,
   takeDeliveries,
 } from "../src";
+import { insertReplyWithOffers } from "../src/offer-cards";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 const {
@@ -201,6 +202,20 @@ test("a tap is taken only from a sender the question was delivered to, and not o
   expect(await codeOf(answer(m.id, "0"))).toBe("surface.question_gone");
 });
 
+test("a tap on a question delivered over 7 days ago is refused, though its row is kept longer", async () => {
+  const linkId = await link();
+  const { m } = await questionOn(await turn(linkId), ["PDF", "Sheet"]);
+  const deliveredAgo = (days: number) =>
+    f.db
+      .update(schema.surfaceDeliveries)
+      .set({ createdAt: new Date(Date.now() - days * 24 * 3_600_000) })
+      .where(eq(schema.surfaceDeliveries.messageId, m.id));
+  await deliveredAgo(8);
+  expect(await codeOf(answer(m.id, "0"))).toBe("surface.question_gone");
+  await deliveredAgo(6);
+  expect(await answer(m.id, "0")).toBe("answered");
+});
+
 test("a reply line that already asks is the question, read once over its options; one that doesn't, or a longer reply, stays above it", async () => {
   const linkId = await link();
   const run = await turn(linkId);
@@ -359,6 +374,17 @@ test("a vote of two people: a second tap from an older list leaves the person's 
   expect(votes.map((v) => [v.userId, v.option])).toEqual([[f.owner.id, 2]]);
 });
 
+/** The run's reply, which brings the card it offered under it. */
+const replied = (run: Awaited<ReturnType<typeof turn>>) =>
+  f.db.transaction((tx) =>
+    insertReplyWithOffers(tx, {
+      orgId: f.org.id,
+      channelId: run.channelId,
+      author: { type: "agent", agentId: run.agentId, runId: run.id, hop: run.hop },
+      body: "Can you confirm it?",
+    }),
+  );
+
 test("an event to confirm: in the person's language, confirmed by the one who asked", async () => {
   const linkId = await link();
   const run = await turn(linkId);
@@ -382,6 +408,7 @@ test("an event to confirm: in the person's language, confirmed by the one who as
       ],
     },
   );
+  await replied(run);
   const [cardMessage] = await f.db
     .select()
     .from(messages)
@@ -424,8 +451,10 @@ test("an event that invites nobody but the one who asked: its button only confir
       start: "2030-03-04T15:00:00Z",
       end: "2030-03-04T15:30:00Z",
       participants: [{ type: "person", id: f.owner.id }],
+      location: "https://meet.google.com/abc-defg-hij",
     },
   );
+  await replied(run);
   const [cardMessage] = await f.db
     .select()
     .from(messages)
@@ -433,6 +462,9 @@ test("an event that invites nobody but the one who asked: its button only confir
   if (!cardMessage) throw new Error("no card");
   expect(await queueSurfaceDelivery(f.db, f.org.id, cardMessage.id)).toBe(true);
   const [d] = await listed();
+  // Where it is, as the app's card says it: the meeting, never its link.
+  expect(d?.question?.title).toContain(" · Google Meet");
+  expect(JSON.stringify(d)).not.toContain("abc-defg-hij");
   expect(d?.question?.options).toEqual([
     { id: "confirm", title: "Confirmar" },
     { id: "dismiss", title: "Outro horário" },
@@ -459,6 +491,7 @@ test("an event someone else asked for is not the linked admin's to decide from t
   );
   const other = await addMember(f.db, f.org.id, "member", "Bruno");
   await f.db.update(calendarProposals).set({ requesterUserId: other.id });
+  await replied(run);
   const [cardMessage] = await f.db
     .select()
     .from(messages)

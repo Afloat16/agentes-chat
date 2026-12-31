@@ -137,7 +137,8 @@ describe("Conectores on the phone: Equipe | Pessoal as the web's (ADR 0099 adden
 describe("Connecting on the phone: Para quem and the closing line", () => {
   test("a chat's card to connect opens for every member, GitHub only for who manages connectors", () => {
     const card = src("features/ai/OfferCard.tsx");
-    expect(card).toContain('can(org, "manage_connectors") || personalServesAgents(card.connector)');
+    expect(card).toContain('const manages = can(org, "manage_connectors");');
+    expect(card).toContain("const may = manages || personalServesAgents(card.connector);");
     const screen = src("features/connectors/ConnectorsScreen.tsx");
     expect(screen).toContain("if (!manages && !personalServesAgents(connect)) return;");
   });
@@ -170,7 +171,7 @@ describe("An agent's screen: the viewer's own marked Pessoal, someone else's onl
   } as unknown as AgentAccess;
 
   test("the team's first, then the viewer's own personal ones", () => {
-    const { lines } = usesOf(access);
+    const lines = usesOf(access);
     expect(lines.map((l) => [l.connectionId, l.personal])).toEqual([
       ["c-team", false],
       ["c-bia", true],
@@ -195,11 +196,10 @@ describe("An agent's screen: the viewer's own marked Pessoal, someone else's onl
     } as AgentAccess;
     expect(othersPersonalOf(withOthers, "bia").map((c) => c.connectionId)).toEqual(["c-joao"]);
     expect(othersPersonalOf(null, "bia")).toEqual([]);
-    const screen = src("features/agents/AgentProfileScreen.tsx");
+    const screen = src("features/agents/views/AccessView.tsx");
     expect(screen).toContain('const takesOff = details && (decides || can(org, "manage_connectors"));');
     expect(screen).toContain("useAgentAccess(orgId, id, takesOff, { others: true })");
     expect(screen).toContain('t("connectors.personal.turnOff")');
-    expect(screen).toContain('text: t("connectors.personal.worksWhenAsked")');
   });
 
   test("someone else's mailbox shows only while this agent holds it, by its name", () => {

@@ -1,13 +1,16 @@
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
+import { ApiError } from "@agenteschat/client";
+import { duplicatesAgent } from "@agenteschat/client/lib/audience";
 import { applyStyles, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedDm, seedState } from "./fake-api";
+import { COMPACT_QUERY, DESKTOP_QUERY } from "@/components/NavDrawer";
+import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedDm, seedState } from "./fake-api";
 import { read } from "./ratchet";
-import { renderApp, screen, settle } from "./render";
+import { renderApp, routineRow, screen, settle } from "./render";
 
 /**
  * The right click (and Shift+F10, the menu key) on the things that have their own menu, in the browser: one list of
@@ -175,7 +178,7 @@ const withDms = () => {
 };
 
 describe("an agent", () => {
-  test("Shift+F10 on its row: talk, profile, favorite, copy @, edit (owner or admin), link, archive, delete, id", async () => {
+  test("Shift+F10 on its row: talk, profile, favorite, hide, copy @, sections, edit (owner or admin), link, archive, delete, id", async () => {
     await go(undefined, withDms());
     const row = within(nav()).getByRole("link", { name: /^Ada/ });
     row.focus();
@@ -185,9 +188,12 @@ describe("an agent", () => {
       "Mensagem direta",
       "Ver perfil",
       "Adicionar aos favoritos",
+      "Esconder desta lista",
       "Copiar @ada",
       "Marcar como não lida",
+      "Nova seção",
       "Editar agente",
+      "Duplicar Ada",
       "Copiar link",
       "Arquivar agente",
       "Apagar agente",
@@ -195,6 +201,30 @@ describe("an agent", () => {
     ]);
     await pick("Copiar @ada");
     expect(copied.at(-1)).toBe("@ada");
+  });
+
+  test("Duplicar: the copy's page opens; the right hand and who may not create agents have no such item", async () => {
+    const state = withDms();
+    const { router } = await go(undefined, state);
+    await rightClick(within(nav()).getByRole("link", { name: /^Ada/ }));
+    await pick("Duplicar Ada");
+    await settle(6);
+    expect(state.calls.find((c) => c.method === "agents.duplicate")?.args).toEqual([ORG_ID, ADA_ID, "Ada (cópia)"]);
+    const copy = state.agents.find((a) => a.name === "Ada (cópia)");
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/agents/${copy?.id}`);
+    expect(screen().getByRole("heading", { level: 1, name: "Ada (cópia)" })).toBeTruthy();
+    // Its page's "…" has it too.
+    await act(async () => fireEvent.keyDown(screen().getByRole("button", { name: "Mais ações" }), { key: "Enter" }));
+    await settle(2);
+    expect(screen().getByRole("menuitem", { name: "Duplicar Ada (cópia)" })).toBeTruthy();
+
+    const org = { permissions: ["create_agents"] };
+    const mine = { ownerUserId: "u-1", ownerRoleId: null, canManage: false };
+    expect(duplicatesAgent(org, mine, "u-1")).toBe(true);
+    expect(duplicatesAgent(org, mine, "u-2")).toBe(false);
+    expect(duplicatesAgent(org, { ...mine, canManage: true }, "u-2")).toBe(true);
+    expect(duplicatesAgent({ permissions: [] }, mine, "u-1")).toBe(false);
+    expect(duplicatesAgent(org, { ...mine, builtin: "right_hand" }, "u-1")).toBe(false);
   });
 
   test("Arquivar agente: asks first, then out of the sidebar at once, off its open conversation, and Desfazer brings it back there", async () => {
@@ -298,7 +328,7 @@ describe("lists of things", () => {
 
   test("a routine: run, pause, then its … (edit, runs, duplicate, delete); the … lists the same", async () => {
     await go("routines");
-    await rightClick(screen().getByRole("article", { name: "Resumo da semana" }));
+    await rightClick(routineRow("Resumo da semana"));
     const fromRightClick = items();
     expect(fromRightClick).toEqual(
       expect.arrayContaining(["Rodar agora", "Pausar", "Editar", "Ver execuções", "Apagar"]),
@@ -421,5 +451,236 @@ describe("the open row's highlight", () => {
     await act(() => router.navigate({ to: `/org/${ORG_ID}/dm/agent/${seedState().agents[0]?.id}` }));
     await settle(4);
     expect(active()?.closest("[data-agent-row]")).not.toBeNull();
+  });
+});
+
+describe("removing an agent from a channel's member list", () => {
+  let media: { mockRestore: () => void } | null = null;
+  const widthIs = (query: string) => {
+    media = spyOn(window, "matchMedia").mockImplementation(
+      (q: string) =>
+        ({
+          matches: q === query,
+          media: q,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+  };
+  afterEach(() => {
+    media?.mockRestore();
+    media = null;
+  });
+
+  const membersColumn = () => screen().getByRole("complementary", { name: "Membros de #eng" });
+  const memberRow = (container: HTMLElement, name: string) =>
+    within(container).queryByRole("button", { name: `Perfil de ${name}` });
+
+  test("right-clicking an agent in the members column shows Remove from channel apart from Archive, Cancel keeps it, Confirm removes only from this channel", async () => {
+    widthIs(DESKTOP_QUERY);
+    const state = withDms();
+    state.channelMembers[GENERAL_ID] = [...(state.channelMembers[GENERAL_ID] ?? []), { type: "agent", id: ADA_ID }];
+    const messageCountBefore = state.messages.filter((m) => m.channelId === ENG_ID).length;
+    await go(`c/${ENG_ID}`, state);
+    const col = membersColumn();
+    const ada = memberRow(col, "Ada");
+    if (!ada) throw new Error("no Ada row");
+    await rightClick(ada);
+
+    const open = menu();
+    const list = items();
+    expect(list).toContain("Tirar do canal");
+    expect(list).toContain("Arquivar agente");
+    const children = [...open.querySelectorAll('[role="menuitem"], [role="separator"]')];
+    const removeAt = children.findIndex((el) => el.textContent === "Tirar do canal");
+    const archiveAt = children.findIndex((el) => el.textContent === "Arquivar agente");
+    expect(removeAt).toBeGreaterThan(-1);
+    expect(archiveAt).toBeGreaterThan(removeAt);
+    expect(children.slice(removeAt + 1, archiveAt).some((el) => el.getAttribute("role") === "separator")).toBe(true);
+
+    await pick("Tirar do canal");
+    const dialog = screen().getByRole("dialog", { name: "Tirar Ada de #eng?" });
+    expect(dialog.textContent).toContain("Para de ler e de responder neste canal. Dá para adicionar de novo depois.");
+    expect(state.calls.some((c) => c.method === "chat.removeMember")).toBe(false);
+
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" })));
+    await settle(4);
+    expect(screen().queryByRole("dialog", { name: "Tirar Ada de #eng?" })).toBeNull();
+    expect(state.calls.some((c) => c.method === "chat.removeMember")).toBe(false);
+    expect(memberRow(membersColumn(), "Ada")).toBeTruthy();
+
+    await rightClick(memberRow(membersColumn(), "Ada") as HTMLElement);
+    await pick("Tirar do canal");
+    const confirm = screen().getByRole("dialog", { name: "Tirar Ada de #eng?" });
+    await act(async () => fireEvent.click(within(confirm).getByRole("button", { name: "Tirar do canal" })));
+    await settle(6);
+
+    expect(state.calls.find((c) => c.method === "chat.removeMember")?.args).toEqual([
+      ORG_ID,
+      ENG_ID,
+      { agentId: ADA_ID },
+    ]);
+    expect(screen().queryByRole("dialog", { name: "Tirar Ada de #eng?" })).toBeNull();
+    expect(memberRow(membersColumn(), "Ada")).toBeNull();
+    expect(state.agents.some((a) => a.id === ADA_ID)).toBe(true);
+    expect(within(nav()).getByRole("link", { name: /^Ada/ })).toBeTruthy();
+    expect(state.channelMembers[GENERAL_ID]?.some((m) => m.type === "agent" && m.id === ADA_ID)).toBe(true);
+    expect(state.dms.some((d) => d.with.id === ADA_ID)).toBe(true);
+    expect(state.messages.filter((m) => m.channelId === ENG_ID)).toHaveLength(messageCountBefore);
+  });
+
+  test("letting go of the right button that opened any member's menu chooses nothing, holding and letting go on an item does", async () => {
+    widthIs(DESKTOP_QUERY);
+    await go(`c/${ENG_ID}`, withDms());
+    const letGo = async (name: string, at: { clientX: number; clientY: number }) => {
+      const item = within(menu()).getByRole("menuitem", { name });
+      await act(async () => fireEvent.pointerUp(item, { button: 2, ...at }));
+      await settle(4);
+    };
+    const rows = within(membersColumn()).getAllByRole("button", { name: /^Perfil de / });
+    expect(rows.length).toBeGreaterThan(2);
+    for (const row of rows) {
+      await rightClick(row);
+      await letGo("Copiar ID", { clientX: 32, clientY: 41 });
+      expect(items()).toContain("Copiar ID");
+      await act(async () => fireEvent.keyDown(menu(), { key: "Escape" }));
+      await settle(2);
+      expect(screen().queryByRole("menu", { name: "Ações" })).toBeNull();
+    }
+
+    await rightClick(memberRow(membersColumn(), "Ada") as HTMLElement);
+    await letGo("Tirar do canal", { clientX: 60, clientY: 240 });
+    expect(screen().getByRole("dialog", { name: "Tirar Ada de #eng?" })).toBeTruthy();
+  });
+
+  test("works in the compact members sheet too", async () => {
+    widthIs(COMPACT_QUERY);
+    const state = seedState();
+    await go(`c/${ENG_ID}`, state);
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Detalhes" })));
+    await settle(3);
+    const sheet = screen().getByRole("dialog", { name: "Membros de #eng" });
+    await rightClick(memberRow(sheet, "Ada") as HTMLElement);
+    expect(items()).toContain("Tirar do canal");
+    await pick("Tirar do canal");
+    const confirm = screen().getByRole("dialog", { name: "Tirar Ada de #eng?" });
+    await act(async () => fireEvent.click(within(confirm).getByRole("button", { name: "Tirar do canal" })));
+    await settle(6);
+    expect(state.calls.find((c) => c.method === "chat.removeMember")?.args).toEqual([
+      ORG_ID,
+      ENG_ID,
+      { agentId: ADA_ID },
+    ]);
+    expect(memberRow(sheet, "Ada")).toBeNull();
+  });
+
+  test("only people the server lets remove that agent see it", async () => {
+    widthIs(DESKTOP_QUERY);
+    const state = seedState();
+    const org = state.me?.organizations[0];
+    if (org) org.role = "member";
+    const ada = state.agents.find((a) => a.id === ADA_ID);
+    const atlas = state.agents.find((a) => a.id === ATLAS_ID);
+    if (ada) Object.assign(ada, { ownerUserId: "u-joao", editors: { userIds: ["u-walter"], roleIds: [] } });
+    if (atlas) atlas.ownerUserId = "u-walter";
+    await go(`c/${ENG_ID}`, state);
+
+    await rightClick(memberRow(membersColumn(), "Ada") as HTMLElement);
+    expect(items()).not.toContain("Tirar do canal");
+    await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
+    await settle(2);
+
+    await rightClick(memberRow(membersColumn(), "Atlas") as HTMLElement);
+    expect(items()).toContain("Tirar do canal");
+    cleanup();
+
+    const notJoined = seedState();
+    if (notJoined.me?.organizations[0]) notJoined.me.organizations[0].role = "member";
+    const eng = notJoined.channels.find((c) => c.id === ENG_ID);
+    if (eng) eng.isMember = false;
+    const ownedAtlas = notJoined.agents.find((a) => a.id === ATLAS_ID);
+    if (ownedAtlas) ownedAtlas.ownerUserId = "u-walter";
+    await go(`c/${ENG_ID}`, notJoined);
+    await rightClick(memberRow(membersColumn(), "Atlas") as HTMLElement);
+    expect(items()).not.toContain("Tirar do canal");
+    cleanup();
+
+    const creator = seedState();
+    if (creator.me?.organizations[0]) creator.me.organizations[0].role = "member";
+    const createdEng = creator.channels.find((c) => c.id === ENG_ID);
+    if (createdEng) createdEng.createdByUserId = "u-walter";
+    const othersAda = creator.agents.find((a) => a.id === ADA_ID);
+    if (othersAda) othersAda.ownerUserId = "u-joao";
+    await go(`c/${ENG_ID}`, creator);
+    await rightClick(memberRow(membersColumn(), "Ada") as HTMLElement);
+    expect(items()).toContain("Tirar do canal");
+    expect(items()).not.toContain("Arquivar agente");
+  });
+
+  test("never appears in the sidebar, a DM, a message author right-click or an agent's profile card", async () => {
+    widthIs(DESKTOP_QUERY);
+    const state = withDms();
+    await go(`c/${ENG_ID}`, state);
+
+    await rightClick(within(nav()).getByRole("link", { name: /^Ada/ }));
+    expect(items()).not.toContain("Tirar do canal");
+    await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
+    await settle(2);
+
+    const msgAda = within(screen().getByRole("main"))
+      .getAllByRole("button", { name: "Perfil de Ada" })
+      .find((b) => !b.hasAttribute("aria-hidden"));
+    if (!msgAda) throw new Error("no Ada message trigger");
+    await rightClick(msgAda);
+    expect(items()).not.toContain("Tirar do canal");
+    await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
+    await settle(2);
+
+    await act(async () => fireEvent.click(memberRow(membersColumn(), "Ada") as HTMLElement));
+    await settle(3);
+    const card = screen().getByRole("dialog", { name: "Perfil" });
+    const more = within(card).getByRole("button", { name: "Mais" });
+    more.focus();
+    await act(async () => fireEvent.keyDown(more, { key: "Enter" }));
+    await settle(2);
+    expect(
+      within(screen().getByRole("menu"))
+        .getAllByRole("menuitem")
+        .map((i) => i.textContent),
+    ).not.toContain("Tirar do canal");
+    cleanup();
+
+    await go(`dm/agent/${ADA_ID}`, withDms());
+    const dmHeader = screen().getByRole("main").querySelector(".channel__header") as HTMLElement;
+    const dmMore = within(dmHeader).getByRole("button", { name: "Mais opções" });
+    dmMore.focus();
+    await act(async () => fireEvent.keyDown(dmMore, { key: "Enter" }));
+    await settle(2);
+    expect(
+      within(screen().getByRole("menu"))
+        .getAllByRole("menuitem")
+        .map((i) => i.textContent),
+    ).not.toContain("Tirar do canal");
+  });
+
+  test("when removal fails, the agent stays in the list and the error is shown", async () => {
+    widthIs(DESKTOP_QUERY);
+    const state = seedState();
+    const api = createFakeApi(state);
+    api.chat.removeMember = async () => {
+      throw new ApiError(500, "internal", "Falha ao remover");
+    };
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(8);
+    await rightClick(memberRow(membersColumn(), "Ada") as HTMLElement);
+    await pick("Tirar do canal");
+    const confirm = screen().getByRole("dialog", { name: "Tirar Ada de #eng?" });
+    await act(async () => fireEvent.click(within(confirm).getByRole("button", { name: "Tirar do canal" })));
+    await settle(6);
+
+    expect(screen().getByRole("alert").textContent).toBeTruthy();
+    await act(async () => fireEvent.click(within(confirm).getByRole("button", { name: "Cancelar" })));
+    await settle(4);
+    expect(memberRow(membersColumn(), "Ada")).toBeTruthy();
   });
 });

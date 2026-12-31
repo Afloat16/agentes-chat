@@ -13,6 +13,7 @@ const ALL = [
   "approvals",
   "apps",
   "general",
+  "email",
   "media",
   "voice",
   "members",
@@ -33,8 +34,16 @@ const sections = (ids: string[]) => ids.map((id) => ({ id }));
 const ids = (list: { id: string }[]) => list.map((s) => s.id);
 
 describe("a team's list", () => {
+  test("Plan and billing has a line of its own under AI and usage, for who may open it", () => {
+    const { main } = settingsNav(sections(ALL), teamSettings(true));
+    expect(ids(main).slice(5, 7)).toEqual(["usage", "billing"]);
+    expect(settingsEntry("billing", new Set(ALL), teamSettings(true))).toBe("billing");
+    const without = settingsNav(sections(ALL.filter((id) => id !== "billing")), teamSettings(true));
+    expect([...ids(without.main), ...ids(without.advanced)]).not.toContain("billing");
+  });
+
   test("self-hosted: eight entries, Aparência beside Your account, Cargos and the Vault their own, Devices first under Advanced with what no entry holds", () => {
-    const { main, advanced } = settingsNav(sections(ALL), teamSettings(false));
+    const { main, advanced } = settingsNav(sections(ALL.filter((id) => id !== "billing")), teamSettings(false));
     expect(ids(main)).toEqual(["account", "appearance", "general", "members", "roles", "usage", "connectors", "vault"]);
     expect(ids(advanced)).toEqual(["approvals", "devices", "storage", "import", "audit", "about"]);
   });
@@ -45,18 +54,17 @@ describe("a team's list", () => {
     expect(ids(advanced)).toEqual(["approvals", "storage", "import", "audit", "about"]);
   });
 
-  test("each entry's tabs are the sections it holds, itself first; billing is a part, never a tab", () => {
+  test("each entry's tabs are the sections it holds, itself first", () => {
     const short = teamSettings(true);
     // Linked accounts is a tab of its own beside Notificações, which held its rows before.
     expect(settingsTabs("account", ALL, short)).toEqual(["account", "notifications", "links", "apps"]);
-    expect(settingsTabs("general", ALL, short)).toEqual(["general", "media", "voice"]);
+    expect(settingsTabs("general", ALL, short)).toEqual(["general", "email", "media", "voice"]);
     // Cargos is an entry of its own (ADR 0085 addendum of 2026-11-13); People holds Membros and Convites (ADR 0184).
     expect(settingsTabs("members", ALL, short)).toEqual(["members", "invites"]);
     expect(settingsTabs("roles", ALL, short)).toEqual([]);
     expect(settingsTabs("connectors", ALL, short)).toEqual(["connectors", "access"]);
     expect(settingsTabs("usage", ALL, short)).toEqual([]);
     expect(settingsTabs("devices", ALL, short)).toEqual([]);
-    expect(settingsEntry("billing", new Set(ALL), short)).toBe("usage");
   });
 
   test("a section whose entry the person can't open keeps a line of its own, under Advanced", () => {
@@ -76,7 +84,16 @@ describe("a personal workspace's list", () => {
   test("keeps its own short list", () => {
     const short = personalSettingsShort(0);
     const { main, advanced } = settingsNav(sections(ALL), short);
-    expect(ids(main)).toEqual(["account", "appearance", "general", "usage", "connectors", "vault", "devices"]);
+    expect(ids(main)).toEqual([
+      "account",
+      "appearance",
+      "general",
+      "usage",
+      "billing",
+      "connectors",
+      "vault",
+      "devices",
+    ]);
     expect(ids(advanced)).toEqual(["approvals", "members", "roles", "storage", "import", "audit", "about"]);
     expect(settingsTabs("connectors", ALL, short)).toEqual(["connectors", "access"]);
     // Inviting someone in works the same: People's Convites tab.

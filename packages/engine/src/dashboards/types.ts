@@ -56,23 +56,18 @@ export const DASHBOARD_AUDIENCES: readonly DashboardAudience[] = ["workspace", "
 export type DashboardEditPolicy = "viewers" | "owner" | "roles";
 export const DASHBOARD_EDIT_POLICIES: readonly DashboardEditPolicy[] = ["viewers", "owner", "roles"];
 
-/** A home board's fixed tiles, sized in the board's cells as a widget is (ADR 0135 §23). */
-export type HomeTileKey = "waiting" | "working";
+/**
+ * The parts of a person's Home, in the usual order (ADR 0135, addendum of 2026-12-30): what they had open, what waits
+ * on them, who works now, the board's widgets, what ended since their last visit and the routines coming up.
+ */
+export const HOME_TILE_KEYS = ["recents", "waiting", "working", "widgets", "done", "routines"] as const;
+export type HomeTileKey = (typeof HOME_TILE_KEYS)[number];
 export interface HomeTile {
   key: HomeTileKey;
   position: number;
-  w: WidgetWidth;
-  h: WidgetHeight;
+  /** Put away: Home doesn't show it. Not said by an app: as it was. */
+  hidden?: boolean;
 }
-
-/**
- * Where a new home board puts "Waiting on you" and "Working now": first, and after the first two widgets, each half the
- * board wide and 3 rows tall.
- */
-export const DEFAULT_HOME_TILES: readonly HomeTile[] = [
-  { key: "waiting", position: 0, w: 4, h: 3 },
-  { key: "working", position: 3, w: 4, h: 3 },
-];
 
 /** Most roles a board's audience may name (as a channel's, ADR 0125). */
 export const DASHBOARD_ROLES_MAX = 100;
@@ -116,6 +111,8 @@ export const DASHBOARD_ERRORS = {
   proposalNotYours: "dashboard.proposal_not_yours",
   /** 404. */
   widgetNotFound: "widget.not_found",
+  /** 409: what the person was shown to allow isn't what the widget needs any more, or isn't theirs to allow. */
+  allowChanged: "widget.allow_changed",
   /** 400: the board has `WIDGETS_PER_DASHBOARD_MAX` widgets. */
   widgetTooMany: "widget.too_many",
   /** 400: the workspace already keeps `WIDGET_SCHEDULED_MAX` scheduled widgets (`params.max`). */
@@ -250,8 +247,11 @@ export interface WidgetView {
   schedule: WidgetSchedule;
   alert: { enabled: boolean; condition: string };
   status: WidgetStatus;
-  /** `cause`: with `failing` (stopped after failing in a row), the code of the last of those failures. */
-  failure: { code: string; detail: string | null; cause?: string } | null;
+  /**
+   * `cause`: with `failing` (stopped after failing in a row), the code of the last of those failures. `allow`: what the
+   * viewer may allow so its next update works; absent when nothing is theirs to allow.
+   */
+  failure: { code: string; detail: string | null; cause?: string; allow?: WidgetAllowView[] } | null;
   /** While it is `building` or `updating`: what its run waits on, the apps say it in place of a spinner. */
   wait: WidgetWaitView | null;
   refreshedAt: string | null;
@@ -277,6 +277,23 @@ export interface WidgetView {
   lastRun: WidgetLastRunView | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * A connected app's tool its last update was refused only for want of people's word, for a viewer who may give it
+ * ("Permitir", `allowWidgetTools`): the agent then uses it without asking, on this widget and everywhere else.
+ */
+export interface WidgetAllowView {
+  /** What the button sends back: exactly what the person read. */
+  key: string;
+  /** The connection's name. */
+  app: string;
+  /** The tool as the workspace labels it, else its own name. */
+  tool: string;
+  /** Only what the database guard proves read-only, on `target`; else every call of the tool. */
+  reads: boolean;
+  /** The SQL call's other arguments (`project_id=abc`); null when it has none, or for a whole tool. */
+  target: string | null;
 }
 
 export interface WidgetLastRunView {
@@ -306,7 +323,7 @@ export interface WidgetWaitView {
 
 export interface DashboardView extends DashboardSummaryView {
   widgets: WidgetView[];
-  /** Home only: the fixed tiles; empty for a board. */
+  /** Home only: its parts, in their person's order; empty while they follow the usual one, and for a board. */
   tiles: HomeTile[];
 }
 
@@ -425,7 +442,7 @@ export interface ShareDashboardInput {
 
 export interface DashboardLayoutInput {
   widgets: { id: string; position: number; w: WidgetWidth; h: WidgetHeight }[];
-  /** Home only. */
+  /** Home only: every part, in order. Without `widgets` among them, from an app that knows only two: left as they are. */
   tiles?: HomeTile[];
 }
 

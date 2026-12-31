@@ -7,12 +7,14 @@ import {
   adminLeadOf,
   buildRunContext,
   createAgent,
+  createJevRouterStrategy,
   createJobHandlers,
   createLlmRouterStrategy,
   DEFAULT_PICKS_PER_HOUR,
   DEFAULT_ROUTER_POLICY,
   decidedByOf,
   drainOutbox,
+  GO_AHEAD,
   insertMessage,
   insertMessageWithRuns,
   listMessages,
@@ -201,6 +203,7 @@ describe("who a message speaks to, for the small model", () => {
       candidates: [cand("ada"), cand("theo")],
     });
     expect(system).toContain(`- ${SPOKEN_TO}`);
+    expect(system).toContain(`- ${GO_AHEAD}`);
     expect(system).toContain("First give `addressee`");
     expect(Object.keys(answer.properties)[0]).toBe("addressee");
     expect(answer.properties.addressee).toEqual({ type: "string", enum: ["ada", "theo", "none"] });
@@ -253,7 +256,7 @@ describe("who a message speaks to, for the small model", () => {
         f.db,
         f.owner.id,
         f.org.id,
-        { name, handle: name.toLowerCase() },
+        { name, handle: name.toLowerCase(), audienceMode: "everyone" },
         { model: "claude-sonnet-5-5" },
       );
       await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: a.id });
@@ -329,7 +332,13 @@ describe("routeMessage", () => {
   test("each candidate's `can` names the connections it may use (a question about Sentry goes to who has it)", async () => {
     f = await setup();
     const make = (handle: string) =>
-      createAgent(f.db, f.owner.id, f.org.id, { name: handle, handle }, { model: "claude-sonnet-5-5" });
+      createAgent(
+        f.db,
+        f.owner.id,
+        f.org.id,
+        { name: handle, handle, audienceMode: "everyone" },
+        { model: "claude-sonnet-5-5" },
+      );
     const atlas = await make("atlas");
     const ada = await make("ada");
     for (const a of [atlas, ada])
@@ -360,7 +369,13 @@ describe("routeMessage", () => {
   test("candidates are filtered by code: channel members, active, auto-reply on", async () => {
     f = await setup();
     const make = (handle: string) =>
-      createAgent(f.db, f.owner.id, f.org.id, { name: handle, handle }, { model: "claude-sonnet-5-5" });
+      createAgent(
+        f.db,
+        f.owner.id,
+        f.org.id,
+        { name: handle, handle, audienceMode: "everyone" },
+        { model: "claude-sonnet-5-5" },
+      );
     const qa = await make("qa");
     const ops = await make("ops");
     await make("outsider"); // not in #general
@@ -404,7 +419,13 @@ describe("routeMessage", () => {
   test("an agent's message brings in one more agent only on a clear pick, never itself, never from an answer to an answer", async () => {
     f = await setup();
     const make = async (handle: string) => {
-      const a = await createAgent(f.db, f.owner.id, f.org.id, { name: handle, handle }, { model: "claude-sonnet-5-5" });
+      const a = await createAgent(
+        f.db,
+        f.owner.id,
+        f.org.id,
+        { name: handle, handle, audienceMode: "everyone" },
+        { model: "claude-sonnet-5-5" },
+      );
       await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: a.id });
       return a;
     };
@@ -453,7 +474,7 @@ describe("routeMessage", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "ops", handle: "ops" },
+      { name: "ops", handle: "ops", audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: ops.id });
@@ -497,7 +518,7 @@ describe("routeMessage", () => {
         f.db,
         f.owner.id,
         f.org.id,
-        { name: "ops", handle: "ops" },
+        { name: "ops", handle: "ops", audienceMode: "everyone" },
         { model: "claude-sonnet-5-5" },
       );
       await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: ops.id });
@@ -542,7 +563,7 @@ describe("routeMessage", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "ops", handle: "ops" },
+      { name: "ops", handle: "ops", audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: ops.id });
@@ -605,7 +626,7 @@ describe("routeMessage", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "ops", handle: "ops" },
+      { name: "ops", handle: "ops", audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     const bia = await addMember(f.db, f.org.id, "member", "bia");
@@ -715,6 +736,17 @@ describe("routeMessage", () => {
       expect(await route((await post("pode sim")).id)).toEqual([]);
     });
 
+    test("a quote of the agent's message is still for it right after someone else spoke", async () => {
+      const { bia, ask, route } = await room();
+      const question = await ask(3);
+      await postPersonMessage({ db: f.db, pubsub: f.pubsub }, bia.id, f.org.id, f.general.id, { body: "almoço?" });
+      const quote = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+        body: "pode sim",
+        replyTo: question.id,
+      });
+      expect(await route(quote.id)).toEqual([f.agent.id]);
+    });
+
     test("not hours later", async () => {
       const { ask, route } = await room();
       await ask(3 * 60);
@@ -762,6 +794,7 @@ describe("routeMessage", () => {
         { orgId: f.org.id, messageId: then.id },
       );
       expect(routed.selected).toEqual([f.agent.id]);
+      expect((await decide((await post("@bia https://example.com/a。可以确认数字吗？")).id)).selected).toEqual([]);
       // Alone, the same question is Bia's.
       expect((await decide((await post("@bia você confere os números antes?")).id)).selected).toEqual([]);
     });
@@ -1042,7 +1075,7 @@ describe("LLM strategy (end to end through the outbox)", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "QA", handle: "qa", credentialId: f.credential.id },
+      { name: "QA", handle: "qa", credentialId: f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: qa.id });
@@ -1064,7 +1097,10 @@ describe("LLM strategy (end to end through the outbox)", () => {
 
   test("an org can override the router model; the router is off when disabled", async () => {
     f = await setup({ reply: () => ({ chunks: ['{"needs_agent":0,"scores":[],"reason":"chit-chat"}'] }) });
-    await f.db.insert(schema.organizationSettings).values({ orgId: f.org.id, routerModel: "claude-sonnet-5-5" });
+    await f.db
+      .update(schema.organizationSettings)
+      .set({ routerModel: "claude-sonnet-5-5" })
+      .where(eq(schema.organizationSettings.orgId, f.org.id));
     const strategy = createLlmRouterStrategy({
       gateway: f.gateway,
       resolveModel: async () => "claude-sonnet-5-5",
@@ -1082,7 +1118,10 @@ describe("LLM strategy (end to end through the outbox)", () => {
 
   test("the org override is resolved per organization by the job handlers", async () => {
     f = await setup({ reply: () => ({ chunks: ['{"needs_agent":0,"scores":[],"reason":""}'] }) });
-    await f.db.insert(schema.organizationSettings).values({ orgId: f.org.id, routerModel: "claude-sonnet-5-5" });
+    await f.db
+      .update(schema.organizationSettings)
+      .set({ routerModel: "claude-sonnet-5-5" })
+      .where(eq(schema.organizationSettings.orgId, f.org.id));
     const handlers = createJobHandlers({ ...f.jobDeps, router: { enabled: true, model: "claude-haiku-5-5" } });
     await post("hello");
     await drainOutbox(f.db, handlers);
@@ -1100,7 +1139,7 @@ describe("what the router reads, and a person's messages in a row", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Ada", handle: "ada", role: "Marketing", credentialId: f.credential.id },
+      { name: "Ada", handle: "ada", role: "Marketing", credentialId: f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: ada.id });
@@ -1298,17 +1337,205 @@ describe("what the router reads, and a person's messages in a row", () => {
     const { strategy, inputs } = judge();
     await route(strategy, asked.id);
     expect(inputs[0]?.thread).toEqual([{ author: "ana", body: "recente" }]);
+    expect(inputs[0]?.earlier).toBeUndefined();
+  });
+
+  test("a request hours after the last message: the step reads who did the same before the pause, and that agent gets it", async () => {
+    const { ada } = await team();
+    await say("alguém traduz o contrato pro espanhol?", 3 * 3600);
+    await byAda(ada.id, "Traduzido: o contrato em espanhol está no Drive.", 3 * 3600 - 60);
+    const greeting = await say("oi", 90 * 60);
+    const asked = await say("traduz a proposta também, pro francês", 0);
+    // Jev, sure of the agent it reads did the same before; without those lines, it leans to the other one.
+    const states: { earlier_messages?: { from: string; text: string }[]; recent_messages: unknown[] }[] = [];
+    const strategy = createJevRouterStrategy({
+      key: "k",
+      recordUsage: async () => {},
+      fetch: (async (_url: string, init: RequestInit) => {
+        const { state, questions } = JSON.parse(String(init.body));
+        states.push(state);
+        const did = (handle: string) =>
+          state.earlier_messages?.some((m: { from: string; text: string }) => m.from === handle);
+        const answers: Record<string, unknown> = { needs_agent: { noul: 0.6 } };
+        for (const [id, q] of Object.entries<{ instructions: { agent?: { handle: string } } }>(questions))
+          if (q.instructions.agent) {
+            const { handle } = q.instructions.agent;
+            answers[id] = { noul: did(handle) ? 0.9 : handle === "@ada" ? 0.2 : 0.4 };
+          }
+        return Response.json({ answers });
+      }) as unknown as typeof fetch,
+    });
+    // One word asks for nothing those lines could place: it is read alone, as before.
+    await route(strategy, greeting.id);
+    expect(states[0]?.earlier_messages).toBeUndefined();
+    expect((await route(strategy, asked.id)).selected).toEqual([ada.id]);
+    expect(states[1]?.recent_messages).toEqual([]);
+    expect(states[1]?.earlier_messages?.map((m) => `${m.from}: ${m.text}`)).toEqual([
+      "ana: alguém traduz o contrato pro espanhol?",
+      "@ada: Traduzido: o contrato em espanhol está no Drive.",
+      "ana: oi",
+    ]);
+  });
+
+  test("after a pause, the old talk wakes nobody for a greeting, nor for an agent named that can't be picked now", async () => {
+    const { ada } = await team();
+    await say("ada, traduz o contrato pro espanhol?", 3 * 3600);
+    await byAda(ada.id, "Traduzido: o contrato em espanhol está no Drive.", 3 * 3600 - 60);
+    await f.db.update(schema.channelMembers).set({ autoReply: false }).where(eq(schema.channelMembers.agentId, ada.id));
+    const another = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Theo", handle: "theo", role: "Agenda", credentialId: f.credential.id, audienceMode: "everyone" },
+      { model: "claude-sonnet-5-5" },
+    );
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: another.id });
+    const greeting = await say("bom dia, pessoal", 90 * 60);
+    const asked = await say("ada, traduz a proposta também", 0);
+    const inputs: RoutingInput[] = [];
+    // As Jev does: an agent's work among the old lines makes the message sound like it needs one, whoever is left.
+    const strategy: RouterStrategy = {
+      name: "judge",
+      async decide(input) {
+        inputs.push(input);
+        return {
+          agents: input.candidates.map((c) => ({ agentId: c.agentId, score: 0.05 })),
+          needsAgent: input.earlier ? 0.6 : 0.15,
+          social: input.message.id === greeting.id ? { react: true, emoji: "👋" } : { react: false, emoji: "" },
+        };
+      },
+    };
+    expect((await route(strategy, greeting.id)).selected).toEqual([]);
+    expect(inputs[0]?.earlier).toHaveLength(2);
+    expect((await route(strategy, asked.id)).selected).toEqual([]);
+    expect(inputs[1]?.candidates.map((c) => c.handle)).not.toContain("ada");
+    expect(inputs[1]?.message.names).toEqual(["@ada"]);
+    expect(inputs[1]?.earlier).toBeUndefined();
+  });
+
+  describe("after a pause, what is said to people wakes no agent, whatever the old talk", () => {
+    const by = async (name: string, body: string, secondsAgo: number) => {
+      const [user] = await f.db.select().from(schema.users).where(eq(schema.users.name, name));
+      return insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: f.general.id,
+        author: { type: "person", userId: user?.id ?? "" },
+        body,
+        createdAt: ago(secondsAgo),
+      });
+    };
+    /** Follows `EARLIER` to the letter: the agent of the old lines gets it, else those lines only raise the need. */
+    const literal = () => {
+      const inputs: RoutingInput[] = [];
+      const strategy: RouterStrategy = {
+        name: "literal",
+        async decide(input) {
+          inputs.push(input);
+          const did = (handle: string) => input.earlier?.some((l) => l.author === `@${handle}`);
+          return {
+            agents: input.candidates.map((c) => ({ agentId: c.agentId, score: did(c.handle) ? 0.9 : 0.05 })),
+            needsAgent: input.earlier ? 0.7 : 0.1,
+          };
+        },
+      };
+      return { strategy, inputs };
+    };
+    const quoting = (m: { id: string; body: string }, id: string) => ({
+      replyTo: {
+        messageId: m.id,
+        threadId: null,
+        author: { type: "person", id },
+        authorName: "Walter",
+        excerpt: m.body,
+      },
+    });
+    const work = async () => {
+      const { ada } = await team();
+      const asked = await by("Walter", "ada, renova a licença do editor de vídeo?", 3 * 3600);
+      await byAda(ada.id, "Renovada por mais um ano.", 3 * 3600 - 60);
+      return { ada, asked };
+    };
+    const quiet = async (messageId: string) => {
+      const { strategy, inputs } = literal();
+      expect((await route(strategy, messageId)).selected).toEqual([]);
+      expect(inputs).toHaveLength(1);
+      expect(inputs[0]?.earlier).toBeUndefined();
+    };
+
+    test("it names a person; the same words to no one in particular go to the agent that did it", async () => {
+      const { ada } = await work();
+      const asked = await say("renova a do banco de imagens também", 60 * 60);
+      expect((await route(literal().strategy, asked.id)).selected).toEqual([ada.id]);
+      await quiet((await say("Walter, renova a do banco de imagens também", 0)).id);
+    });
+
+    test("it replies to a person's own message, or comes right after the reply", async () => {
+      const { asked } = await work();
+      const reply = quoting(asked, asked.authorUserId ?? "");
+      await quiet((await say("renova a do banco de imagens também", 100 * 60, reply)).id);
+      await say("boa ideia", 1, reply);
+      await quiet((await say("renova a do banco de imagens também", 0)).id);
+    });
+
+    test("only people spoke before the pause", async () => {
+      await team();
+      await by("Walter", "o fornecedor ainda não respondeu sobre o prazo", 3 * 3600);
+      await quiet((await say("consegui falar com ele, topou o prazo", 0)).id);
+    });
+
+    test("news to no one, which the old talk only makes sound more like work: it takes a pick's own need", async () => {
+      const { ada } = await work();
+      const needing = (needsAgent: number): RouterStrategy => ({
+        name: "needing",
+        decide: async (input) => ({
+          agents: input.candidates.map((c) => ({ agentId: c.agentId, score: 0.3 })),
+          needsAgent,
+          best: { agentId: ada.id, confidence: 0.9 },
+        }),
+      });
+      const news = await say("o financeiro já viu a renovação", 60 * 60);
+      expect((await route(needing(0.4), news.id)).selected).toEqual([]);
+      const asked = await say("falta renovar a do banco de imagens", 0);
+      expect((await route(needing(0.6), asked.id)).selected).toEqual([ada.id]);
+    });
+
+    test("but a workspace admin's instruction, which asks nothing, still goes to the agent far ahead", async () => {
+      const { ada } = await work();
+      const strategy: RouterStrategy = {
+        name: "instruction",
+        decide: async (input) => ({
+          agents: input.candidates.map((c) => ({ agentId: c.agentId, score: c.agentId === ada.id ? 0.6 : 0.2 })),
+          needsAgent: 0.35,
+        }),
+      };
+      const byMember = await by("Walter", "licença nova é sempre no plano anual", 60 * 60);
+      expect((await route(strategy, byMember.id)).selected).toEqual([]);
+      const byOwner = await say("licença nova é sempre no plano anual", 0);
+      expect((await route(strategy, byOwner.id)).selected).toEqual([ada.id]);
+    });
+
+    test("an integration app wrote it", async () => {
+      await work();
+      const app = crypto.randomUUID();
+      const posted = await say("backup da noite concluído sem erros", 0, { app: { id: app, name: "Backups" } });
+      await f.db
+        .update(schema.messages)
+        .set({ authorType: "app", authorUserId: null })
+        .where(eq(schema.messages.id, posted.id));
+      await quiet(posted.id);
+    });
   });
 
   test("the slice's size: each message cut, about 4,000 characters in all", async () => {
     await team();
-    for (let i = 10; i >= 1; i--) await say(`${i} ${"x".repeat(1000)}`, i * 60);
+    for (let i = 10; i >= 1; i--) await say(`${i} ${"x".repeat(1000)} end ${i}`, i * 60);
     const asked = await say("e agora?", 0);
     const { strategy, inputs } = judge();
     await route(strategy, asked.id);
     const thread = inputs[0]?.thread ?? [];
     for (const l of thread) expect(l.body).toHaveLength(ROUTER_SLICE.charsPerMessage);
-    expect(thread.every((l) => l.body.endsWith("…"))).toBe(true);
+    // Its start and its end: an offer or a question closes a message.
+    expect(thread.every((l) => l.body.includes("…") && l.body.endsWith(` end ${l.body[0]}`))).toBe(true);
     // The newest that fit: 8 messages of 500 characters.
     expect(thread.map((l) => l.body.split(" ")[0])).toEqual(["8", "7", "6", "5", "4", "3", "2", "1"]);
     expect(thread.reduce((n, l) => n + l.body.length, 0)).toBeLessThanOrEqual(ROUTER_SLICE.chars);
@@ -1426,7 +1653,7 @@ describe("a person alone with the team (R2, ADR 0137)", () => {
         f.db,
         f.owner.id,
         f.org.id,
-        { name, handle: name.toLowerCase() },
+        { name, handle: name.toLowerCase(), audienceMode: "everyone" },
         { model: "claude-sonnet-5-5" },
       );
       await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: a.id });
@@ -1667,7 +1894,7 @@ describe("a question to each agent, then one fact they share", () => {
         f.db,
         f.owner.id,
         f.org.id,
-        { name: "Theo", handle: "theo" },
+        { name: "Theo", handle: "theo", audienceMode: "everyone" },
         { model: "claude-sonnet-5-5" },
       );
       await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: theo.id });
@@ -1733,7 +1960,7 @@ describe("named agents, a lone agent's follow-ups and system lines", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Ada", handle: "ada", role: "Marketing", credentialId: f.credential.id },
+      { name: "Ada", handle: "ada", role: "Marketing", credentialId: f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: ada.id });
@@ -2068,7 +2295,7 @@ describe("named agents, a lone agent's follow-ups and system lines", () => {
       f.db,
       f.owner.id,
       f.org.id,
-      { name: "Bia", handle: "bia", role: "Finance", credentialId: f.credential.id },
+      { name: "Bia", handle: "bia", role: "Finance", credentialId: f.credential.id, audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: bia.id });

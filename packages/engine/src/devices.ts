@@ -10,6 +10,7 @@ import {
   type PhoneTarget,
   type PubSub,
   parsePermissionNeeds,
+  parseWorkerFailures,
   type RateLimiter,
   type RunnerPhone,
   STREAM_CLOSE,
@@ -19,6 +20,7 @@ import {
   type TaskRoomReport,
 } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, gt, inArray, isNull, lt, rowsOf, schema, sql } from "@agenteschat/db";
+import { codingAppIds, codingApps, isDirectCodingApp } from "@agenteschat/providers/coding";
 import { AUDIENCE_MODES, type AudienceMode } from "./audience";
 import { recordAudit } from "./audit";
 import { announceCodeSessionById } from "./code-session-events";
@@ -29,6 +31,7 @@ import { type MachineCaller, type MachineHub, requireAwakeForPerson } from "./ma
 import { knownModel } from "./machine-names";
 import {
   borrowsInternet,
+  cleanDeviceDescription,
   cleanMachineName,
   EGRESS_VIA_SHOWN_MS,
   egressViaNow,
@@ -44,6 +47,7 @@ import {
   serverLending,
   shownMaintenance,
   shownOnline,
+  shownReachable,
   withTaskLimit,
 } from "./machines";
 import { resolveNotifications } from "./notifications";
@@ -107,6 +111,8 @@ export interface PhoneDevice {
   platform: PhonePlatform;
   phoneKind: "device" | "emulator" | "simulator";
   name: string;
+  /** What it is for, in its people's words (`machine_phones.description`); empty: none. */
+  description: string;
   model: string;
   osVersion: string;
   hostMachineId: string | null;
@@ -125,6 +131,8 @@ export interface ComputerDevice {
   id: string;
   machineKind: "connected" | "host" | "managed";
   name: string;
+  /** What it is for, in its people's words (`machines.description`); empty: none. */
+  description: string;
   os: string;
   arch: string;
   hostname: string;
@@ -175,6 +183,11 @@ export interface ComputerDevice {
   toolchains: Record<string, string>;
   /** The OS permissions its agents' work waits on there, each asked in its agentes.chat app (`OS_PERMISSIONS_PROTOCOL`). */
   permissions: PermissionNeed[];
+  /**
+   * System mode: the agents that can't run anything there, since when, and what the first one's start said (for who
+   * manages the computer; null for everyone else). Null: none, or offline.
+   */
+  workFailed: { agentIds: string[]; since: string; error: string | null } | null;
   /** A Mac whose app opens Xcode and looks at its iPhone again for the iPhone guide (`IPHONE_DEV_MODE_PROTOCOL`). */
   opensXcode: boolean;
   lastSeenAt: string | null;
@@ -393,6 +406,44 @@ export const mayManageDevice = (
   ownerUserId: string | null,
 ) => ownerUserId === userId || can(membership, "configure");
 
+const unseen = (s: DeviceStatus): DeviceStatus => (s.kind === "offline" ? { ...s, lastSeenAt: null } : s);
+
+const CODING_TOOLS = new Set<string>(
+  codingAppIds.filter(isDirectCodingApp).flatMap((id) => Object.values(codingApps[id].toolchains)),
+);
+
+/**
+ * A connected computer as someone who may not manage it reads it: its name, system, owner, state and rule, none of its
+ * details (host name, hardware, versions, tools, when it was last seen), nor its phones', but of those `seen`.
+ * A coding app agents open there stays for whoever may run commands on it: the connectors page names that computer.
+ */
+const withoutDetails = (d: ComputerDevice, seen: (x: ComputerDevice | PhoneDevice) => boolean): ComputerDevice => ({
+  ...d,
+  ...(seen(d)
+    ? {}
+    : {
+        hostname: "",
+        arch: "",
+        cpus: null,
+        cpuModel: null,
+        cores: null,
+        system: null,
+        model: null,
+        memoryGb: null,
+        toolchains: d.commandsAllowed
+          ? Object.fromEntries(Object.entries(d.toolchains).filter(([tool]) => CODING_TOOLS.has(tool)))
+          : {},
+        permissions: [],
+        lastSeenAt: null,
+        status: unseen(d.status),
+      }),
+  phones: d.phones.map((p) => {
+    if (!seen(p)) return { ...p, model: "", osVersion: "", lastSeenAt: null, status: unseen(p.status) };
+    // Offline with its computer, it says when the computer was last seen (`phoneStatus`).
+    return p.status.kind === "offline" && p.status.withHost && !seen(d) ? { ...p, status: unseen(p.status) } : p;
+  }),
+});
+
 /** The holder a phone op runs for. */
 export const phoneHolder = (h: Omit<PhoneHolder, "since"> & { since?: string }): PhoneHolder => ({
   ...h,
@@ -497,13 +548,17 @@ function phoneStatus(
 
 /**
  * `GET …/devices`: the workspace's computers (the workspace's own first) with the phones they reach, as `viewerUserId`
- * sees them. Every member sees every device, its owner and status; join requests only their link's maker and admins.
+ * sees them. Every member sees every device, its owner and status; a connected computer's details only who may manage
+ * it (`withoutDetails`), or with `forAgent` who may use it too: an agent picks a computer by them. The workspace's own
+ * belongs to nobody, and its size is its plan's: every member's to read. Join requests only their link's maker and
+ * admins.
  */
 export async function listDevices(
   db: Database,
   orgId: string,
   viewerUserId: string,
   now = new Date(),
+  { forAgent = false }: { forAgent?: boolean } = {},
 ): Promise<DevicesList> {
   const membership = await requirePermission(db, viewerUserId, orgId, "read");
   const admin = can(membership, "configure");
@@ -549,7 +604,18 @@ export async function listDevices(
         gt(deviceAccessRequests.expiresAt, now),
       ),
     );
-  const agentIds = [...new Set(phones.map((p) => p.holder?.agentId).filter((id): id is string => !!id))];
+  const failing = new Map(
+    rows
+      // The workspace's own computer is a service people use, not a box they look after.
+      .filter((m) => m.kind !== "managed" && machineOnline(m, now))
+      .map((m) => [m.id, parseWorkerFailures(m.executors?.workersFailed)]),
+  );
+  const agentIds = [
+    ...new Set([
+      ...phones.map((p) => p.holder?.agentId).filter((id): id is string => !!id),
+      ...[...failing.values()].flat().map((f) => f.agentId),
+    ]),
+  ];
   const userIds = [...new Set(phones.map((p) => p.holder?.userId).filter((id): id is string => !!id))];
   const names = {
     agents: new Map(
@@ -584,10 +650,16 @@ export async function listDevices(
     const online = machineOnline(m, now);
     const rule = machineRule(m);
     const ongoing = audienceAllows(rule.audience, rule.ownerUserId, person, rule.belongsToWorkspace);
-    return {
+    const mayManage = !managed && mayManageDevice(membership, viewerUserId, m.pairedByUserId);
+    // An agent deleted meanwhile has no work to run.
+    const failed = (failing.get(m.id) ?? [])
+      .filter((f) => names.agents.has(f.agentId))
+      .sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
+    const device: ComputerDevice = {
       id: m.id,
       machineKind: m.kind,
       name: m.name,
+      description: m.description,
       // The workspace's own computer is a service people use, not a box they look into (as `listMachines`).
       os: managed ? "other" : m.os,
       arch: managed ? "" : m.arch,
@@ -621,11 +693,18 @@ export async function listDevices(
       toolchains: m.executors?.toolchains ?? {},
       // Kept in the runner's memory: an offline computer's last list may be over, and nothing there asks now.
       permissions: online ? parsePermissionNeeds(m.executors?.permissions) : [],
+      workFailed: failed[0]
+        ? {
+            agentIds: failed.map((f) => f.agentId),
+            since: failed[0].since,
+            error: mayManage ? failed[0].error || null : null,
+          }
+        : null,
       opensXcode: !managed && m.os === "darwin" && m.protocol >= IPHONE_DEV_MODE_PROTOCOL,
       lastSeenAt: iso(m.lastSeenAt),
       mayUse: ongoing || grantedMachines.has(m.id),
       commandsAllowed: ongoing && (m.access?.tools.commands ?? m.execAllowed),
-      mayManage: !managed && mayManageDevice(membership, viewerUserId, m.pairedByUserId),
+      mayManage,
       phones: phones
         .filter((p) => p.machineId === m.id)
         .map((p): PhoneDevice => {
@@ -635,6 +714,7 @@ export async function listDevices(
             platform: p.platform,
             phoneKind: p.kind,
             name: p.name,
+            description: p.description,
             model: p.model,
             osVersion: p.osVersion,
             hostMachineId: p.machineId,
@@ -651,6 +731,7 @@ export async function listDevices(
           };
         }),
     };
+    return managed || mayManage ? device : withoutDetails(device, (x) => x.mayManage || (forAgent && x.mayUse));
   });
 
   const asking = await db
@@ -768,6 +849,8 @@ export async function noticeLendingComputers(db: Database): Promise<number> {
 
 export interface ComputerDeviceInput {
   name?: string;
+  /** What it is for, which its agents read with its name (`cleanDeviceDescription`); empty clears it. */
+  description?: string;
   audience?: DeviceAudience;
   belongsToWorkspace?: boolean;
   spill?: { own?: boolean; first?: boolean };
@@ -785,7 +868,7 @@ export interface ComputerDeviceInput {
 }
 
 /**
- * `PATCH …/devices/computers/{machineId}`: its owner changes anything; an admin renames it, marks it the workspace's,
+ * `PATCH …/devices/computers/{machineId}`: its owner changes anything; an admin renames or describes it, marks it the workspace's,
  * and narrows its rule (widens it only on the workspace's own devices). Never the workspace's computer. "Help when the
  * team's computer is full or away" is its owner's to turn on (agents would think on their computer); an admin only
  * turns it off.
@@ -814,6 +897,7 @@ export async function updateComputerDevice(
     if (!name) throw new ValidationError("Give the device a name", "device.name_required");
     set.name = name;
   }
+  if (input.description !== undefined) set.description = cleanDeviceDescription(input.description);
   if (input.audience) {
     const next = await cleanDeviceAudience(deps.db, orgId, input.audience);
     if (!owner && personalComputer(machine) && !narrowsAudience(deviceAudienceOf(machine), next)) throw widenRefused();
@@ -952,11 +1036,13 @@ async function phoneWithHost(db: Database, orgId: string, phoneId: string) {
 
 export interface PhoneDeviceInput {
   name?: string;
+  /** As `ComputerDeviceInput.description`. */
+  description?: string;
   audience?: DeviceAudience;
 }
 
 /**
- * `PATCH …/devices/phones/{phoneId}`: its owner renames it or changes its rule; an admin renames it and narrows the
+ * `PATCH …/devices/phones/{phoneId}`: its owner renames or describes it or changes its rule; an admin renames or describes it and narrows the
  * rule of someone's phone. An iPhone has no rule of its own (`device.follows_host`).
  */
 export async function updatePhoneDevice(
@@ -978,6 +1064,7 @@ export async function updatePhoneDevice(
     if (!name) throw new ValidationError("Give the phone a name", "device.name_required");
     set.name = name;
   }
+  if (input.description !== undefined) set.description = cleanDeviceDescription(input.description);
   if (input.audience) {
     if (phone.followsHost) {
       throw new ValidationError(
@@ -1223,11 +1310,15 @@ async function phoneStreamAccess(
 
 /**
  * The broker's `authorize` for a phone's screen: at most `opensPerMinute` opens a minute per person (shared with
- * desktops and terminals), `phoneStreamAccess`, then its host: online on this server (streams don't cross servers)
+ * desktops and terminals), `phoneStreamAccess`, then its host: online on this server (or brought here, `bringHere`)
  * and new enough. Control goes to the host as the person's own hold of the phone.
  */
 export async function authorizePhoneStream(
-  deps: { db: Database; hub: Pick<MachineHub, "isLocal">; rateLimiter?: RateLimiter },
+  deps: {
+    db: Database;
+    hub: Pick<MachineHub, "isLocal"> & Partial<Pick<MachineHub, "bringHere">>;
+    rateLimiter?: RateLimiter;
+  },
   input: StreamInput,
 ): Promise<StreamTarget> {
   const rate = await deps.rateLimiter?.consume(`stream-open:${input.userId}`, {
@@ -1238,10 +1329,11 @@ export async function authorizePhoneStream(
   const access = await phoneStreamAccess(deps.db, input);
   if ("refused" in access) return access;
   const { phone, host } = access;
-  if (!deps.hub.isLocal(host.id)) {
-    return { refused: STREAM_CLOSE.unreachable, reason: machineOnline(host) ? "other_server" : "offline" };
+  const outdated = host.protocol < PHONE_SCREEN_PROTOCOL;
+  if (!deps.hub.isLocal(host.id) && (outdated || !(await deps.hub.bringHere?.(host.id)))) {
+    return { refused: STREAM_CLOSE.unreachable, reason: shownReachable(host) ? "other_server" : "offline" };
   }
-  if (host.protocol < PHONE_SCREEN_PROTOCOL) return { refused: STREAM_CLOSE.refused, reason: "runner_outdated" };
+  if (outdated) return { refused: STREAM_CLOSE.refused, reason: "runner_outdated" };
   const holder = phoneHolder({ runId: null, agentId: null, userId: input.userId });
   return { machineId: host.id, phone: phoneTargetOf(phone, holder) };
 }

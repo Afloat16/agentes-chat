@@ -20,7 +20,7 @@ import {
 import { liveSubLine } from "@agenteschat/client/lib/agent-computer";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { computerName } from "@agenteschat/client/lib/computer";
-import { withServerTries } from "@agenteschat/client/lib/errors";
+import { errorText, withServerTries } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import {
   BUTTON,
@@ -104,6 +104,7 @@ import {
   haptics,
   Icon,
   IconButton,
+  KeyCap,
   PictureEdge,
   PressScale,
   type SendHow,
@@ -116,9 +117,11 @@ import { useNotNow } from "../browser/HandoffCard";
 import { keyPastDraft } from "../browser/logic";
 import { TypeBar } from "../browser/parts";
 import { useFinishHandoff } from "../browser/useFinishHandoff";
+import { useNoCallBar } from "../calls/bar";
+import { holdFullSize } from "../calls/session";
 import { AskButtons, AskCard, AskFoot } from "../chat/asks";
 import { mayStopRun } from "../chat/logic";
-import { useColors, useDirectory, useMeId, useNow } from "../shared/hooks";
+import { useColors, useDirectory, useErrorToast, useMeId, useNow } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { ownsIn } from "../shared/owner";
 import { successHaptic, tapHaptic } from "../shared/parts";
@@ -193,6 +196,7 @@ export function AgentScreen({
   view,
   run,
   canTakeOver,
+  callId,
   banner,
   top,
 }: {
@@ -201,7 +205,9 @@ export function AgentScreen({
   run: LiveRun | null;
   /** No hold or pause on it (the server still decides who may). */
   canTakeOver: boolean;
-  /** The agent held or its computer paused. */
+  /** The call it was opened from: control taken here is shared with everyone in it. */
+  callId?: string;
+  /** The agent held, its computer paused, or the call that sees this control. */
   banner: ReactNode;
   /** The screen's bar, saying `sub` under its title. */
   top: (sub: string) => ReactNode;
@@ -248,6 +254,10 @@ export function AgentScreen({
   const inControl = mode === "control";
   const sideways = useSideways(inControl);
   const wide = sideways.wide;
+  useNoCallBar(wide);
+  // Under another page (the call's own, answered over it) nobody looks at it: the phone may be at the ear.
+  const inFront = useIsFocused();
+  useEffect(() => (inFront ? holdFullSize() : undefined), [inFront]);
   const reduced = useReducedMotion();
   const connect = blocked === null && active;
   const shown: DesktopViewState = blocked ?? page;
@@ -315,7 +325,7 @@ export function AgentScreen({
   const owner = ownsIn(dir.memberById, userId, agent) ? userId : agent?.ownerUserId;
   const mine = waiting !== null && handoffIsMine(waiting, userId, owner, org);
   const ask = inControl && handoff?.kind === "ask";
-  const doneLabel = ask ? t("mobile.browser.live.done") : t("mobile.browser.live.handBack");
+  const doneLabel = ask ? t("mobile.browser.live.done") : t("devices.screen.give");
   const { handBack, leaveNote, couldnt, finishing } = useFinishHandoff(
     inControl ? handoff : null,
     name,
@@ -369,19 +379,32 @@ export function AgentScreen({
     if (!offer) setAsking(false);
   }, [offer]);
 
+  // In someone else's hands from this same call: whoever may drive the computer takes it over from them, from the dock
+  // alone. A tap on the screen never does.
+  const from =
+    callId && status?.canControl && status.controlShared && status.controllerUserId !== userId
+      ? (status.controllerUserId ?? undefined)
+      : undefined;
+
   // Pressed through a `Button` or the dock's `PressScale`, which give the press's haptic.
   const take = async () => {
     setTaking(true);
     try {
-      if (waiting) await actions.takeControl(waiting.id);
+      if (callId && status?.canControl) await actions.takeover(agentId, run?.runId, "desktop", callId, from);
+      else if (waiting) await actions.takeControl(waiting.id);
       else if (status?.canControl) await actions.takeover(agentId, run?.runId, "desktop");
       // Whoever may take over the agent's browser but not its screen takes the browser, as on the web.
       else await actions.takeover(agentId, run?.runId);
       await view.desktopQ.refetch();
       successHaptic();
     } catch (err) {
-      const busy = (err as { status?: number }).status === 409;
-      toast({ title: busy ? t("browser.card.busy") : t("mobile.app.failed"), icon: "x" });
+      const { status: http, code } = err as { status?: number; code?: string };
+      const title = code?.startsWith("call.")
+        ? errorText(t, err)
+        : http === 409
+          ? t("browser.card.busy")
+          : errorText(t, err);
+      toast({ title, icon: "x" });
     } finally {
       setTaking(false);
     }
@@ -398,7 +421,7 @@ export function AgentScreen({
 
   // What can be done with the screen now, on the capsule across its bottom edge (sideways, the side dock has it):
   // in control the keyboard, laying it down, a note and the way out; watching, taking control.
-  const mayTake = live && !status?.controllerUserId && !waiting && canTakeOver && words.mayTake;
+  const mayTake = live && (!status?.controllerUserId || from) && !waiting && canTakeOver && words.mayTake;
   const dock = inControl ? (
     <>
       <DockIcon icon="keyboard" label={t("desktop.keyboard.label")} onPress={() => setTyping("screen")} />
@@ -437,7 +460,6 @@ export function AgentScreen({
         mine ? (
           <AskFoot>
             <AskButtons
-              request
               primary={
                 <Button
                   variant="primary"
@@ -491,6 +513,7 @@ export function AgentScreen({
             <Button
               variant="primary"
               size="sm"
+              centered
               icon="person"
               label={words.browserOnly ? t("desktop.takeBrowser") : t("desktop.takeover")}
               loading={taking}
@@ -500,6 +523,7 @@ export function AgentScreen({
           <Button
             variant="text"
             size="sm"
+            centered
             label={words.mayTake ? t("common.cancel") : t("common.close")}
             onPress={() => setAsking(false)}
           />
@@ -1352,7 +1376,6 @@ function DirectKeys({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const { colors } = useTheme();
   const [text, setText] = useState("");
   // The field's text as last read: a held Backspace's repeats read it before the state catches up.
   const was = useRef("");
@@ -1380,7 +1403,6 @@ function DirectKeys({
     const copied = await Clipboard.getStringAsync().catch(() => "");
     if (copied) onText(copied);
   };
-  const cap = [styles.keyCap, { backgroundColor: colors.sunken }];
   return (
     <View style={[styles.typing, pad]}>
       <TextInput
@@ -1413,51 +1435,19 @@ function DirectKeys({
         accessibilityLabel={t("mobile.browser.live.keys")}
       >
         {SCREEN_ROW_KEYS.map((k) => (
-          <PressScale
-            key={k}
-            to={0.92}
-            fill={false}
-            onPress={() => onKey(k)}
-            accessibilityRole="button"
-            accessibilityLabel={t(`mobile.browser.live.key.${k}`)}
-            hitSlop={4}
-            style={cap}
-            contentStyle={styles.keyCapIn}
-          >
-            <Text variant="footnote" tone="ink2" style={styles.medium}>
-              {ROW_CAP[k]}
-            </Text>
-          </PressScale>
+          <KeyCap key={k} label={t(`mobile.browser.live.key.${k}`)} words={ROW_CAP[k]} onPress={() => onKey(k)} />
         ))}
-        <PressScale
-          to={0.92}
-          fill={false}
+        <KeyCap
+          label={t("mobile.browser.live.pasteHint")}
+          words={t("mobile.browser.live.paste")}
           onPress={() => void paste()}
-          accessibilityRole="button"
-          accessibilityLabel={t("mobile.browser.live.pasteHint")}
-          hitSlop={4}
-          style={cap}
-          contentStyle={styles.keyCapIn}
-        >
-          <Text variant="footnote" tone="ink2" style={styles.medium}>
-            {t("mobile.browser.live.paste")}
-          </Text>
-        </PressScale>
-        <PressScale
-          to={0.92}
-          fill={false}
+        />
+        <KeyCap
+          label={t("mobile.browser.live.password")}
+          words={t("mobile.browser.live.password")}
+          icon="lock"
           onPress={onPassword}
-          accessibilityRole="button"
-          accessibilityLabel={t("mobile.browser.live.password")}
-          hitSlop={4}
-          style={cap}
-          contentStyle={[styles.keyCapIn, styles.keyCapIcon]}
-        >
-          <Icon name="lock" size={14} color={colors.ink2} />
-          <Text variant="footnote" tone="ink2" style={styles.medium}>
-            {t("mobile.browser.live.password")}
-          </Text>
-        </PressScale>
+        />
       </ScrollView>
       <IconButton icon="x" plate label={t("mobile.common.close")} onPress={onClose} />
     </View>
@@ -1492,10 +1482,9 @@ function Watching({
   const { org, orgId } = useOrg();
   const meId = useMeId();
   const dir = useDirectory();
-  const toast = useToast();
   const now = useNow(1000);
   const channelId = useActiveWork().find((w) => w.agentId === agentId)?.channelId ?? null;
-  const failed = () => toast({ title: t("mobile.app.failed"), icon: "x" });
+  const failed = useErrorToast();
   const send = (body: string, how: SendHow) => {
     if (!body.trim() || !channelId) return;
     const steer = how === "now" ? { steer: "now" as const } : {};
@@ -1614,10 +1603,6 @@ const styles = StyleSheet.create({
   // Focusable and so given the keyboard, but never seen or touched: the keys show on the screen itself.
   unseen: { position: "absolute", left: 0, top: 0, width: 1, height: 1, opacity: 0 },
   keys: { flexDirection: "row", alignItems: "center", gap: 6 },
-  keyCap: { borderRadius: 10 },
-  keyCapIn: { minWidth: 40, alignItems: "center", paddingVertical: 8, paddingHorizontal: 8 },
-  keyCapIcon: { flexDirection: "row", gap: 4 },
-  medium: { fontWeight: "500" },
   under: { flex: 1, paddingTop: 4 },
   request: { marginHorizontal: 12, marginBottom: 4 },
   // The chat's composer, at the bottom with the chat's own side margins.

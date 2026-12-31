@@ -2,11 +2,10 @@ import type { Credential, Member, OrgRole } from "@agenteschat/client";
 import { useRoles } from "@agenteschat/client";
 import { ownerRoles, roleOfOwnerValue, roleOwnerValue } from "@agenteschat/client/lib/agent-owner";
 import { apiPickOptions, type BrainPickOption, brainPickText } from "@agenteschat/client/lib/brain-picker";
-import { formatBudgetUsd, usdSign } from "@agenteschat/client/lib/format";
+import { formatBudgetUsd } from "@agenteschat/client/lib/format";
 import { keyLine, keySource, type ModelChoice } from "@agenteschat/client/lib/providers";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
-  AffixInput,
   AGENT_ACCESSORIES,
   AGENT_COLORS,
   AGENT_EYES,
@@ -45,6 +44,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { AmountInput } from "@/components/AmountInput";
 import { useOrg } from "@/components/org-context";
 import { QUICK_BUDGETS, ROLE_IDS, ROLE_PRESETS, readBudget } from "@/lib/new-agent";
 
@@ -116,7 +116,6 @@ export function BrainPickSelect({
       labels={{
         search: t("models.search"),
         searchPlaceholder: t("newAgent.brainPick.searchPlaceholder"),
-        noResults: t("models.noResults"),
         list: t("models.list"),
       }}
       renderValue={(o) =>
@@ -160,7 +159,6 @@ export function ModelSelect({
       labels={{
         search: t("models.search"),
         searchPlaceholder: t("models.searchPlaceholder"),
-        noResults: t("models.noResults"),
         list: t("models.list"),
       }}
       renderValue={(o) =>
@@ -479,7 +477,7 @@ export function LookRows({
         <EyesChoices look={look} onPick={pick} carousel />
       </div>
       <div className="agp-look__row">
-        <span className="newag__label">{t("look.onHead")}</span>
+        <span className="newag__label">{t("look.accessory")}</span>
         <AccessoryChoices look={look} onPick={pick} carousel />
       </div>
     </div>
@@ -646,7 +644,7 @@ export function BudgetField({
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
-  const { amount } = readBudget(value);
+  const { amount } = readBudget(value, locale);
   // A quick amount lights its button and leaves "Outro valor" empty; the field only holds an amount of its own
   // (while typing it keeps what was typed, even "10").
   const [typing, setTyping] = useState(false);
@@ -680,11 +678,9 @@ export function BudgetField({
         error={error}
         className={custom ? "newag__money-field newag__money-field--on" : "newag__money-field"}
       >
-        <AffixInput
-          prefix={usdSign(locale)}
-          inputMode="decimal"
+        <AmountInput
           value={custom ? value : ""}
-          onChange={(e) => onChange(e.target.value)}
+          onValueChange={onChange}
           onFocus={() => setTyping(true)}
           onBlur={() => setTyping(false)}
           placeholder={t("agent.budgetOther")}

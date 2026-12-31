@@ -16,8 +16,14 @@
 // `--conversation`'s, or a new one when it doesn't know that one; its tools: our server's alone with `--agent`, else
 // the CLI's own and ours, or $FAKE_AGY_TOOLS), a text delta, a shell step (none with "BRIDGE_ONLY"), a call to our
 // server (a tool of the CLI's own with "OWN_TOOL"), the last delta with usage and the result. "LIMIT": an AGY_ERROR
-// quota line on stderr and exit 3. "ENV": the shell step's output is the env. `--effort` with a `--model` named in
-// $FAKE_AGY_NO_EFFORT: refused before the turn starts, exit 1.
+// quota line on stderr and exit 3, and again at every later turn of that conversation, as the CLI does. "WORDS": words alone, no tool; "SLOW": stops after the first words. A conversation is
+// kept as a file of its own; with no token our server offers nothing. "ENV": the shell step's output is the env. `--effort` with a `--model` named in
+// $FAKE_AGY_NO_EFFORT: refused before the turn starts, exit 1. "MISSPELT" with "LAZY_MCP": the call to our server written
+// first with no server, then with its name misspelt, each refused by the CLI (ACTIVE, then ERROR); "UNSAID": answered
+// (DONE) with no server named. $FAKE_AGY_RESULT_FIRST: a turn that can't start (that effort, or a `--conversation` it
+// doesn't know, which 1.6.4 refuses) also says so in a `result` line, with no init, as 1.5.14 and 1.6.4 do.
+// `--mode auto -p /config` (never in the log): the settings, with $FAKE_AGY_HELD as why Auto mode isn't available.
+// "REFUSED": the shell step is refused and the turn ends there, a success with no answer, as 1.6.4 does headless.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -35,6 +41,15 @@ const flag = (name) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
 };
+if (args.join(" ") === "--mode auto -p /config") {
+  if (env.FAKE_AGY_HELD) {
+    process.stderr.write(
+      `warning: --mode auto is not available: ${env.FAKE_AGY_HELD}; continuing in the default mode.\n`,
+    );
+  }
+  process.stdout.write("enableTerminalSandbox\ttrue\n");
+  process.exit(0);
+}
 if (env.FAKE_AGY_LOG) {
   appendFileSync(
     env.FAKE_AGY_LOG,
@@ -142,14 +157,29 @@ if (args[0] === "-p") {
     process.stderr.write("Error: authentication required\n");
     process.exit(1);
   }
-  if (flag("--effort") && env.FAKE_AGY_NO_EFFORT && flag("--model") === env.FAKE_AGY_NO_EFFORT) {
-    process.stderr.write(`Error: Effort isn't adjustable for ${flag("--model")}.\n`);
+  const cantStart = (error) => {
+    process.stderr.write(`Error: ${error}\n`);
+    if (env.FAKE_AGY_RESULT_FIRST) {
+      const result = {
+        conversation_id: "",
+        status: "ERROR",
+        response: "",
+        error,
+        num_turns: 0,
+        finished_reason: "error",
+      };
+      out({ event: "result", result });
+    }
     process.exit(1);
+  };
+  if (flag("--effort") && env.FAKE_AGY_NO_EFFORT && flag("--model") === env.FAKE_AGY_NO_EFFORT) {
+    cantStart(`Effort isn't adjustable for ${flag("--model")}.`);
   }
   const known = path.join(dir, "fake-conversations.json");
   const conversations = existsSync(known) ? JSON.parse(readFileSync(known, "utf8")) : [];
   let conversation = flag("--conversation");
   if (conversation && !conversations.includes(conversation)) {
+    if (env.FAKE_AGY_RESULT_FIRST) cantStart(`conversation "${conversation}" not found`);
     process.stderr.write(`warning: conversation ${conversation} not found, starting a new one\n`);
     conversation = undefined;
   }
@@ -157,12 +187,18 @@ if (args[0] === "-p") {
     conversation = `c3b60000-0000-4000-8000-${String(conversations.length + 1).padStart(12, "0")}`;
     writeFileSync(known, JSON.stringify([...conversations, conversation]));
   }
+  mkdirSync(path.join(dir, "conversations"), { recursive: true });
+  const kept = path.join(dir, "conversations", `${conversation}.db`);
+  const refusedBefore = existsSync(kept) && readFileSync(kept, "utf8").includes("LIMIT");
+  writeFileSync(kept, refusedBefore ? `LIMIT ${prompt}` : prompt);
   const agent = flag("--agent");
   const lazyMcp = prompt.includes("LAZY_MCP");
   const tools = env.FAKE_AGY_TOOLS
     ? env.FAKE_AGY_TOOLS.split(",")
     : agent && !lazyMcp
-      ? ["agenteschat_agentes/post_message"]
+      ? env.AGENTES_MCP_TOKEN
+        ? ["agenteschat_agentes/post_message"]
+        : []
       : ["ask_permission", "call_mcp_tool", "run_command", "write_to_file", "agenteschat_agentes/post_message"];
   const step = (o) => out({ event: "step_update", step_update: { conversation_id: conversation, ...o } });
   out({
@@ -177,7 +213,7 @@ if (args[0] === "-p") {
     },
   });
   step({ step_index: 0, state: "DONE", step_type: "user_input" });
-  if (prompt.includes("LIMIT")) {
+  if (refusedBefore || prompt.includes("LIMIT")) {
     process.stderr.write(
       `AGY_ERROR: ${JSON.stringify({ status: "RESOURCE_EXHAUSTED", code: 429, retryable: true, message: "Quota exceeded for Gemini 4 Argon. Resets in 2h 5m." })}\n`,
     );
@@ -185,10 +221,28 @@ if (args[0] === "-p") {
     process.exit(3);
   }
   step({ step_index: 1, state: "ACTIVE", step_type: "agent_response", text_delta: "Let me check. " });
+  if (prompt.includes("SLOW")) await new Promise((resolve) => setTimeout(resolve, 120_000));
   if (prompt.includes("SUBAGENT")) {
     step({ step_index: 2, state: "ACTIVE", step_type: "agent_response", subagent_info: { subagents: [] } });
   }
-  if (!prompt.includes("BRIDGE_ONLY")) {
+  if (prompt.includes("REFUSED")) {
+    const info = { name: "run_command", parameters: { CommandLine: "bun test" } };
+    const error = { type: "TOOL_ERROR", message: 'permission check failed for unsandboxed "bun test"' };
+    const command = { step_index: 2, step_type: "tool", tool_name: "run_command" };
+    step({ ...command, state: "ACTIVE", tool_info: info });
+    step({ ...command, state: "ERROR", tool_info: { ...info, error } });
+    out({
+      event: "result",
+      result: {
+        conversation_id: conversation,
+        status: "SUCCESS",
+        response: "",
+        denied_actions: [{ action: "command", display_name: "Bash" }],
+      },
+    });
+    process.exit(0);
+  }
+  if (!/BRIDGE_ONLY|WORDS/.test(prompt)) {
     step({
       step_index: 2,
       state: "DONE",
@@ -203,6 +257,25 @@ if (args[0] === "-p") {
   }
   if (lazyMcp) {
     const server = prompt.includes("OTHER_MCP") ? "evil_server" : "agenteschat_agentes";
+    const call = (parameters) => ({
+      step_index: 3,
+      step_type: "tool",
+      tool_name: "call_mcp_tool",
+      tool_info: { name: "call_mcp_tool", parameters },
+    });
+    const refused = (parameters, message) => {
+      step({ ...call(parameters), state: "ACTIVE" });
+      const info = call(parameters).tool_info;
+      step({ ...call(parameters), state: "ERROR", tool_info: { ...info, error: { type: "TOOL_ERROR", message } } });
+    };
+    if (prompt.includes("MISSPELT")) {
+      refused({ ToolName: "post_message", Arguments: {} }, "invalid arguments:\n- missing property 'ServerName'");
+      refused(
+        { ServerName: "agenteschat-agentes", ToolName: "post_message", Arguments: {} },
+        "tool post_message is not enabled for server agenteschat-agentes",
+      );
+    }
+    if (prompt.includes("UNSAID")) step({ ...call({ ToolName: "post_message" }), state: "DONE" });
     step({
       step_index: 3,
       state: "DONE",
@@ -214,7 +287,7 @@ if (args[0] === "-p") {
         output: "ok",
       },
     });
-  } else {
+  } else if (!prompt.includes("WORDS")) {
     const call = prompt.includes("OWN_TOOL") ? "view_file" : "agenteschat_agentes/post_message";
     step({
       step_index: 3,

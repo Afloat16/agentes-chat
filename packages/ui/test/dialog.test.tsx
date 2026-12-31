@@ -35,6 +35,39 @@ function Harness() {
 const body = () => within(document.body);
 
 describe("Dialog", () => {
+  test("its footer runs one job at a time: Cancel is off meanwhile, but one that stops the job stays", () => {
+    const dialog = (loading: boolean, stops = false) => (
+      <Dialog open onOpenChange={() => {}} title="Remover chave" closeLabel="Fechar">
+        <DialogFooter>
+          <Button stops={stops}>Cancelar</Button>
+          <Button loading={loading}>Remover</Button>
+        </DialogFooter>
+      </Dialog>
+    );
+    const { rerender } = render(dialog(false));
+    const off = (name: string) => (body().getByRole("button", { name }) as HTMLButtonElement).disabled;
+    expect(off("Cancelar")).toBe(false);
+    rerender(dialog(true));
+    expect(off("Cancelar")).toBe(true);
+    expect(off("Fechar")).toBe(false);
+    rerender(dialog(true, true));
+    expect(off("Cancelar")).toBe(false);
+    rerender(dialog(false));
+    expect(off("Cancelar")).toBe(false);
+  });
+
+  test("bare, its title and description are said and not drawn", () => {
+    render(
+      <Dialog open onOpenChange={() => {}} title="Ada está ligando" description="O relatório está pronto" bare>
+        <p>Rosto</p>
+      </Dialog>,
+    );
+    const dialog = body().getByRole("dialog", { name: "Ada está ligando" });
+    const said = document.getElementById(dialog.getAttribute("aria-describedby") ?? "");
+    expect(said?.textContent).toBe("O relatório está pronto");
+    expect(said?.classList.contains("ac-visually-hidden")).toBe(true);
+  });
+
   test("opens as a labelled modal and moves focus inside", async () => {
     render(<Harness />);
     const trigger = body().getByRole("button", { name: "Ajustar orçamento" });

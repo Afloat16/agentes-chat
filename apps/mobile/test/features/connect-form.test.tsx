@@ -1,16 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { type ApiClient, ApiError, type CustomConnectStart } from "@agenteschat/client";
+import { MAX_HEADER_NAME, MAX_REQUEST_HEADERS } from "@agenteschat/client/lib/request-headers";
 import {
   ADA_ID,
   asked,
   controls,
   type FakeState,
   field,
+  meWithRole,
   ORG_ID,
   press,
+  pressable,
   seedState,
   show,
   submit,
+  toPress,
   type,
   words,
 } from "../render";
@@ -90,6 +94,20 @@ describe("connecting a server by its address", () => {
     },
   );
 
+  test("the headers wait closed, each value hidden as it is typed, and past the most a server takes says why", async () => {
+    await form(forAda, { state: mine() });
+    const open = () => toPress("Request headers").getAttribute("aria-expanded");
+    expect(open()).toBe("false");
+    await press("Request headers");
+    expect(open()).toBe("true");
+    expect(field("Value of header 1").type).toBe("password");
+    // A name longer than the server takes can't be typed: its refusal would name no way out.
+    expect(field("Name of header 1").maxLength).toBe(MAX_HEADER_NAME);
+    for (let n = 1; n < MAX_REQUEST_HEADERS; n++) await press("Add header");
+    expect(pressable("Add header")).toBeNull();
+    expect(words()).toContain(`A server takes at most ${MAX_REQUEST_HEADERS} headers. Remove one to add another.`);
+  });
+
   test.each([
     ["Automatic", () => press("Connect")],
     ["API key", () => submit(/ key$/)],
@@ -99,11 +117,20 @@ describe("connecting a server by its address", () => {
     await type("Name of header 1", "X-Tenant");
     await press(way);
     await press("Request headers");
-    await press("Hide advanced settings");
+    expect(toPress("Advanced settings").getAttribute("aria-expanded")).toBe("true");
+    await press("Advanced settings");
+    expect(toPress("Advanced settings").getAttribute("aria-expanded")).toBe("false");
     expect(words()).not.toContain("Request headers");
     await connect();
     expect(field("Name of header 1").value).toBe("X-Tenant");
     expect(words()).toContain("Type a value for X-Tenant");
+  });
+
+  test("a header refused before the form was open: it opens on why, with the headers in sight to correct", async () => {
+    const why = "Type a value for X-Tenant, or remove that header.";
+    await form({ mcpUrl: ADDRESS, initialAgentIds: ADA_ID, problem: why }, { state: mine() });
+    expect(words()).toContain(why);
+    expect(field("Name of header 1").value).toBe("");
   });
 
   test("a server that wants a key too says to check the headers it was sent, which are in sight", async () => {
@@ -112,22 +139,32 @@ describe("connecting a server by its address", () => {
     await type("Name of header 1", "X-Tenant");
     await type("Value of header 1", "acme");
     await press("Request headers");
-    await press("Hide advanced settings");
+    await press("Advanced settings");
     await press("Connect");
     expect(words()).toContain(
       "The server didn't accept these headers. Check their values, or connect with an API key.",
     );
     expect(field("Name of header 1").value).toBe("X-Tenant");
   });
+});
 
-  test("only apps it approved: who manages connectors is pointed to the workspace's own app, else to a key", async () => {
-    const state = seedState();
-    const { id, servers } = await connected(state);
-    await form({ id, mode: "reconnect", why: "not_approved", advanced: "1" }, { state, servers });
-    expect(words()).toContain("You can connect it with your own app there.");
+describe("a key that doesn't connect", () => {
+  const REFUSED = "This key wasn't accepted. Copy it again, or make a new one.";
+
+  test("refused, or not checked: said under it, the key kept, until another is typed", async () => {
+    let refusal = refuse("connector.key_refused");
+    await form({ mcpUrl: ADDRESS, initialAgentIds: ADA_ID, advanced: "1" }, { state: mine(), answer: () => refusal() });
     await press("API key");
-    expect(words()).not.toContain("You can connect it with your own app there.");
-    expect(words()).toContain("If it gives you an API key, you can connect with that.");
+    await type(/ key$/, "half-a-key");
+    await press("Connect");
+    expect(words()).toContain(REFUSED);
+    expect(field(/ key$/).value).toBe("half-a-key");
+    refusal = refuse("connector.busy");
+    await press("Connect");
+    expect(words()).not.toContain(REFUSED);
+    expect(words()).toContain("The service didn't answer, so this key couldn't be checked. Try again in a moment.");
+    await type(/ key$/, "a-whole-key");
+    expect(words()).not.toContain("couldn't be checked");
   });
 });
 
@@ -144,7 +181,7 @@ describe("the headers an account already has", () => {
     expect(words()).toContain(STAY);
     await press("Automatic");
     await press("Request headers");
-    await press("Hide advanced settings");
+    await press("Advanced settings");
     await press("Connect");
     refusal = refuse("connector.unreachable");
     await press("Connect");
@@ -259,4 +296,23 @@ describe("what a server's tools may do", () => {
       "Look for new tools",
     ]);
   });
+
+  test("who may not change the server reads the levels and picks none", async () => {
+    const state = seedState();
+    const { id, servers } = await connected(state);
+    meWithRole(state, []);
+    await show(<ToolsScreen connectionId={id} />, {
+      state,
+      server: (api) => {
+        api.customConnectors = servers;
+      },
+    });
+    expect(controls()).toContain("Create ticket (off)");
+  });
+});
+
+test("the key's form links to the page where the service makes one", async () => {
+  await form({ def: "github", advanced: "1" });
+  await press("API key");
+  expect(words()).toContain("How to get it on github.com");
 });

@@ -34,6 +34,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { AgentAvatar } from "@/agent/AgentAvatar";
 import { type AgentLookInput, lookOf } from "@/agent/looks";
+import { useCallBarRoom } from "@/features/calls/bar";
 import { CodeWords } from "./CodeWords";
 import { activeWindowFold, TOAST_SIDE, toastInsets } from "./fold-room";
 import { Glass } from "./Glass";
@@ -145,32 +146,15 @@ export function useToast(): ToastFn {
 }
 
 /**
- * How much less than the keyboard's height a riding anchor published inside rises by when it doesn't say itself
- * (`ToastAnchor.keyboardLift`): the `opened` offset of the `KeyboardStickyView` it is drawn in, for a bar that publishes
- * itself and knows nothing of the view that carries it (a settings form's docked `BottomBar`). None: the whole height.
- */
-const KeyboardLiftContext = createContext(0);
-
-/**
- * Android: a riding anchor published inside (`useToastAnchor`) rises by the keyboard's height less `lift`, the `opened`
- * offset of the `KeyboardStickyView` around it, unless it says otherwise. Draws nothing of its own; iOS reads none.
- */
-export function ToastKeyboardLift({ lift, children }: { lift: number; children: ReactNode }) {
-  return <KeyboardLiftContext.Provider value={lift}>{children}</KeyboardLiftContext.Provider>;
-}
-
-/**
  * Publishes what sits at the bottom of the screen (`ToastAnchor`) while the caller is mounted and passes one; null
  * while it has nothing there (a tab root under a pushed screen). Android's snackbar keeps over the one that stands
  * highest with the keyboard taken into account (`snackbarFloor`), and over the system's navigation when there is none.
- * A riding one with no `keyboardLift` of its own takes the sticky view's around it (`ToastKeyboardLift`). iOS's toast
- * comes from the top and reads none.
+ * iOS's toast comes from the top and reads none.
  */
 export function useToastAnchor(anchor: ToastAnchor | null) {
-  const carried = useContext(KeyboardLiftContext);
   const height = anchor?.height;
   const rides = anchor?.ridesKeyboard === true;
-  const lift = rides ? (anchor?.keyboardLift ?? carried) : 0;
+  const lift = rides ? (anchor?.keyboardLift ?? 0) : 0;
   useEffect(() => {
     if (!ANDROID || height === undefined) return;
     return publishAnchor({ height, ridesKeyboard: rides, keyboardLift: lift });
@@ -265,6 +249,8 @@ export function ToastHost({ children }: { children?: ReactNode }) {
 function ToastLayer({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  // Never on the call's own buttons.
+  const call = useCallBarRoom();
   const sides = toastInsets(width, activeWindowFold(useWindowFold()));
   return (
     <TrueSheetOverlay>
@@ -272,7 +258,7 @@ function ToastLayer({ children }: { children: ReactNode }) {
           touch, the sides let it through. */}
       <GestureHandlerRootView
         pointerEvents="box-none"
-        style={[styles.layer, { top: insets.top + 6, left: sides.left, right: sides.right }]}
+        style={[styles.layer, { top: insets.top + call + 6, left: sides.left, right: sides.right }]}
       >
         {children}
       </GestureHandlerRootView>
@@ -376,8 +362,9 @@ function ToastView({ item, replaced, onGone }: { item: Shown; replaced: boolean;
   // dismisses, else it springs home with the finger's speed, and its time runs on. The tap (a finger that didn't
   // move): on the action's word it runs the action, anywhere else it puts the toast away.
   const start = useSharedValue(0);
-  // Where the action's word starts in the toast, its slop included (none: never).
+  // Where the action's word starts in the toast, its slop included (none: never), to dim it under the finger.
   const actionFrom = useSharedValue(Number.POSITIVE_INFINITY);
+  const { place, tapped } = useActionTap(act, dismiss);
   const actionDown = useSharedValue(0);
   const gesture = useMemo(() => {
     const pan = Gesture.Pan()
@@ -409,16 +396,14 @@ function ToastView({ item, replaced, onGone }: { item: Shown; replaced: boolean;
         if (e.x >= actionFrom.get()) actionDown.set(withDelay(PRESS_DELAY, withTiming(1, { duration: 0 })));
       })
       .onEnd((e, success) => {
-        if (!success) return;
-        if (e.x >= actionFrom.get()) scheduleOnRN(act);
-        else scheduleOnRN(dismiss);
+        if (success) scheduleOnRN(tapped, e.x);
       })
       .onFinalize(() => {
         actionDown.set(0);
       });
     // The swipe first: a tap counts only once the finger lifts without having moved.
     return Gesture.Exclusive(pan, tap);
-  }, [act, actionDown, actionFrom, dismiss, hold, leave, release, start, y]);
+  }, [actionDown, actionFrom, hold, leave, release, start, tapped, y]);
 
   const style = useAnimatedStyle(() => ({ opacity: opacity.get(), transform: [{ translateY: y.get() }] }));
   const actionStyle = useAnimatedStyle(() => ({ opacity: 1 - 0.4 * actionDown.get() }));
@@ -444,7 +429,8 @@ function ToastView({ item, replaced, onGone }: { item: Shown; replaced: boolean;
             <Icon name={item.icon ?? "check"} size={18} color={toneColor(colors, tone)} />
           )}
           <View style={styles.words}>
-            <Text variant="subhead" numberOfLines={1} style={styles.title}>
+            {/* Two lines either way: the title takes the second where nothing stands under it, as Android's does. */}
+            <Text variant="subhead" numberOfLines={item.subtitle ? 1 : 2} style={styles.title}>
               <CodeWords text={item.title} />
             </Text>
             {item.subtitle ? (
@@ -463,7 +449,11 @@ function ToastView({ item, replaced, onGone }: { item: Shown; replaced: boolean;
               onAccessibilityAction={(e: AccessibilityActionEvent) => {
                 if (e.nativeEvent.actionName === "activate") act();
               }}
-              onLayout={(e) => actionFrom.set(e.nativeEvent.layout.x - ACTION_SLOP)}
+              onLayout={(e) => {
+                const from = e.nativeEvent.layout.x - ACTION_SLOP;
+                place.current = { from, to: Number.POSITIVE_INFINITY };
+                actionFrom.set(from);
+              }}
               style={[styles.action, actionStyle]}
             >
               <Text
@@ -483,6 +473,23 @@ function ToastView({ item, replaced, onGone }: { item: Shown; replaced: boolean;
 }
 
 const ACTIVATE = [{ name: "activate" as const }];
+
+/**
+ * What a tap on a toast does: on its action (`place`) it runs it, anywhere else it puts the toast away. Decided here,
+ * where the place always comes before a tap on it. The finger's side hears of the place later: on a phone still busy
+ * with what the toast reports, a tap on "Desfazer" would only put the toast away.
+ */
+function useActionTap(act: () => void, dismiss: () => void) {
+  const place = useRef({ from: Number.POSITIVE_INFINITY, to: Number.NEGATIVE_INFINITY });
+  const tapped = useCallback(
+    (x: number) => {
+      if (x >= place.current.from && x <= place.current.to) act();
+      else dismiss();
+    },
+    [act, dismiss],
+  );
+  return { place, tapped };
+}
 
 /** Pulled down past rest, the toast follows less the further it goes (it lives above, there is nothing below). */
 function rubberband(overshoot: number, dimension = 80, constant = 0.55) {
@@ -637,9 +644,11 @@ function SnackbarView({ item, replaced, onGone }: { item: Shown; replaced: boole
   // it (the other way it stays put); let go, a fling decides by its way and a slow let-go by how far it went. The tap:
   // on the action it runs the action, anywhere else it puts the snackbar away.
   const start = useSharedValue(0);
-  // Where the action sits in the snackbar, from its start edge to its end edge (none: never).
+  // Where the action sits in the snackbar, from its start edge to its end edge (none: never), to light it under the
+  // finger.
   const actionFrom = useSharedValue(Number.POSITIVE_INFINITY);
   const actionTo = useSharedValue(Number.NEGATIVE_INFINITY);
+  const { place, tapped } = useActionTap(act, dismiss);
   const actionDown = useSharedValue(0);
   const gesture = useMemo(() => {
     const pan = Gesture.Pan()
@@ -679,16 +688,14 @@ function SnackbarView({ item, replaced, onGone }: { item: Shown; replaced: boole
         }
       })
       .onEnd((e, success) => {
-        if (!success) return;
-        if (e.x >= actionFrom.get() && e.x <= actionTo.get()) scheduleOnRN(act);
-        else scheduleOnRN(dismiss);
+        if (success) scheduleOnRN(tapped, e.x);
       })
       .onFinalize(() => {
         actionDown.set(0);
       });
     // The swipe first: a tap counts only once the finger lifts without having moved.
     return Gesture.Exclusive(pan, tap);
-  }, [act, actionDown, actionFrom, actionTo, dismiss, hold, leave, reducedMotion, release, start, width, x]);
+  }, [actionDown, actionFrom, actionTo, hold, leave, reducedMotion, release, start, tapped, width, x]);
 
   const style = useAnimatedStyle(() => {
     const wide = width.get();
@@ -734,6 +741,7 @@ function SnackbarView({ item, replaced, onGone }: { item: Shown; replaced: boole
               }}
               onLayout={(e) => {
                 const { x: from, width: across } = e.nativeEvent.layout;
+                place.current = { from, to: from + across };
                 actionFrom.set(from);
                 actionTo.set(from + across);
               }}
@@ -799,10 +807,10 @@ const styles = StyleSheet.create({
   },
   snackBeside: { paddingRight: 8 },
   snackText: { flex: 1, minWidth: 0, paddingVertical: 14 },
-  // Body Medium: 14/20 at the regular weight, 0.25 apart.
-  snackWords: { fontWeight: weights.regular, letterSpacing: 0.25 },
-  // A text button (40 tall, 12 at its sides, fully round), its word in Label Large: 14/20 medium, 0.1 apart.
+  // Body Medium: 14/20 at the regular weight.
+  snackWords: { fontWeight: weights.regular },
+  // A text button (40 tall, 12 at its sides, fully round), its word in Label Large: 14/20 medium.
   snackAction: { minHeight: 40, paddingHorizontal: 12, borderRadius: 20, justifyContent: "center" },
   snackPressed: { borderRadius: 20 },
-  snackActionWord: { fontWeight: weights.medium, letterSpacing: 0.1 },
+  snackActionWord: { fontWeight: weights.medium },
 });

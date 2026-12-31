@@ -17,6 +17,7 @@ export const strings: Partial<PushStrings> = {
   callIncomingBody: "Tik om op te nemen.",
   callMissedTitle: (a) => `Gemiste oproep van ${a}`,
   callMissedBody: "Tik om terug te bellen.",
+  callUrgent: (reason) => `Dringend: ${reason}`,
   missionStoppedTitle: "Een missie is gestopt",
   routineFailedTitle: "Een routine is niet afgerond",
   runFailedTitle: (a) => `${a} kon het niet afronden`,
@@ -31,6 +32,7 @@ export const strings: Partial<PushStrings> = {
   routineStalledBody: (c) => `Hij draait zodra ${c} terug is.`,
   routinesStalledTitle: (n) => `${n} routines wachten op hun computer`,
   routinesStalledBody: (c) => `Ze draaien zodra ${c} terug is.`,
+  routinesWaitingPlanTitle: (n) => `${n} routines wachten tot het abonnement weer vrij is`,
   routineWaitingPlanTitle: "Een routine wacht tot het abonnement weer vrij is",
   routineWaitingPlanBody: "Hij draait zodra de limiet van het abonnement is gereset.",
   planResetUnknownTitle: (p) => `${p} zei niet wanneer de limiet wordt gereset`,
@@ -106,13 +108,15 @@ export const strings: Partial<PushStrings> = {
   deviceFolderTitle: (a, f, d) => (f ? `${a} vraagt om ${f} op je ${d}` : `${a} vraagt om een map op je ${d}`),
   deviceFolderBody: "Sta het toe in de app op die computer.",
   adminAskTitle: (a, what, l) =>
-    what === "voice"
-      ? `${a} vraagt je spraakberichten aan te zetten`
-      : what === "channel_agent"
-        ? `${a} vraagt je een agent toe te voegen aan #${l}`
-        : what === "create_agents"
-          ? `${a} vraagt om agents te mogen maken`
-          : `${a} vraagt je de ${l}-webhook voor routines in te stellen`,
+    what === "agent_ai"
+      ? `${a} vraagt om een AI voor ${l}, die nu niet kan antwoorden`
+      : what === "voice"
+        ? `${a} vraagt je spraakberichten aan te zetten`
+        : what === "channel_agent"
+          ? `${a} vraagt je een agent toe te voegen aan #${l}`
+          : what === "create_agents"
+            ? `${a} vraagt om agents te mogen maken`
+            : `${a} vraagt je de ${l}-webhook voor routines in te stellen`,
   deviceWaitingTitle: (p, d) => `De agent van ${p} wacht op je ${d}`,
   deviceWaitingBody: "Hij begint zodra die terug is.",
   teamWeekReady: "De week van je team staat klaar",

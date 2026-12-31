@@ -1,19 +1,37 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, count, type Database, eq, inArray, isNotNull, isNull, lt, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  count,
+  type Database,
+  eq,
+  gt,
+  inArray,
+  isAnyOf,
+  isNotNull,
+  isNull,
+  lt,
+  readTogether,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import type { BlockSpec } from "@agenteschat/ui/blocks/spec";
+import { getAgent } from "./agents";
 import { type ApprovalView, listApprovals } from "./approvals";
 import {
   type ArtifactContent,
   type ArtifactDeps,
   type ArtifactDetailView,
+  artifactContent,
+  artifactRows,
   type ChoiceQuestion,
   createConversationArtifact,
   getArtifact,
   getArtifactsBatch,
   updateArtifact,
 } from "./artifacts";
+import { audienceError, canTalkTo, speakerOf } from "./audience";
 import { type RunAuthority, runAuthorityById, UUID } from "./authority";
-import { type BlockStateView, getBlockState } from "./block-state";
+import { type BlockStateView, blockStateReads, blockStatesOf } from "./block-state";
 import { requireChannelAccess } from "./channels";
 import { getChannelCached } from "./context";
 import { publishDelivery } from "./delivery";
@@ -24,8 +42,9 @@ import { cutText } from "./format";
 import type { Judge } from "./judge";
 import { MAX_MESSAGE_LENGTH, type MessageView, postPersonMessage } from "./messages";
 import type { Notice } from "./notices";
-import { can } from "./organizations";
+import { can, type Membership } from "./organizations";
 import { enqueue } from "./outbox";
+import { runReadOutsideById } from "./outside";
 import { deliverNoticeToRun } from "./run-resume";
 import { replyThreadOf } from "./runs";
 import type { Talker } from "./talker";
@@ -33,8 +52,20 @@ import { confidentialRefusal } from "./tools/confidential-lock";
 import { listsEveryTool } from "./tools/directory";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 
-const { agentRuns, agents, artifacts, channelMembers, channels, choiceAnswers, messages, pollVotes, polls, users } =
-  schema;
+const {
+  agentRuns,
+  agents,
+  artifacts,
+  artifactVersions,
+  channelMembers,
+  channels,
+  choiceAnswers,
+  messages,
+  pollVotes,
+  polls,
+  routineRuns,
+  users,
+} = schema;
 
 /**
  * What lives in a conversation and not in the Drive (ADR 0113). A file is for keeping; a block is for using now: a
@@ -135,32 +166,60 @@ export interface PollView {
   votes: PollVote[];
 }
 
-async function memberCount(db: Database, channelId: string) {
-  const [row] = await db
-    .select({ n: count() })
-    .from(channelMembers)
-    .where(and(eq(channelMembers.channelId, channelId), isNotNull(channelMembers.userId)));
-  return row?.n ?? 0;
+/** A poll's place: how many could answer is its conversation's people. */
+type PollCard = { id: string; channelId: string };
+
+/** What `pollViewOf` reads of these polls. */
+const pollReads = (db: Database, orgId: string, cards: PollCard[]) => {
+  const ids = cards.map((c) => c.id);
+  return {
+    polls: db
+      .select()
+      .from(polls)
+      .where(isAnyOf(polls.artifactId, ids, { check: eq(polls.orgId, orgId) })),
+    votes: db
+      .select({ artifactId: pollVotes.artifactId, userId: pollVotes.userId, option: pollVotes.option })
+      .from(pollVotes)
+      .where(isAnyOf(pollVotes.artifactId, ids)),
+    people: db
+      .select({ channelId: channelMembers.channelId, n: count() })
+      .from(channelMembers)
+      .where(
+        and(
+          isAnyOf(channelMembers.channelId, [...new Set(cards.map((c) => c.channelId))]),
+          isNotNull(channelMembers.userId),
+        ),
+      )
+      .groupBy(channelMembers.channelId),
+  };
+};
+
+function pollViewOf(
+  card: PollCard,
+  read: {
+    polls: (typeof polls.$inferSelect)[];
+    votes: (PollVote & { artifactId: string })[];
+    people: { channelId: string; n: number }[];
+  },
+): PollView | null {
+  const poll = read.polls.find((p) => p.artifactId === card.id);
+  if (!poll) return null;
+  const votes = read.votes.flatMap((v) => (v.artifactId === card.id ? [{ userId: v.userId, option: v.option }] : []));
+  const voters = new Set(votes.map((v) => v.userId)).size;
+  return {
+    id: card.id,
+    closesAt: poll.closesAt.toISOString(),
+    closedAt: poll.closedAt?.toISOString() ?? null,
+    people: Math.max(voters, read.people.find((p) => p.channelId === card.channelId)?.n ?? 0),
+    votes,
+  };
 }
 
 async function loadPollView(db: Database, orgId: string, artifactId: string, channelId: string): Promise<PollView> {
-  const [poll] = await db
-    .select()
-    .from(polls)
-    .where(and(eq(polls.artifactId, artifactId), eq(polls.orgId, orgId)));
-  if (!poll) throw new NotFoundError("Poll not found");
-  const votes = await db
-    .select({ userId: pollVotes.userId, option: pollVotes.option })
-    .from(pollVotes)
-    .where(eq(pollVotes.artifactId, artifactId));
-  const voters = new Set(votes.map((v) => v.userId)).size;
-  return {
-    id: artifactId,
-    closesAt: poll.closesAt.toISOString(),
-    closedAt: poll.closedAt?.toISOString() ?? null,
-    people: Math.max(voters, await memberCount(db, channelId)),
-    votes,
-  };
+  const card = { id: artifactId, channelId };
+  const view = pollViewOf(card, await readTogether(db, pollReads(db, orgId, [card])));
+  if (!view) throw new NotFoundError("Poll not found");
+  return view;
 }
 
 /** A poll, for someone who can see its conversation. */
@@ -239,14 +298,9 @@ export async function closePoll(deps: ArtifactDeps, orgId: string, artifactId: s
     .where(and(eq(polls.artifactId, artifactId), eq(polls.orgId, orgId), isNull(polls.closedAt)))
     .returning();
   if (!closed) return null;
-  const [row] = await deps.db
-    .select({ agentId: artifacts.createdById, channelId: artifacts.channelId })
-    .from(artifacts)
-    .where(and(eq(artifacts.id, artifactId), eq(artifacts.orgId, orgId), isNull(artifacts.deletedAt)));
-  if (!row?.channelId) return null;
-  const actor = { type: "agent" as const, agentId: row.agentId, channelId: row.channelId };
-  const a = await getArtifact(deps, actor, orgId, artifactId);
-  if (a.content.kind !== "poll" || !a.channelId) return null;
+  // Not read as the agent: it may be out of the channel by now, and the poll closes all the same.
+  const a = await artifactContent(deps, orgId, artifactId);
+  if (a?.content.kind !== "poll" || !a.channelId) return null;
   const poll = await loadPollView(deps.db, orgId, artifactId, a.channelId);
   await publishChannelEvent(deps.pubsub, { type: "poll.updated", channelId: a.channelId, poll });
   const [run] = await deps.db
@@ -276,14 +330,24 @@ export async function replyToBlock(
   userId: string,
   orgId: string,
   artifactId: string,
-  input: { text: string; clientId?: string | null },
+  input: { text: string; clientId?: string | null } & AnsweredFrom,
 ): Promise<MessageView> {
   const a = await getArtifact(deps, { type: "person", userId }, orgId, artifactId);
   if (a.kind !== "block" || !a.channelId) throw new NotFoundError("Block not found");
   const text = input.text.trim();
   if (!text) throw new ValidationError("Nothing to send");
   if (text.length > BLOCK_REPLY_CHARS) throw new ValidationError("That is too long to send");
-  return replyAsPerson(deps, userId, orgId, a, text, { blockReply: { id: a.id, title: a.title } }, input.clientId);
+  const meta = { blockReply: { id: a.id, title: a.title }, ...input.meta };
+  return replyAsPerson(deps, userId, orgId, a, text, { meta, clientId: input.clientId, origin: input.origin });
+}
+
+/**
+ * Where a card was answered from, when not in our apps: `meta.via`, and with it whose words that makes the answer
+ * (`appWordsMeta`).
+ */
+interface AnsweredFrom {
+  origin?: "mcp";
+  meta?: Record<string, unknown>;
 }
 
 /** The person's own message to the agent that made `a`, where `a` is: in a channel it names the agent. */
@@ -293,9 +357,7 @@ async function replyAsPerson(
   orgId: string,
   a: { id: string; channelId: string | null; threadId: string | null; createdBy: { type: string; id: string } },
   text: string,
-  meta: Record<string, unknown>,
-  clientId?: string | null,
-  quiet?: boolean,
+  message: Omit<Parameters<typeof postPersonMessage>[4], "body" | "threadId">,
 ): Promise<MessageView> {
   if (!a.channelId) throw new NotFoundError("Not in a conversation");
   const byAgent = a.createdBy.type === "agent" && UUID.test(a.createdBy.id);
@@ -334,7 +396,7 @@ async function replyAsPerson(
       );
     if (report) threadId = null;
   }
-  return postPersonMessage(deps, userId, orgId, a.channelId, { body, threadId, clientId, meta, quiet });
+  return postPersonMessage(deps, userId, orgId, a.channelId, { ...message, body, threadId });
 }
 
 /**
@@ -364,27 +426,23 @@ const unposted = (artifactId: string) =>
     lt(choiceAnswers.createdAt, new Date(Date.now() - UNPOSTED_CLAIM_MS)),
   );
 
-/** The written answers a reply carries (`meta.choiceReply.others`), the person's message being where they live. */
-async function writtenAnswers(db: Database, orgId: string, messageId: string) {
-  const [row] = await db
-    .select({ meta: messages.meta })
-    .from(messages)
-    .where(and(eq(messages.orgId, orgId), eq(messages.id, messageId)))
-    .limit(1);
-  const others = (row?.meta.choiceReply as { others?: unknown } | undefined)?.others;
-  return Array.isArray(others) && others.every((o) => o === null || typeof o === "string")
-    ? (others as (string | null)[])
-    : undefined;
-}
-
-async function loadChoicesView(db: Database, orgId: string, artifactId: string): Promise<ChoicesView> {
-  const [row] = await db
-    .select()
+/**
+ * What `choicesViewOf` reads: each card's answer, with the written ones its reply carries (`meta.choiceReply.others`),
+ * the person's message being where they live.
+ */
+const answersRead = (db: Database, orgId: string, ids: string[]) =>
+  db
+    .select({ answer: choiceAnswers, others: sql<unknown>`${messages.meta}->'choiceReply'->'others'` })
     .from(choiceAnswers)
-    .where(and(eq(choiceAnswers.artifactId, artifactId), eq(choiceAnswers.orgId, orgId)));
+    .leftJoin(messages, and(eq(messages.orgId, orgId), eq(messages.id, choiceAnswers.messageId)))
+    .where(isAnyOf(choiceAnswers.artifactId, ids, { check: eq(choiceAnswers.orgId, orgId) }));
+
+function choicesViewOf(artifactId: string, answers: Awaited<ReturnType<typeof answersRead>>): ChoicesView {
+  const found = answers.find((a) => a.answer.artifactId === artifactId);
+  const row = found?.answer;
   const lost = row && !row.messageId && row.createdAt.getTime() < Date.now() - UNPOSTED_CLAIM_MS;
   if (!row || lost) return { id: artifactId, answer: null };
-  const others = row.messageId ? await writtenAnswers(db, orgId, row.messageId) : undefined;
+  const { others } = found;
   return {
     id: artifactId,
     answer: {
@@ -392,10 +450,13 @@ async function loadChoicesView(db: Database, orgId: string, artifactId: string):
       picks: row.picks,
       messageId: row.messageId,
       at: row.createdAt.toISOString(),
-      ...(others ? { others } : {}),
+      ...(Array.isArray(others) && others.every((o) => o === null || typeof o === "string") ? { others } : {}),
     },
   };
 }
+
+const loadChoicesView = async (db: Database, orgId: string, artifactId: string) =>
+  choicesViewOf(artifactId, await answersRead(db, orgId, [artifactId]));
 
 /** A choice card and its answer, for someone who can see its conversation. */
 export async function getChoices(deps: ArtifactDeps, userId: string, orgId: string, artifactId: string) {
@@ -430,11 +491,75 @@ function choiceReplyAnswers(
   }));
 }
 
+/** Refuses who the card's agent doesn't answer: their pick would spend the card with nothing coming of it. */
+async function requireAnswered(db: Database, userId: string, orgId: string, a: ArtifactDetailView) {
+  if (a.createdBy.type !== "agent" || !a.channelId) return;
+  const agent = await getAgent(db, orgId, a.createdBy.id);
+  const { membership } = await requireChannelAccess(db, userId, orgId, a.channelId);
+  if (agent && !canTalkTo(agent, userId, speakerOf(membership)))
+    throw await audienceError(db, agent, userId, a.channelId);
+}
+
+/**
+ * The routine's message a card is on, if it is a routine's (`hand_off`'s `choices`). `quote`: its id once others came
+ * after it there, for the answer to say which report it is about: each run may leave a card with the same question.
+ */
+async function reportOfCard(db: Database, orgId: string, artifactId: string) {
+  const [report] = await db
+    .select({
+      id: messages.id,
+      channelId: messages.channelId,
+      threadId: messages.threadId,
+      createdAt: messages.createdAt,
+      deletedAt: messages.deletedAt,
+      outside: sql<boolean>`coalesce(${messages.meta}->>'readOutside' = 'true', false)`,
+    })
+    .from(artifactVersions)
+    .innerJoin(routineRuns, eq(routineRuns.agentRunId, artifactVersions.runId))
+    .innerJoin(messages, and(eq(messages.orgId, orgId), eq(messages.id, routineRuns.messageId)))
+    .where(
+      and(
+        eq(artifactVersions.artifactId, artifactId),
+        eq(routineRuns.orgId, orgId),
+        sql`${messages.meta}->'artifacts' @> ${JSON.stringify([{ id: artifactId }])}::jsonb`,
+      ),
+    )
+    .limit(1);
+  if (!report) return null;
+  const [later] = report.deletedAt
+    ? []
+    : await db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.orgId, orgId),
+            eq(messages.channelId, report.channelId),
+            report.threadId ? eq(messages.threadId, report.threadId) : isNull(messages.threadId),
+            isNull(messages.deletedAt),
+            gt(messages.createdAt, report.createdAt),
+          ),
+        )
+        .limit(1);
+  return { quote: later ? report.id : null, outside: report.outside };
+}
+
+/** Whether the run that wrote a card had read outside: its questions may repeat what it read. */
+async function cardReadOutside(db: Database, orgId: string, artifactId: string) {
+  const [made] = await db
+    .select({ runId: artifactVersions.runId })
+    .from(artifactVersions)
+    .where(and(eq(artifactVersions.orgId, orgId), eq(artifactVersions.artifactId, artifactId)))
+    .limit(1);
+  return made?.runId ? runReadOutsideById(db, orgId, made.runId) : false;
+}
+
 /**
  * A person picks on a choice card (ADR 0124): one option per question, or a written answer ("Outra resposta": the
  * pick past its last option, the text in `others` at its place), once, the first answer in. It goes to the agent as
  * that person's own message (`meta.choiceReply`, which keeps what was written), and the card shows the answer to
- * everyone.
+ * everyone. Only the answers are the person's words, never the questions (`ownBody`). Any answer on a routine's card
+ * keeps its report's outside mark (`meta.readOutside`): it decides, but nothing in the message is their own words.
  */
 export async function answerChoices(
   deps: ReplyDeps,
@@ -445,9 +570,7 @@ export async function answerChoices(
     picks: number[];
     others?: (string | null)[] | null;
     clientId?: string | null;
-    /** Where the person answered from (`meta.via`): a tap on the outside chat surface keeps its reply there. */
-    via?: Record<string, unknown>;
-  },
+  } & AnsweredFrom,
 ): Promise<{ choices: ChoicesView; message: MessageView }> {
   const a = await getArtifact(deps, { type: "person", userId }, orgId, artifactId);
   if (a.kind !== "choices" || a.content.kind !== "choices" || !a.channelId)
@@ -475,24 +598,29 @@ export async function answerChoices(
     .onConflictDoNothing()
     .returning({ artifactId: choiceAnswers.artifactId });
   if (!claimed) throw new ConflictError("This card was already answered", "choices.answered");
-  const message = await replyAsPerson(
-    deps,
-    userId,
-    orgId,
-    a,
-    choiceReplyText(questions, picks, others),
-    {
-      choiceReply: {
-        id: a.id,
-        title: a.title,
-        answers: choiceReplyAnswers(questions, picks, others),
-        ...(wrote ? { others } : {}),
+  const post = async () => {
+    await requireAnswered(deps.db, userId, orgId, a);
+    const report = await reportOfCard(deps.db, orgId, artifactId);
+    const outside = report ? report.outside : await cardReadOutside(deps.db, orgId, artifactId);
+    return replyAsPerson(deps, userId, orgId, a, choiceReplyText(questions, picks, others), {
+      meta: {
+        choiceReply: {
+          id: a.id,
+          title: a.title,
+          answers: choiceReplyAnswers(questions, picks, others),
+          ...(wrote ? { others } : {}),
+          ...(outside ? { outside } : {}),
+        },
+        ...input.meta,
+        ...(report && outside ? { readOutside: true } : {}),
       },
-      ...(input.via ? { via: input.via } : {}),
-    },
-    input.clientId,
-    confirms,
-  ).catch(async (error: unknown) => {
+      clientId: input.clientId,
+      origin: input.origin,
+      quiet: confirms,
+      replyTo: report?.quote,
+    });
+  };
+  const message = await post().catch(async (error: unknown) => {
     // Not sent: the card stays open for another try.
     await deps.db.delete(choiceAnswers).where(eq(choiceAnswers.artifactId, artifactId));
     throw error;
@@ -513,6 +641,39 @@ export async function someoneAnswers(ctx: ToolContext, behind?: Promise<RunAutho
   if (!channel || isAgentOnlyDm(channel)) return false;
   return (await (behind ?? runAuthorityById(ctx.db, ctx.orgId, ctx.runId)))?.kind === "person";
 }
+
+/** What a choice card holds, as a model fills it (`ask_choices`, and `hand_off`'s `choices`). */
+export const CHOICES_PROPERTIES = {
+  title: { type: "string", minLength: 1, maxLength: 120, description: "A few words: what is being decided" },
+  questions: {
+    type: "array",
+    minItems: 1,
+    maxItems: 5,
+    items: {
+      type: "object",
+      properties: {
+        question: { type: "string", minLength: 1, maxLength: 300 },
+        options: {
+          type: "array",
+          minItems: 2,
+          maxItems: 6,
+          items: {
+            type: "object",
+            properties: {
+              label: { type: "string", minLength: 1, maxLength: 120 },
+              description: { type: "string", maxLength: 200, description: "One short line, when it helps" },
+              recommended: { type: "boolean", description: "Your pick, one per question at most" },
+            },
+            required: ["label"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["question", "options"],
+      additionalProperties: false,
+    },
+  },
+} as const;
 
 /**
  * `show_block` and `start_poll`: no scope, like `react` and `ask_user`, because they only speak in the agent's own
@@ -621,7 +782,7 @@ export function createBlockToolSource(deps: ArtifactDeps): ToolSource {
         });
         return {
           content: `The vote is in your reply. It closes on ${closesAt.toISOString()} or when everyone has voted, and you'll hear the result then. Say in a line what you're asking and end your turn.`,
-          data: { artifact: { id: a.id, version: a.version, title: a.title } },
+          data: { artifact: { id: a.id, version: a.version, title: a.title, waitsForVotes: true } },
         };
       } catch (error) {
         return failed(error);
@@ -637,35 +798,7 @@ export function createBlockToolSource(deps: ArtifactDeps): ToolSource {
     inputSchema: {
       type: "object",
       properties: {
-        title: { type: "string", minLength: 1, maxLength: 120, description: "A few words: what is being decided" },
-        questions: {
-          type: "array",
-          minItems: 1,
-          maxItems: 5,
-          items: {
-            type: "object",
-            properties: {
-              question: { type: "string", minLength: 1, maxLength: 300 },
-              options: {
-                type: "array",
-                minItems: 2,
-                maxItems: 6,
-                items: {
-                  type: "object",
-                  properties: {
-                    label: { type: "string", minLength: 1, maxLength: 120 },
-                    description: { type: "string", maxLength: 200, description: "One short line, when it helps" },
-                    recommended: { type: "boolean", description: "Your pick, one per question at most" },
-                  },
-                  required: ["label"],
-                  additionalProperties: false,
-                },
-              },
-            },
-            required: ["question", "options"],
-            additionalProperties: false,
-          },
-        },
+        ...CHOICES_PROPERTIES,
         go_on: {
           type: "boolean",
           description: "Build the recommended now; another pick redoes it",
@@ -689,7 +822,9 @@ export function createBlockToolSource(deps: ArtifactDeps): ToolSource {
         return {
           content: goOn
             ? "The card is in your reply, your recommendation marked as what you went with. Go on with it now, in this turn, and say in one line that another pick redoes it. A different pick reaches you as their next message: redo the work from there."
-            : "The card is in your reply. Their pick reaches you as their next message: end your turn now.",
+            : // What it wrote before this call is narration, never in the message: with work done, a reply about the card
+              // alone leaves the person not knowing of it.
+              "The card is in your reply. Their pick reaches you as their next message: write that reply now and end your turn. They haven't seen anything you wrote before this card. If you did something for them in this turn, the reply tells all of it, as it would without the card, then at most one line about the card. If you did nothing yet, one short line is enough.",
           data: {
             artifact: { id: a.id, version: a.version, title: a.title, ...(goOn ? {} : { waitsForChoice: true }) },
           },
@@ -752,13 +887,14 @@ export interface MessageCards {
  * PDF's line), the newest first; and the approvals their cards ask for (`meta.approvalId`). Each file as its own
  * read gives it, each approval as `getApproval` does: the apps keep them where those reads go, so a conversation's
  * files and approvals cost no request each. One the person can't read is left out: its card asks for it and says so,
- * as before.
+ * as before. `membership`: the person's, active, when the request has read it already.
  */
 export async function messageCards(
   deps: ArtifactDeps,
   userId: string,
   orgId: string,
   messages: { meta?: Record<string, unknown> | null }[],
+  membership?: Membership,
 ): Promise<MessageCards> {
   const shown = new Map<string, { id: string; version?: number }>();
   const approvalIds: string[] = [];
@@ -778,7 +914,10 @@ export async function messageCards(
   const out: MessageCards = { artifacts: [], polls: [], choices: [], blocks: [], approvals: [] };
   const approvalsRead =
     approvalIds.length > 0
-      ? listApprovals(deps.db, userId, orgId, { ids: approvalIds.slice(0, MAX_PAGE_APPROVALS) }).catch((err) => {
+      ? listApprovals(deps.db, userId, orgId, {
+          ids: approvalIds.slice(0, MAX_PAGE_APPROVALS),
+          membership,
+        }).catch((err) => {
           // Not for this person: each card asks for its own and says so.
           if (err instanceof NotFoundError || err instanceof ForbiddenError) return [];
           throw err;
@@ -788,16 +927,12 @@ export async function messageCards(
     out.approvals = await approvalsRead;
     return out;
   }
-  const rows = await deps.db
-    .select({ id: schema.artifacts.id, kind: schema.artifacts.kind })
-    .from(schema.artifacts)
-    .where(
-      and(
-        eq(schema.artifacts.orgId, orgId),
-        inArray(schema.artifacts.id, [...new Set([...shown.values()].map((r) => r.id))]),
-        inArray(schema.artifacts.kind, [...CARD_KINDS, "file"]),
-      ),
-    );
+  const rows = await artifactRows(
+    deps.db,
+    orgId,
+    [...new Set([...shown.values()].map((r) => r.id))],
+    [...CARD_KINDS, "file"],
+  );
   const kinds = new Map(rows.map((r) => [r.id, r.kind]));
   const refs = [...shown.values()];
   const cards = refs.filter((r) => CARD_KINDS.includes(kinds.get(r.id) as (typeof CARD_KINDS)[number]));
@@ -805,23 +940,32 @@ export async function messageCards(
   const batchRefs = [...cards.slice(0, MAX_PAGE_CARDS), ...files];
   const [approvalViews, loadedArtifacts] = await Promise.all([
     approvalsRead,
-    getArtifactsBatch(deps, userId, orgId, batchRefs),
+    getArtifactsBatch(deps, userId, orgId, batchRefs, { membership, rows }),
   ]);
   out.artifacts = loadedArtifacts;
   out.approvals = approvalViews;
-  const interactive = loadedArtifacts.filter((a) => a.kind === "poll" || a.kind === "choices" || a.kind === "block");
-  if (interactive.length > 0) {
-    await Promise.all(
-      interactive.map(async (a) => {
-        try {
-          if (a.kind === "poll") out.polls.push(await getPoll(deps, userId, orgId, a.id));
-          else if (a.kind === "choices") out.choices.push(await getChoices(deps, userId, orgId, a.id));
-          else if (a.kind === "block") out.blocks.push(await getBlockState(deps, userId, orgId, a.id, a.shownVersion));
-        } catch (err) {
-          if (!(err instanceof NotFoundError || err instanceof ForbiddenError)) throw err;
-        }
-      }),
-    );
-  }
+  // Files the batch above found this person sees: their states need no check of their own.
+  const pollCards = loadedArtifacts.flatMap((a) =>
+    a.kind === "poll" && a.channelId ? [{ id: a.id, channelId: a.channelId }] : [],
+  );
+  const choiceIds = loadedArtifacts.flatMap((a) => (a.kind === "choices" ? [a.id] : []));
+  const blocks = loadedArtifacts.flatMap((a) => (a.kind === "block" ? [{ id: a.id, version: a.shownVersion }] : []));
+  if (pollCards.length + choiceIds.length + blocks.length === 0) return out;
+  const read = await readTogether(
+    deps.db,
+    {
+      ...pollReads(deps.db, orgId, pollCards),
+      answers: answersRead(deps.db, orgId, choiceIds),
+      ...blockStateReads(
+        deps.db,
+        orgId,
+        blocks.map((b) => b.id),
+      ),
+    },
+    { planOnce: true },
+  );
+  out.polls = pollCards.flatMap((card) => pollViewOf(card, read) ?? []);
+  out.choices = choiceIds.map((id) => choicesViewOf(id, read.answers));
+  out.blocks = blockStatesOf(blocks, read);
   return out;
 }

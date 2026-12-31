@@ -12,7 +12,7 @@ import {
   sheetLocale,
 } from "@agenteschat/live";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent, waitFor, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { type FakeState, fakeLiveOf, seedDm } from "../../test/fake-api";
 import { type FakeRoom, fakeMediaRooms, fakeVoiceCalls } from "../../test/fakes/calls";
 import { ADA_ID, ATLAS_ID, ENG_ID, GENERAL_ID, goTo, NOW, ORG_ID, screen, serverSays } from "../app";
@@ -31,7 +31,10 @@ const meta = {
         "calls/CallStage.tsx",
         "calls/CallWork.tsx",
         "calls/ConversationCall.tsx",
+        "calls/MissedCall.tsx",
         "calls/RecapCard.tsx",
+        "calls/RecapDialog.tsx",
+        "calls/RecapTasksDialog.tsx",
         "calls/RecordingCard.tsx",
         "calls/recording.tsx",
         "calls/VoiceCallsCard.tsx",
@@ -117,12 +120,24 @@ export const VoiceChannelEmpty: StoryObj = screen(ENG, {
   },
 });
 
+/** Presses a control of the call's bar: its own button, or its line in the ⋯ of a bar too narrow to show it. */
+async function barPress(name: string) {
+  const bar = within(await onPage(".call-page .ac-call-controls"));
+  const button = bar.queryByRole("button", { name });
+  if (button) return userEvent.click(button);
+  const more = bar.getByRole("button", { name: "More options" });
+  await waitFor(() => expect(more).toBeEnabled(), { timeout: 5000 });
+  await userEvent.click(more);
+  const menu = within(await within(document.body).findByRole("menu", {}, { timeout: 5000 }));
+  await userEvent.click(menu.queryByRole("menuitemcheckbox", { name }) ?? menu.getByRole("menuitem", { name }));
+}
+
 /** In the call: every tile, Ada speaking with captions (turned on: they start off), Atlas thinking. */
 export const Stage: StoryObj = screen(ENG, {
   state: standup(speaking),
   play: async () => {
     await press("Join");
-    await press("Captions");
+    await barPress("Captions");
   },
 });
 
@@ -221,6 +236,31 @@ export const DmCallBesideChat: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${ADA_
       },
       { timeout: 5000 },
     );
+  },
+});
+
+/** Atlas is on its way into my direct call with Ada: its tile says so, and nothing else moves. */
+export const AgentComingIn: StoryObj = screen(`/org/${ORG_ID}/call/dm-${ADA_ID}`, {
+  state: (s) => {
+    moreAgents(s);
+    const dm = seedDm(s, { type: "agent", id: ADA_ID }, { ago: 3, body: "The deploy failed at the migration step." });
+    s.voiceCalls = fakeVoiceCalls({
+      visits: true,
+      live: [
+        {
+          ...call(dm, []),
+          participants: [
+            { kind: "agent", id: ADA_ID, state: "in", voice: "on", joinedAt: at(-3) },
+            { kind: "agent", id: ATLAS_ID, guest: true, state: "joining", voice: "on", joinedAt: null },
+          ],
+        },
+      ],
+    });
+    return s;
+  },
+  play: async () => {
+    await press("Join");
+    await onPage(`[data-call-identity="a:${ATLAS_ID}"]`);
   },
 });
 
@@ -336,7 +376,7 @@ export const CaptionsLong: StoryObj = screen(ENG, {
   }),
   play: async () => {
     await press("Join");
-    await press("Captions");
+    await barPress("Captions");
   },
 });
 
@@ -354,7 +394,7 @@ export const CaptionsTall: StoryObj = screen(ENG, {
   }),
   play: async () => {
     await press("Join");
-    await press("Captions");
+    await barPress("Captions");
     (await onPage(".call-captions-grip")).focus();
     await userEvent.keyboard("{End}");
   },
@@ -366,8 +406,8 @@ export const VoiceCapped: StoryObj = screen(ENG, {
   play: async () => press("Join"),
 });
 
-/** An agent waiting for a voice: it says it will join in a moment, never that anything is full. */
-export const AgentJoining: StoryObj = screen(ENG, {
+/** An agent just added: its tile rings until it is really in, never counted before. */
+export const AgentRinging: StoryObj = screen(ENG, {
   state: standup({}, [{ kind: "agent", id: ATLAS_ID, state: "joining", voice: "on" }], [ADA_ID]),
   play: async () => press("Join"),
 });
@@ -455,7 +495,7 @@ export const AgentCameraMenu: StoryObj = screen(ENG, {
 });
 
 /** Settings › Camera on the agent's page: every room by kind, the one in use checked and moving. */
-export const AgentCameraSettings: StoryObj = screen(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings`, {
+export const AgentCameraSettings: StoryObj = screen(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings&sec=calls`, {
   state: (s) => {
     s.voiceCalls = fakeVoiceCalls();
     return rooms(s);
@@ -509,8 +549,7 @@ const toInvite = (s: FakeState) => {
 const openInvite = async () => {
   await onPage(".ac-msg");
   await press("Join");
-  const stage = await within(document.body).findByRole("region", { name: "The call" }, { timeout: 5000 });
-  await userEvent.click(within(stage).getByRole("button", { name: "Invite" }));
+  await barPress("Invite");
   return dialogOpen("Invite to the call");
 };
 
@@ -668,7 +707,7 @@ export const MyCaptionWaiting: StoryObj = screen(ENG, {
   state: standup({ speakingLater: ["u:u-walter"] }),
   play: async () => {
     await press("Join");
-    await press("Captions");
+    await barPress("Captions");
   },
 });
 
@@ -844,6 +883,36 @@ export const Ringing: StoryObj = screen(ENG, {
   },
 });
 
+/** An agent of another workspace of mine calls: its own face, why, and that workspace. */
+export const RingingWithReason: StoryObj = screen(ENG, {
+  state: (s) => {
+    s.voiceCalls = fakeVoiceCalls();
+    return s;
+  },
+  play: async (context) => {
+    await onPage(".ac-msg");
+    serverSays(context as never, "user", {
+      type: "call.ring",
+      ringId: "00000000-0000-4000-8000-0000000000c3",
+      callId: "call-rei",
+      orgId: "00000000-0000-4000-8000-0000000000bb",
+      orgName: "Northwind",
+      channelId: "dm-rei",
+      kind: "dm",
+      from: {
+        kind: "agent",
+        id: "a-rei",
+        name: "Rei",
+        image: null,
+        appearance: { color: "rose", eyes: "happy", accessory: "crown" },
+      },
+      reason: "Urgent: card payments have been failing in the store since 14:10, 38 orders lost",
+      endsAt: new Date(Date.now() + 40_000).toISOString(),
+    });
+    await dialogOpen("Rei is calling");
+  },
+});
+
 /** A person calls me in a DM: their face rings, "Voice call" under who calls. */
 export const RingingPerson: StoryObj = screen(ENG, {
   state: (s) => {
@@ -877,6 +946,29 @@ export const RingingInvited: StoryObj = screen(ENG, {
       channelId: "c-not-mine-yet",
       kind: "channel",
       from: { kind: "person", id: "u-joao" },
+    });
+    await dialogOpen(/is calling/);
+  },
+});
+
+/** A call from another workspace of mine: who calls, by the name the ring brought, and the workspace under it. */
+export const RingingElsewhere: StoryObj = screen(ENG, {
+  state: (s) => {
+    s.voiceCalls = fakeVoiceCalls();
+    return s;
+  },
+  play: async (context) => {
+    await onPage(".ac-msg");
+    serverSays(context as never, "user", {
+      type: "call.ring",
+      ringId: "ring-elsewhere",
+      callId: "call-elsewhere",
+      orgId: "org-elsewhere",
+      orgName: "Northwind Industries Holdings",
+      channelId: "dm-elsewhere",
+      kind: "dm",
+      from: { kind: "person", id: "u-noor", name: "Aleksandra Wiśniewska-Kowalczyk", image: null },
+      endsAt: new Date(Date.now() + 45_000).toISOString(),
     });
     await dialogOpen(/is calling/);
   },
@@ -938,7 +1030,7 @@ const recap = (state: CallRecapCard["state"] = "posted"): CallRecapCard => ({
       id: "i1",
       text: "Retry the migration and post the result",
       owner: { kind: "agent", id: ATLAS_ID },
-      due: "10:40",
+      due: "2026-03-06",
       taskNumber: state === "tasks_made" ? 128 : null,
     },
     {
@@ -991,7 +1083,7 @@ const recapShown = async () => void (await onPage(".call-recap"));
 
 /**
  * The recap card, posted with no sender (no face, name or time header over it, its time in its facts): action items
- * with owners first, decisions, Make tasks. Pictured on the narrowest and the widest phones too.
+ * with owners first, decisions, Create tasks. Pictured on the narrowest and the widest phones too.
  */
 export const Recap: StoryObj = {
   ...screen(ENG, { state: withRecap("posted"), play: recapShown }),
@@ -1021,8 +1113,83 @@ export const RecapFailed: StoryObj = screen(ENG, {
   },
 });
 
-/** Tasks made: each item names its task. */
+/** No agent of the call had an AI to write it with: it says so, with one to connect and the transcript. */
+export const RecapNoAi: StoryObj = screen(ENG, {
+  state: (s) => {
+    withRecap("failed")(s);
+    const card = s.messages.find((m) => m.id === "m-recap")?.meta?.callRecap as CallRecapCard | undefined;
+    const ai = { agentId: ADA_ID, code: "no_ai", reason: "no_key" };
+    if (card) Object.assign(card, { actionItems: [], decisions: [], sections: [], ai });
+    s.aiStatus = { any: true, agents: [{ agentId: ADA_ID, state: "no_ai" }] };
+    return s;
+  },
+});
+
+/** Two of the three are tasks: they come first, each a link to its task, and the third can still become one. */
 export const RecapTasksMade: StoryObj = screen(ENG, { state: withRecap("tasks_made"), play: recapShown });
+
+const LONG_STEPS = [
+  "Send the revised price list to the three distributors before the fair, with the new freight table attached",
+  "Check why the stock report shows the same box twice when a delivery is split over two days",
+  "Book the photographer",
+  "Write the return policy for damaged goods in one page and ask the shop team to read it",
+  "Move the weekly review to Tuesday",
+  "Ask bartholomew.fitzgerald@northwind-industries-holdings.example.com for the signed annex of the warehouse contract",
+  "Compare the two label printers",
+  "Train the new hire on the counting app, with the older handhelds too, and note what was hard to find",
+];
+
+/** A long meeting: 34 steps, of which Ada took one, someone outside another, and some with a date. */
+const longRecap =
+  (change: (card: CallRecapCard) => void = () => {}) =>
+  (s: FakeState) => {
+    withRecap("posted")(s);
+    const card = s.messages.find((m) => m.id === "m-recap")?.meta?.callRecap as CallRecapCard;
+    card.title = "Shop opening plan";
+    card.outside = true;
+    card.outsiders = [{ name: "Tadeu Moura" }, { name: "Vilma Prado" }];
+    card.actionItems = Array.from({ length: 34 }, (_, i) => ({
+      id: `a${i}`,
+      text: LONG_STEPS[i % LONG_STEPS.length] ?? "",
+      owner:
+        i === 1 ? { kind: "agent" as const, id: ADA_ID } : i === 4 ? { kind: "person" as const, id: "u-maya" } : null,
+      ...(i === 0 ? { ownerName: "Tadeu Moura" } : {}),
+      due: i % 5 === 1 ? "2026-10-23" : null,
+      taskNumber: null,
+    }));
+    change(card);
+    if (s.voiceCalls) s.voiceCalls.recaps[card.callId] = card;
+    return s;
+  };
+
+/** 34 steps: the card shows three and "and 31 more", which opens ten more in place. */
+export const RecapLong: StoryObj = {
+  ...screen(ENG, { state: longRecap(), play: recapShown }),
+  tags: ["long-text", "phone-widths"],
+};
+
+/** "Create tasks": the steps to choose from, none ticked, who and by when proposed; the second open on its fields. */
+export const RecapCreateTasks: StoryObj = {
+  ...screen(ENG, {
+    state: longRecap(),
+    play: async () => {
+      await press("Create tasks");
+      await dialogOpen("Create tasks");
+      const edits = await within(document.body).findAllByRole("button", { name: /^Edit / });
+      await userEvent.click(edits[1] as HTMLElement);
+    },
+  }),
+  tags: ["long-text", "phone-widths"],
+};
+
+/** One step left with no task: its fields at once, no boxes. */
+export const RecapCreateLastTask: StoryObj = screen(ENG, {
+  state: withRecap("tasks_made"),
+  play: async () => {
+    await press("Create more tasks");
+    await dialogOpen("Create task");
+  },
+});
 
 /**
  * The worst case: a long call name, nine people (six faces then "+3"), a long owner name and long items. The faces go
@@ -1050,7 +1217,7 @@ export const RecapCrowded: StoryObj = {
             id: "i4",
             text: "Write down every step of the rollback for the payments service, with who to call at night and which dashboards to watch while it runs",
             owner: { kind: "person", id: "u-extra-0" },
-            due: "Friday",
+            due: "2026-03-13",
             taskNumber: 130,
           },
         ];
@@ -1081,6 +1248,79 @@ export const VoiceTimeLine: StoryObj = screen(ENG, {
   play: async () => void (await onPage('[data-message-id="m-capped"]')),
 });
 
+/** João's direct conversation, where a call `from` one of the two rang out. */
+const missedCall = (from: string): StoryObj =>
+  screen(`/org/${ORG_ID}/dm/person/u-joao`, {
+    state: (s) => {
+      s.voiceCalls = fakeVoiceCalls();
+      s.messages.push({
+        id: "m-missed",
+        channelId: seedDm(s, { type: "person", id: "u-joao" }),
+        threadId: null,
+        author: { type: "person", id: from },
+        body: "Missed call",
+        mentionedAgentIds: [],
+        agentRunId: null,
+        meta: {
+          bodyCode: "call_missed",
+          callMissed: { v: 1, callId: "call-missed", from: { kind: "person", id: from, name: "João" } },
+          notice: { kind: "call_missed" },
+        },
+        createdAt: at(-2),
+      } as Message);
+      return s;
+    },
+    play: async () => void (await onPage('[data-message-id="m-missed"]')),
+  });
+
+/** A call I missed: one line of the conversation's own, with Call back. */
+export const MissedCallLine: StoryObj = missedCall("u-joao");
+
+/** The same line as who called reads it: No answer, with Call again. */
+export const NoAnswerLine: StoryObj = missedCall("u-walter");
+
+/** What a call Ada placed left in my conversation with her: its own line, over what she called to say. */
+const agentCallLeft = (how: "missed" | "declined" | "answered", closed = false): StoryObj =>
+  screen(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, {
+    state: (s) => {
+      s.voiceCalls = fakeVoiceCalls();
+      s.messages.push({
+        id: "m-agent-call",
+        channelId: seedDm(s, { type: "agent", id: ADA_ID }),
+        threadId: null,
+        author: { type: "agent", id: ADA_ID },
+        body: "The report is ready. Sales are up 12%, but two stores are missing. Shall I send it without them?",
+        mentionedAgentIds: [],
+        agentRunId: null,
+        meta: {
+          callMissed: {
+            v: 1,
+            callId: "call-ada",
+            from: { kind: "agent", id: ADA_ID, name: "Ada" },
+            to: { kind: "person", id: "u-walter", name: "Walter" },
+            how,
+            reason: "The report is ready",
+            ...(how === "answered" ? {} : { words: "Call me when the report is ready" }),
+          },
+          ...(how === "answered" ? { bodyCode: "call_answered", notice: { kind: "call_answered" } } : {}),
+          agentCall: { callId: "call-ada", personId: "u-walter", closed },
+        },
+        createdAt: at(-2),
+      } as Message);
+      return s;
+    },
+    play: async () => void (await onPage('[data-message-id="m-agent-call"]')),
+  });
+
+/** An agent's call I missed: when and why, Call back, and Don't call me for this. */
+export const AgentCallMissed: StoryObj = agentCallLeft("missed");
+
+/** One I declined, after Don't call me for this: Undo in its place. */
+export const AgentCallClosed: StoryObj = agentCallLeft("declined", true);
+
+/** One I answered and ended in a word, so with no recap: its line alone. */
+export const AgentCallAnswered: StoryObj = agentCallLeft("answered");
+
 /** The recap opened whole, on its Transcript tab. */
 export const RecapTranscript: StoryObj = screen(ENG, {
   state: withRecap("posted"),
@@ -1092,7 +1332,7 @@ export const RecapTranscript: StoryObj = screen(ENG, {
 });
 
 /** Ada's settings: Voice and calls, with a sample of each voice and how much the face reacts. */
-export const AgentVoice: StoryObj = screen(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings`, {
+export const AgentVoice: StoryObj = screen(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings&sec=calls`, {
   state: (s) => {
     s.voiceCalls = fakeVoiceCalls();
     const ada = s.agents.find((a) => a.id === ADA_ID);
@@ -1126,7 +1366,7 @@ export const RecordConfirm: StoryObj = screen(ENG, {
   state: standup(speaking),
   play: async () => {
     await press("Join");
-    await press("Record");
+    await barPress("Record");
     await dialogOpen("Record this call?");
   },
 });
@@ -1141,7 +1381,7 @@ export const RecordStarting: StoryObj = screen(ENG, {
   },
   play: async () => {
     await press("Join");
-    await press("Record");
+    await barPress("Record");
   },
 });
 
@@ -1234,6 +1474,24 @@ export const RecapRecorded: StoryObj = screen(ENG, {
   },
   play: recapShown,
 });
+
+/** The recap of a Google Meet where somebody Lodi didn't recognise was refused: connect Google, for who it may have been. */
+export const RecapConnectGoogle: StoryObj = {
+  ...screen(ENG, {
+    state: (s) => {
+      withRecap("posted")(s);
+      const card = s.messages.find((m) => m.id === "m-recap")?.meta?.callRecap as CallRecapCard | undefined;
+      if (card) {
+        Object.assign(card, { outside: true, endedAt: new Date().toISOString() });
+        s.meetingGoogleOn = { [card.callId]: "recap" };
+      }
+      s.meetingGoogle = { available: true, signsIn: false, email: null, offer: true };
+      return s;
+    },
+    play: recapShown,
+  }),
+  tags: ["phone-widths"],
+};
 
 /**
  * The voice panel at the sidebar's foot, out of a call: the person, then the microphone (muted here, in red) and the

@@ -54,15 +54,16 @@ describe("a list gives its edges back: the next screen's bar keeps the system's 
       const src = read(path);
       const count = (set: RegExp) => src.match(set)?.length ?? 0;
       expect(count(/EdgeEffect\.isHidden = false/g)).toBeGreaterThanOrEqual(count(/EdgeEffect\.isHidden = true/g));
+      // A style of its own (the soft edge under the dock) is given back the same way.
+      const styled = count(/EdgeEffect\.style = \.(soft|hard)/g);
+      expect(count(/EdgeEffect\.style = \.automatic/g)).toBeGreaterThanOrEqual(styled);
     }
   });
 
   test("every sheet handed a list is drawn with that look", () => {
     // The sheets a screen opens: each spreads `useSheetProps`, which carries the look.
     const handed = ALL.filter((path) => read(path).includes("scrollableRef={"));
-    expect(handed.sort()).toEqual(
-      ["src/features/me/AccountPage.tsx", "src/features/shared/SheetHost.tsx", "src/ui/Sheet.tsx"].sort(),
-    );
+    expect(handed.sort()).toEqual(["src/features/shared/SheetHost.tsx", "src/ui/Sheet.tsx"]);
     for (const path of handed) {
       const src = read(path);
       expect(src).toContain("useSheetProps(");
@@ -78,12 +79,9 @@ describe("a list gives its edges back: the next screen's bar keeps the system's 
 });
 
 describe("the covers' bars over their pages", () => {
-  test("You opens only from the tab roots' mark, which a section sheet doesn't draw: never inside a sheet", () => {
+  test("You opens from your photo at the tab roots' end", () => {
     const pushesYou = ALL.filter((path) => read(path).includes('router.push("/me")'));
     expect(pushesYou).toEqual(["src/features/shared/tabHeader.tsx"]);
-    expect(read("src/features/shared/tabHeader.tsx")).toContain(
-      "return { left: inSheet ? undefined : button, actions };",
-    );
   });
 });
 

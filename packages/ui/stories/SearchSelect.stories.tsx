@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import { Avatar } from "../src/components/Avatar";
 import { Field } from "../src/components/Field";
 import { SearchSelect } from "../src/components/SearchSelect";
@@ -34,7 +34,6 @@ const meta = {
     labels: {
       search: "Search models",
       searchPlaceholder: "Search models",
-      noResults: "No model matches",
       empty: "No models yet",
       list: "Models",
     },
@@ -74,9 +73,36 @@ export const WithFooter: Story = {
     ),
   },
 };
+/** What was typed ends the list as something to make, never when an option has that very value. */
+export const MakesWhatIsTyped: Story = {
+  name: "Makes what is typed",
+  args: {
+    defaultOpen: true,
+    create: (typed) => ({
+      value: typed,
+      label: `Create ${typed}`,
+      description: "A copy of Atlas Small",
+      leading: <Icon name="plus" size={16} />,
+    }),
+  },
+  play: async () => {
+    const page = within(document.body);
+    await userEvent.type(await page.findByRole("combobox", { name: "Search models" }), "atlas-s");
+    await expect(await page.findByRole("option", { name: /Create atlas-s/ })).toBeVisible();
+  },
+};
 export const NoOptions: Story = {
   name: "No options",
   args: { options: [], value: undefined, defaultOpen: true },
+};
+export const NothingFound: Story = {
+  name: "Nothing found",
+  args: { defaultOpen: true },
+  play: async () => {
+    const page = within(document.body);
+    await userEvent.type(await page.findByRole("combobox", { name: "Search models" }), "zzz");
+    await expect(await page.findByText("Nothing found for “zzz”.")).toBeVisible();
+  },
 };
 export const InAField: Story = {
   name: "In a field",

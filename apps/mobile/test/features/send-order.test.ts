@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Message } from "@agenteschat/client";
 import { upsertMessage } from "@agenteschat/client/lib/timeline";
-import { inTimeOrder } from "../../src/features/chat/logic";
+import { buildRows, dayInView, inTimeOrder } from "../../src/features/chat/logic";
 import { datedBehind } from "../../src/features/chat/send-order";
 import { message } from "./fixtures";
 
@@ -57,5 +57,43 @@ describe("what I send while my files go up", () => {
     const sent = message({ id: "s2", clientId: "a", createdAt: "2026-11-16T10:00:30.000Z" });
     const waiting = mine("b", "2026-11-16T10:00:01.000Z");
     expect(ids(inTimeOrder([sent, waiting]))).toEqual(["s2", "local-b"]);
+  });
+
+  test("in every look, one on its way stands in the day and the group of what is above it", () => {
+    const noon = (day: number, minute = 0) => new Date(2026, 10, day, 12, minute).toISOString();
+    const old = message({ id: "old", createdAt: noon(15) });
+    const today = message({ id: "today", createdAt: noon(16, 10) });
+    for (const style of ["bubbles", "compact", "left", "comfortable"] as const) {
+      const rows = (list: Message[]) => buildRows(list, undefined, style);
+      // A recording waiting since the day before: no second line of that day under today's.
+      const night = rows([old, today, mine("night", noon(15, 40))]);
+      expect(night.map((r) => (r.kind === "day" ? "day" : r.message.id))).toEqual([
+        "day",
+        "old",
+        "day",
+        "today",
+        "local-night",
+      ]);
+      expect(new Set(night.map((r) => r.key)).size).toBe(night.length);
+      // Alone at the top while the list scrolls, it floats today's date too.
+      expect(dayInView(night.map((item, index) => ({ index, item })).slice(-1))).toBe(noon(16, 10));
+      // Two that waited: the second stands under the first, not back in the day it was said.
+      const two = rows([old, today, mine("one", noon(15, 40)), mine("two", noon(15, 41))]);
+      expect(two.slice(-2).map((r) => r.kind === "message" && [r.message.id, r.grouped])).toEqual([
+        ["local-one", true],
+        ["local-two", true],
+      ]);
+      // Under yesterday's last one, what I send today opens today at once.
+      const next = rows([old, mine("next", noon(16))]);
+      expect(next.map((r) => (r.kind === "day" ? r.iso : r.message.id))).toEqual([
+        noon(15),
+        "old",
+        noon(16),
+        "local-next",
+      ]);
+      // The server's clock is ahead of the phone's: two sent one after the other are one turn at once.
+      const quick = rows([today, mine("quick", noon(16, 9))]);
+      expect(quick.at(-1)).toMatchObject({ kind: "message", grouped: true });
+    }
   });
 });

@@ -16,6 +16,7 @@ import {
 } from "@agenteschat/client";
 import { selfHosted } from "@agenteschat/client/lib/about";
 import { accountTitle, ownSignInTitle } from "@agenteschat/client/lib/ai-accounts";
+import { amountProblem, amountText, tidyAmount } from "@agenteschat/client/lib/amounts";
 import { agentsReach, audienceOf, audiencePatch, managesAgent } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
@@ -39,28 +40,30 @@ import { Trans, useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
-  EmptyState,
+  GROUPED_ROW,
   GroupedFooter,
   GroupedHeader,
   GroupedList,
   GroupedRow,
   ProviderLogo,
-  SectionHeader,
+  RowBones,
   Text,
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { openAgentEdit } from "../agents/AgentEditScreen";
+import { AgentMissing } from "../agents/AgentMissing";
 import { BudgetField } from "../agents/BudgetSection";
-import { AiChoiceFields } from "../ai/AiChoice";
+import { PartFailed } from "../agents/page/PartFailed";
+import { AiChoiceFields, addAiExtra } from "../ai/AiChoice";
 import { openConnectAi } from "../ai/NoAiCard";
 import { openPage, PlanHoldNote, usePlanHold } from "../ai/parts";
-import { openComputer } from "../computer/AgentComputerRow";
+import { openComputer } from "../computer/open";
 import { useAgentComputer } from "../computer/useAgentComputer";
 import { computerIcon } from "../outages/logic";
 import { useFailed } from "../routines/hooks";
 import { usePersonalView } from "../settings/hooks";
-import { Gap, SettingsPage } from "../settings/parts";
+import { Gap, PartHeader, SettingsPage } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
 import { type Directory, useDirectory, useEdition, useMeId } from "../shared/hooks";
 import { type PickOption, pickOne } from "../shared/PickerSheet";
@@ -83,14 +86,14 @@ export function RightHandSettingsScreen() {
   if (!agent)
     return (
       <SettingsPage title={t("settings.section.right_hand")}>
-        <EmptyState icon="agent" title={t("mobile.agentEdit.missing")} />
+        <AgentMissing />
       </SettingsPage>
     );
   return (
     // The budget's number pad and the guidance have no key that closes them: the system's bar over the keyboard does.
     <SettingsPage title={agent.name} subtitle={t("rightHand.label")} toolbar>
       <Computer agentId={agent.id} name={agent.name} />
-      <SectionHeader title={t("rightHand.settings.groupMine")} />
+      <PartHeader>{t("rightHand.settings.groupMine")}</PartHeader>
       <GroupedHeader>{t("rightHand.settings.mine")}</GroupedHeader>
       <RightHandMine agent={agent} />
       <RightHandApprovalsGroup />
@@ -98,7 +101,7 @@ export function RightHandSettingsScreen() {
       {managesAgent(agent) ? (
         <>
           {/* Who sees the group, after its name: only who manages it (the server's `canManage`). */}
-          <SectionHeader title={`${t("rightHand.settings.groupWorkspace")} · ${t("rightHand.settings.groupAdmins")}`} />
+          <PartHeader>{`${t("rightHand.settings.groupWorkspace")} · ${t("rightHand.settings.groupAdmins")}`}</PartHeader>
           <Form agent={agent} />
         </>
       ) : null}
@@ -259,9 +262,6 @@ function Computer({ agentId, name }: { agentId: string; name: string }) {
   );
 }
 
-/** "Sua IA"'s own option: connecting another plan. */
-const OTHER = "other";
-
 /**
  * "Sua IA" (ADR 0137 §11): what answers the person in their own DM with the right hand, as the one choice every picker
  * shares (Conta, Modelo, Esforço), "A do workspace" first and "Conectar uma IA" at the end. When nothing answers them
@@ -271,11 +271,18 @@ export function RightHandMine({ agent }: { agent: Agent }) {
   const { t } = useTranslation();
   const { orgId } = useOrg();
   const meId = useMeId();
-  const view = useAgentBrain(orgId, agent.id).data;
+  const brain = useAgentBrain(orgId, agent.id);
   const platform = usePlatformKey(orgId).data === true;
-  const status = mineStatus(view, meId ?? "", platform, agent.brain?.maker);
-  if (!status) return null;
-  const connect = () => openConnectAi({ agentId: agent.id });
+  const status = mineStatus(brain.data, meId ?? "", platform, agent.brain?.maker);
+  if (!status) {
+    if (brain.isError) return <PartFailed error={brain.error} onRetry={() => void brain.refetch()} />;
+    return (
+      <GroupedList>
+        <RowBones name={34} oneLine />
+        <RowBones name={42} oneLine />
+      </GroupedList>
+    );
+  }
   const hint = {
     name: t("common.about", { label: t("rightHand.settings.mine") }),
     text: t("rightHand.settings.mineHelp", agentGrammar(agent.name)),
@@ -285,11 +292,11 @@ export function RightHandMine({ agent }: { agent: Agent }) {
       <GroupedList>
         <GroupedRow
           icon="bolt"
-          label={t("rightHand.settings.connectMine")}
+          label={t("connectAi.title.any")}
           status={t("rightHand.settings.mineNobody")}
           hint={hint}
           chevron
-          onPress={connect}
+          onPress={() => openConnectAi({ agentId: agent.id })}
         />
       </GroupedList>
     );
@@ -297,17 +304,7 @@ export function RightHandMine({ agent }: { agent: Agent }) {
   return (
     <AiChoiceFields
       target={{ kind: "lodi", agentId: agent.id, scope: "mine" }}
-      extras={[
-        {
-          option: {
-            key: OTHER,
-            label: t("agentPage.work.brain.connectPlan"),
-            leading: { kind: "icon", name: "plus" },
-            section: " ",
-          },
-          onPick: connect,
-        },
-      ]}
+      extras={[addAiExtra(t("aiFlow.title"), () => openConnectAi({ add: "1", agentId: agent.id }))]}
     />
   );
 }
@@ -335,7 +332,7 @@ function WorkspaceAi({ agent, dir }: { agent: Agent; dir: Directory }) {
       <AiChoiceFields target={{ kind: "lodi", agentId: agent.id, scope: "workspace" }} disabled={hold} />
       {hold ? (
         <PlanHoldNote org={org} />
-      ) : plans.length === 0 ? (
+      ) : view && plans.length === 0 ? (
         <GroupedFooter>{t("rightHand.settings.noPlans", g)}</GroupedFooter>
       ) : null}
       {!hold && cant.length > 0 ? (
@@ -347,7 +344,7 @@ function WorkspaceAi({ agent, dir }: { agent: Agent; dir: Directory }) {
                 return (
                   <GroupedRow
                     key={u.id}
-                    leading={<ProviderLogo id={u.own.kind} size="row" />}
+                    logo={<ProviderLogo id={u.own.kind} size="row" />}
                     label={ownSignInTitle(t, u.own)}
                     sub={t("rightHand.unusable.computerOnly", { ...g, computer: u.own.computer })}
                     subLines={0}
@@ -357,7 +354,7 @@ function WorkspaceAi({ agent, dir }: { agent: Agent; dir: Directory }) {
               return (
                 <GroupedRow
                   key={u.id}
-                  leading={<ProviderLogo id={u.account.provider ?? u.account.kind} size="row" />}
+                  logo={<ProviderLogo id={u.account.provider ?? u.account.kind} size="row" />}
                   label={accountTitle(t, u.account)}
                   sub={
                     owner
@@ -396,24 +393,34 @@ function Form({ agent }: { agent: Agent }) {
   const planKind = agent.brain && agent.brain.kind !== "model" ? agent.brain.kind : null;
   const roles = useRoles(orgId).data?.roles ?? [];
   const update = useUpdateAgent(orgId, agent.id);
-  const [budget, setBudget] = useState(agent.monthlyBudgetUsd == null ? "" : String(agent.monthlyBudgetUsd));
+  const savedBudget = agent.monthlyBudgetUsd == null ? "" : amountText(i18n.language, agent.monthlyBudgetUsd);
+  // Only what is typed here and not saved yet: an untouched field follows the saved budget.
+  const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
+  const budget = budgetDraft ?? savedBudget;
+  const budgetSave = useUpdateAgent(orgId, agent.id);
   const g = agentGrammar(agent.name);
   const audience = audienceOf(agent);
   const picked = audience.mode === "people" ? audience.roleIds : [];
-  const save = (patch: Parameters<typeof update.mutate>[0], saved?: string) =>
-    update.mutate(patch, {
-      onError: failed,
-      ...(saved ? { onSuccess: () => toast({ title: saved, icon: "check" }) } : {}),
-    });
+  const save = (patch: Parameters<typeof update.mutate>[0]) => update.mutate(patch, { onError: failed });
   const saveBudget = () => {
     // Read as every agent's budget field reads it (Edit agent's): empty for none, a comma or a point for cents.
-    const { amount, invalid } = readBudget(budget);
+    const { amount, invalid } = readBudget(budget, i18n.language);
     if (invalid) {
-      toast({ title: t("agent.budgetInvalid"), icon: "x" });
+      toast({ title: amountProblem(t, i18n.language, budget) ?? t("agent.budgetInvalid"), icon: "x" });
+      return;
+    }
+    // Undone back to the saved amount while a save is on its way, that amount goes too.
+    const kept = budgetSave.isPending ? budgetSave.variables.monthlyBudgetUsd : agent.monthlyBudgetUsd;
+    if (amount === (kept ?? null)) {
+      if (!budgetSave.isPending) setBudgetDraft(null);
       return;
     }
     // A field saved as it is left: the toast says it took.
-    if (amount !== (agent.monthlyBudgetUsd ?? null)) save({ monthlyBudgetUsd: amount }, t("common.saved"));
+    budgetSave.mutateAsync({ monthlyBudgetUsd: amount }).then(() => {
+      // As it was left: the same amount in another text ("1500,") is one being typed anew.
+      setBudgetDraft((now) => (now === budget || now === tidyAmount(budget, i18n.language) ? null : now));
+      toast({ title: t("common.saved"), icon: "check" });
+    }, failed);
   };
   // The people picked on the web stay; nobody and no role left picked: everyone again.
   const toggleRole = (id: string) => {
@@ -438,7 +445,7 @@ function Form({ agent }: { agent: Agent }) {
       </GroupedHeader>
       <GroupedList>
         <GroupedRow
-          leading={<AgentFace agentId={agent.id} size={36} live={false} />}
+          leading={<AgentFace agentId={agent.id} size={GROUPED_ROW.lead} live={false} />}
           label={agent.name}
           sub={`@${agent.handle}`}
           chevron
@@ -469,7 +476,7 @@ function Form({ agent }: { agent: Agent }) {
           {/* The same field as every agent's monthly budget, saved as it is left. */}
           <BudgetField
             value={budget}
-            onChangeText={setBudget}
+            onChangeText={setBudgetDraft}
             onEndEditing={saveBudget}
             label={t("rightHand.settings.budget")}
             placeholder={workspaceBudgetText(t, i18n.language, defaultBudget)}
@@ -598,7 +605,7 @@ function OwnRows({ name }: { name: string }) {
       : [];
   return (
     <>
-      <SectionHeader title={t("rightHand.settings.own.title", g)} />
+      <GroupedHeader>{t("rightHand.settings.own.title", g)}</GroupedHeader>
       <GroupedList>
         <GroupedRow
           icon="clock"

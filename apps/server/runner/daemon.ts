@@ -84,9 +84,10 @@ import {
 } from "./account-check";
 import { AccountManager, grokSandboxFails, lchownTree, SYSTEM_ACCOUNTS_ROOT } from "./accounts";
 import { ActivityLog } from "./activity";
-import { agentsCopy, agentsReach, type RunAs } from "./agent-reach";
+import { agentsCopy, agentsFile, agentsProgram, agentsReach, agentsStart, type RunAs } from "./agent-reach";
 import {
   AccountUsers,
+  AGENT_PATH,
   type AgentUser,
   AgentUsers,
   agentGid,
@@ -98,16 +99,19 @@ import {
   grantGitCache,
   idleTmpLines,
   keepContainers,
+  madeUsers,
   readAgentUsers,
   rootlessContainers,
   stopContainers,
   systemLauncher,
   trustedNetworkLauncher,
 } from "./agent-users";
+import { AgySandbox, agySandboxFile, heldByAppArmor } from "./agy-sandbox";
 import { AppControl } from "./apps";
 import { BrainManager, readyRoom } from "./brain";
 import { CodexAppServers } from "./brain-codex-app";
 import { reclaimIdleCli } from "./brain-route";
+import { VoiceBrains } from "./brain-voice";
 import { BrowserManager } from "./browser";
 import {
   ensureBrowserBindPolicy,
@@ -162,13 +166,22 @@ import {
 } from "./egress-relay";
 import { EgressShare } from "./egress-share";
 import { NetworkChangingError, RUNNER_VERSION, RunnerError } from "./errors";
+import { agentsGoLast, spawnBehind } from "./exec";
 import { cachedExecutors, EXECUTORS_TTL_MS, type ExecutorRun, inHomeDirs, setCodexForAgents } from "./executors";
+import type { AskFolder } from "./folder-ask";
+import { freeSlice, type SliceFull } from "./full-slice";
 import { systemGitCache } from "./git";
-import { closeIdleUnderPressure, type HandlerContext, type RequestObserver, type RequestOutcome } from "./handlers";
+import {
+  closeIdleUnderPressure,
+  type HandlerContext,
+  NEW_WORK_OPS,
+  type RequestObserver,
+  type RequestOutcome,
+} from "./handlers";
 import { Holds } from "./holds";
 import { SYSTEM_LAUNCHER, SYSTEM_RUNNER_DIR } from "./install-script";
 import { IphoneSetup, type IphoneSetupOptions } from "./iphone-setup";
-import { currentProcess, isCompiled, selfCommand } from "./launch";
+import { currentProcess, inOwnFolder, isCompiled, selfCommand } from "./launch";
 import { LocalToolsSeen } from "./local-mcp";
 import { tailLines } from "./logfile";
 import { addUsualDirs, adoptLoginPath } from "./login-path";
@@ -178,12 +191,12 @@ import { McpBridge, type McpTaskInfo, mcpSocketPath } from "./mcp";
 import { type MachineDevice, machineDevice, machineModel } from "./model";
 import {
   AgentNetworks,
-  desktopUsesHostNetwork,
   type NetworkConfig,
   NetworkDrain,
   networkConfig,
   networkKey,
   PassProcesses,
+  processNetwork,
   readNetworkPins,
   readNetworkProcesses,
   readNetworkTransitions,
@@ -195,13 +208,14 @@ import { fullDiskAccess, PERMISSION_NEEDS_FILE, PermissionNeeds, screenAllowed, 
 import { type DeviceGrant, devicePair, type FetchFn, LINK_CODE, PairingError, uniqueWorkspace } from "./pairing";
 import { ackPark, takePark } from "./park";
 import { ParkedClis, parkedClis } from "./parked-clis";
-import { agentId8, agentWorkspace } from "./paths";
+import { agentWorkspace } from "./paths";
 import { iphonesWifiFileOf, PhoneManager, type PhoneManagerOptions } from "./phones";
 import { agentSecrets, secretValue } from "./secrets";
-import { AGENTS_CGROUP, systemdBooted } from "./service";
+import { AGENT_CLIS, AGENT_CLIS_PROFILE, AGENTS_CGROUP, systemdBooted } from "./service";
 import {
   ensureSingleShared,
   ensureSystemShared,
+  orgShared,
   SHARED_FIX_MS,
   SHARED_SIZE_MS,
   type SharedSpec,
@@ -224,6 +238,7 @@ import {
 import { roomNews, type SettledTask, TaskManager, type TaskRoomReading } from "./tasks";
 import { runnerTerminalUser, systemTerminalUser, Terminals, type TerminalUser } from "./terminal";
 import { cachedToolchains, quickToolchains, TOOLCHAINS_FILE, xcodeBlocked } from "./toolchains";
+import { sweepCertificates } from "./vault";
 import { XcodeFixer, type XcodeFixOptions } from "./xcode-fix";
 
 /**
@@ -313,8 +328,13 @@ const LIMIT_BOUNDS: Record<keyof typeof DEFAULT_LIMITS, [number, number]> = {
 /** Error codes that mean "refused here" in the activity log (not "it broke"). */
 const REFUSED = new Set(["paused", "not_allowed", "exec_disabled", "outside_workspace"]);
 
+/** Between two steps of an agent whose model runs elsewhere nothing goes on here: its work is over after this long. */
+const STEP_GAP_MS = 2 * 60_000;
+
 /** How often the agents' browsers are looked at again for the app (one left idle stops counting as open). */
 const BROWSER_STATE_POLL_MS = 5000;
+/** How often a computer that held Gemini's commands is looked at for the profile its owner writes. */
+const AGY_ALLOWED_POLL_MS = 15_000;
 
 export function machineOs(): MachineOs {
   switch (process.platform) {
@@ -373,7 +393,11 @@ export function configFromGrant(
     exec: tools.commands,
     ...(grant.org.id ? { orgId: grant.org.id } : {}),
     ...(grant.org.name ? { orgName: grant.org.name } : {}),
-    access: same && prev?.access ? prev.access : { folders: [], tools },
+    // A desktop turned off before pairing (the installer's `--no-pair --no-desktop`) stays off.
+    access:
+      same && prev?.access
+        ? prev.access
+        : { folders: [], tools: prev?.access?.tools.desktop === false ? { ...tools, desktop: false } : tools },
     ...(same && prev?.services?.length ? { services: prev.services } : {}),
     ...(same && prev?.paused ? { paused: prev.paused } : {}),
   };
@@ -437,6 +461,8 @@ interface Session {
   workspaceReal: string;
   tasks: TaskManager;
   brains: BrainManager;
+  /** The agents speaking in live calls. */
+  voice: VoiceBrains;
   /** System mode: the CLIs of Claude sign-ins several agents share, run by root. */
   accountBrains: AccountBrains | null;
   codexApp: CodexAppServers;
@@ -463,6 +489,8 @@ export interface DaemonOptions {
   onEvent?: (event: ControlEvent) => void;
   /** Terminal mode: lines for the person (a folder request and the command that allows it). */
   print?: (line: string) => void;
+  /** Terminal mode on a Mac with no agentes.chat app: asks the person there for a folder an agent wants. */
+  askFolder?: AskFolder;
   /** App mode: the runner's log file (diagnostics read its end). */
   logFile?: string;
   /** Where new app-mode workspaces go (default `~/agentes`). */
@@ -470,6 +498,7 @@ export interface DaemonOptions {
   /** How this runner starts itself (default: this process; compiled or runtime + script). */
   self?: { command: string[]; compiled: boolean };
   /** Tests. */
+  appCommand?: string[];
   dial?: Dial;
   fetch?: FetchFn;
   /** Tests: an address observation without network or a real agent process. */
@@ -492,9 +521,18 @@ export interface DaemonOptions {
   /**
    * Tests (system mode): how agents' users are found and their workers started, and, when given, each agent's check:
    * at the runner's start (`prepareAgentsInBackground`) and as its worker starts unless that one passed (none otherwise).
+   * `made`: which of the listed users the computer has (all otherwise).
+   * `procRoot`: a folder read as `/proc`, for whose processes run on which network (nobody's are looked at otherwise).
+   * `stopContainers`: an agent's containers service is told to end.
    */
   workers?: Pick<SupervisorOptions, "user" | "start"> & {
-    check?: { background: (user: AgentUser, signal: AbortSignal) => Promise<void>; now: (user: AgentUser) => void };
+    procRoot?: string;
+    stopContainers?: (uid: number) => void;
+    check?: {
+      background: (user: AgentUser, signal: AbortSignal) => Promise<void>;
+      now: (user: AgentUser) => void;
+      made?: typeof madeUsers;
+    };
   };
   /**
    * Tests (system mode): where the account folders are (Grok Build's under `root` too unless `grokRoot`), how one is
@@ -509,7 +547,7 @@ export interface DaemonOptions {
   /** Tests (system mode): the sign-ins' users, and the self-check that opens Claude's own login for all agents. */
   accountUsers?: Pick<
     AccountUsers,
-    "sweep" | "stopScopes" | "sweepAgent" | "launcher" | "remove" | "ensure" | "room" | "bridge" | "carry"
+    "sweep" | "stopScopes" | "sweepAgent" | "launcher" | "remove" | "ensure" | "room" | "bridge" | "carry" | "setAside"
   >;
   selfCheck?: () => Promise<string | null>;
   /** Tests: how soon a failed self-check runs again (`SELF_CHECK_RETRY_MS`). */
@@ -541,6 +579,11 @@ export interface DaemonOptions {
    * (`CliCopies`, ADR 0228 §6): on for the runner people run (`main.ts`), off in tests unless they ask.
    */
   cliCopies?: boolean | Partial<CliCopiesOptions>;
+  /**
+   * The service's runner: the desktop switch comes on by itself (`desktopsOutOfBox`), and where this answers true the
+   * runner installs the desktops' missing packages itself.
+   */
+  installDesktops?: () => boolean;
   /**
    * Where tasks read their room (`TaskManagerOptions.room`; system mode tells its workers to read it too): the machine's
    * own for the runner people run (`main.ts`), none in tests unless they ask, so a busy test machine decides nothing.
@@ -583,6 +626,8 @@ export class RunnerDaemon implements RequestObserver {
   private egressLent = false;
   /** The server says this computer borrows a person's internet (ADR 0237). */
   private borrowsLent = false;
+  /** `welcome.publicHost`: what its agents' git remotes and links name the server by. */
+  private publicHost: string | null = null;
   /** The proxy the workspace chose for its agents (ADR 0262): user and password in memory only. */
   private customProxy: ProxyAddress | null = null;
   /** ADR 0237 (amendment 2026-11-27 c): the workspace uses only the lending computer's internet. */
@@ -597,14 +642,21 @@ export class RunnerDaemon implements RequestObserver {
   private sentNetworkTransition = "";
   private readonly retiredNetworkAgents = new Set<string>();
   private readonly networkRetirementWarnings = new Set<string>();
-  private readonly networkProcesses = new PassProcesses();
+  private readonly networkProcesses = new PassProcesses(() => readNetworkProcesses(this.procRoot));
   private readonly jobs = new Map<string, ControlJob>();
+  /** The agents' requests being answered now, jobs or not, and when the last one ended (`live`). */
+  private readonly working = new Set<string>();
+  private workedAt = 0;
   readonly activity: ActivityLog;
   private readonly requests: AccessRequests;
+  /** Folder requests not shown in a window yet, and the one on screen (`askNextFolder`). */
+  private readonly toAsk = new Set<string>();
+  private asking: { requestId: string; window: AbortController } | null = null;
   private pairing: AbortController | null = null;
   private stopWatch: (() => void) | null = null;
   private stopStandbyWatch: (() => void) | null = null;
   private readonly timers: ReturnType<typeof setInterval>[] = [];
+  private readonly agySandbox: AgySandbox;
   /** The tasks' room last told to the server (`reportRoom`). */
   private roomSaid: { room: TaskRoomReport; at: number } | null = null;
   /** Protocol 22: how busy this computer got over the last day (rides on `pong`). */
@@ -666,6 +718,11 @@ export class RunnerDaemon implements RequestObserver {
   private sharedLoginSince = 0;
   /** Deleted agents cleared from the sign-ins by this process: each frame lists them all again. */
   private readonly swept = new Set<string>();
+  /**
+   * System mode: the agents the server asked something for here that its list doesn't name, until one leaves or is
+   * deleted. The list holds the agents pointed at this computer; one pointed at another still runs commands on it.
+   */
+  private readonly asked = new Map<string, AgentScope>();
   /** The agents' desktops (ADR 0058): they outlive sessions and this process. */
   readonly desktops: DesktopSessions;
   /** Terminals people open as an agent (ADR 0058 §6). */
@@ -721,11 +778,13 @@ export class RunnerDaemon implements RequestObserver {
   private toldDevice = "{}";
 
   constructor(private readonly opts: DaemonOptions) {
-    this.uidNetworks = new AgentNetworks({}, readNetworkPins(opts.home));
+    this.uidNetworks = new AgentNetworks({}, readNetworkPins(opts.home), (uid) => this.endContainers(uid));
     this.networkDrain = new NetworkDrain(readNetworkTransitions(opts.home));
     this.activity = new ActivityLog(opts.home);
     this.now = opts.now ?? Date.now;
     this.requests = new AccessRequests(opts.home, this.now);
+    // Still waiting from before this start (an update, a login): asked again once connected.
+    for (const r of this.requests.list()) this.toAsk.add(r.requestId);
     this.permissionNeeds = new PermissionNeeds(
       (permissions, allowed) => {
         const sent = this.send({ type: "permissions.changed", permissions, ...(allowed.length ? { allowed } : {}) });
@@ -759,6 +818,7 @@ export class RunnerDaemon implements RequestObserver {
           ? { run: opts.executorRun }
           : { codexSignIn: (bin: string, version: string) => readCodexAccount({ bin, version }) }),
         onChange: () => this.executorsChanged(),
+        log: opts.log,
         ...(process.platform === "win32"
           ? { before: () => this.refreshPath?.(), gitMissing: () => gitBashPath() === null }
           : system
@@ -768,8 +828,10 @@ export class RunnerDaemon implements RequestObserver {
                 ...(opts.executorRun && !opts.agentsRun
                   ? {}
                   : {
-                      reach: (found: NonNullable<RunnerInfo["executors"]>) =>
-                        agentsReach(found, opts.home, opts.agentsRun),
+                      reach: (
+                        found: NonNullable<RunnerInfo["executors"]>,
+                        prev: NonNullable<RunnerInfo["executors"]>,
+                      ) => agentsReach(found, opts.home, opts.agentsRun, prev),
                     }),
               }
             : { before: () => addUsualDirs() }),
@@ -787,6 +849,8 @@ export class RunnerDaemon implements RequestObserver {
     // Grok Build's, Antigravity's, Cursor's and Devin's models as the accounts signed in here list them: the
     // computer's own `grok models`, `agy models` and `agent models` are signed out, and the computer's own Devin
     // thinks for no agent.
+    const agySandbox = new AgySandbox(agySandboxFile(opts.home));
+    this.agySandbox = agySandbox;
     this.localTools = new LocalToolsSeen(path.join(opts.home, "local-mcp-tools.json"));
     this.executors = () => {
       const found: NonNullable<RunnerInfo["executors"]> = { ...exec() };
@@ -800,6 +864,13 @@ export class RunnerDaemon implements RequestObserver {
       // Each family's variants stay here: the turns pick one (`devinTurnModel`).
       const devin = this.accounts?.listedModels("devin")?.map(({ variants: _v, ...m }) => m);
       if (found.devin && devin) found.devin = { ...found.devin, models: devin };
+      const agy = agySandbox.state;
+      if (found.antigravity && agy?.starts === false)
+        found.antigravity = {
+          ...found.antigravity,
+          sandbox: "none",
+          ...(agy.profile ? { path: agy.profile } : {}),
+        };
       if (found.codex && codexSandbox) found.codex = codexSandbox(found.codex, this.access().tools.codex);
       return found;
     };
@@ -824,7 +895,15 @@ export class RunnerDaemon implements RequestObserver {
           home: system ? SYSTEM_RUNNER_DIR : opts.home,
           ...(system
             ? {
-                shared: { bin: path.dirname(SYSTEM_LAUNCHER) },
+                shared: {
+                  bin: path.dirname(SYSTEM_LAUNCHER),
+                  agents: {
+                    dir: AGENT_CLIS,
+                    profile: AGENT_CLIS_PROFILE,
+                    starts: (file: string) => agentsStart(file, opts.agentsRun),
+                    own: (command: string) => agentsFile(command, AGENT_PATH.split(":")),
+                  },
+                },
                 own: async (cli: PinCli, pinned: string, released: boolean) =>
                   systemCopy(
                     await agentsCopy(CLI_COMMAND[cli], opts.home, opts.agentsRun),
@@ -870,7 +949,12 @@ export class RunnerDaemon implements RequestObserver {
           }
         : {}),
       orgId: () => this.config?.orgId,
+      ...(system ? { accountsOrg: () => (this.stored?.managedBy === "host" ? this.stored.orgId : undefined) } : {}),
       log: opts.log,
+      agySandbox: (state) => {
+        agySandbox.keep(state);
+        this.executorsChanged();
+      },
       ...(opts.accountCommands ? { commands: opts.accountCommands } : {}),
       onChange: () => {
         this.queueStatus();
@@ -890,7 +974,10 @@ export class RunnerDaemon implements RequestObserver {
       user: (agent) => this.desktopUser(agent),
       // System mode: the agents' Chromes are their workers'.
       inUse: (agentId) => (this.session?.supervisor ?? this.session?.browser)?.onDesktopInUse(agentId) ?? false,
-      onViewers: () => this.session?.supervisor?.stateChanged(),
+      onViewers: (agentId) => {
+        this.session?.supervisor?.stateChanged();
+        this.session?.browser?.hideTabs(agentId);
+      },
       onStarted: (agent, start) => void this.send({ type: "desktop.started", agentId: agent.id, ...start }),
       openBrowser: (agent, installing) => this.openBrowser(agent, installing),
       runner: this.self.command,
@@ -984,7 +1071,7 @@ export class RunnerDaemon implements RequestObserver {
   /** Who stays on which sign-in: nobody while that login may not run, so no idle CLI is left on its store. */
   private keepHosted(agents: readonly MachineAgent[]) {
     const ready = this.sharedLoginTurnsReady;
-    const hosted = this.session?.accountBrains?.brains;
+    const hosted = this.session?.accountBrains;
     for (const a of agents) hosted?.keepAccount(ready ? (a.account ?? null) : null, ready ? a.accounts : [], a.id);
   }
 
@@ -1129,6 +1216,7 @@ export class RunnerDaemon implements RequestObserver {
     this.agents = readAgents(this.opts.home);
     this.logo = readCachedLogo(this.opts.home);
     this.desktops.restore();
+    void sweepCertificates();
     let stored: StoredConfig | null = null;
     try {
       stored = readStoredConfig(this.opts.home);
@@ -1171,6 +1259,15 @@ export class RunnerDaemon implements RequestObserver {
     }, EXECUTORS_TTL_MS);
     clis.unref?.();
     this.timers.push(clis);
+    // The owner ran the command that lets Gemini's CLI through: the computer's page stops asking for it.
+    let agyHeld = false;
+    const agy = setInterval(() => {
+      const held = this.agySandbox.state?.starts === false;
+      if (agyHeld && !held) this.executorsChanged();
+      agyHeld = held;
+    }, AGY_ALLOWED_POLL_MS);
+    agy.unref?.();
+    this.timers.push(agy);
     // Packages for the desktops installed (or removed) while the runner stays up: only `hello` carries them.
     const screens = setInterval(() => this.screensLook(), this.opts.screensLookMs ?? SCREENS_LOOK_MS);
     screens.unref?.();
@@ -1286,6 +1383,7 @@ export class RunnerDaemon implements RequestObserver {
     if (this.resumeTimer) clearTimeout(this.resumeTimer);
     this.pairing?.abort();
     this.pairing = null;
+    this.asking?.window.abort();
     const s = this.session;
     this.session = null;
     if (s) await this.closeSession(s);
@@ -1634,6 +1732,7 @@ export class RunnerDaemon implements RequestObserver {
   private async startSession(config: RunnerConfig) {
     const home = this.opts.home;
     const log = this.opts.log;
+    agentsGoLast(config.mode !== "system");
     const workspaceReal = prepareWorkspace(config.workspace);
     const network = networkConfig(config);
     this.uidNetworks.set(network);
@@ -1645,7 +1744,9 @@ export class RunnerDaemon implements RequestObserver {
       config.mode === "system"
         ? this.opts.workers
           ? undefined
-          : systemShared(config.managedBy === "host" ? agentId8(config.machineId) : undefined)
+          : config.managedBy === "host"
+            ? orgShared(home, config.machineId)
+            : systemShared()
         : null;
     this.shared = this.prepareShared(workspaceReal, sharedSpec);
     this.sharedGroup = sharedSpec && this.shared ? { path: this.shared, group: sharedSpec.group } : null;
@@ -1654,7 +1755,7 @@ export class RunnerDaemon implements RequestObserver {
     this.shareFiles();
     const secretsDir = path.join(home, "secrets");
     const socketPath = mcpSocketPath(home);
-    const mcpCommand = { socketPath, command: this.self.command };
+    const mcpCommand = { socketPath, command: inOwnFolder(this.self.command) };
     const tasks = new TaskManager({
       mcp: mcpCommand,
       root: path.join(home, "tasks"),
@@ -1686,10 +1787,12 @@ export class RunnerDaemon implements RequestObserver {
       root: path.join(home, "brains"),
       mcp: mcpCommand,
       prefetchTools: (id) => bridge?.prefetch(id),
+      writing: (id, call) => bridge?.writing(id, call),
       runnerHome: home,
       idleMs: (config.brainIdleMinutes ?? DEFAULT_LIMITS.brainIdleMinutes) * 60_000,
       maxProcesses: config.brainMaxProcesses ?? DEFAULT_LIMITS.brainMaxProcesses,
       accounts: this.accounts,
+      spawn: spawnBehind,
       claudeVersion: () => this.executors().claude?.version ?? null,
       onLocalTools: (tools) => {
         if (this.localTools.note(tools)) this.executorsChanged();
@@ -1699,13 +1802,21 @@ export class RunnerDaemon implements RequestObserver {
       readyRoom,
       log,
     });
+    const onRateLimits = (account: string | null, rateLimits: unknown) =>
+      this.accounts.noteCodexRateLimits(account ?? OWN_USAGE_ID.codex, rateLimits);
+    const voice = new VoiceBrains({
+      root: path.join(home, "voice-brains"),
+      accounts: this.accounts,
+      onRateLimits,
+      log,
+    });
     const codexRuns = new Map<string, McpTaskInfo>();
     // Codex turns on long-lived app-servers (live steering); `codex exec` where they can't run.
     const codexApp = new CodexAppServers({
       runs: codexRuns,
       ...codexLimits(config),
-      onRateLimits: (account, rateLimits) =>
-        this.accounts.noteCodexRateLimits(account ?? OWN_USAGE_ID.codex, rateLimits),
+      spawn: spawnBehind,
+      onRateLimits,
       log,
     });
     const mcp = new McpBridge({
@@ -1755,10 +1866,12 @@ export class RunnerDaemon implements RequestObserver {
     // §3). System mode: each agent's worker serves it as the agent's own user.
     // The person's apps (ADR 0258): only where agents work as the person's own user.
     const apps = new AppControl({
+      ...(this.opts.appCommand ? { command: this.opts.appCommand, platform: this.opts.platform } : {}),
       home,
       log,
       systemMode: config.mode === "system",
-      ...(config.managedBy === "desktop"
+      // The desktop also runs local server homes marked "host". Only app mode has a dialog.
+      ...(this.opts.mode === "app"
         ? { needs: (p, trigger, agentId) => void this.permissionNeeds.add(p, trigger, agentId) }
         : {}),
       onChange: () => this.queueStatus(),
@@ -1792,27 +1905,21 @@ export class RunnerDaemon implements RequestObserver {
         this.networkUsers.set(user.uid, user);
         const running = supervisor?.runningNetwork(user.id) != null;
         if (!running) this.refreshNetworkProcesses();
-        if (
-          !this.uidNetworks.has(user.uid) &&
-          this.networkProcesses.current === null &&
-          process.platform === "linux" &&
-          process.getuid?.() === 0 &&
-          !this.opts.workers
-        )
+        if (!this.uidNetworks.has(user.uid) && this.networkProcesses.current === null && this.seesProcesses)
           throw new Error(
             "Cannot determine the agent's existing network context; retry once process inspection is available",
           );
         if (!this.uidNetworks.has(user.uid)) {
           const desktop = this.desktops.processId(user.id);
-          const previous = this.networkProcesses.current?.filter((proc) => proc.uids.includes(user.uid)) ?? [];
-          if (
-            (desktop !== null && !desktopUsesHostNetwork(desktop)) ||
-            previous.some((proc) => !desktopUsesHostNetwork(proc.pid))
-          )
+          const listed = this.networkProcesses.current?.filter((proc) => proc.uids.includes(user.uid)) ?? [];
+          const previous = [...(desktop === null ? [] : [desktop]), ...listed.map((proc) => proc.pid)]
+            .map((pid) => processNetwork(pid, this.procRoot))
+            .filter((where) => where !== "ended");
+          if (previous.includes("other"))
             throw new Error(
               "The agent's existing processes have no trusted network context; stop that agent's old processes before starting new work",
             );
-          if (desktop !== null || previous.length > 0) this.uidNetworks.seed(user.uid, {});
+          if (previous.length > 0) this.uidNetworks.seed(user.uid, {});
         }
         const effective = this.uidNetworks.resolve(
           user.uid,
@@ -1857,13 +1964,29 @@ export class RunnerDaemon implements RequestObserver {
         }
         prepared(user, effective);
       };
+      const userOf = (agent: AgentScope) => this.opts.workers?.user(agent) ?? users.ensure(agent);
+      // What starts from the kept list (recent agents, tasks to watch, another try) may find its user not made here yet.
+      const makeUser = (user: AgentUser) => {
+        const agent = this.agents.find((a) => a.id === user.id) ?? this.asked.get(user.id);
+        if (agent) userOf(agent);
+      };
+      const here = (agentId: string) => this.agents.some((a) => a.id === agentId) || this.asked.has(agentId);
       // All root children and the worker use one effective UID context, including while a desktop starts.
       agentUser = (agent) => {
-        const user = this.opts.workers?.user(agent) ?? users.ensure(agent);
-        const effective = resolveNetwork(user);
-        prepare(user, effective);
-        if (!this.opts.workers) prepareSystemStartPage(user, agent, this.startPageData(agent.id));
-        return { id: user.id, user: user.user, uid: user.uid, ...effective };
+        if (!here(agent.id)) {
+          this.asked.set(agent.id, agent);
+          supervisor?.agentsChanged();
+        }
+        try {
+          const user = userOf(agent);
+          const effective = resolveNetwork(user);
+          prepare(user, effective);
+          if (!this.opts.workers) prepareSystemStartPage(user, agent, this.startPageData(agent.id));
+          return { id: user.id, user: user.user, uid: user.uid, ...effective };
+        } catch (err) {
+          supervisor?.refused(agent.id, err);
+          throw err;
+        }
       };
       // Tests inject `workers`; a real guard (nft as root) belongs only to the real supervisor. On the
       // server's own computer one guard covers every organization's agents (`host.ts`): a guard per runner
@@ -1891,6 +2014,7 @@ export class RunnerDaemon implements RequestObserver {
         requireRootBroker: !this.opts.workers,
         network,
         resolveNetwork: (user) => {
+          makeUser(user);
           const effective = resolveNetwork(user);
           prepare(user, effective);
           return effective;
@@ -1904,13 +2028,38 @@ export class RunnerDaemon implements RequestObserver {
         ...(config.managedBy === "host" || (this.opts.workers && !check)
           ? {}
           : {
-              prepareExisting: (existing: AgentUser[], signal: AbortSignal) =>
-                prepareAgentsInBackground(existing, prepareInBackground, policy, log, { signal }),
+              prepareExisting: (
+                existing: AgentUser[],
+                signal: AbortSignal,
+                onFailed: (agentId: string, err: unknown) => void,
+              ) =>
+                prepareAgentsInBackground(
+                  check ? (check.made?.(existing) ?? existing) : madeUsers(existing),
+                  prepareInBackground,
+                  policy,
+                  log,
+                  { signal, onFailed },
+                ),
+            }),
+        ...(this.opts.workers && !check
+          ? {}
+          : {
+              prepareAgain: async (user: AgentUser, signal: AbortSignal) => {
+                makeUser(user);
+                await prepareInBackground(user, signal);
+              },
+            }),
+        ...(this.opts.workers
+          ? {}
+          : {
+              freeSlice: (agentId: string, full: SliceFull, idle: () => boolean) =>
+                freeSlice(full, {
+                  kept: () => ({ desktop: this.desktops.processes(agentId), held: this.holds?.keeps(agentId) }),
+                  idle,
+                  log,
+                }),
             }),
         stopAccountScopes: (uid) => this.accountUsers?.stopScopes(uid),
-        ...(this.opts.workers || !rootlessContainers()
-          ? {}
-          : { stopContainers: (uid: number) => void stopContainers(uid) }),
         toolNotice: (agentId, notice) => accountBrains?.toolNotice(agentId, notice),
         taskStop: (agentId, taskId) => accountBrains?.stopTask(agentId, taskId),
         lend: (kind, accountId, uid) => this.accounts.lendTo(kind, accountId, uid),
@@ -1921,12 +2070,18 @@ export class RunnerDaemon implements RequestObserver {
             : this.accounts.noteRateLimit(accountId, info),
         codexAuth: (accountId, auth) => this.accounts.keepCodexAuth(accountId, auth),
         grokAuth: (accountId, auth) => this.accounts.keepGrokAuth(accountId, auth),
+        agySandbox: (starts, appArmor) =>
+          this.accounts.agySandbox(
+            starts ? { starts } : heldByAppArmor(appArmor ? agentsProgram(CLI_COMMAND.antigravity) : null),
+          ),
         desktop: (agent, use) => this.workerDesktop(agent, use),
         desktopViewers: (agentId) => this.desktops.status({ id: agentId }).streams,
+        desktopInCall: (agentId) => this.desktops.inCall(agentId),
         browserKept: (agentId) => this.holds?.kept(agentId) ?? false,
         account: (agentId) => this.agentAccount(agentId),
         accounts: (agentId) => this.agentAccounts(agentId),
         locale: (agentId) => this.agents.find((a) => a.id === agentId)?.locale,
+        here,
         ...(this.opts.workers ? { start: this.opts.workers.start } : { gitCache: rootGitCache() }),
         ...(guard ? { guard } : {}),
         token: config.token,
@@ -1961,7 +2116,7 @@ export class RunnerDaemon implements RequestObserver {
           users: this.accountUsers,
           workers: supervisor,
           grants: (agentId) => realFoldersFor(this.access(), agentId),
-          relay: this.self.command,
+          relay: inOwnFolder(this.self.command),
           shared: () => this.stored?.claudeSharedLogin,
           recheck: () => this.recheckSharedLogin(),
           idleMs: (config.brainIdleMinutes ?? DEFAULT_LIMITS.brainIdleMinutes) * 60_000,
@@ -2035,6 +2190,7 @@ export class RunnerDaemon implements RequestObserver {
       gitCache: path.join(home, "git-cache"),
       tasks,
       brains,
+      voice,
       ...(accountBrains ? { accountBrains } : {}),
       // System mode: root runs only the CLIs of sign-ins several agents share; the others are their workers'.
       // Idle CLIs first (they restart in seconds), then idle Codex app-servers (their threads resume), then idle
@@ -2047,7 +2203,7 @@ export class RunnerDaemon implements RequestObserver {
       ...(callPriority ? { callWork: (agentId) => callPriority.hold(agentId) } : {}),
       warmBrain: supervisor
         ? async (spare) => accountBrains?.warm(spare) || supervisor.warmBrain(spare)
-        : async (spare) => brains.warm(spare),
+        : async (spare) => brains.warm(spare) || voice.warm(spare),
       codex: { runnerHome: home, mcp: mcpCommand, runs: codexRuns, app: codexApp },
       paused: () => this.stopping || this.pauseState().paused,
       setPause: (paused, until, by) => (paused ? this.pause(until, by) : this.resume()),
@@ -2105,17 +2261,23 @@ export class RunnerDaemon implements RequestObserver {
     this.accounts.refresh(true).catch(() => undefined);
     /** The accounts and usage the last `hello` carried (JSON). */
     let told: string | undefined;
+    /** The agents whose worker can't start, as the last `hello` said them (JSON). */
+    let toldFailed: string | undefined;
     const connection = new RunnerConnection({
       url: connectUrl(config.server),
       token: config.token,
       info: () => {
+        this.desktopsOutOfBox();
         const accounts = this.accounts.snapshot();
         const usage = this.ownUsage();
         told = JSON.stringify([accounts, usage]);
         const phones = this.phones?.list();
         if (phones) this.toldPhones = JSON.stringify(phones);
         const toolchains = this.toolchains?.get();
+        const workersFailed = supervisor?.workersFailed();
+        toldFailed = JSON.stringify(workersFailed);
         return {
+          ...(workersFailed ? { workersFailed } : {}),
           ...(phones ? { phones } : {}),
           ...(toolchains ? { toolchains } : {}),
           permissions: this.permissionNeeds.list(),
@@ -2142,7 +2304,7 @@ export class RunnerDaemon implements RequestObserver {
       log,
       observer: this,
       onAgents: (raw, deleted) => this.setAgents(raw, deleted),
-      onPins: (pins, released) => void this.copies?.setPins(pins, released),
+      onPins: (pins, released, agentClis) => void this.copies?.setPins(pins, released, agentClis),
       onBrowserHandoff: (frame) =>
         supervisor ? supervisor.handoff(frame) : browser.setHandoff(frame.agentId, frame.handoff),
       onState: (state) => {
@@ -2170,8 +2332,8 @@ export class RunnerDaemon implements RequestObserver {
               upstream: () => this.customProxy,
             })
           : null;
-        if (this.egressRelay) this.writeEgressPolicy();
         this.borrowsLent = welcome.egressProxy;
+        this.publicHost = welcome.publicHost;
         void this.chooseProxy(welcome.proxy);
         this.sentNetworkTransition = "";
         this.observeNetwork();
@@ -2180,8 +2342,12 @@ export class RunnerDaemon implements RequestObserver {
         this.updateStartPages();
         void this.sampleEgress();
         this.flushDecisions();
+        this.expireRequests();
+        void this.askNextFolder();
         this.permissionNeeds.flush();
         this.permissionNeeds.start();
+        const failed = supervisor?.workersFailed();
+        if (failed && JSON.stringify(failed) !== toldFailed) this.send({ type: "workers.changed", failed });
         this.syncLogo(config);
         this.executorsChanged();
         this.sayDevice();
@@ -2215,6 +2381,7 @@ export class RunnerDaemon implements RequestObserver {
       workspaceReal,
       tasks,
       brains,
+      voice,
       accountBrains,
       codexApp,
       mcp,
@@ -2251,10 +2418,11 @@ export class RunnerDaemon implements RequestObserver {
   /** An operator's standby (ADR 0176), asked in `standby.json`: while it is in force, no link to the server. */
   private checkStandby() {
     const ask = readStandby(this.opts.home);
-    // A standby drops the link, and a sleep after it freezes the CLI: with a turn running, the computer stays up and
-    // the one who asked (the guard, before a pause) hears why. That ask is void; the next one is asked again.
-    const turns = this.session?.connection.turns ?? 0;
-    const refuse = refusesStandby(ask, this.standbyAsk, this.standby, turns);
+    // A standby drops the link, and a sleep after it freezes the CLI: with a turn or a command running, the computer
+    // stays up and the one who asked (the guard, before a pause) hears why. That ask is void; the next one is asked
+    // again.
+    const { turns = 0, commands = 0 } = this.session?.connection ?? {};
+    const refuse = refusesStandby(ask, this.standbyAsk, this.standby, turns + commands);
     if (refuse && ask) this.standbyRefused = ask.id;
     const on = standbyOn(ask) && ask?.id !== this.standbyRefused;
     if (on !== this.standby) {
@@ -2272,11 +2440,15 @@ export class RunnerDaemon implements RequestObserver {
     if (ask && ask.id !== this.standbyAsk) {
       this.standbyAsk = ask.id;
       try {
-        if (refuse) this.opts.log(`standby refused: ${turns} agent turn${turns === 1 ? "" : "s"} running`);
+        const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+        if (refuse)
+          this.opts.log(`standby refused: ${count(turns, "agent turn")} and ${count(commands, "command")} running`);
         ackStandby(
           this.opts.home,
           ask.id,
-          refuse ? "An agent's turn is running on this computer: no standby now." : undefined,
+          refuse
+            ? `An agent's ${turns > 0 ? "turn" : "command"} is running on this computer: no standby now.`
+            : undefined,
         );
       } catch (err) {
         this.opts.log(`standby: ${err instanceof Error ? err.message : String(err)}`);
@@ -2325,12 +2497,27 @@ export class RunnerDaemon implements RequestObserver {
       this.config?.networkRevision ||
       this.uidNetworks.snapshot().some((pin) => pin.networkLauncher || pin.networkMark || pin.networkRevision);
     if (!configured) this.networkProcesses.begin(false);
-    else if (process.platform === "linux" && process.getuid?.() === 0 && !this.opts.workers)
-      this.networkProcesses.begin(true);
+    else if (this.seesProcesses) this.networkProcesses.begin(true);
+  }
+
+  /** Every process on the computer can be read, with its network: root on Linux. */
+  private get seesProcesses() {
+    if (this.opts.workers) return this.opts.workers.procRoot !== undefined;
+    return process.platform === "linux" && process.getuid?.() === 0;
+  }
+
+  private get procRoot() {
+    return this.opts.workers?.procRoot ?? "/proc";
+  }
+
+  /** Its containers service (ADR 0169) outlives its worker, but not a network it is leaving. */
+  private endContainers(uid: number) {
+    if (this.opts.workers) this.opts.workers.stopContainers?.(uid);
+    else if (rootlessContainers()) stopContainers(uid);
   }
 
   private networkProcessesBusy(user: AgentUser): boolean {
-    if (process.platform !== "linux" || process.getuid?.() !== 0 || this.opts.workers) return false;
+    if (!this.seesProcesses) return false;
     return uidHasOtherProcesses(this.networkProcesses.current, user.uid, this.session?.supervisor?.runningPid(user.id));
   }
 
@@ -2410,6 +2597,8 @@ export class RunnerDaemon implements RequestObserver {
           }
         };
         try {
+          // It can be all that is left there, with no worker running.
+          this.endContainers(transition.uid);
           session.supervisor.retireNetworkAgent(transition.agentId, why);
           this.terminals.closeAgent(transition.agentId, why);
           // Ownership comes from the restored desktop registry, even when the current agent roster is missing.
@@ -2450,7 +2639,8 @@ export class RunnerDaemon implements RequestObserver {
       const existing = this.opts.workers?.user(agent) ?? known.get(agent.id);
       if (!existing || retiring.has(existing.uid)) continue;
       const pin = pins.get(existing.uid);
-      if (!pin && !this.opts.workers) continue;
+      // A pin stays while nothing of its agent's runs, which isn't woken for a look.
+      if ((!this.opts.workers || this.seesProcesses) && !(pin && this.networkUidBusy(existing.uid))) continue;
       user = { ...existing, ...networkConfig(pin ?? session.network) };
       break;
     }
@@ -2538,7 +2728,7 @@ export class RunnerDaemon implements RequestObserver {
         proxy
           ? {
               port: proxy.port,
-              direct: [new URL(server).hostname],
+              direct: [...new Set([new URL(server).hostname, ...(this.publicHost ? [this.publicHost] : [])])],
               ...(this.egressOnly && this.borrowsLent ? { only: true } : {}),
             }
           : null,
@@ -2554,13 +2744,14 @@ export class RunnerDaemon implements RequestObserver {
   /** ADR 0262: the proxy its agents use now (`welcome.proxy`, `proxy.set`); null: none. */
   private async chooseProxy(url: string | null): Promise<boolean> {
     this.customProxy = url ? parseProxyUrl(url) : null;
+    if (this.egressRelay) this.writeEgressPolicy();
     return this.borrowEgress(this.borrowsLent);
   }
 
   /** The guard's file next to the relay socket (`EGRESS_RELAY_POLICY`): a failed write keeps the last one. */
   private writeEgressPolicy() {
     try {
-      writeEgressPolicy(this.opts.home, this.egressOnly);
+      writeEgressPolicy(this.opts.home, this.egressOnly, this.customProxy !== null);
     } catch (error) {
       this.opts.log(`Could not write the network guard's lent-internet policy: ${String(error)}`);
     }
@@ -2585,7 +2776,8 @@ export class RunnerDaemon implements RequestObserver {
     await s.supervisor?.close();
     s.tasks.close();
     s.brains.close();
-    s.accountBrains?.brains.close();
+    s.voice.close();
+    s.accountBrains?.close();
     this.parkedClis?.clear();
     s.codexApp.close();
     await s.browser.close().catch(() => undefined);
@@ -2765,10 +2957,30 @@ export class RunnerDaemon implements RequestObserver {
     return now;
   }
 
+  /**
+   * The agents' desktops out of the box: their packages installed by the runner where it can (`installMissing`), and
+   * the desktop switch on once they run, unless the person turned it off (`tools disable desktop`, the installer's
+   * `--no-desktop`), which also keeps the runner from installing them.
+   */
+  private desktopsOutOfBox() {
+    const chosen = this.stored?.access?.tools.desktop;
+    if (!this.opts.installDesktops || chosen === false) return;
+    if (this.desktops.info().available) {
+      if (chosen === undefined) this.writeAccess(setTool(this.access(), "desktop", true));
+    } else if (this.opts.installDesktops()) {
+      this.desktops
+        .installMissing(() => this.screensLook())
+        .catch((e) =>
+          this.opts.log(`installing the agents' desktops failed: ${e instanceof Error ? e.message : String(e)}`),
+        );
+    }
+  }
+
   /** The desktops became available (or not) since `hello`: a new one tells the server, which reads them nowhere else. */
   private screensLook() {
     const s = this.session;
     if (!s || this.toldScreens === "") return;
+    this.desktopsOutOfBox();
     const now = JSON.stringify({ desktop: this.desktops.info(), desktopUse: s.desktopUse.info() });
     if (now === this.toldScreens) return;
     this.opts.log("the agents' desktops changed on this computer: connecting again to say so");
@@ -2801,6 +3013,8 @@ export class RunnerDaemon implements RequestObserver {
   }
 
   private emit(event: ControlEvent) {
+    // Answered another way (the command, a wider grant, expired): its window goes.
+    if (event.kind === "access.resolved" && this.asking?.requestId === event.requestId) this.asking.window.abort();
     try {
       this.opts.onEvent?.(event);
     } catch {
@@ -2877,9 +3091,11 @@ export class RunnerDaemon implements RequestObserver {
       const here = new Set(list.map((a) => a.id));
       const gone = this.agents.filter((a) => !here.has(a.id)).map((a) => a.id);
       const deleted = new Set(Array.isArray(deletedIds) ? deletedIds : []);
+      const left = [...gone, ...deleted].filter((id) => !here.has(id) && this.asked.delete(id));
+      if (left.length > 0) this.session?.supervisor?.agentsChanged();
       const hosted = this.session?.accountBrains;
       this.keepHosted(list);
-      for (const id of gone) hosted?.brains.keepAccount(null, [], id);
+      for (const id of gone) hosted?.keepAccount(null, [], id);
       for (const u of users) {
         const clear = deleted.has(u.id) && !here.has(u.id) && !this.swept.has(u.id);
         if (!clear && !gone.includes(u.id)) continue;
@@ -2940,6 +3156,7 @@ export class RunnerDaemon implements RequestObserver {
     }
     // System mode: each agent's worker closes what runs with an account it no longer thinks with.
     this.session?.supervisor?.stateChanged();
+    this.session?.supervisor?.agentsChanged();
     this.queueStatus();
   }
 
@@ -3032,10 +3249,35 @@ export class RunnerDaemon implements RequestObserver {
       apps: this.session?.apps.using() ?? [],
       ...(this.phones ? { phones: this.phones.list() } : {}),
       permissions: this.permissionNeeds.list(),
+      ...(this.live() ? { live: true as const } : {}),
       // In system mode each agent runs as a user of its own, not as the runner's.
       ...(OS_USER && c?.mode !== "system" && s?.mode !== "system" ? { user: OS_USER } : {}),
       seq: ++this.statusSeq,
     };
+  }
+
+  /**
+   * `ControlStatus.live`: what quitting would cut that is no job. A lent connection isn't in it (it may never stop), nor
+   * a coding CLI's copy fetched in the background (the next start fetches it again).
+   */
+  private live(): boolean {
+    const s = this.session;
+    const fix = this.fixer?.state()?.state;
+    return (
+      this.working.size > 0 ||
+      this.now() - this.workedAt < STEP_GAP_MS ||
+      this.terminals.count() > 0 ||
+      s?.streams.watched() === true ||
+      s?.voice.inCall() === true ||
+      this.accounts.signingIn() ||
+      this.pairing !== null ||
+      this.installer?.state()?.state === "running" ||
+      this.iphone?.downloading === true ||
+      this.phones?.buildingHelper() === true ||
+      s?.browser.installingChrome() === true ||
+      fix === "asking" ||
+      fix === "running"
+    );
   }
 
   jobList(): ControlJob[] {
@@ -3484,6 +3726,7 @@ export class RunnerDaemon implements RequestObserver {
     const handle = String(agent.handle ?? "");
     const name = this.agentName(agent);
     const existing = this.requests.get(req.requestId);
+    if (!existing) this.toAsk.add(req.requestId);
     const stored = this.requests.add({
       requestId: req.requestId,
       agent: { id, name, handle },
@@ -3503,8 +3746,42 @@ export class RunnerDaemon implements RequestObserver {
       this.opts.print?.(
         `${name} asks for the folder ${abs}${stored.reason ? ` (${firstLine(stored.reason)})` : ""}. To allow it: agentes-runner folders allow ${shellWord(abs)} --agent ${handle}`,
       );
+      void this.askNextFolder();
     }
     return { requestId: req.requestId, status: "pending" };
+  }
+
+  /** Shows the pending requests the person hasn't seen yet, one window at a time (`DaemonOptions.askFolder`). */
+  private async askNextFolder() {
+    const ask = this.opts.askFolder;
+    if (!ask || this.asking || this.stopped) return;
+    const r = this.requests.list().find((x) => this.toAsk.has(x.requestId));
+    if (!r) return;
+    this.toAsk.delete(r.requestId);
+    const window = new AbortController();
+    this.asking = { requestId: r.requestId, window };
+    try {
+      // What the window shows is what is allowed: a link moved while it was open is not.
+      const real = checkFolder(r.path, this.checkOpts());
+      const answer = await ask({ name: r.agent.name, path: real, reason: r.reason }, window.signal);
+      if (window.signal.aborted || this.stopped) return;
+      if (answer === "granted") {
+        if (checkFolder(r.path, this.checkOpts()) !== real) throw new Error(`${r.path} changed while it was asked`);
+        this.accessAnswer(r.requestId, "granted", "agent");
+        return;
+      }
+      // The same agent asked for the same folder more than once: one no, or one window nobody answered, is for all.
+      for (const same of this.requests.list()) {
+        if (same.agent.id !== r.agent.id || same.path !== r.path) continue;
+        this.toAsk.delete(same.requestId);
+        if (answer === "denied") this.accessAnswer(same.requestId, "denied", "agent");
+      }
+    } catch (err) {
+      this.opts.log(`folder request: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      this.asking = null;
+      void this.askNextFolder();
+    }
   }
 
   /** `access.reduce` from the site: removes, never widens. */
@@ -3686,6 +3963,7 @@ export class RunnerDaemon implements RequestObserver {
   }
 
   started(id: string, req: MachineRequest) {
+    if (req.agent && NEW_WORK_OPS.has(req.op)) this.working.add(id);
     const d = this.describe(req);
     if (!d) return;
     const agent = this.agentRef(req.agent);
@@ -3709,6 +3987,7 @@ export class RunnerDaemon implements RequestObserver {
   }
 
   finished(id: string, req: MachineRequest, outcome: RequestOutcome) {
+    if (this.working.delete(id)) this.workedAt = this.now();
     const result = outcomeResult(req, outcome);
     if (req.op === "task.start") {
       this.queue(() => this.taskStarted(req, outcome, result));

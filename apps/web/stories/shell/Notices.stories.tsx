@@ -17,6 +17,7 @@ const meta = {
         "components/Standing.tsx",
         "components/ConfirmEmail.tsx",
         "components/NoticeIsland.tsx",
+        "components/NoticeStack.tsx",
         "components/ReconnectPill.tsx",
       ],
     },
@@ -57,6 +58,28 @@ export const Suspended: StoryObj = {
   tags: ["long-text", "narrow"],
 };
 
+/** The workspace's owner asks everybody for two-step sign-in and this person has none. */
+export const AsksForTwoStep: StoryObj = {
+  ...screen(path, {
+    state: edited((s) => {
+      if (!s.me) return;
+      s.me.user = { ...s.me.user, twoStep: false };
+      for (const org of s.me.organizations) org.twoStepRequired = true;
+    }),
+  }),
+  tags: ["long-text", "narrow"],
+};
+
+/** Two-step sign-in goes off by itself in some days: somebody signing in said the app and the codes are lost. */
+export const TwoStepEnding: StoryObj = {
+  ...screen(path, {
+    state: edited((s) => {
+      if (s.me) s.me.user = { ...s.me.user, twoStep: true, twoStepOffAt: "2027-01-05T18:00:00.000Z" };
+    }),
+  }),
+  tags: ["long-text", "narrow"],
+};
+
 /** The workspace's deletion is scheduled; its owner can restore it. */
 export const DeletionPending: StoryObj = screen(path, {
   state: edited((s) => {
@@ -77,6 +100,42 @@ export const ConfirmEmail: StoryObj = {
   tags: ["long-text", "narrow"],
 };
 ConfirmEmail.name = "Confirm your email";
+
+const several = edited((s) => {
+  const org = s.me?.organizations[0];
+  if (org) org.standing = { state: "hold", reason: null };
+  if (!s.me) return;
+  s.me.user = { ...s.me.user, email: "walter@example.com", emailVerified: false, emailConfirmation: "reminder" };
+  s.me.invitations = [{ token: "invited", orgName: "North Studio" }] as typeof s.me.invitations;
+});
+
+/** Three notices at once: the most urgent one, and how many more there are. */
+export const Several: StoryObj = {
+  ...screen(path, { state: several }),
+  tags: ["long-text", "narrow"],
+};
+Several.name = "Several at once";
+
+/** The rest open under the first, each one a person can put off with its ×. */
+export const SeveralOpen: StoryObj = {
+  ...screen(path, {
+    state: several,
+    play: async () => {
+      const more = await waitFor(
+        () => {
+          const el = document.querySelector<HTMLElement>(".shell__notices-stack > button");
+          if (!el) throw new Error("No way to the other notices");
+          return el;
+        },
+        { timeout: 5000 },
+      );
+      await userEvent.click(more);
+      await expect(more).toHaveAttribute("aria-expanded", "true");
+    },
+  }),
+  tags: ["long-text", "narrow"],
+};
+SeveralOpen.name = "Several, all open";
 
 const example = (en: string, pt: string, de: string) => {
   const lang = document.documentElement.lang;
@@ -135,6 +194,21 @@ export const IslandClosed: StoryObj = screen(path, {
   },
 });
 IslandClosed.name = "Notice island closed";
+
+/** Over an agent's page in the side panel: a card of its own, with no soft edge to cut across the panel. */
+export const IslandOverPanel: StoryObj = {
+  ...screen(`${path}?agent=${ADA_ID}`, {
+    play: async () => {
+      await waitFor(() => expect(document.querySelector(".thread-panel")).toBeVisible(), { timeout: 5000 });
+      arrive(reply());
+      const card = (await pill()).closest(".ni") as HTMLElement;
+      await expect(getComputedStyle(card.parentElement as HTMLElement, "::before").content).toBe("none");
+      await expect(getComputedStyle(card).boxShadow).not.toBe("none");
+    },
+  }),
+  tags: ["narrow"],
+};
+IslandOverPanel.name = "Notice island over a panel";
 
 /** Hover near either edge must stay inside the notice as the list opens. Measure the rendered bounds. */
 const hoverIsland = async () => {

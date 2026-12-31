@@ -1,5 +1,5 @@
 import { useAuthConfig } from "@agenteschat/client";
-import { deviceFailure, emailCodeRefusalText, networkThrow } from "@agenteschat/client/lib/errors";
+import { deviceFailure, emailCodeRefusalText, networkThrow, TWO_STEP_NEEDED } from "@agenteschat/client/lib/errors";
 import { type HumanCheck, humanCheckHeaders, withHumanCheck } from "@agenteschat/client/lib/human-check";
 import { nameIsPassword, passwordState } from "@agenteschat/client/lib/text";
 import type { Expression } from "@agenteschat/ui/agent/engine";
@@ -11,14 +11,14 @@ import { authClient } from "@/lib/auth";
 import { reportError } from "@/lib/error-reports";
 import { writeValue } from "@/lib/storage";
 import { AuthField } from "@/ui/auth/AuthField";
-import { CENTER, EVEN_LINES, unbrokenHyphens } from "@/ui/auth/AuthScaffold";
+import { CENTER, unbrokenHyphens } from "@/ui/auth/AuthScaffold";
 import { PasswordField } from "@/ui/auth/PasswordField";
 import { Shake } from "@/ui/auth/Shake";
 import { rememberSignIn } from "@/ui/auth/SocialButtons";
 import { Button } from "@/ui/Button";
 import { haptics } from "@/ui/haptics";
 import { Locked } from "@/ui/Locked";
-import { Text } from "@/ui/Text";
+import { EVEN_LINES, Text } from "@/ui/Text";
 import { rememberConfirmationSent } from "./confirmation";
 import { CheckCancelled, earlyAccessRequests, refusalOf, refusalText, signUpClosed } from "./human-check";
 import { ErrorLine, InviteTerms } from "./invite-parts";
@@ -119,12 +119,15 @@ export function PasswordStage({
   onWrong,
   onWorking,
   onForgot,
+  onSecondStep,
 }: StageProps & {
   /** Where this sign-in leads (an invitation's workspace), in place of the address. */
   lead: string | null;
   wrong: boolean;
   onWrong: (wrong: boolean) => void;
   onForgot: () => void;
+  /** The password was right and the account asks for its second step (ADR 0352). */
+  onSecondStep: () => void;
 }) {
   const { t } = useTranslation();
   const canReset = useAuthConfig().data?.passwordReset === true;
@@ -149,6 +152,7 @@ export function PasswordStage({
           ),
         pass,
       );
+      if (refused?.code === TWO_STEP_NEEDED) return onSecondStep();
       if (refused) {
         haptics.warning();
         if (refused.status === 401) {

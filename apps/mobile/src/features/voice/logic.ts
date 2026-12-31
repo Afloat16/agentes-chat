@@ -1,4 +1,5 @@
 import type { Message } from "@agenteschat/client";
+import { postedQuotes } from "@agenteschat/client/lib/quotes";
 import { VOICE_COUNTDOWN_MS, VOICE_MAX_MS, VOICE_SPEEDS, voiceParts } from "@agenteschat/client/lib/voice";
 import { contrastOf, mixHex } from "@agenteschat/ui/agent/engine";
 import type { VoiceSend } from "./outbox";
@@ -54,6 +55,21 @@ export function peaksOf(levels: readonly number[], n = 48): number[] {
     out.push(Math.round(top * 1000) / 1000);
   }
   return out;
+}
+
+/**
+ * Which file of a take plays at `ms`, a take that couldn't be made one file having several: `before`, how long the ones
+ * before it last; `next`, when the one after it starts, null for the last.
+ */
+export function pieceAt<File extends { ms: number }>(files: readonly File[], ms: number) {
+  let before = 0;
+  for (const [i, file] of files.entries()) {
+    const end = before + file.ms;
+    if (i === files.length - 1) return { ...file, before, next: null };
+    if (ms < end) return { ...file, before, next: end };
+    before = end;
+  }
+  return null;
 }
 
 /** The wave's grid (ADR 0100): square cells of 4, columns 6 apart, and the square handle a played wave moves by. */
@@ -132,7 +148,7 @@ export function spokenWords(message: Pick<Message, "body" | "meta" | "local">): 
 
 export const hasWords = (message: Pick<Message, "body" | "meta" | "local">) => spokenWords(message) !== null;
 
-/** The upload's form fields besides the recording; an older server ignores `text`, `attachments` and `liveRef`. */
+/** The upload's form fields besides the recording; an older server ignores `text`, `attachments`, `liveRef` and `quotes`. */
 export function voiceFields(item: VoiceSend): [string, string][] {
   const fields: [string, string][] = [
     ["durationMs", String(item.durationMs)],
@@ -148,6 +164,8 @@ export function voiceFields(item: VoiceSend): [string, string][] {
     const { artifactId, selection } = item.liveRef;
     fields.push(["liveRef", JSON.stringify(selection ? { artifactId, selection } : { artifactId })]);
   }
+  const quotes = postedQuotes({ quotes: item.quotes });
+  if (quotes.length > 0) fields.push(["quotes", JSON.stringify(quotes)]);
   return fields;
 }
 
@@ -172,6 +190,8 @@ export const localVoiceMessage = (item: VoiceSend): Message => ({
     },
     ...(item.artifacts?.length ? { artifacts: item.artifacts } : {}),
     ...(item.liveRef ? { liveRef: item.liveRef } : {}),
+    ...(item.answers ? { replyTo: item.answers } : {}),
+    ...(item.quotes?.length ? { quotes: item.quotes } : {}),
     // Why it didn't go yet, under "Não foi enviada" once it failed: a sender is never left guessing.
     ...(item.lastError ? { sendError: item.lastError } : {}),
     // The server has it (it answered 202): it posts the message once the words are made out, which can take a moment;

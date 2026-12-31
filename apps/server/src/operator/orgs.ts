@@ -1,11 +1,15 @@
 import { isWorkAreaAnswer, WORK_AREA_ANSWERS } from "@agenteschat/client/lib/work-area";
 import { eq, schema } from "@agenteschat/db";
 import {
+  LANE_SLOW_MS,
+  lateRoutines,
   liveProcesses,
+  OPERATOR_AGENT_MAIL_DAYS,
   operatorListOrgs,
   operatorOrg,
   operatorUser,
   PROCESS_LIVE_MS,
+  RUN_CLAIM_LATE_MS,
   RUN_CLAIM_WINDOW_MS,
   removeOrgLogo,
   runClaimWaits,
@@ -159,6 +163,12 @@ const Vitals = z
         windowSeconds: z.number().int(),
         runs: z.number().int().openapi({ description: "Runs claimed in the window plus runs still waiting." }),
         queued: z.number().int().openapi({ description: "Runs still waiting for a worker." }),
+        queuedLate: z
+          .number()
+          .int()
+          .openapi({
+            description: `Of \`queued\`: those waiting over ${RUN_CLAIM_LATE_MS / 1000} seconds. At a busy hour many runs claimed at once keep \`p95Ms\` low while these wait.`,
+          }),
         p50Ms: ms("Of `runs`: how long each waited from its creation to its claim, or until now if still waiting."),
         p95Ms: ms("The same, 95th percentile. Null: no run."),
         oldestQueuedMs: ms("How long the run waiting longest has waited. Null: none waits."),
@@ -175,6 +185,9 @@ const Vitals = z
             description:
               "Runs their own workspace held back, in none of the counts beside this one: it had runs at work and waits past its share of the workers, while another workspace's later run was claimed at once. One workspace's burst, not slow workers.",
           }),
+        routines: z.object({ late: z.number().int(), workspaces: z.number().int() }).openapi({
+          description: `Routines' jobs waiting over ${LANE_SLOW_MS.background / 60_000} minutes for a worker (\`late\`), in none of the counts beside this one, and how many workspaces they are of (\`workspaces\`): one workspace's burst waits for its own share, many workspaces' waits mean slow workers.`,
+        }),
       })
       .openapi({
         description: `How long agents' runs for people wait for a worker (routines' background runs, which wait behind them by design, left out): those claimed in the last ${RUN_CLAIM_WINDOW_MS / 60_000} minutes and those still waiting (created in the last hour). Growing while every process looks idle: jobs aren't being claimed.`,
@@ -263,6 +276,39 @@ const Org = z
       })
       .nullable()
       .openapi({ description: "The operator's deletion hold (`PUT /orgs/{orgId}/deletion-hold`); null when none." }),
+    agentMail: z
+      .object({
+        addresses: z
+          .object({ on: z.number().int(), off: z.number().int(), creating: z.number().int(), failed: z.number().int() })
+          .openapi({ description: "Its agents' own addresses, by state." }),
+        emails: z
+          .object({
+            received: z.number().int(),
+            held: z.number().int().openapi({ description: "Of `received`: set aside unread, as spam or unsafe." }),
+            sent: z.number().int(),
+            sent2Days: z.number().int().openapi({ description: "Of `sent`: in the last 2 days." }),
+            bounced: z.number().int().openapi({ description: "Of `sent`." }),
+            complained: z.number().int().openapi({ description: "Of `sent`: reported as spam." }),
+          })
+          .openapi({ description: `In the last ${OPERATOR_AGENT_MAIL_DAYS} days.` }),
+        health: z
+          .object({
+            status: z.enum(["ok", "warning", "paused"]),
+            metric: z.enum(["bounce", "complaint"]).nullable(),
+            rate: z.number(),
+            limit: z.number(),
+            sent: z.number().int(),
+            resumesAt: z.string().nullable(),
+          })
+          .openapi({
+            description:
+              "By its bounces and spam reports, as shares (0.05 is 5%) of the `sent` emails they are counted over. `paused`: its agents send nothing until `resumesAt`. `metric` null while `ok`.",
+          }),
+      })
+      .nullable()
+      .openapi({
+        description: "Its agents' own email (ADR 0333), in counts: no address. Null where agents have none.",
+      }),
   })
   .openapi("OperatorOrg");
 
@@ -379,7 +425,11 @@ export function registerOperatorOrgs(
     }),
     async (c) => {
       const now = new Date();
-      const [processes, claims] = await Promise.all([liveProcesses(db, now), runClaimWaits(db, now)]);
+      const [processes, claims, routines] = await Promise.all([
+        liveProcesses(db, now),
+        runClaimWaits(db, now),
+        lateRoutines(db, now),
+      ]);
       return c.json(
         {
           at: now.toISOString(),
@@ -404,7 +454,7 @@ export function registerOperatorOrgs(
             clientVitals: p.clientVitals ?? null,
             machineHellosBusy: p.machineHellosBusy ?? 0,
           })),
-          runClaims: claims,
+          runClaims: { ...claims, routines },
         },
         200,
       );

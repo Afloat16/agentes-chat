@@ -3,6 +3,7 @@ import { and, count, type Database, type Executor, eq, gt, inArray, isNull, lt, 
 import { randomToken, sha256 } from "./crypto";
 import { EMAIL_DARK_HEAD, rethrowEmailError } from "./email";
 import { NotFoundError, TooManyError, ValidationError } from "./errors";
+import { dayAndTime } from "./format";
 import { enqueue, PermanentJobError } from "./outbox";
 
 /*
@@ -92,9 +93,11 @@ export interface FeedbackAbout {
 }
 
 export interface Feedback {
+  /** The email's subject, for what isn't an app's feedback (a public link's report). */
+  subject?: string;
   /** Whoever runs the server (`FEEDBACK_EMAIL`), or the agentes.chat team's inbox (a URL, `isFeedbackRelay`). */
   to: string;
-  /** Who wrote it: the reply goes to their address. */
+  /** Who wrote it: the reply goes to their address, when they gave one. */
   name: string;
   email: string;
   /** The workspace they were in, when they were in one. */
@@ -141,7 +144,7 @@ function inlineOf(files: readonly FeedbackFileRef[]) {
 export function renderFeedback(f: Feedback) {
   const name = line(f.name, 80) || line(f.email, 120);
   const facts = [
-    ["From", `${name} <${line(f.email, 120)}>`],
+    ["From", f.email ? `${name} <${line(f.email, 120)}>` : name],
     ...(f.orgName ? [["Workspace", line(f.orgName, 80)]] : []),
     ...(f.where ? [["Screen", line(f.where, 200)]] : []),
     ...(f.app ? [["App", line(f.app, 60)]] : []),
@@ -164,7 +167,8 @@ export function renderFeedback(f: Feedback) {
   const files = f.files ?? [];
   const inline = inlineOf(files);
   const linked = files.some((x) => x.url);
-  const until = files[0] ? files[0].expiresAt.slice(0, 10) : "";
+  // Only a file with a link has a day it opens until: a picture that rides in the email has none.
+  const until = linked && files[0] ? dayAndTime(new Date(files[0].expiresAt), "UTC", "en").day : "";
   const heading = linked ? `Files · links open until ${until}` : "Pictures";
   const quoted = (s: string) =>
     s
@@ -216,7 +220,7 @@ export function renderFeedback(f: Feedback) {
       .join("")}</table>`,
     `</div></body></html>`,
   ].join("");
-  return { subject: `Feedback from ${name}`, text: plain, html };
+  return { subject: f.subject ? line(f.subject, 120) : `Feedback from ${name}`, text: plain, html };
 }
 
 /** Queues a feedback (outbox job `feedback.send`): sent once per `key`, never inline in the request. */
@@ -250,7 +254,7 @@ export async function sendQueuedFeedback(sender: EmailSender, payload: Record<st
       ...renderFeedback(f),
       ...(inline.length ? { inline } : {}),
       to: [f.to],
-      replyTo: line(f.email, 120),
+      ...(f.email ? { replyTo: line(f.email, 120) } : {}),
       idempotencyKey: `feedback:${String(payload.key)}`,
       tags: [{ name: "kind", value: "feedback" }],
     })

@@ -1,8 +1,11 @@
 import type { DmTarget } from "@agenteschat/client";
-import { addDm } from "@agenteschat/client";
+import { addDm, useBlockedPeople } from "@agenteschat/client";
+import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import {
   audienceNotice,
   canTalk,
+  editsAgent,
+  managesAgent,
   othersPrivateAgent,
   planKeepsOut,
   seesDetails,
@@ -12,10 +15,10 @@ import { greetingSuggestions } from "@agenteschat/client/lib/chat";
 import { errorCode, isGone } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
-import { Avatar, Button, EmptyState } from "@agenteschat/ui";
+import { Avatar, Button, EmptyState, OPEN_LAYER } from "@agenteschat/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { CallButton } from "@/calls/CallButton";
@@ -23,14 +26,15 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 import { AgentSetupIntro, useSetupSettled, useSetupSteps } from "@/components/AgentSetup";
 import { useAgentPanelShown, useOpenAgentPanel } from "@/components/agent-panel-context";
 import { ModelPickerButton, type ModelPickerForm } from "@/components/ai/ModelPicker";
-import { DmMoreMenu } from "@/components/ConversationMenu";
+import { DmMoreMenu, type HeaderOpeners } from "@/components/ConversationMenu";
 import { ComputerButton } from "@/components/computer/ComputerDialog";
 import { ErrorState } from "@/components/Loading";
+import { BlockedNote } from "@/components/moderation/BlockedHere";
 import { COMPACT_QUERY, NavToggle, useMediaQuery } from "@/components/NavDrawer";
 import { useOrg } from "@/components/org-context";
 import { PlanOwnerOnlyNote } from "@/components/PlanOwnerOnly";
 import { ProfileTrigger } from "@/components/ProfileCard";
-import { LetMeTalkButton, NoDmNote, WorksForNote } from "@/components/ReachLines";
+import { FormerAgentNote, LetMeTalkButton, NoDmNote, WorksForNote } from "@/components/ReachLines";
 import { RightHandIntro } from "@/components/RightHandIntro";
 import { RightHandMinePicker } from "@/components/RightHandSettings";
 import { HeaderSearch } from "@/components/search/HeaderSearch";
@@ -38,13 +42,15 @@ import { AgentTasksPill } from "@/components/tasks/AgentTasksPanel";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useLineFit } from "@/hooks/useLineFit";
 import { useAgentPresence } from "@/hooks/usePresence";
+import { composes } from "@/lib/keys";
 import { usePageTitle } from "@/lib/page-title";
+import { prefetchConversation } from "@/lib/prefetch";
 import { ChannelPage, ChannelSkeleton, type DmSideControl } from "./ChannelPage";
 
 /** A direct message with an agent or a person: the channel layout with its own header and empty state. */
 export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMessageId?: string }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const api = useApi();
   const qc = useQueryClient();
   const dir = useDirectory(org.id);
@@ -56,14 +62,19 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
       const res = await api.dms.open(org.id, target);
       // A DM opened for the first time is in the DM list from its own answer: its search holds to it.
       if (res.dm) addDm(qc, org.id, res.dm);
+      // Its messages now, not once the page has everyone's names too.
+      prefetchConversation(qc, api, org.id, res.channelId);
       return res;
     },
     staleTime: Number.POSITIVE_INFINITY,
   });
 
   const agent = "agentId" in target ? dir.agentById.get(target.agentId) : undefined;
+  // Archived (or deleted) since: its DM stays to read, under its name and face.
+  const former = "agentId" in target && !agent ? dir.anyAgent(target.agentId) : undefined;
   const person = "userId" in target ? dir.memberById.get(target.userId) : undefined;
-  const name = agent?.name ?? person?.name ?? "";
+  const name = (agent ?? former)?.name ?? person?.name ?? "";
+  const blocked = useBlockedPeople(org.id);
   // "Lodi · Acme": who it is with names the tab.
   usePageTitle([name]);
   const rightHand = isRightHand(agent);
@@ -116,10 +127,15 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
   const role = agent ? agent.role || `@${agent.handle}` : "";
   // My roles don't write to agents in DMs (ADR 0085 addendum of 2026-12-02): the history stays, the composer gives way.
   const noDm = Boolean(agent) && !writesDm(org, agent);
-  // The right hand (ADR 0137) says what it is and how it works in place of an owner.
+  const canOpenSettings = Boolean(
+    agent &&
+      seesDetails(agent) &&
+      (managesAgent(agent) || ownsAgentAs(agent, me.user.id, dir.rolesOf(me.user.id)) || editsAgent(agent)),
+  );
+  // The right hand (ADR 0137) says what it is in place of an owner; its first message says how it works.
   const agentLine = agent
     ? rightHand
-      ? t("rightHand.dmLine", { label: t("rightHand.label") })
+      ? t("rightHand.label")
       : owner
         ? t("dm.subtitle", { role, owner })
         : t("dm.subtitleNoOwner", { role })
@@ -140,6 +156,7 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
   }) => (
     <header className="channel__header">
       <NavToggle />
+      {agent && canOpenSettings && <AgentSettingsShortcut agentId={agent.id} />}
       {/* Who it is with and the header's glyphs, on one row while the glyphs' words can give way (`DmHeadLine`). */}
       <DmHeadLine
         fit={Boolean(agent)}
@@ -147,12 +164,12 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
         who={
           <DmWho agentId={agent?.id} userId={person?.userId} label={t("profile.of", { name })} tip={agentLine}>
             <div className="dm-who__text">
-              {agent ? (
-                <AgentAvatar agentId={agent.id} name={agent.name} running={working} />
+              {agent || former ? (
+                <AgentAvatar agentId={id} name={name} running={working} />
               ) : (
                 <Avatar name={name} imageUrl={person?.image} />
               )}
-              <h1 className={agent || person ? "channel__title ac-captop" : "channel__title"}>
+              <h1 className={agent || former || person ? "channel__title ac-captop" : "channel__title"}>
                 <span className="channel__name">{name}</span>
               </h1>
               {agent && (
@@ -167,6 +184,7 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
                   )}
                 </span>
               )}
+              {former?.role && <span className="channel__topic channel__topic--line">{former.role}</span>}
               {person && <span className="channel__topic">{person.email}</span>}
             </div>
           </DmWho>
@@ -177,19 +195,46 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
             {agent && <AgentTasksPill counts={form.counts} />}
             {agent &&
               (rightHand ? (
-                <RightHandMinePicker agent={agent} header form={form.brain} />
+                <RightHandMinePicker agent={agent} header form={form.brain} opener={form.menu?.model} />
               ) : (
-                <ModelPickerButton agent={agent} className="channel__brain" saysNoAi form={form.brain} />
+                <ModelPickerButton
+                  agent={agent}
+                  className="channel__brain"
+                  saysNoAi
+                  form={form.brain}
+                  opener={form.menu?.model}
+                />
               ))}
             {/* The sidebar has the computer: only a line of turns waiting for it still shows here. A viewer of its
                 public card gets the sidebar's head alone, so the way in stays for one who may still watch it. */}
-            {agent && <ComputerButton agent={agent} queueOnly={side?.docked && seesDetails(agent)} />}
-            {!noDm && <CallButton channelId={dm.data.channelId} name={name} />}
+            {agent && (
+              <ComputerButton
+                agent={agent}
+                queueOnly={side?.docked && seesDetails(agent)}
+                opener={form.menu?.computer}
+              />
+            )}
+            {!noDm && canTalk(agent ?? former) && (
+              <CallButton channelId={dm.data.channelId} name={name} agentId={agent?.id} />
+            )}
             {/* The same field as a channel's, held to this DM. */}
-            <HeaderSearch channelId={dm.data.channelId} onOpen={onSearch} searching={searching} dm />
+            <HeaderSearch
+              channelId={dm.data.channelId}
+              onOpen={onSearch}
+              searching={searching}
+              dm
+              inMenu={Boolean(agent && form.menu)}
+            />
             {/* Its own list, as its right click elsewhere, with this conversation's background. */}
-            <DmMoreMenu channelId={dm.data.channelId} name={name} agent={agent} person={person} />
-            {side && (
+            <DmMoreMenu
+              channelId={dm.data.channelId}
+              name={name}
+              agent={agent}
+              person={person}
+              header={agent ? form.menu : undefined}
+              side={side}
+            />
+            {side && !(agent && form.menu) && (
               <Button
                 size="sm"
                 variant="ghost"
@@ -231,7 +276,7 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
             ? { intro: <AgentSetupIntro agent={agent} /> }
             : {}),
         introPending,
-        dmAgentId: agent?.id,
+        dmAgentId: (agent ?? former)?.id,
         dmPersonId: person?.userId,
         locked:
           agent && !canTalk(agent)
@@ -246,9 +291,25 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
           ) : agent && planKeepsOut(agent) ? (
             // Its audience takes me, but its plan answers only its owner: why, and the way out, before I write.
             <PlanOwnerOnlyNote agent={agent} />
+          ) : person && blocked.has(person.userId) ? (
+            <BlockedNote userId={person.userId} name={name} />
+          ) : former ? (
+            <FormerAgentNote agent={former} />
           ) : undefined,
-        emptyText: agent ? t("dm.emptyAgent", agentGrammar(agent.name)) : undefined,
-        emptyTitle: agent ? t("chat.sayHiAgent", agentGrammar(agent.name)) : t("chat.sayHiPerson", { name }),
+        emptyText: agent ? (
+          <>
+            {t("dm.emptyAgent", agentGrammar(agent.name))}
+            <br />
+            {t("dm.onlyYou")}
+          </>
+        ) : former ? (
+          ""
+        ) : undefined,
+        emptyTitle: agent
+          ? t("chat.sayHiAgent", agentGrammar(agent.name))
+          : former
+            ? name
+            : t("chat.sayHiPerson", { name }),
         suggestions: agent && !noDm ? greetingSuggestions(t, agent.role) : [],
       }}
     />
@@ -270,6 +331,8 @@ const HEAD_FORMS: readonly HeadForm[] = [
 interface HeadForm {
   brain: ModelPickerForm;
   counts: boolean;
+  /** On a phone an agent's header keeps its tasks, the call and the ⋯, which holds the rest. */
+  menu?: HeaderOpeners;
 }
 
 /**
@@ -309,12 +372,47 @@ function DmHeadLine({
   const phone = useMediaQuery(COMPACT_QUERY);
   const step = useLineFit(ref, fit ? HEAD_FORMS.length : 1, fitKey, headFits);
   const form = HEAD_FORMS[step] ?? { brain: "full", counts: false };
+  const model = useRef<(() => void) | null>(null);
+  const computer = useRef<(() => void) | null>(null);
   return (
     <div ref={ref} className="ac-actline channel__line">
       {who}
-      <div className="channel__acts">{acts({ brain: form.brain, counts: phone || form.counts })}</div>
+      <div className="channel__acts">
+        {acts({
+          brain: form.brain,
+          counts: phone || form.counts,
+          ...(phone ? { menu: { model, computer } } : {}),
+        })}
+      </div>
     </div>
   );
+}
+
+/** `Cmd+.` / `Ctrl+.` in an agent's DM: toggles the agent's panel on its Settings tab. */
+function AgentSettingsShortcut({ agentId }: { agentId: string }) {
+  const openPanel = useOpenAgentPanel();
+  const toggle = useEffectEvent(() => openPanel?.(agentId, "settings"));
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (
+        e.defaultPrevented ||
+        e.repeat ||
+        composes(e) ||
+        e.altKey ||
+        e.shiftKey ||
+        !(e.metaKey || e.ctrlKey) ||
+        !(e.key === "." || (e.code === "Period" && !/^[a-z]$/i.test(e.key)))
+      )
+        return;
+      if (document.querySelector(OPEN_LAYER)) return;
+      if (e.target instanceof Element && e.target.closest(".xterm, [data-control]")) return;
+      e.preventDefault();
+      toggle();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  return null;
 }
 
 /**

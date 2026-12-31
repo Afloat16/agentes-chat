@@ -236,14 +236,14 @@ describe("GIFs and stickers in the conversation", () => {
     );
   });
 
-  test("a GIF the server no longer serves leaves its title and the mark, no broken picture", async () => {
+  test("a GIF the server no longer serves says so with its title, no broken picture", async () => {
     await open(withMedia());
     await act(async () => fireEvent.error(within(row("m-gif")).getByRole("img", { name: "GIF: party cat" })));
-    const card = within(row("m-gif")).getByRole("img", { name: "GIF: party cat" });
+    const card = within(row("m-gif")).getByRole("img", { name: "GIF não está mais disponível. GIF: party cat" });
     expect(card.tagName).toBe("SPAN");
     expect(card.querySelector("img")).toBeNull();
     expect(card.textContent).toContain("party cat");
-    expect(card.querySelector(".ac-gif__mark")?.textContent).toBe("GIF");
+    expect(card.querySelector(".ac-gif__gone")?.textContent).toBe("GIF não está mais disponível");
   });
 
   test("an agent's sticker after its reply: no words, a reaction, never the reply's feedback", async () => {
@@ -264,6 +264,47 @@ describe("GIFs and stickers in the conversation", () => {
     expect(
       within(row("m-quote")).getByRole("button", { name: "Resposta a João: GIF. Ver a mensagem" }).textContent,
     ).toContain("GIF");
+  });
+});
+
+describe("in Bolhas, what someone sent with no words", () => {
+  test("holds its time under it, always seen, as their words do: a GIF, a sticker, a file; mine keeps the hover", async () => {
+    const state = withChatPrefs(seedState(), { channelStyle: "bubbles" });
+    const api = createFakeApi(state);
+    const { id } = await api.artifacts.upload(ORG_ID, new File(["x"], "plano.pdf", { type: "application/pdf" }));
+    const file = { artifacts: [{ id, version: 1, title: "plano.pdf", kind: "file" }] };
+    const send = (key: string, userId: string, meta: object, body = "") =>
+      state.messages.push({
+        id: key,
+        channelId: ENG_ID,
+        threadId: null,
+        author: { type: "person", id: userId },
+        body,
+        mentionedAgentIds: [],
+        agentRunId: null,
+        meta: meta as never,
+        createdAt: minutesAgo(1),
+      });
+    send("words", "u-joao", {}, "Segue o plano.");
+    send("gif", "u-joao", { media: GIF_MEDIA });
+    send("sticker", "u-joao", { media: { kind: "sticker", agentId: ADA_ID, mood: "celebrate" } });
+    send("file", "u-joao", file);
+    send("both", "u-joao", file, "Com o orçamento.");
+    send("mine", "u-walter", file);
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(10);
+    const time = row("words").querySelector(".ac-msg__text > .ac-msg__in-time time")?.textContent;
+    expect(time).toContain(":");
+    for (const key of ["gif", "sticker", "file"]) {
+      expect(row(key).querySelector(".ac-msg__stamp > .ac-msg__in-time time")?.textContent).toBe(time as string);
+      // Said once, and nowhere it has to be looked for.
+      expect(row(key).querySelectorAll(".ac-msg__time time")).toHaveLength(1);
+    }
+    // Sent with words, the bubble has it, and the file under it none of its own.
+    expect(row("both").querySelectorAll("time")).toHaveLength(1);
+    expect(row("both").querySelector(".ac-msg__text > .ac-msg__in-time time")?.textContent).toBe(time as string);
+    expect(row("mine").querySelector(".ac-msg__in-time")).toBeNull();
+    expect(row("mine").querySelector(".ac-msg__bubble-time time")?.textContent).toBe(time as string);
   });
 });
 
@@ -554,4 +595,30 @@ describe("a message with many files", () => {
       undo();
     }
   });
+});
+
+test("in Bolhas a picture alone keeps a bubble's anatomy: the name over it, the face in its column beside it", async () => {
+  const state = withChatPrefs(seedState(), { channelStyle: "bubbles" });
+  const api = createFakeApi(state);
+  const id = (await api.artifacts.upload(ORG_ID, new File([new Uint8Array([1])], "vista.png", { type: "image/png" })))
+    .id;
+  state.messages.push({
+    id: "m-picture",
+    channelId: ENG_ID,
+    threadId: null,
+    author: { type: "person" as const, id: "u-joao" },
+    body: "",
+    mentionedAgentIds: [],
+    agentRunId: null,
+    meta: { artifacts: [{ id, version: 1 }] },
+    createdAt: minutesAgo(1),
+  });
+  await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+  await settle(10);
+  const picture = row("m-picture");
+  expect(picture.dataset.run).toBe("solo");
+  expect(picture.hasAttribute("data-bubble-face")).toBe(true);
+  expect(picture.querySelector(".ac-msg__bubble-head .ac-msg__name")?.textContent).toBe("João");
+  expect(picture.querySelector(".ac-msg__bubble-head .ac-msg__avatar")).toBeNull();
+  expect(picture.querySelectorAll(".ac-msg__bubble-face")).toHaveLength(1);
 });

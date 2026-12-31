@@ -286,7 +286,7 @@ export function simpleCommands(line: string): Simple[] | null {
   if (cur.argv.length === 0) return out.length ? null : [];
   out.push(cur);
   // `FOO=1 cmd`: an env assignment in front; keep it simple and refuse.
-  if (out.some((s) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(s.argv[0] ?? ""))) return null;
+  if (out.some((s) => ASSIGNMENT.test(s.argv[0] ?? ""))) return null;
   return out;
 }
 
@@ -1368,6 +1368,56 @@ export function readOnlyCall(
   return Boolean(cmds && cmds.length > 0 && cmds.every((s) => readOnlySimple(s, scope, profile === "plan")));
 }
 
+/** What inline Python may import and still only compute: none reaches a file, a program or the network by itself. */
+const PURE_PYTHON =
+  /^(calendar|collections|datetime|decimal|fractions|functools|itertools|json|math|re|statistics|string|sys|textwrap|time|unicodedata|zoneinfo)$/;
+const PYTHON_REACHES =
+  /\b(open|exec|eval|compile|getattr|setattr|globals|locals|vars|input|breakpoint)\s*\(|\b(os|io|codecs|modules|subprocess|socket)\s*[.[]|__/;
+const JS_REACHES =
+  /\b(require|import|fetch|process|Bun|Deno|eval|Function|constructor|globalThis|global|WebSocket|XMLHttpRequest)\b/;
+
+/** Every import of Python code is a module of `PURE_PYTHON`. */
+const pureImports = (code: string) =>
+  code.split(/[\n;]/).every((line) => {
+    if (!/\bimport\b/.test(line)) return true;
+    const m = /^\s*(?:from\s+(\S+)\s+import\s.+|import\s+(.+))$/.exec(line);
+    const names = m?.[1] ? [m[1]] : (m?.[2]?.split(",") ?? [""]);
+    return names.every((name) => PURE_PYTHON.test(name.trim().split(/[\s.]/)[0] ?? ""));
+  });
+
+/** A calculator, or inline code (`python3 -c`, `node -e`) that only works something out and prints it. */
+function computes(s: Simple): boolean {
+  const [cmd = "", flag = "", code = ""] = s.argv;
+  if (s.writes.length > 0 || s.reads.length > 0) return false;
+  if (cmd === "bc") return s.argv.slice(1).every((a) => a.startsWith("-"));
+  // jq's own `env` and `$ENV` read the environment, and its options read other files.
+  if (cmd === "jq") return !s.argv.some((a) => /env|^--?(f|from-file|slurpfile|rawfile|L|library-path)/i.test(a));
+  if (/^python[\d.]*$/.test(cmd)) return flag === "-c" && !PYTHON_REACHES.test(code) && pureImports(code);
+  return /^(node|bun)$/.test(cmd) && /^(-e|-p|-pe|--eval|--print)$/.test(flag) && !JS_REACHES.test(code);
+}
+
+/** `readOnlyCall` with nowhere to write: no folder is the call's own. */
+const NOWHERE: CommandScope = { cwd: "/", folders: [] };
+
+/**
+ * A call of a computer brain's own that left nothing behind: it read (a page, a file, a GET, `date`) or only worked
+ * something out. It reads a call that already ran (ADR 0330: what a routine's agent did beside its script), so it
+ * answers no for whatever it can't follow, and never allows a call: that is `readOnlyCall`'s.
+ */
+export function leavesNothing(toolName: string, input: Record<string, unknown> | null | undefined): boolean {
+  if (toolName === "WebFetch" || toolName === "WebSearch" || toolName === "Skill") return true;
+  // Codex's commands come as `shell`, their wrapping shell taken off.
+  if (toolName !== "Bash" && toolName !== "shell") return readOnlyCall(toolName, input, NOWHERE);
+  // A clock in another zone (`TZ=America/Sao_Paulo date`) is the one variable a plain read is given.
+  const command = String(input?.command ?? "").replace(/(^|[;&|]\s*)TZ=(["']?)[\w/+:-]+\2\s+(?=date\b)/g, "$1");
+  if (!command.trim() || command.length > 2000 || input?.run_in_background) return false;
+  // `python3 - <<'EOF'`: its code, quoted so the shell changes nothing in it, read as `-c` code is.
+  const typed = /^\s*(python[\d.]*)\s+(?:-\s*)?<<\s*(['"])(\w+)\2\n([\s\S]*)\n\3\s*$/.exec(command);
+  if (typed) return computes({ argv: [typed[1] ?? "", "-c", typed[4] ?? ""], writes: [], reads: [] });
+  const cmds = simpleCommands(command);
+  return Boolean(cmds?.length && cmds.every((s) => computes(s) || readOnlySimple(s, NOWHERE)));
+}
+
 /**
  * A plugin program's rules (ADR 0280): as typed (`wacli send …`) and by the path the agent is told to run it from
  * (`~/.local/share/agentes-plugins/bin/wacli send …`), which Claude Code's own rules read as written; our checks read
@@ -1379,9 +1429,9 @@ function pluginRules(program: string, tails: readonly string[]): string[] {
 
 /**
  * What a person approves first, by kind, with the words a refusal names it by (ADR 0053 §3, amended
- * 2026-10-30). Never judged and never run alone: Claude Code checks deny before asking, and the runner's
- * prompt tool, its commands and background tasks, and the server refuse a match at once. Pushes aren't
- * here: where one goes depends on the repository, so the computer reads it with git (`gitPushes`).
+ * 2026-10-30). Never judged and never run alone: the runner's prompt tool, its commands and background tasks, and
+ * the server refuse a match at once. Pushes aren't here: where one goes depends on the repository, so the computer
+ * reads it with git (`gitPushes`).
  */
 const SENSITIVE_KINDS: ReadonlyArray<{ what: string; rules: readonly string[] }> = [
   {
@@ -1549,8 +1599,16 @@ const TOKEN_RULES: readonly string[] = [
   "Bash(*HEYGEN_OAUTH_*)",
 ];
 
-/** The deny list as Claude Code reads it (`--settings`): every kind above and the token rules. */
+/** The whole deny list, for a Claude Code turn that only reads: every kind above and the token rules. */
 export const MISSION_DENY_RULES: readonly string[] = [...SENSITIVE_KINDS.flatMap((k) => k.rules), ...TOKEN_RULES];
+
+/**
+ * What a person approves first, for Claude Code's `ask` rules where our prompt tool answers: it refuses a match with
+ * how to ask. A deny rule would refuse it with the CLI's own words ("denied"), which say neither why nor what to do.
+ */
+export const SENSITIVE_ASK_RULES: readonly string[] = SENSITIVE_KINDS.flatMap((k) => k.rules);
+/** What stays on its deny rules there: nobody can approve a printed token. */
+export const TOKEN_DENY_RULES: readonly string[] = TOKEN_RULES;
 
 /**
  * Every push, for Claude Code's `ask` rules, which outrank allow rules (the owner's own and a project's too): a
@@ -1663,10 +1721,31 @@ function ghWords(args: readonly string[]): string[] {
   }
   return out;
 }
-/** Wrappers that run the next word as the command (`nice -n 5 git push …`, `env -u X git push …`). */
-const WRAPPERS = new Set(["command", "builtin", "nice", "nohup", "time", "env", "caffeinate"]);
+/**
+ * An assignment in front of a command: `A=1`, `A+=x`, `a[0]=1`. The loose scan cuts a subscript where it runs
+ * something (`a[$(…)]=1`), so the end of one is an assignment too.
+ */
+const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*(\[.*?\])?|\])\+?=/;
+/**
+ * Wrappers that run the next word as the command (`nice -n 5 git push …`, `env -u X git push …`). `noglob` and
+ * `nocorrect` are zsh's, the shell of a Mac.
+ */
+const WRAPPERS = new Set([
+  "command",
+  "builtin",
+  "exec",
+  "noglob",
+  "nocorrect",
+  "nice",
+  "nohup",
+  "time",
+  "env",
+  "caffeinate",
+]);
 /** Wrapper options that take the next word. */
 const WRAPPER_VALUE = new Set(["-n", "-u", "-C", "-S", "-P", "-w", "-t"]);
+/** `exec`'s one: the name it runs the command under (`exec -a name cmd`, `exec -cla name cmd`). */
+const EXEC_NAME = /^-[cl]*a$/;
 
 /**
  * A program as the system finds it: the last part of its path (either separator), in lower case (Windows' and macOS's
@@ -1683,9 +1762,12 @@ function unwrapped(words: string[]): string[] {
   const argv = words.filter(Boolean);
   let i = 0;
   while (argv.length - i > 1 && WRAPPERS.has(baseName(argv[i] as string))) {
+    const exec = baseName(argv[i] as string) === "exec";
     i++;
-    while (argv.length - i > 1 && /^-|^[A-Za-z_][A-Za-z0-9_]*=/.test(argv[i] as string)) {
-      i += WRAPPER_VALUE.has(argv[i] as string) && argv.length - i > 2 ? 2 : 1;
+    while (argv.length - i > 1) {
+      const a = argv[i] as string;
+      if (!a.startsWith("-") && !ASSIGNMENT.test(a)) break;
+      i += (exec ? EXEC_NAME.test(a) : WRAPPER_VALUE.has(a)) && argv.length - i > 2 ? 2 : 1;
     }
   }
   return argv.slice(i);
@@ -1729,10 +1811,21 @@ const TOKEN_TESTS = partTests(TOKEN_RULES);
 const KIND_TESTS = SENSITIVE_KINDS.map((k) => ({ what: k.what, tests: partTests(k.rules) }));
 
 /**
+ * The commands a shell text runs behind something else, each normalized: in `x=$(…)` or backticks, after `then` or
+ * `do`, in a function, behind an assignment or a launcher (`timeout 60 …`, `xargs …`, `find -exec …`), in a script
+ * handed to a shell (`bash -c '…'`). Comments go first, so an apostrophe in one opens no quote.
+ */
+function commandsRun(text: string): string[] {
+  const found: Loose[] = [];
+  looseScan(shellLines(text).join("\n"), false, 0, found);
+  return found.filter((s) => s.argv.length > 0).map((s) => normalizedCommand(s.argv));
+}
+
+/**
  * Why a call is on the deny list, as the refusal tells the agent (`how`: what it can do to ask a person);
  * null when it isn't. The rules match the command as written and each part normalized
- * (`normalizedCommand`), so options in front can't slip past them. Each is cut into its parts once, not once for each
- * rule: code (`approvalNeeded`) asks here for every program its lines name.
+ * (`normalizedCommand`), so options in front can't slip past them, and what a person approves first also behind
+ * whatever runs it (`commandsRun`).
  */
 export function deniedMessage(
   toolName: string,
@@ -1740,12 +1833,19 @@ export function deniedMessage(
   how: string = ASK_IN_CHAT,
 ): string | null {
   const command = commandCall(toolName, input)?.command;
-  if (command === undefined) return null;
-  const parts = [command, ...commandWords(command).map(normalizedCommand)].flatMap((c) =>
-    commandParts(commandOf("Bash", { command: c })),
-  );
+  return command === undefined ? null : deniedText(command, how, commandsRun);
+}
+
+/**
+ * `deniedMessage` for a command's text, with the commands it runs behind something else (`behind`). Each is cut into
+ * its parts once, not once for each rule: code (`textVerdict`) asks here for every program its lines name.
+ */
+function deniedText(command: string, how: string, behind: (command: string) => string[]): string | null {
+  const line = (c: string) => commandOf("Bash", { command: c });
+  const parts = [command, ...commandWords(command).map(normalizedCommand)].flatMap((c) => commandParts(line(c)));
   const hit = (tests: ReadonlyArray<(part: string) => boolean>) => parts.some((part) => tests.some((t) => t(part)));
   if (hit(TOKEN_TESTS)) return SECRET_MESSAGE;
+  parts.push(...behind(command).map(line));
   const kind = KIND_TESTS.find((k) => hit(k.tests));
   return kind ? approvalMessage(kind.what, how) : null;
 }
@@ -2336,10 +2436,10 @@ export interface TextVerdict {
  */
 export function textVerdict(text: string, how: string, code = false): TextVerdict {
   const pushes = code ? (PUSH_MENTION.test(text) ? null : []) : gitPushes(text);
-  // Code: each command it spells out once.
-  const commands = code ? [...new Set(commandsInCode(text))] : [text];
-  for (const command of commands) {
-    const denied = deniedMessage("Bash", { command }, how);
+  if (!code) return { pushes, denied: deniedText(text, how, commandsRun) };
+  // Code: each command it spells out once, already read from its own first word whatever is before it.
+  for (const command of new Set(commandsInCode(text))) {
+    const denied = deniedText(command, how, () => []);
     if (denied) return { pushes, denied };
   }
   return { pushes, denied: null };
@@ -2473,9 +2573,24 @@ export const namesPluginFolder = (input: Record<string, unknown> | string | null
   Object.values(typeof input === "string" ? { input } : (input ?? {})).some(
     (v) => typeof v === "string" && PLUGIN_FOLDER.test(v),
   );
-/** A secret read's refusal, said plainly for a tool's saved output and for a plugin's folder. */
+/** Where Codex keeps the pictures its own image tool makes, in a sign-in's folder; the runner copies each one out. */
+const CODEX_PICTURES = /[\\/]generated_images([\\/'"\s]|$)/;
+/** Told instead of `SECRET_MESSAGE` when what is read is there: the agent gives up on its own pictures otherwise. */
+export const CODEX_PICTURES_MESSAGE =
+  "That folder is part of a sign-in and stays closed. The pictures your image tool made are already copied to generated-images/ in your own folder (the newest last by name): use those.";
+const namesCodexPictures = (input: Record<string, unknown> | string | null | undefined) =>
+  Object.values(typeof input === "string" ? { input } : (input ?? {})).some(
+    (v) => typeof v === "string" && CODEX_PICTURES.test(v),
+  );
+/** A secret read's refusal, said plainly for a tool's saved output, a plugin's folder and Codex's pictures. */
 export const secretRefusal = (input: Record<string, unknown> | null | undefined) =>
-  namesToolOutput(input) ? TOOL_OUTPUT_MESSAGE : namesPluginFolder(input) ? PLUGIN_SECRET_MESSAGE : SECRET_MESSAGE;
+  namesToolOutput(input)
+    ? TOOL_OUTPUT_MESSAGE
+    : namesPluginFolder(input)
+      ? PLUGIN_SECRET_MESSAGE
+      : namesCodexPictures(input)
+        ? CODEX_PICTURES_MESSAGE
+        : SECRET_MESSAGE;
 /** Told to the agent when a plan turn wants more than reading. */
 export const PLAN_MESSAGE =
   "This turn may only read: no edits, no commands that change anything, no web. Report what you would do instead.";
@@ -2906,8 +3021,7 @@ const FED_COMMANDS = /^(sh|bash|zsh|dash|ksh|fish|at|batch|crontab|cmd|powershel
 const CRON_SCHEDULE = /^\s*(@\w+\s+|(\S+\s+){5})|^\s+/gm;
 /** Cron's lines without their schedules: the commands they run. */
 const cronCommands = (text: string) => text.replace(CRON_SCHEDULE, (m, schedule) => (schedule ? "" : m));
-const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "exec", "time"]);
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "coproc", "time"]);
 const HEREDOC = /(?<!<)<<-?\s*(['"]?)([A-Za-z_][\w.-]*)\1/g;
 
 function looseArgv(words: string[]): string[] {
@@ -3167,6 +3281,12 @@ function looseScan(text: string, code: boolean, depth: number, out: Loose[]): vo
     reads = [];
     target = null;
   };
+  // For each parenthesis still open, and an open backtick: whether it is in the value of an assignment in front of a
+  // command. The word goes on after it closes (`PATH=$(npm bin):$PATH npm publish`), and what is left of it is still
+  // that assignment, never the command.
+  const opened: boolean[] = [];
+  let ticked: boolean | null = null;
+  const inAssignment = () => !code && ASSIGNMENT.test(cur) && looseArgv(words).length === 0;
   for (let i = 0; i < shell.length; i++) {
     const c = shell[i] as string;
     if (c === "'" || c === '"') {
@@ -3199,6 +3319,7 @@ function looseScan(text: string, code: boolean, depth: number, out: Loose[]): vo
       continue;
     }
     if ((c === "$" || c === "<" || c === ">") && shell[i + 1] === "(") {
+      opened.push(inAssignment());
       endCommand();
       i++;
       continue;
@@ -3230,7 +3351,15 @@ function looseScan(text: string, code: boolean, depth: number, out: Loose[]): vo
       continue;
     }
     if (";&|\n(){}`".includes(c)) {
+      const closes: boolean = c === ")" || (c === "`" && ticked !== null);
+      const valueGoesOn = c === ")" ? opened.pop() : ticked;
+      if (c === "(") opened.push(false);
+      else if (c === "`") ticked = closes ? null : inAssignment();
       endCommand(c);
+      if (closes && valueGoesOn) {
+        cur = "_=";
+        has = true;
+      }
       continue;
     }
     if (c === " " || c === "\t" || c === "\r" || (code && (c === "," || c === "[" || c === "]"))) {
@@ -3282,14 +3411,21 @@ const BAD_ACTOR: Record<string, { code: string; hint: string }> = {
 
 /**
  * A refusal by `badActorReason`: the real reason, what to do instead, and that the rest of the work goes on. `input`:
- * the refused call's input or code, for a way out that depends on what it named (a plugin's folder).
+ * the refused call's input or code, for a way out that depends on what it named (a plugin's folder, Codex's pictures).
  */
 export function badActorRefusal(
   reason: string,
   input?: Record<string, unknown> | string | null,
 ): { message: string; code: string } {
   const r = BAD_ACTOR[reason];
-  const hint = reason === SECRETS && namesPluginFolder(input) ? PLUGIN_SECRET_MESSAGE : r?.hint;
+  const hint =
+    reason !== SECRETS
+      ? r?.hint
+      : namesPluginFolder(input)
+        ? PLUGIN_SECRET_MESSAGE
+        : namesCodexPictures(input)
+          ? CODEX_PICTURES_MESSAGE
+          : r?.hint;
   const named = reason === SECRETS ? namedSecret(input) : undefined;
   return {
     message: `This was refused because ${reason}.${named ? ` The secret it names: ${named}.` : ""} ${hint ? `${hint} ` : ""}Plain commands, scripts, installs, ssh and HTTP calls of any kind still run, so carry on with the rest of the work; if it truly needs this step, tell the person in plain words what is needed and why. ${NO_TERMINAL_COMMANDS}`,
@@ -4097,6 +4233,20 @@ export function commandKind(command: string, held = false): string | null {
   return argvKind(s.argv, command, held);
 }
 
+/**
+ * The kind of a command the computer held for a person, whose own rule alone may cover it (`commandKind` with `held`):
+ * also after moving to a folder (`cd app && gh pr merge 12` → `gh pr merge`), as agents write it. Null for anything
+ * else: a script or a list that hides a merge or a deploy is asked about each time.
+ */
+export function heldCommandKind(command: string): string | null {
+  const cmds = simpleCommands(command) ?? [];
+  const plain = (s: Simple) => !s.piped && s.writes.length === 0 && s.reads.length === 0;
+  const held = cmds.at(-1);
+  if (!held || !cmds.every(plain)) return null;
+  if (!cmds.slice(0, -1).every((s) => s.argv[0] === "cd" && s.argv.length === 2)) return null;
+  return argvKind(held.argv, command, true);
+}
+
 /** `commandKind` of one plain command's words; a held `sudo <command>` is kept as `sudo` and its command's kind. */
 function argvKind(argv: readonly string[], command: string, held: boolean): string | null {
   const [program = "", ...rest] = argv;
@@ -4110,6 +4260,8 @@ function argvKind(argv: readonly string[], command: string, held: boolean): stri
   if (!KIND_WORD.test(program) || WRAPPERS.has(program) || SHELL_NAMES.test(program) || PASS_THROUGH.has(program))
     return null;
   if (SYSTEM.has(program) || REMOTE.has(program) || INTERPRETERS.has(program) || WRITERS.has(program)) return null;
+  // What runs another command (`xargs`, `find -exec`) names itself, not what is held.
+  if (held && launched(argv, argv).length > 0) return null;
   const input = { command };
   if (secretRead("Bash", input) || inlineCode(argv) || outboundCallProblem("Bash", input)) return null;
   const denied = deniedMessage("Bash", input);

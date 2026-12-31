@@ -11,18 +11,25 @@ mock.module("expo-notifications", () => ({
   getDevicePushTokenAsync: async () => ({ type: "ios", data: system.token }),
   setAutoServerRegistrationEnabledAsync: async () => {},
 }));
+type Renew = (event: { activityId: string; pushToken: string }) => void;
+/** Hears an activity the server started, its token handed over by the system. */
+let woken: Renew | null = null;
 const activity = (id: string) => {
   const it = {
     ended: "",
-    renew: null as ((event: { activityId: string; pushToken: string }) => void) | null,
+    renew: null as Renew | null,
     getId: () => id,
-    end: async (how: string) => {
+    end: async (how: string): Promise<void> => {
       it.ended = how;
     },
     getPushToken: async () => `${id}-token`,
-    addPushTokenListener: (tell: NonNullable<typeof it.renew>) => {
+    addPushTokenListener: (tell: Renew) => {
       it.renew = tell;
-      return { remove: () => (it.renew = null) };
+      return {
+        remove: () => {
+          it.renew = null;
+        },
+      };
     },
   };
   return it;
@@ -37,10 +44,13 @@ mock.module("expo-widgets", () => ({
     started = tell;
     return { remove: () => (started = null) };
   },
-  addActivityPushTokenListener: () => ({ remove: () => {} }),
+  addActivityPushTokenListener: (tell: Renew) => {
+    woken = tell;
+    return { remove: () => {} };
+  },
 }));
 
-const { registerForPush, unregisterPush, unregisterPushOn } = await import("../src/lib/push");
+const { clearPushesOf, registerForPush, unregisterPush, unregisterPushOn } = await import("../src/lib/push");
 const { markSignedIn } = await import("../src/lib/server");
 const { setLiveActivityOn } = await import("../src/features/live-activity/switch");
 const { useLiveActivity } = await import("../src/features/live-activity/useLiveActivity.ios");
@@ -84,6 +94,9 @@ test("the phone tells its servers its push token once, again when asked or when 
   // Signed out of one server: only that one forgets it, and the next registration goes whatever was kept.
   expect(await after(unregisterPushOn(WORK))).toEqual([`DELETE ${WORK}/devices/tok-2`]);
   expect(await after(quietly())).toEqual(everywhere);
+  // A session that ended by itself took the registration with it: signing in again sends it.
+  await clearPushesOf(HOME);
+  expect(await after(quietly())).toEqual(everywhere);
   // Turned off: every server forgets it, and nothing goes on its own; asked for again, it goes.
   expect(await after(unregisterPush())).toEqual(forgotten("tok-2"));
   expect(await after(quietly())).toEqual([]);
@@ -103,7 +116,10 @@ test("the island's switch: on, the server is told where to send; off, it is told
     await settle();
     return sent.splice(0).map(([what, input]) => {
       if (what === "off") return "off";
-      const { pushToStartToken, activity: running } = input as Record<string, never>;
+      const { pushToStartToken, activity: running } = input as {
+        pushToStartToken?: string;
+        activity?: { id: string; token: string };
+      };
       return pushToStartToken ?? running ?? "here";
     });
   };
@@ -122,6 +138,8 @@ test("the island's switch: on, the server is told where to send; off, it is told
   started?.({ activityPushToStartToken: "start-1" });
   running.renew?.({ activityId: "a1", pushToken: "a1-next" });
   expect(await told()).toEqual(["start-1", { id: "a1", token: "a1-next" }]);
+  woken?.({ activityId: "a9", pushToken: "a9-token" });
+  expect(await told()).toEqual([{ id: "a9", token: "a9-token" }]);
 
   await act(async () => setLiveActivityOn(false));
   expect(await told()).toEqual(["off"]);
@@ -133,4 +151,8 @@ test("the island's switch: on, the server is told where to send; off, it is told
   expect(await told()).toEqual(["here"]);
   silent.renew?.({ activityId: "a2", pushToken: "a2-token" });
   expect(await told()).toEqual([{ id: "a2", token: "a2-token" }]);
+  // Turned off just as a token comes: the server isn't told to send again.
+  silent.renew?.({ activityId: "a2", pushToken: "a2-late" });
+  act(() => setLiveActivityOn(false));
+  expect(await told()).toEqual(["off"]);
 });

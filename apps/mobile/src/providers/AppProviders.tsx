@@ -8,6 +8,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { frameClock } from "@/agent/clock";
+import { AiSharingHost } from "@/features/ai-sharing/AiSharingHost";
 import { WorkspaceRowData } from "@/features/chat/row-data";
 import { RowEnvProvider } from "@/features/chat/row-env";
 import { HomeWidgetWork } from "@/features/home-widgets/HomeWidgetWork";
@@ -16,6 +17,7 @@ import { afterLaunch } from "@/lib/after-launch";
 import { createApi, refreshCookieOnRefusal } from "@/lib/api";
 import { preconnectServer } from "@/lib/app-perf";
 import { authClient } from "@/lib/auth";
+import { drafts } from "@/lib/drafts";
 import { outboxStoreFor } from "@/lib/outbox";
 import { startPerfReports } from "@/lib/perf";
 import { serverUrl, usePlace } from "@/lib/server";
@@ -28,7 +30,7 @@ import { AccentProvider, ThemeProvider } from "@/ui/theme";
 import { setupI18n } from "./i18n";
 import { OrgProvider, useOrgMaybe } from "./org";
 import { PushProvider } from "./push";
-import { bindFocusToAppState, createQueryClient } from "./query";
+import { askOnNetwork, bindFocusToAppState, createQueryClient } from "./query";
 import { RealtimeProvider } from "./realtime";
 import { SessionProvider } from "./session";
 
@@ -71,6 +73,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
   }, [server]);
 
   useEffect(() => bindFocusToAppState(), []);
+  useEffect(() => askOnNetwork(scope.queryClient), [scope]);
   // How fast the app runs here, for its server: per place, as its reads count in that place's cache.
   useEffect(() => startPerfReports(scope.api, scope.queryClient), [scope]);
   // A request refused for its session reads the stored cookie again (it may have been renewed meanwhile).
@@ -94,6 +97,8 @@ export function AppProviders({ children }: { children: ReactNode }) {
       else if (!saved) {
         saved = true;
         void snapshot.flush();
+        // The last words typed, before a swipe in the app switcher closes the app.
+        drafts.flush();
       }
     });
     return () => {
@@ -141,6 +146,8 @@ export function AppProviders({ children }: { children: ReactNode }) {
                                     {children}
                                     {/* Every picker (`pickOne`) and Android's action menus, in the app's sheet, once for the whole app. */}
                                     <PickerHost />
+                                    {/* The question before the first thing sent to where agents are (ADR 0346). */}
+                                    <AiSharingHost />
                                   </ToastHost>
                                 </PushProvider>
                               </RealtimeProvider>

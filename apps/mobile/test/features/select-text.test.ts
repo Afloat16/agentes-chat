@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { TEXT_RHYTHM } from "../../src/features/chat/logic";
+import { LIST_DEPTH_INDENT, PAGE_TEXT_RHYTHM, TEXT_RHYTHM } from "../../src/features/chat/logic";
 import {
   quotedPassage,
   selectableText,
@@ -26,6 +26,17 @@ describe("Select text, in a sheet of its own", () => {
     expect(words.paragraphs).toEqual([{ start: 0, end: words.text.length, gap: 0, indent: 0, line: "body" }]);
   });
 
+  test("a link and code in bold keep both marks", () => {
+    const words = selectWordsOf("**See [the plan](https://example.com), run `npm test`**");
+    expect(words.text).toBe("See the plan, run npm test");
+    expect(words.runs).toEqual([
+      { ...at(words.text, "See "), bold: true },
+      { ...at(words.text, "the plan"), bold: true, link: true },
+      { ...at(words.text, ", run "), bold: true },
+      { ...at(words.text, "npm test"), bold: true, mono: true, plate: true, size: "code" },
+    ]);
+  });
+
   test("each block a paragraph, the room above it a conversation's (`blockGap`)", () => {
     const words = selectWordsOf(
       "## Resumo\nFechamos três decisões:\n1. A capa\n2. O lançamento\n\nSe atrasar, avisamos.",
@@ -47,6 +58,15 @@ describe("Select text, in a sheet of its own", () => {
     ]);
   });
 
+  test("a page's words keep a page's room between them, inside a closed block's words too", () => {
+    const gaps = selectWordsOf(
+      "## Resumo\nTrês decisões:\n- A capa\n- O preço\n\n<details><summary>Mais</summary>\n\n- Um\n- Dois\n\n</details>",
+      true,
+    ).paragraphs.map((p) => p.gap);
+    const page = PAGE_TEXT_RHYTHM;
+    expect(gaps).toEqual([0, page.underHeading, page.intoList, page.item, page.block, page.intoList, page.item]);
+  });
+
   test("a list's items hang from their marks, their words in one column whatever the widest mark", () => {
     const items = Array.from({ length: 10 }, (_, i) => `${i + 1}. item`).join("\n");
     const words = selectWordsOf(items);
@@ -55,6 +75,20 @@ describe("Select text, in a sheet of its own", () => {
       expect(p).toMatchObject({ indent: WORDS_LIST_INDENT, marker: "10.", hang: true });
     }
     expect(selectWordsOf("- one\n- two").paragraphs.map((p) => p.marker)).toEqual(["•", "•"]);
+  });
+
+  test("nested list markers and their words are indented together", () => {
+    const words = selectWordsOf("- Parent\n  9. Child\n  10. Another child\n- Sibling\n  0. Restart");
+    expect(words.text).toBe("•\tParent\n9.\tChild\n10.\tAnother child\n•\tSibling\n0.\tRestart");
+    const root = { indent: WORDS_LIST_INDENT, marker: "•", hang: true };
+    const child = { indent: WORDS_LIST_INDENT + LIST_DEPTH_INDENT, markerIndent: LIST_DEPTH_INDENT, hang: true };
+    expect(words.paragraphs).toMatchObject([
+      root,
+      { ...child, marker: "10." },
+      { ...child, marker: "10." },
+      root,
+      { ...child, marker: "0." },
+    ]);
   });
 
   test("a line break inside a block keeps its indent, with no room of its own", () => {
@@ -88,11 +122,25 @@ describe("Select text, in a sheet of its own", () => {
     expect(quotedPassage("1.\tA capa\n2.\tO lançamento ")).toBe("1. A capa\n2. O lançamento");
   });
 
+  test("inline code carries no backticks, narrow spaces or extra line breaks", () => {
+    const body = "Run `npm run test -- --watch=false` before pushing.";
+    const words = selectWordsOf(body);
+    expect(words.text).toBe("Run npm run test -- --watch=false before pushing.");
+    expect(words.text).not.toContain("`");
+    expect(words.text).not.toContain("\u202f");
+    expect(words.text).not.toContain("\n");
+    expect(words.runs).toEqual([
+      { ...at(words.text, "npm run test -- --watch=false"), mono: true, plate: true, size: "code" },
+    ]);
+    expect(selectableText(body)).toBe("Run npm run test -- --watch=false before pushing.");
+  });
+
   test("a build without the text view shows the words as plain text: blocks apart, list marks kept", () => {
     expect(selectableText("Hi **Ana**, see [the plan](https://example.com).\n\n- one\n- two")).toBe(
       "Hi Ana, see the plan.\n\n• one\n• two",
     );
     expect(selectableText("1. first\n2. second")).toBe("1. first\n2. second");
+    expect(selectableText("- Parent\n  3. Child\n- Sibling")).toBe("• Parent\n  3. Child\n• Sibling");
     expect(selectableText("## Title\nWords under it")).toBe("Title\n\nWords under it");
     expect(selectableText("```\nconst a = 1;\n```")).toBe("const a = 1;");
     expect(selectableText("   ")).toBe("");

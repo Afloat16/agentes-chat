@@ -1,18 +1,25 @@
 import {
   isPluginId,
   type PluginId,
-  pluginBusy,
+  resumesPlugin,
   useCatalog,
   useConnections,
   useCustomServers,
   useDatabases,
+  useGitHubApp,
   useMailAccounts,
   useMailProviders,
   usePluginCatalog,
   usePlugins,
 } from "@agenteschat/client";
 import { codingTiles } from "@agenteschat/client/lib/coding-store";
-import { connectedIds, connectedItems, personalAllowed } from "@agenteschat/client/lib/connected";
+import {
+  connectedItems,
+  connectionOf,
+  connectionReplaced,
+  personalAllowed,
+  replacesText,
+} from "@agenteschat/client/lib/connected";
 import { connectChoices } from "@agenteschat/client/lib/connector-use";
 import { isServerUrl } from "@agenteschat/client/lib/custom-tools";
 import { useMaestri } from "@agenteschat/client/lib/maestri";
@@ -34,7 +41,7 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type AppStoreRequest, appStoreReturn } from "@/components/app-store-context";
-import { ConnectFlow, codingConnectFlow, type FlowState, useConnectorReturn } from "@/components/ConnectFlow";
+import { ConnectFlow, codingConnectFlow, useConnectorReturn } from "@/components/ConnectFlow";
 import {
   type CatalogEntry,
   findEntries,
@@ -47,11 +54,12 @@ import {
   type StoreTab,
   useCatalogEntries,
 } from "@/components/ConnectorCatalog";
-import { DatabaseConnectFlow, type DatabaseFlowState } from "@/components/DatabaseConnect";
+import { DatabaseConnectFlow } from "@/components/DatabaseConnect";
 import type { ConnectStart } from "@/components/devices/ConnectDialog";
 import { useDevices } from "@/components/devices/queries";
+import { ErrorState } from "@/components/Loading";
 import { MaestriDialog, type MaestriFlow } from "@/components/MaestriDialog";
-import { MailConnectFlow, type MailFlowState, mailChoices } from "@/components/MailConnect";
+import { MailConnectFlow, mailChoices } from "@/components/MailConnect";
 import { useOrg } from "@/components/org-context";
 import { PluginFlow, type PluginFlowState } from "@/components/plugins/PluginFlow";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -125,6 +133,7 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
   const [wire, setWire] = useState<MaestriFlow | null>(null);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const catalog = useCatalog();
+  const catalogFailed = catalog.isError && !catalog.data;
   const connections = useConnections(org.id);
   const servers = useCustomServers(org.id);
   const mailProviders = useMailProviders(org.id);
@@ -132,19 +141,20 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
   const databases = useDatabases(org.id);
   const [shown, setShown] = useState(request.store);
   const [app, setApp] = useState<string | null>(null);
-  const [flow, setFlow] = useState<FlowState | null>(null);
+  const [flow, setFlow] = useState(request.flow ?? null);
   // What the request opens over the store comes once the store is up: two dialogs opened in one commit hide each
   // other from assistive technology (each hides the rest of the page as it opens), so the one on top would be unread.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per request, which is this store's own (its key)
   useEffect(() => {
     if (request.app) setApp(request.app);
-    if (request.address) setFlow({ step: 0, def: null, url: request.address, personal: !admin, viaComputer: true });
+    if (request.address) setFlow({ step: 0, def: null, url: request.address, personal: !admin });
   }, []);
   // Back from a service's page: as connecting ends (the routine, one notice with Ajustar).
   useConnectorReturn({ connected: request.connected, outcome: request.outcome, onFlow: setFlow, store: true });
+  const githubApp = useGitHubApp(org.id, admin);
   const severalPeople = useDirectory(org.id).members.length > 1;
-  const [mailFlow, setMailFlow] = useState<MailFlowState | null>(null);
-  const [dbFlow, setDbFlow] = useState<DatabaseFlowState | null>(null);
+  const [mailFlow, setMailFlow] = useState(request.mailFlow ?? null);
+  const [dbFlow, setDbFlow] = useState(request.dbFlow ?? null);
   const [pluginFlow, setPluginFlow] = useState<PluginFlowState | null>(null);
   const pluginCatalog = usePluginCatalog(org.id, admin);
   const installs = usePlugins(org.id, admin);
@@ -171,12 +181,16 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
     else setPairing({ step: "choose", computerSetup: t("coding.maestriSetup") });
   };
   const connectT3 = () => setFlow(codingConnectFlow(t, "t3"));
-  const pair = () => setPairing({ step: "choose", computerSetup: t("coding.storeOrcaSetup") });
+  const pair = () => setPairing({ step: "choose", computerSetup: t("coding.storeOrcaSetup"), orca: true });
   const manageServer = (id?: string) => {
     const only = id && items.find((item) => item.server?.id === id);
     if (only) return setFlow({ step: "open", item: only });
     setShown(false);
-    void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "connectors" } });
+    void navigate({
+      to: "/org/$orgId/settings/$section",
+      params: { orgId: org.id, section: "connectors" },
+      search: { for: request.forAgentId },
+    });
   };
   const manageComputer = (deviceId?: string) => {
     setShown(false);
@@ -191,7 +205,11 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
   const { entries, categories, composioOff } = useCatalogEntries({
     // GitHub connects for the team only.
     connectors: personal ? defs.filter((d) => personalAllowed(d.id)) : defs,
-    connected: connectedIds(items),
+    connected: new Set(defs.filter((d) => connectionOf(d, items)).map((d) => d.id)),
+    replaces: (id) => {
+      const current = connectionReplaced(connections.data, id, personal ? me.user.id : null);
+      return current && replacesText(t, current.accountLabel);
+    },
     coding: Object.fromEntries(
       coding.map((tile) => {
         const { query, manage, connect } = codingSetup[tile.provider];
@@ -213,22 +231,26 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
         ];
       }),
     ),
-    onPick: (def) => {
+    onPick: (def, giveTo) => {
       // Connected already: a server by address takes another account, a catalog connector a new sign-in. GitHub
       // through the agentes.chat app alone has no sign-in: it offers the app on another account, or an account.
-      const item = items.find((i) => i.def?.id === def.id);
+      // The pick holds for another account too: someone else may have connected the service while its dialog was open.
+      const item = connectionOf(def, items);
       setFlow(
         item && !item.viaGithubApp
-          ? { step: 0, def, mode: item.custom ? "add" : "reconnect", item }
-          : { step: 0, def, personal },
+          ? { step: 0, def, item, ...(item.custom ? { mode: "add", giveTo } : { mode: "reconnect" }) }
+          : { step: 0, def, personal, giveTo },
       );
     },
-    onAdvanced: (def) => setFlow({ step: 0, def, personal, dialog: true }),
+    onAdvanced: (def, giveTo) => setFlow({ step: 0, def, personal, giveTo, dialog: true }),
     hasChoices: (def) => connectChoices(def, admin, severalPeople),
+    // GitHub's own app installs on GitHub, with no pick to carry: its connect ends asking who uses it.
+    picksWho: (def) => admin && (def.id !== "github" || githubApp.data?.installable === false),
     mail: {
       choices: mailChoices(mailProviders.data),
       connected: new Set(boxes.map(choiceOf)),
       onPick: (choice) => setMailFlow({ step: 0, choice }),
+      providers: mailProviders.data,
     },
     // Databases are the team's.
     database: admin
@@ -244,9 +266,7 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
   });
   // Back from a service's sign-in page (X): the install that waits for it, mine, picks up where it was.
   const resumable = app?.startsWith("plugin:")
-    ? (installs.data ?? []).find(
-        (p) => `plugin:${p.plugin}` === app && p.installedByUserId === me.user.id && pluginBusy(p),
-      )
+    ? (installs.data ?? []).find((p) => `plugin:${p.plugin}` === app && resumesPlugin(p, me.user.id))
     : undefined;
   useEffect(() => {
     if (!resumable) return;
@@ -310,7 +330,7 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
       ) : !e.available ? (
         <>
           <Icon name="lock" size={14} />
-          {t("connectors.soon")}
+          {t("common.soon")}
         </>
       ) : (
         t(`connectors.category.${e.category}`)
@@ -356,6 +376,7 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
             <Link
               to="/org/$orgId/settings/$section"
               params={{ orgId: org.id, section: "connectors" }}
+              search={{ for: request.forAgentId }}
               onClick={() => setShown(false)}
             >
               {t("appStore.manage")}
@@ -383,7 +404,7 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
               onPick={onSuggestion}
               onSubmit={setSought}
               submitLabel={hits.length > 0 ? t("connectors.store.seeResults", { count: hits.length }) : undefined}
-              emptyText={nothing ? t("connectors.empty", { q: typed }) : undefined}
+              emptyText={nothing && !catalogFailed ? t("common.noMatch", { q: typed }) : undefined}
               groupLabel={(g) => (g === "apps" ? t("connectors.store.apps") : t("connectors.categories"))}
               labels={{
                 search: t("connectors.search"),
@@ -406,11 +427,18 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
                   </section>
                   <StoreFoot onOther={other} />
                 </>
+              ) : catalogFailed ? (
+                <ErrorState error={catalog.error} onRetry={() => void catalog.refetch()} />
               ) : (
                 <StoreEmpty query={needle} onOther={other} />
               )
             ) : catalog.isLoading ? (
               <StoreSkeleton />
+            ) : catalogFailed ? (
+              <>
+                <ErrorState error={catalog.error} onRetry={() => void catalog.refetch()} />
+                <StoreFoot onOther={other} />
+              </>
             ) : tab === "featured" ? (
               <>
                 <StoreFeatured entries={entries} categories={categories} onOpen={pick} onCategory={setTab} />

@@ -15,6 +15,7 @@ import {
   type BrowserSetup,
   type BrowserTabs,
   type BrowserViewport,
+  type BrowserWait,
   browserSetupOf,
   browserTabsOf,
   browserViewportOf,
@@ -36,6 +37,7 @@ import {
 } from "@agenteschat/adapters";
 import { PAGE_LAYOUT_LIMITS, type PageLayoutRequest } from "@agenteschat/adapters/page-layout";
 import { and, type Database, desc, type Executor, eq, isNull, notInArray, schema, sql } from "@agenteschat/db";
+import { meetingLink } from "@agenteschat/ui/meeting-link";
 import { getAgentCached } from "../agents";
 import {
   checkDeviceUse,
@@ -46,6 +48,7 @@ import {
   workspaceDevices,
 } from "../device-resolve";
 import { ConflictError, ToolOffError, ValidationError } from "../errors";
+import { JevOffError } from "../jev-off";
 import type { Judge } from "../judge";
 import type { ScreenRenderer } from "../live/screen-renderer";
 import { callWhenBack, type MachineCaller, MachineRequestError } from "../machine-hub";
@@ -56,6 +59,7 @@ import { notifyComputerNoChrome } from "../notification-producers";
 import type { NotificationDeps } from "../notifications";
 import { isRightHand } from "../right-hand";
 import { agentLang, machineScope, screenKey, toolMachineId } from "../right-hand-seats";
+import { SCRIPT_LIMITS } from "../routine-scripts/sandbox";
 import { getSandboxSettings, SANDBOX_SCOPE, SandboxUnavailableError, withConnectedMachine } from "../sandbox";
 import {
   actsBeforeOpening,
@@ -64,6 +68,7 @@ import {
   FRESH_LOOK_MS,
   findInPage,
   formatPlanReport,
+  HOLD_SECONDS,
   KNOWN_LOOK_MS,
   MAX_CODE_BOXES,
   MAX_PRESSES,
@@ -172,9 +177,9 @@ export {
 
 import { publishChannelEvent } from "../events";
 import { cutText } from "../format";
-import { outboundRefusal } from "../outbound";
+import { outboundRefusal, readsIdOf, recordRead } from "../outbound";
 import { ACTIVE_RUN_STATUSES } from "../run-inbox";
-import { releaseProfileTurns, replyThreadOf } from "../runs";
+import { holderIdOf, releaseProfileTurns, replyThreadOf } from "../runs";
 import { neutralizeUntrusted } from "../untrusted";
 
 const { agents, agentRuns, machines, secretRequests, users } = schema;
@@ -243,6 +248,21 @@ export async function forgetMovedBrowser(db: Database, runId: string) {
     .where(sql`(${agents.id}, ${agents.orgId}, ${agents.browserMachineId}) = (${ended})`);
 }
 
+/**
+ * The run's browser leaves the computer it was moved to, for `to` (null: home). The agent's own pointer lets go of the
+ * old one in the same step: `forgetMovedBrowser` finds it only through the run's, which no longer names it.
+ */
+async function leaveMovedBrowser(ctx: ToolContext, from: string | null, to: string | null) {
+  await ctx.db.transaction(async (tx) => {
+    await tx.update(agentRuns).set({ browserMachineId: to }).where(eq(agentRuns.id, ctx.runId));
+    if (!from) return;
+    await tx
+      .update(agents)
+      .set({ browserMachineId: null })
+      .where(and(eq(agents.id, ctx.agentId), eq(agents.orgId, ctx.orgId), eq(agents.browserMachineId, from)));
+  });
+}
+
 /** The agent as its browser requests name it, with the language its Chrome starts in. */
 const scopeOf = async (
   db: Database,
@@ -292,6 +312,50 @@ export async function warmAgentBrowser(
     ...(desktop ? { desktop: true } : {}),
   });
   return reply.started === true;
+}
+
+/**
+ * Opens the agent's browser on its desktop, at its start page, or finds it there: false when it has no window there
+ * after that. It waits its turn behind the commands the agent's work sent before it.
+ */
+export async function openAgentBrowser(
+  hub: MachineCaller,
+  machineId: string,
+  agent: AgentScope,
+  allowedDomains: string[] | null,
+): Promise<boolean> {
+  const reply = await hub
+    .call<"browser.batch">(
+      machineId,
+      {
+        op: "browser.batch",
+        agent,
+        // A wait needs no page, and like any command it starts the browser first.
+        commands: [{ command: "wait", args: ["1"], timeoutSeconds: 60, tolerate: true }],
+        desktop: true,
+        ...(allowedDomains ? { allowedDomains } : {}),
+      },
+      { timeoutMs: 90_000 },
+    )
+    .catch(() => null);
+  const answer = reply?.answers[0];
+  // A person driving it has its window in front of them.
+  return !reply?.offDesktop && (answer?.success === true || answer?.code === "person_in_control");
+}
+
+/**
+ * The page the agent's browser is on, on its desktop: null for a blank one, undefined when it isn't open there, its
+ * computer didn't say, or a person drives it. It never starts the browser.
+ */
+export async function agentBrowserPage(hub: MachineCaller, machineId: string, agent: AgentScope) {
+  const reply = await hub
+    .call<"browser.act">(
+      machineId,
+      { op: "browser.act", agent, command: "get", args: ["title"], timeoutSeconds: 3, desktop: true },
+      { timeoutMs: 10_000 },
+    )
+    .catch(() => null);
+  return reply?.success && !reply.offDesktop && reply.tabs ? currentTab(reply.tabs) : undefined;
 }
 
 /**
@@ -392,6 +456,11 @@ export interface BrowserToolDeps {
 
 /** One report per computer and kind of Chrome failure this often, at most: an agent may try again and again. */
 const CHROME_REPORT_EVERY_MS = 10 * 60_000;
+/**
+ * From this protocol on, a person taking control ends a batch of commands at once: several keys go as one only there
+ * (`ScreenSurface.bursts`). An older runner would press them all first, so it gets one step at a time.
+ */
+const BROWSER_BURST_PROTOCOL = 67;
 const chromeReported = new Map<string, number>();
 const ids = (ctx: ToolContext) => ({ orgId: ctx.orgId, agentId: ctx.agentId, runId: ctx.runId });
 
@@ -450,8 +519,29 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 const int = (v: unknown, fallback: number, min: number, max: number) =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : fallback;
 
-/** The chat's chip says which profile a command ran in (`meta.browser.steps`). */
+/** A tab's title: the site's words, on one line. */
+const tabTitle = (title: string) => neutralizeUntrusted(title).replace(/\s+/g, " ").trim().slice(0, 80);
+
+/** The step's profile, for the chat's chip (`meta.browser.steps`). */
 const profileData = (profile: { id: string; name: string } | null) => (profile ? { browserProfile: profile } : {});
+
+/** The tab a step left the browser on, for `ToolOutput.browser`; null: a blank one ("blank" is the runner's word). */
+function currentTab(tabs: BrowserTabs): { title: string; host: string } | null {
+  const tab = tabs.open.find((t) => t.current);
+  if (!tab?.host || tab.host === "blank") return null;
+  // Chrome titles a page that has no title with its address, and an address can hold a token.
+  const words = tabTitle(tab.title).split(" ");
+  const address = (w: string) => /:\/\/|\.\S*[/?#]/.test(w) || w.startsWith(tab.host);
+  return { title: words.filter((w) => !address(w)).join(" "), host: tab.host.slice(0, 100) };
+}
+
+/** Where a browser step's answer left the browser (`ToolOutput.browser`). */
+const leftAt = (linked: { offDesktop: () => boolean; tabs: () => BrowserTabs | undefined }) => {
+  const tabs = linked.tabs();
+  return {
+    browser: { ...(linked.offDesktop() ? { offDesktop: true } : {}), ...(tabs ? { tab: currentTab(tabs) } : {}) },
+  };
+};
 
 /**
  * Files stay out of shared profiles for now: the profile's folder isn't the agent's, so a file to send or a
@@ -565,6 +655,17 @@ function pageOrigin(url: string | null): string | null {
   }
 }
 
+/** Why a page isn't opened. A meeting never is: a browser there neither hears nor speaks, and knocks under any name. */
+async function openRefusal(ctx: ToolContext, url: string): Promise<ToolOutput | null> {
+  if (!meetingLink(url)) return outboundRefusal(ctx, url);
+  return {
+    content:
+      "Meetings aren't joined in a browser: you would neither hear nor speak there. Use `join_meeting`. When it isn't among your tools, or it says no, tell the person plainly that you can't join this meeting, and try no other way in.",
+    isError: true,
+    data: { code: "browser.meeting" },
+  };
+}
+
 /** A login id the run can't use: the same words whether it exists or not (ADR 0144). */
 const NO_SUCH_LOGIN =
   "No Vault login like that is shared with you for this request. Look with vault_list, or ask the person for the password with request_secret.";
@@ -674,7 +775,7 @@ const offDesktopLine = (off: boolean) =>
 function tabsLine(t: BrowserTabs | undefined): string {
   if (!t || (t.count <= 1 && !t.closed)) return "";
   const name = (tab: BrowserTabs["open"][number]) => {
-    const title = neutralizeUntrusted(tab.title).replace(/\s+/g, " ").trim().slice(0, 80);
+    const title = tabTitle(tab.title);
     return title ? `"${title}" (${tab.host})` : tab.host;
   };
   const own = t.open.find((tab) => tab.current);
@@ -721,12 +822,13 @@ const TRAIL_TOOL: Record<ScreenVerb, BrowserToolName> = {
   right_click: "browser_click",
   drag: "browser_click",
   type: "browser_fill",
+  script: "browser_read",
 };
 
 function trailOf(report: PlanReport) {
   return report.steps
     .filter((s) => s.status !== "skipped")
-    .map((s) => {
+    .flatMap((s) => {
       const tool = TRAIL_TOOL[s.step.do];
       // A Vault login's step says the site it was typed for (ADR 0144); an open says where. Never a value.
       const detail =
@@ -735,12 +837,18 @@ function trailOf(report: PlanReport) {
           : s.typed
             ? s.typed.slice(0, 120)
             : undefined;
-      return {
+      const own = {
         tool,
         ...(detail ? { detail } : {}),
         ...(s.status === "failed" && !s.ran ? { failed: true as const } : {}),
         ...(tool === "browser_open" && s.status === "done" ? { opened: true as const } : {}),
       };
+      // The pages a script went to are on the trail like any other.
+      const opened = (s.script?.opened ?? []).map((url) => {
+        const where = toolDetail("browser_open", { url });
+        return { tool: "browser_open" as const, ...(where ? { detail: where } : {}), opened: true as const };
+      });
+      return [...opened, own];
     });
 }
 
@@ -780,6 +888,7 @@ const VERBS: readonly ScreenVerb[] = [
   "wait",
   "back",
   "read",
+  "script",
 ];
 
 /** A key pressed again and again in one step. */
@@ -798,6 +907,16 @@ const PRESS_PROPS = {
   },
 } as const;
 
+/** A button that must be held down. */
+const HOLD_PROP = {
+  hold_seconds: {
+    type: "integer",
+    minimum: HOLD_SECONDS.min,
+    maximum: HOLD_SECONDS.max,
+    description: "`click`: keep the button down this long, for one that says to press and hold.",
+  },
+} as const;
+
 /** One step of `browser_do`. */
 const STEP_SCHEMA: JsonSchema = {
   type: "object",
@@ -813,6 +932,7 @@ const STEP_SCHEMA: JsonSchema = {
     value: { type: "string", description: "`select`: the option's value or visible text.", maxLength: 1000 },
     key: { type: "string", description: "`press`: `Enter`, `Tab`, `Escape`, `Control+a`…", maxLength: 64 },
     ...PRESS_PROPS,
+    ...HOLD_PROP,
     secret: {
       type: "string",
       description: "`type_secret`: the secret's name, asked with request_secret for this site.",
@@ -846,6 +966,12 @@ const STEP_SCHEMA: JsonSchema = {
         "`read`: what to get from the page (`the order total`, `the status message`): only the lines that answer it.",
       maxLength: 500,
     },
+    code: {
+      type: "string",
+      description:
+        'For a `script` step: JavaScript (the body of an async function) that makes the same moves over and over in one go: every slide of a carousel, every page of a list, the same thing on ten pages. It has only `page` (no DOM, no network): `await page.open(url)`; `await page.click("Next")`, a control\'s exact name as the page shows it, never a selector, false when it isn\'t there (`while (await page.click("Next")) …`), a second argument picks among equal names, from 0; `await page.text(css)`, what shows there, null when nothing matches (no css: the whole page); `await page.all(css)`, every match as `{ text, label, href, src, alt, seconds }`; `page.press(key)` (arrows, PageDown, Escape…), `page.scroll(pixels)`, `page.wait(ms)`, `page.waitFor(css)`, `page.url()`. Each move waits for the page to settle, and throws when it fails. `return` what you need: you get all of it. It can\'t type, send, pay or delete: those are steps of their own.',
+      maxLength: SCRIPT_LIMITS.codeChars,
+    },
     expect: {
       type: "string",
       description:
@@ -864,7 +990,7 @@ const stepOf = (v: unknown): ScreenStep | null => screenStepOf(v, VERBS);
 const NO_JUDGE: Judge = {
   name: "none",
   ask() {
-    return Promise.reject(new Error("name it by its number from browser_read: this server can't match words"));
+    return Promise.reject(new JevOffError());
   },
 };
 
@@ -919,7 +1045,12 @@ export function createBrowserToolSource(
     const deadline = now() + waitMs;
     let waiting = false;
     for (;;) {
-      const t = await takeProfileTurn(ctx.db, { orgId: ctx.orgId, profileId, agentId: ctx.agentId, runId: ctx.runId });
+      const t = await takeProfileTurn(ctx.db, {
+        orgId: ctx.orgId,
+        profileId,
+        agentId: ctx.agentId,
+        runId: holderIdOf(ctx),
+      });
       if (t.ok || t.reason !== "busy" || now() >= deadline || ctx.signal?.aborted) {
         if (waiting) await announceWait(ctx, null);
         if (t.ok) return t;
@@ -959,7 +1090,7 @@ export function createBrowserToolSource(
   async function movedRefusal(ctx: ToolContext): Promise<string | null> {
     const moved = await runBrowserMachine(ctx.db, ctx.runId);
     if (!moved || (await mayStillUseComputer(ctx, moved))) return null;
-    await ctx.db.update(agentRuns).set({ browserMachineId: null }).where(eq(agentRuns.id, ctx.runId));
+    await leaveMovedBrowser(ctx, moved, null);
     seen.forget(await seenKey(ctx));
     return "You may no longer use that computer's browser: its access changed, or it was removed. Your browser calls go to your own computer's browser again; open the page there.";
   }
@@ -991,14 +1122,22 @@ export function createBrowserToolSource(
     if (!check.ok) return { content: check.message, isError: true };
     const home = await toolMachineId(ctx.db, await getAgentCached(ctx.db, ctx.orgId, ctx.agentId), ctx);
     const machineId = picked.item.id === home ? null : picked.item.id;
-    if (machineId === (await runBrowserMachine(ctx.db, ctx.runId))) return null;
+    const from = await runBrowserMachine(ctx.db, ctx.runId);
+    if (machineId === from) return null;
+    // The move is kept on the run, for its next calls: a background task has none.
+    if (!ctx.runId) {
+      return {
+        content: "In a background task the browser runs on your own computer: leave `computer` out.",
+        isError: true,
+      };
+    }
     // Moved only to a browser that can be used now: one turned off or offline there would leave the run without any.
     if (machineId) {
       const there = await machineOf(ctx, undefined, machineId);
       if (!there.available) return { content: browserUnavailableText(there), isError: true };
     }
     if (await runBrowserProfile(ctx.db, ctx)) await switchRunBrowser(ctx.db, ctx.runId, null);
-    await ctx.db.update(agentRuns).set({ browserMachineId: machineId }).where(eq(agentRuns.id, ctx.runId));
+    await leaveMovedBrowser(ctx, from, machineId);
     seen.forget(await seenKey(ctx));
     if (machineId) await noteDeviceInUse({ db: ctx.db, pubsub: deps.pubsub }, ctx, target, check.requester);
     return null;
@@ -1088,8 +1227,9 @@ export function createBrowserToolSource(
     }
     const setup: BrowserSetup = {};
     const addSetup = (reply: { setup?: unknown }) => {
-      const s = browserSetupOf(reply.setup) ?? {};
-      for (const key of Object.keys(s) as (keyof BrowserSetup)[]) setup[key] = (setup[key] ?? 0) + (s[key] ?? 0);
+      const { commands, ...waits } = browserSetupOf(reply.setup) ?? {};
+      for (const key of Object.keys(waits) as BrowserWait[]) setup[key] = (setup[key] ?? 0) + (waits[key] ?? 0);
+      if (commands) setup.commands = [...(setup.commands ?? []), ...commands];
     };
     const domains = agent?.browserAllowedDomains ?? null;
     // A profile's Chrome is never on a desktop (the runner keeps it headless too).
@@ -1108,7 +1248,12 @@ export function createBrowserToolSource(
      */
     const renew = async (): Promise<BrowserReply | null> => {
       if (!profileId) return null;
-      const t = await takeProfileTurn(ctx.db, { orgId: ctx.orgId, profileId, agentId: ctx.agentId, runId: ctx.runId });
+      const t = await takeProfileTurn(ctx.db, {
+        orgId: ctx.orgId,
+        profileId,
+        agentId: ctx.agentId,
+        runId: holderIdOf(ctx),
+      });
       if (t.ok) return null;
       if (t.reason === "busy") return { ok: false, text: await busyText(ctx.db, ctx.orgId, t) };
       await switchRunBrowser(ctx.db, ctx.runId, null);
@@ -1288,6 +1433,7 @@ export function createBrowserToolSource(
     return {
       content: `${done(r.data)}${emulatedLine(linked.emulated())}${offDesktopLine(linked.offDesktop())}${tabsLine(linked.tabs())}`,
       data: { ...(url ? { url } : {}), ...profileData(linked.profile), ...(extra?.(r.data) ?? {}) },
+      ...leftAt(linked),
     };
   }
 
@@ -1402,7 +1548,7 @@ export function createBrowserToolSource(
     options: { trail?: boolean; made?: boolean; onReport?: (report: PlanReport) => void } = {},
   ): Promise<ToolOutput> {
     for (const s of steps) {
-      const refused = s.do === "open" && s.url ? await outboundRefusal(ctx, s.url) : null;
+      const refused = s.do === "open" && s.url ? await openRefusal(ctx, s.url) : null;
       if (refused) return refused;
     }
     const linked = await linkFor(ctx);
@@ -1439,6 +1585,8 @@ export function createBrowserToolSource(
     }
     const key = await seenKey(ctx);
     let paused: ToolOutput | null = null;
+    /** What the agent wrote in this call's scripts, until the outbound check knows it. */
+    const scripts = steps.flatMap((s) => s.code ?? []);
     // A take over that begins and ends within one step leaves no open handoff to see: it is checked too.
     const started = new Date();
     let handedBack = false;
@@ -1452,6 +1600,7 @@ export function createBrowserToolSource(
           link: linked.link,
           secretSite: (name) => sites.get(name) ?? null,
           vaultLogin: (login, field, url) => vaultLogin(ctx, linked.status, linked.profile, login, field, url),
+          bursts: linked.status.protocol >= BROWSER_BURST_PROTOCOL,
           onLook: (o) => seen.remember(key, o),
         }),
         cache: targets,
@@ -1469,6 +1618,11 @@ export function createBrowserToolSource(
             return "a person had the browser meanwhile and changed the page: read it (browser_read) before acting again";
           }
           return null;
+        },
+        // A script's addresses are checked as it opens them, against what it read on its way there too (ADR 0117).
+        mayOpen: async (url) => (await openRefusal(ctx, url))?.content ?? null,
+        onScriptRead: (text, url) => {
+          recordRead(readsIdOf(ctx), "browser_do", text, url ? { url } : undefined, scripts.splice(0));
         },
         last: seen.within(key, FRESH_LOOK_MS),
         before: seen.within(key, KNOWN_LOOK_MS),
@@ -1505,11 +1659,12 @@ export function createBrowserToolSource(
         content: `${content}\n${waiting.content}`,
         ...(waiting.isError ? { isError: true } : {}),
         data: { ...data, ...(waiting.data ?? {}) },
+        ...leftAt(linked),
       };
     }
     // A step that ran and only failed its check was done: not an error (it must not be done again).
     const nothingDone = report.steps.every((s) => s.status !== "done" && !s.ran);
-    return { content, ...(f.failed && nothingDone ? { isError: true } : {}), data };
+    return { content, ...(f.failed && nothingDone ? { isError: true } : {}), data, ...leftAt(linked) };
   }
 
   /**
@@ -1917,7 +2072,7 @@ export function createBrowserToolSource(
     },
     tool(
       "browser_do",
-      `${BROWSER_TOOL_INFO.browser_do.description} ${APP_TOOLS_FIRST} Cookie and consent banners are accepted for you as pages open; one still in the way is yours to accept without asking ("Accept all"), never a blocker. The fastest way to use the browser: write the whole task as \`steps\` in one call, from the \`open\` to the last click and wait, the way you'd do it by hand. You don't need to have seen a page to plan on it: name each target in words (\`the Email field\`, \`Export\`) and it is found on the page as it is at that step, even pages the plan reaches on its way. Give \`expect\` on steps whose result matters (\`signed in\`, \`the order is confirmed\`): it's checked, and the plan stops at the first step that fails or doesn't show what you expected, telling you why and what's on the page then, so you can go on from there. To report what the page says at the end, finish with a \`read\` step and \`find\` (\`the status message\`). ${changes}`,
+      `${BROWSER_TOOL_INFO.browser_do.description} ${APP_TOOLS_FIRST} Cookie and consent banners are accepted for you as pages open; one still in the way is yours to accept without asking ("Accept all"), never a blocker. The fastest way to use the browser: write the whole task as \`steps\` in one call, from the \`open\` to the last click and wait, the way you'd do it by hand. You don't need to have seen a page to plan on it: name each target in words (\`the Email field\`, \`Export\`) and it is found on the page as it is at that step, even pages the plan reaches on its way. Give \`expect\` on steps whose result matters (\`signed in\`, \`the order is confirmed\`): it's checked, and the plan stops at the first step that fails or doesn't show what you expected, telling you why and what's on the page then, so you can go on from there. To report what the page says at the end, finish with a \`read\` step and \`find\` (\`the status message\`). The same moves over and over (every slide, row or page) are one \`script\` step, not a step each. ${changes}`,
       {
         type: "object",
         properties: {
@@ -2033,7 +2188,7 @@ export function createBrowserToolSource(
           if (url && !/^https?:\/\//i.test(url)) {
             return Promise.resolve({ content: "Give a full web address starting with https://.", isError: true });
           }
-          const refused = url ? await outboundRefusal(ctx, url) : null;
+          const refused = url ? await openRefusal(ctx, url) : null;
           if (refused) return refused;
           args = ["new", ...(url ? [url] : [])];
         } else if (action === "switch") {
@@ -2101,12 +2256,14 @@ export function createBrowserToolSource(
             return {
               content: `${head}Where the page answers "${question}"${partly}${part}:\n${wrapPage(found.text)}`,
               data: { ...(url ? { url } : {}), ...profileData(linked.profile) },
+              ...leftAt(linked),
             };
           }
           if (found) {
             return {
               content: `${head}Nothing on the page answers "${question}"${part}. Read the whole page (no \`find\`) to look yourself, or go where it would be.`,
               data: { ...(url ? { url } : {}), ...profileData(linked.profile) },
+              ...leftAt(linked),
             };
           }
         }
@@ -2114,6 +2271,7 @@ export function createBrowserToolSource(
         return {
           content: `${head}${wrapPage(text || "(the page is empty)")}`,
           data: { ...(url ? { url } : {}), ...profileData(linked.profile) },
+          ...leftAt(linked),
         };
       },
       { seesThePage: true },
@@ -2121,12 +2279,12 @@ export function createBrowserToolSource(
     step(
       "browser_click",
       `${BROWSER_TOOL_INFO.browser_click.description} A banner or dialog in the way (cookies, a pop-up) is closed first when it clearly can be (a cookie banner is accepted). ${changes}`,
-      targetSchema(),
-      (input) => ({ do: "click", target: str(input.target) }),
+      targetSchema(HOLD_PROP),
+      (input) => screenStepOf({ ...input, do: "click" }, ["click"]) as ScreenStep,
     ),
     step(
       "browser_fill",
-      `${BROWSER_TOOL_INFO.browser_fill.description} It clears the field first. Never put passwords or codes here: use browser_type_secret. ${changes}`,
+      `${BROWSER_TOOL_INFO.browser_fill.description} It clears the field first. Never put passwords or codes here: use browser_type_secret. The one exception is a code sent to your own email address, which you read yourself. ${changes}`,
       targetSchema({ text: { type: "string", maxLength: 10_000 } }, ["text"]),
       (input) => ({ do: "fill", target: str(input.target), text: str(input.text) }),
     ),
@@ -2190,7 +2348,7 @@ export function createBrowserToolSource(
           target: {
             ...targetProp,
             description:
-              "The file field: its number from the page (`e7`), words (`the Attach file button`), or a CSS selector for a hidden one (`input[type=file]`).",
+              "The file field: its number from the page (`e7`), words (`the Attach file button`), or a CSS selector for a hidden one (`input[type=file]`). A button that opens the system's file picker works too: it is pressed for you, so don't click it first.",
           },
           path: { type: "string", description: "A file in your folder (`reports/q3.pdf`).", maxLength: 1000 },
         },
@@ -2423,11 +2581,12 @@ export function createBrowserToolSource(
       { type: "object", properties: {}, additionalProperties: false },
       async (_input, ctx) => {
         seen.forget(await seenKey(ctx));
-        return run(
+        const closed = await run(
           ctx,
           { command: "close", args: [], timeoutSeconds: COMMAND_SECONDS },
           () => "Closed. Logins stay saved.",
         );
+        return { ...closed, browser: { ...closed.browser, tab: null } };
       },
       { restarts: true },
     ),
@@ -2534,6 +2693,15 @@ export function createBrowserToolSource(
     description: `${BROWSER_TOOL_INFO.browser_profile.description} Your next browser calls in this run go to the one you pick: a profile is a shared browser of the workspace, already signed in to its sites, used by one agent at a time (someone else's turn makes you wait, then tells you who has it). Give "own" to go back to your own browser. Yours: ${profiles
       .map((p) => `"${p.name}"`)
       .join(", ")}.`,
+    unnamed: {
+      description: BROWSER_TOOL_INFO.browser_profile.description,
+      inputSchema: {
+        type: "object",
+        properties: { name: { type: "string", description: 'A profile\'s name, or "own".' } },
+        required: ["name"],
+        additionalProperties: false,
+      },
+    },
     scope: BROWSER_SCOPE,
     inputSchema: {
       type: "object",
@@ -2597,6 +2765,8 @@ export function createBrowserToolSource(
 
   return {
     name: "browser",
+    // Not `request_secret`: the computer's tools give it too.
+    serves: [...definitions.map((t) => t.name), "browser_profile"],
     readPage,
     screens,
     async tools(ctx, run) {

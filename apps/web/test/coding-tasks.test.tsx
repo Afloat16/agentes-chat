@@ -3,7 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { CodingAction, CodingTarget, CodingTask } from "@agenteschat/client";
+import type { CodingAction, CodingProvider, CodingTarget, CodingTask } from "@agenteschat/client";
 import { cleanup, within } from "@testing-library/react";
 import { finishWho } from "./catalog";
 import { ADA_ID, createFakeApi, ENG_ID, meWithRole, ORG_ID, seedState } from "./fake-api";
@@ -80,28 +80,26 @@ async function openTask(overrides: Partial<CodingTask> = {}, update?: string) {
   const details = async () => {
     await click(thread.getByRole("button", { name: "Coding details" }));
     await settle(4);
-    return within(screen().getByRole("complementary", { name: "Coding details" }));
+    return within(screen().getByRole("complementary", { name: /^Session in/ }));
   };
   return { thread, details, actions };
 }
 
-test("a deep link opens the thread panel over the conversation with Git and controls tucked away", async () => {
+test("a deep link opens the thread, and the session opens over it with its controls", async () => {
   const { thread, details, actions } = await openTask({ state: "working", text: null, branch: "fix/past" });
   expect(screen().getByRole("main").querySelector(".channel__messages")).toBeTruthy();
   expect(thread.getByRole("button", { name: "Close panel" })).toBeTruthy();
-  expect(thread.queryByText("fix/past")).toBeNull();
-  expect(thread.queryByRole("button", { name: "Discuss in chat" })).toBeNull();
   const panel = await details();
-  expect(panel.getByRole("button", { name: "Copy branch name" })).toBeTruthy();
-  await click(panel.getByRole("button", { name: "Refresh" }));
+  expect(panel.getByText(/fix\/past/)).toBeTruthy();
+  await typeIn(panel.getByRole("textbox") as HTMLTextAreaElement, "Cover guests too");
+  await press(panel.getByRole("textbox"), "Enter");
   await settle(5);
-  expect(actions).toEqual([{ action: "refresh" }]);
-  expect(panel.getByText("Checks passed")).toBeTruthy();
-  expect(panel.getByRole("link", { name: /PR open/ })).toBeTruthy();
-  expect(panel.queryByRole("button", { name: "Stop" })).toBeNull();
+  expect(actions).toEqual([{ action: "send", prompt: "Cover guests too" }]);
+  // Shown at once, before the app's own copy of it comes.
+  expect(panel.getByText("Cover guests too")).toBeTruthy();
   await press(panel.getByRole("button", { name: "Close" }), "Escape");
   await settle(5);
-  expect(screen().queryByRole("complementary", { name: "Coding details" })).toBeNull();
+  expect(screen().queryByRole("complementary", { name: /^Session in/ })).toBeNull();
   expect(threadPanel().getByRole("combobox")).toBeTruthy();
 });
 
@@ -114,7 +112,6 @@ test("an Orca session with no branch or link offers only available actions", asy
     text: null,
   });
   const panel = await details();
-  expect(panel.queryByRole("button", { name: "Copy branch name" })).toBeNull();
   expect(panel.queryByRole("link")).toBeNull();
   await click(panel.getByRole("button", { name: "Stop" }));
   expect(actions).toEqual([{ action: "stop" }]);
@@ -126,8 +123,9 @@ test("no controls or personal request to act for another reader", async () => {
   expect(thread.getByText(/Pending in app/)).toBeTruthy();
   expect(thread.queryByRole("link", { name: /Open in T3 Code/ })).toBeNull();
   const panel = await details();
+  expect(panel.queryByRole("textbox")).toBeNull();
   expect(panel.queryByRole("button", { name: "Stop" })).toBeNull();
-  expect(panel.queryByRole("button", { name: "Refresh" })).toBeNull();
+  expect(panel.queryByRole("link", { name: /Decide/ })).toBeNull();
 });
 
 test("a native decision links the requester to the app, without replacing the chat field", async () => {
@@ -186,7 +184,7 @@ test("the T3 shortcut opens the workspace MCP flow, preserving the route back an
   const connect = within(screen().getByRole("dialog"));
   expect(connect.getByText(/Sharing & access/)).toBeTruthy();
   await typeIn(connect.getByLabelText("MCP server address"), "https://t3.example.com/mcp");
-  await click(connect.getByRole("button", { name: "Advanced settings" }));
+  await click(connect.getByText("Advanced settings"));
   expect(connect.queryByRole("radio", { name: /For me/ })).toBeNull();
   await click(connect.getByRole("button", { name: "Connect" }));
   await settle(6);
@@ -414,7 +412,7 @@ test("two native coding threads keep their drafts, replies and destinations sepa
   localStorage.clear();
   const state = seedState();
   const api = createFakeApi(state);
-  const tasks: CodingTask[] = ["coupon", "receipt"].map((id, i) => ({
+  const tasks: (CodingTask & { provider: CodingProvider })[] = ["coupon", "receipt"].map((id, i) => ({
     id,
     threadId: `root-${id}`,
     title: i ? "Fix receipt" : "Fix coupon",
@@ -478,6 +476,8 @@ test("two native coding threads keep their drafts, replies and destinations sepa
   const open = async (name: RegExp) => {
     await click(main().getByRole("button", { name }));
     await settle(10);
+    await click(screen().getByRole("button", { name: "Abrir a thread" }));
+    await settle(10);
     expect(screen().getByRole("main") === conversation).toBe(true);
     expect(threadPanel().queryByRole("button", { name: "Conversar no chat" })).toBeNull();
     expect(threadPanel().queryByRole("button", { name: /Enviar para (Orca|T3 Code)/ })).toBeNull();
@@ -499,11 +499,7 @@ test("two native coding threads keep their drafts, replies and destinations sepa
       .getByRole("button", { name: /Fix receipt/ })
       .querySelector('[data-mark="orca"]'),
   ).toBeTruthy();
-  expect(main().queryByText("Which coupon?")).toBeNull();
-  expect(
-    main().getByText("I will check the coupon.").closest("[data-message-id]")?.querySelectorAll(".thread-line"),
-  ).toHaveLength(1);
-  await open(/Ada via T3 Code.*Fix coupon.*Responder na thread/);
+  await open(/Fix coupon/);
   expect(threadPanel().getByText("I will check the coupon.")).toBeTruthy();
   expect(actions).toEqual([]);
   expect(threadPanel().getByText("Encaminhada do T3 Code").closest("[data-message-id]")?.textContent).toContain(
@@ -575,6 +571,70 @@ test("two tasks in an existing discussion keep separate details and never replac
   expect(panel.queryByRole("combobox", { name: "Tarefas desta thread" })).toBeNull();
 });
 
+test("a thread opened for one session shows both as cards once it holds another, under a plain header", async () => {
+  const state = seedState();
+  const api = createFakeApi(state);
+  const say = (id: string, threadId: string | null, body: string, meta: Record<string, unknown>, person = false) =>
+    state.messages.push({
+      id,
+      channelId: ENG_ID,
+      threadId,
+      author: person ? { type: "person", id: state.me?.user.id ?? "" } : { type: "agent", id: ADA_ID },
+      body,
+      meta,
+      mentionedAgentIds: [],
+      agentRunId: null,
+      createdAt: new Date().toISOString(),
+    });
+  say("asked", null, "The cart total is wrong. Can you fix it?", {}, true);
+  say("root", null, "I will check the totals.", {
+    codingTask: { id: "Totals", requestId: "asked", acknowledged: true },
+  });
+  const actions: [string, CodingAction][] = [];
+  const read = (id: string): CodingTask => ({
+    id,
+    title: id,
+    threadId: "root",
+    provider: "t3",
+    project: "acme/shop",
+    state: "working",
+    canControl: true,
+    url: null,
+    prUrl: null,
+    prState: null,
+    ci: null,
+    text: null,
+    updatedAt: new Date().toISOString(),
+  });
+  api.code.task = async (_, id) => read(id);
+  api.code.act = async (_, id, input) => {
+    actions.push([id, input]);
+    return { ...read(id), state: "stopped" };
+  };
+  const open = async () => {
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}?thread=root`, { api });
+    await settle(10);
+  };
+  // Alone, its header says how it stands and no card repeats it.
+  await open();
+  expect(threadPanel().getByRole("button", { name: "Detalhes da programação" })).toBeTruthy();
+  expect(threadPanel().queryByRole("region", { name: "Sessão no T3 Code" })).toBeNull();
+  cleanup();
+
+  say("again", "root", "Now export the receipts as PDF, in another session.", {}, true);
+  say("second", "root", "PDF", { codingTask: { id: "PDF" } });
+  await open();
+  const panel = threadPanel();
+  expect(panel.queryByRole("button", { name: "Detalhes da programação" })).toBeNull();
+  expect(panel.getByRole("region", { name: "Mensagens" }).textContent).toMatch(
+    /Can you fix it\?.*I will check the totals\..*Totals.*in another session\..*PDF/s,
+  );
+  const cards = panel.getAllByRole("region", { name: "Sessão no T3 Code" }) as HTMLElement[];
+  expect(cards).toHaveLength(2);
+  await click(within(cards[0] as HTMLElement).getByRole("button", { name: "Parar" }));
+  expect(actions).toEqual([["Totals", { action: "stop" }]]);
+});
+
 test("the ordinary thread and its renamed title remain available when the app status cannot be read", async () => {
   const state = seedState();
   const message = {
@@ -603,7 +663,7 @@ test("the ordinary thread and its renamed title remain available when the app st
   await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
   await settle(10);
   const main = () => within(screen().getByRole("main"));
-  await click(main().getByRole("button", { name: /Renamed task/ }));
+  await click(main().getByRole("button", { name: "Abrir thread" }));
   await settle(10);
   expect(threadPanel().getByText("Prior response")).toBeTruthy();
   expect(threadPanel().getByText("Atualização do app")).toBeTruthy();

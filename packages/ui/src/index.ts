@@ -86,6 +86,7 @@ export {
 } from "./camera/catalog";
 export { channelQuery, insertChannelRef } from "./channel-refs";
 export {
+  type AccessAlways,
   type AccessBase,
   AccessDialog,
   type AccessDialogLabels,
@@ -111,7 +112,6 @@ export { AgentSticker, type AgentStickerProps } from "./components/AgentSticker"
 export { AppMark } from "./components/AppMark";
 export { ApprovalCard, type ApprovalCardProps, type ApprovalStatus } from "./components/ApprovalCard";
 export { AgentAura } from "./components/Aura";
-export { type AutonomyKind, AutonomyPixels, drawAutonomy } from "./components/AutonomyPixels";
 export {
   type AgentState,
   Avatar,
@@ -129,13 +129,13 @@ export {
   type BrainPortraitState,
 } from "./components/Brain";
 export { BulkBar, type BulkBarProps, useSelection } from "./components/BulkBar";
-export { Button, type ButtonProps, ButtonTint, type ButtonVariant, SwapLabel } from "./components/Button";
+export { BusyRow, Button, type ButtonProps, ButtonTint, type ButtonVariant, SwapLabel } from "./components/Button";
 export {
   CallControls,
   type CallControlsProps,
   type CallControlsWords,
 } from "./components/CallControls";
-export { CallTile, type CallTileProps, type CallTileState } from "./components/CallTile";
+export { CallTile, CallTileNotice, type CallTileProps, type CallTileState } from "./components/CallTile";
 export { CallTileSky } from "./components/CallTileSky";
 export { CardHorizon, horizonCrest, horizonHeight, horizonTones } from "./components/CardHorizon";
 export { type CardCut, CardMore, useCardCut } from "./components/CardMore";
@@ -202,7 +202,16 @@ export {
   type DialogSize,
   useUnsavedInDialog,
 } from "./components/Dialog";
-export { Diff, type DiffBlock, type DiffKind, type DiffLine, diffBlocks, diffLines } from "./components/Diff";
+export {
+  Diff,
+  type DiffBlock,
+  type DiffKind,
+  type DiffLine,
+  diffBlocks,
+  diffLines,
+  diffProse,
+  diffWords,
+} from "./components/Diff";
 export { Disclosure } from "./components/Disclosure";
 export {
   EMOJI_COLUMNS,
@@ -219,6 +228,7 @@ export {
   type EventPillActionProps,
   EventPillMore,
   type EventPillProps,
+  EventPillResult,
 } from "./components/EventPill";
 export { FactLine, type LineFact, type LineFactTone } from "./components/FactLine";
 export { type Fact, FactStrip, type FactTone } from "./components/FactStrip";
@@ -293,6 +303,7 @@ export {
   MessageLookContext,
   type MessageProps,
   MessageText,
+  MessageTimeUnder,
   MessageVia,
 } from "./components/Message";
 export { stopPlayback } from "./components/media-playback";
@@ -374,13 +385,9 @@ export {
   PlanStrip,
   type PlanStripCell,
   planCellPixel,
-  type RunBar,
-  RunKey,
-  RunLane,
   RunMark,
   type RunPixel,
   type RunPixelStatus,
-  RunStrip,
   SkyStrip,
   STRIP_CELL,
 } from "./components/RunPixels";
@@ -513,6 +520,7 @@ export {
   OPEN_LAYER,
   onScreenKeyboard,
   onScreenNow,
+  scrollerOf,
   trackInput,
   typingInField,
 } from "./device";
@@ -525,6 +533,7 @@ export {
   searchEmoji,
 } from "./emoji-data";
 export { placeList } from "./floating";
+export { footRoom, holdFoot, useFootRoom } from "./foot-room";
 export {
   applyFormat,
   codeBlock,
@@ -540,7 +549,7 @@ export {
   wrapSelection,
 } from "./format";
 export { useCentreCurrent } from "./hooks/useCentreCurrent";
-export { DarkSurface, useDarkTheme } from "./hooks/useDarkTheme";
+export { DarkSurface, SolidBubble, useDarkTheme } from "./hooks/useDarkTheme";
 export { DAWN_MS, useDawn } from "./hooks/useDawn";
 export { useDragScroll } from "./hooks/useDragScroll";
 export {
@@ -551,13 +560,13 @@ export {
   useHoverCard,
 } from "./hooks/useHoverCard";
 export { HOVERLESS, matchesNow, PHONE_QUERY, TOUCH, useMatchMedia, useSideWithRoom } from "./hooks/useMatchMedia";
-export { useNearScreen } from "./hooks/useNearScreen";
+export { useNearScreen, watchNear } from "./hooks/useNearScreen";
 export { useNow } from "./hooks/useNow";
 export { useScrollEdges } from "./hooks/useScrollEdges";
 export { type ScrollSides, useScrollSides } from "./hooks/useScrollSides";
 export { Icon, type IconName, type IconProps, iconNames, icons } from "./icons/Icon";
 export { arriveAfter, crossFade, glideHeight, MorphRoom, scrollMotion, useMorph } from "./motion";
-export { driveFolder, initialsOf, isIdHandle } from "./names";
+export { driveFolder, initialsOf, isIdHandle, mailLocalPart } from "./names";
 export {
   BGS as PERSON_BACKGROUNDS,
   CATALOG as PERSON_CATALOG,
@@ -604,6 +613,7 @@ export {
   watchSight,
 } from "./sight";
 export { workspaceSky } from "./sky/accent";
+export { agentCoverSky, agentLightGround, agentProfileSky } from "./sky/agent";
 export { pixelBurst, pixelVeil } from "./sky/burst";
 export { ditherCells, ditherSvg, ditherTones, ditherUrl } from "./sky/dither";
 export {
@@ -651,8 +661,13 @@ export {
 } from "./sky/workspace";
 export {
   ACCENT_ATTR,
+  DARK_TONE_ATTR,
+  DARK_TONES,
+  type DarkTone,
+  DEFAULT_DARK_TONE,
   onThemeChange,
   PAINT_ATTRS,
+  switchDarkTone,
   switchTheme,
   THEME_SWITCHING_ATTR,
   type Theme,
@@ -672,7 +687,8 @@ export {
   zoneOptions,
 } from "./timezones";
 export { installTitleTips, TITLE_TIP_GRACE_MS, TITLE_TIP_ID, TITLE_TIP_OPEN_MS } from "./title-tips";
-export { dragsFiles, pastedFiles, transferFiles } from "./transfer";
+export type { DroppedFolder } from "./transfer";
+export { dragsFiles, folderFiles, MAX_FOLDER_FILES, pastedFiles, takeDrop, transferFiles } from "./transfer";
 export {
   ChartTip,
   type ChartTipAt,

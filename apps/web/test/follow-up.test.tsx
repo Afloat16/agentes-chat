@@ -72,7 +72,7 @@ test("a return leaves the conversation: no line in any state, its reply says it 
   expect(bar().dataset.rest).toBe("true");
   expect(bar().dataset.active).toBe("false");
   expect(words()).toBe(`Atlas retorna às ${formatTime("pt-BR", at)} · rever o deploy de hoje`);
-  expect(bar().querySelectorAll(".ac-typing__tok").length).toBe(1);
+  expect(bar().querySelectorAll(".ac-avatar-stack > .ac-avatar").length).toBe(1);
   expect(bar().querySelector(".ac-typing__more")).toBeNull();
 });
 
@@ -89,7 +89,7 @@ test("⋯ lists the returns here, the soonest first; × cancels for who may, the
 
   // The soonest is named, one face per agent, "+2" for the rest.
   expect(words()).toBe(`Atlas retorna às ${formatTime("pt-BR", soon)} · ver o CI`);
-  expect(bar().querySelectorAll(".ac-typing__tok").length).toBe(2);
+  expect(bar().querySelectorAll(".ac-avatar-stack > .ac-avatar").length).toBe(2);
   expect(bar().querySelector(".ac-typing__more")?.textContent).toBe("+2");
 
   await click(within(bar()).getByRole("button", { name: "Retornos" }));
@@ -294,7 +294,7 @@ test("a mention its message explains leaves the conversation; what stays opens p
   expect(screen().getByRole("button", { name: /Deixar João falar com/ })).toBeTruthy();
   expect(text()).toContain("O CI passou");
   // One line for the mention no message here explains; the other folded into its message's own line.
-  expect(screen().getAllByText(/A menção de Atlas não chamou Ada/).length).toBe(1);
+  expect(text().split("A menção de Atlas não chamou Ada")).toHaveLength(2);
   await act(async () => fireEvent.click(screen().getByRole("button", { name: /^Ver$/ })));
   expect(text()).toContain("As configurações de Atlas não deixam chamar Ada");
   expect(text()).not.toContain("wasn't woken");

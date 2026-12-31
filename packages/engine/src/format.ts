@@ -1,11 +1,22 @@
 import { createHash } from "node:crypto";
 import { clockHour, isFeminineName } from "@agenteschat/i18n/format";
 import { type AppLocale, localeInfo } from "@agenteschat/i18n/locale";
+
+export { textOfBytes } from "@agenteschat/tokens/files";
+
 /**
  * At most `max` UTF-16 units of `text`, never half of a pair (an emoji) at the end: Postgres refuses jsonb that
  * holds a lone surrogate.
  */
 export const cutText = (text: string, max: number) => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
+
+/** About how many Latin letters' room `text` takes: Chinese, Japanese and Korean letters take two. */
+export const widthOf = (text: string) =>
+  text.length + (text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu)?.length ?? 0);
+
+/** `cutText` for an item in a prompt that opens whole by its id: the cut says how, never passing for the whole. */
+export const cutExpandable = (text: string, max: number) =>
+  text.length > max ? `${cutText(text, max)}… [more with expand]` : text;
 
 /** `cutText` for text people read: a cut ends in "…", never passing for the whole. */
 export const cutMarked = (text: string, max: number) => (text.length > max ? `${cutText(text, max - 1)}…` : text);
@@ -49,6 +60,92 @@ export const plainWords = (s: string) =>
     .replace(/\p{M}/gu, "")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
+
+/** Words a yes opens with, in the languages the app speaks. */
+const YES = (
+  "yes,yeah,yep,yup,sure,ok,okay,please,alright,all right,absolutely,definitely,of course,go ahead,go for it,do it," +
+  "sounds good,sim,claro,pode,isso,beleza,blz,bora,aham,uhum,com certeza,por favor,quero,ta bom,fechado,si,dale,vale," +
+  "bueno,adelante,hazlo,por supuesto,oui,ouais,d'accord,bien sûr,vas y,allez y,volontiers,ja,jo,klar,gerne,bitte,genau," +
+  "natürlich,certo,va bene,volentieri,d'accordo,graag,prima,goed,natuurlijk,zeker,tak,jasne,pewnie,dobrze,proszę,poproszę," +
+  "да,ага,давай,давайте,конечно,хорошо,ладно,можно,evet,tamam,olur,tabii,lütfen,peki,ya,iya,boleh,oke,baik,silakan,tentu"
+).split(",");
+/** The same in scripts written without spaces, where the words that follow stand against it. */
+const YES_UNSPACED =
+  "はい,うん,ええ,お願い,いいよ,いいですよ,どうぞ,ぜひ,네,예,응,그래,좋아,부탁,好,是的,可以,行,嗯,对,当然,没问题".split(
+    ",",
+  );
+
+/** What may follow it in the same answer: its own ending, politeness, or the order to bring someone in. */
+const WITH_YES = (
+  "thanks,thank you,very much,call,bring,get,invite,add,let,and,him,her,them,in,him now,her now,in now,right now," +
+  "right away,that would be great,that's fine,that's right,let's do that,let's do it,good idea,great,perfect,you can," +
+  "obrigado,obrigada,valeu,chama,chame,chamar,chamá lo,chamá la,traz,traga,trazer,convida,convide,convidar,deixa ele entrar,deixa ela entrar,manda," +
+  "entrar,ele,ela,ele agora,ela agora,aqui,pra cá,ser,mesmo,perfeito,ótimo,ótima,boa,ideia," +
+  "gracias,llámalo,llámala,tráelo,tráela,invítalo,invítala,llama,llamar,puedes,que venga,que entre,está bien,perfecto," +
+  "buena idea,de acuerdo,ahora mismo," +
+  "merci,s'il te plaît,s'il vous plaît,fais le,fais la,faites le,faites la,venir,appelle le,appelle la,appelez le," +
+  "appelez la,invite le,invite la,invitez le,invitez la,parfait,avec plaisir,bonne idée,je veux bien,tu peux,vous pouvez," +
+  "tout de suite," +
+  "danke,gern,sehr gern,sehr gerne,hol ihn,hol sie,holen sie ihn,holen sie sie,ruf ihn,ruf sie,rufen sie ihn,rufen sie sie," +
+  "dazu,rein,herein,her,mach das,machen sie das,auf jeden fall,unbedingt,gute idee,perfekt,super,sofort," +
+  "grazie,per favore,per piacere,prego,chiamalo,chiamala,chiama,fallo,falla,entrare,venire,invitalo,invitala,pure," +
+  "perfetto,buona idea,benissimo,con piacere,subito," +
+  "alsjeblieft,alstublieft,dank je,dank u,bedankt,haal hem,haal haar,roep hem,roep haar,erbij,er maar bij,binnen,doe maar,ga je gang," +
+  "is goed,goed idee,hoor,laat hem komen,laat haar komen,meteen," +
+  "dziękuję,dzięki,zawołaj go,zawołaj ją,zaproś go,zaproś ją,dodaj go,dodaj ją,oczywiście,jak najbardziej,dobry pomysł," +
+  "świetnie,zrób to,możesz,niech wejdzie,niech dołączy,od razu," +
+  "пожалуйста,спасибо,позови его,позови её,позовите его,позовите её,пригласи его,пригласи её,пригласите его," +
+  "пригласите её,зови,зовите,сюда,отлично,хорошая идея,можешь,пусть зайдёт,пусть подключится,прямо сейчас," +
+  "teşekkürler,teşekkür ederim,onu,çağır,çağırın,çağırabilirsin,çağırabilirsiniz,davet et,davet edin,ekle,ekleyin,getir," +
+  "ki,elbette,iyi olur,iyi fikir,harika,gelsin,katılsın,hemen," +
+  "tolong,terima kasih,makasih,panggil,panggilkan,undang,ajak,masukkan,dia,saja,masuk,ke sini,ide bagus,bagus,dong," +
+  "sekarang juga"
+).split(",");
+const WITH_YES_UNSPACED = (
+  "します,いたします,致します,です,ですね,ね,呼んで,呼びましょう,入れて,招待して,連れてきて,ください,下さい,彼を,彼女を,もちろん," +
+  "いいですね,そうして,今すぐ,すぐに,ありがとう,ございます," +
+  "요,습니다,해,해요,합니다,드려요,드립니다,불러,줘,주세요,초대,그렇게,하세요,물론이죠,당연하죠,그럼요,바로,고마워," +
+  "감사합니다," +
+  "的,啊,呀,吧,谢谢,请,麻烦你,叫他,叫她,请他,请她,让他,让她,邀请他,邀请她,拉他,拉她,进来,过来,加入,马上"
+).split(",");
+
+/** One of these at the start, the longest that fits; a spaced one as whole words. */
+const oneOf = (spaced: string[], unspaced: string[]) => {
+  const longestFirst = (words: string[]) =>
+    words
+      .map(plainWords)
+      .sort((a, b) => b.length - a.length)
+      .join("|");
+  return new RegExp(
+    `^ ?(?:(?:${longestFirst(spaced)})(?![\\p{Script=Latin}\\p{Script=Cyrillic}\\p{N}])|${longestFirst(unspaced)})`,
+    "u",
+  );
+};
+const YES_START = oneOf(YES, YES_UNSPACED);
+const YES_GOES_ON = oneOf([...YES, ...WITH_YES], [...YES_UNSPACED, ...WITH_YES_UNSPACED]);
+
+/** Whether what someone said is a yes and nothing else: no question, and no other subject after it. */
+export const saysYes = (text: string) => {
+  let rest = plainWords(text);
+  if (/[?？]/.test(text) || !YES_START.test(rest)) return false;
+  for (let said = YES_START.exec(rest); said; said = YES_GOES_ON.exec(rest)) rest = rest.slice(said[0].length);
+  return rest === "";
+};
+
+/**
+ * Whether `text` holds `quote` as whole sentences or lines of its own, in a row, as `plainWords` compares them: never as
+ * part of one, which may say the opposite ("don't call me"). A `@name` a line opens with may be left out.
+ */
+export function quotesWhole(text: string, quote: string): boolean {
+  // A match starts only where a run of marks does: tried from each mark of a long run, it takes quadratic time.
+  const sentences = (s: string) =>
+    s
+      .split(/(?<![.!?…])[.!?…]+["'”’»)\]]*(?=\s|$)|[。！？\n]/u)
+      .map((part) => plainWords(part.replace(/^[\s"'“‘«]*(?:@[\p{L}\p{N}_.-]+[\s,:]*)+/u, "")))
+      .filter(Boolean);
+  const said = sentences(quote);
+  return said.join("").length > 2 && `\n${sentences(text).join("\n")}\n`.includes(`\n${said.join("\n")}\n`);
+}
 
 /**
  * `text` without the lines that only say again what a card shows: a line that is one of `shown` (a question, its
@@ -121,6 +218,14 @@ export function untilClock(at: Date, now: Date, timeZone = "UTC") {
 /** "1 file", "3 files", for the English the agents read. */
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** A length of time in its largest whole unit: "7 days", "24 hours", "90 minutes". */
+export const minutesInWords = (minutes: number) =>
+  minutes > 1440 && minutes % 1440 === 0
+    ? plural(minutes / 1440, "day")
+    : minutes % 60 === 0
+      ? plural(minutes / 60, "hour")
+      : plural(minutes, "minute");
+
 /** "Ana, Bia and Caio", for the English the agents read. */
 export const andList = (xs: string[]) =>
   xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
@@ -174,6 +279,10 @@ export function dropRestated(text: string): string {
 /** A person's first name, from their whole name. */
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? "";
 
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+/** A text's graphemes: a cut never splits a letter from its accent, an emoji or a surrogate pair. */
+export const graphemes = (text: string): string[] => Array.from(GRAPHEMES.segment(text), (x) => x.segment);
+
 const WORDS = new Intl.Segmenter(undefined, { granularity: "word" });
 /** How many words `text` has, in any script: Chinese, Japanese or Thai, written without spaces, count theirs too. */
 export function wordCount(text: string) {
@@ -199,6 +308,21 @@ const LANGUAGE_OF = new Map(
   Object.entries(LANGUAGE_WORDS).flatMap(([language, words]) => words.split(" ").map((w) => [w, language] as const)),
 );
 
+/** Code and quoted lines, which say nothing of the language a text is written in. */
+const CODE_AND_QUOTES = /```[\s\S]*?```|`[^`\n]*`|^>.*$/gm;
+const QUOTED = /["“”„«»「『][^"“”„«»「『」』\n]*["“”«»」』]/g;
+const OTHER_LETTER = /(?!\p{Script=Latin})\p{L}/gu;
+
+/** Whether `text` holds a letter of any script but Latin. */
+export const hasOtherScript = (text: string) => text.search(OTHER_LETTER) >= 0;
+
+/** Whether `text` is mostly in another script than Latin (Chinese, Russian, Arabic…), what it quotes left out. */
+export function mostlyOtherScript(text: string): boolean {
+  const prose = text.replace(CODE_AND_QUOTES, " ").replace(QUOTED, " ");
+  const other = prose.match(OTHER_LETTER)?.length ?? 0;
+  return other >= 20 && other > 2 * (prose.match(/\p{Script=Latin}/gu)?.length ?? 0);
+}
+
 /**
  * The language `text` is clearly written in (a key of `LANGUAGE_WORDS`), by the words of its prose: code, quotes,
  * addresses, paths, mentions and dotted or snake_case names never count. Null when unclear: fewer than four counted
@@ -206,7 +330,7 @@ const LANGUAGE_OF = new Map(
  */
 export function writtenLanguage(text: string): string | null {
   const prose = text
-    .replace(/```[\s\S]*?```|`[^`\n]*`|^>.*$/gm, " ")
+    .replace(CODE_AND_QUOTES, " ")
     .split(/\s+/)
     .filter((w) => !/[@#/_]|\w[.:]\w/.test(w))
     .join(" ")
@@ -234,6 +358,11 @@ export function trimEdges(text: string, strip: (c: string) => boolean, edges: "b
   while (end > start && strip(text.charAt(end - 1))) end--;
   return text.slice(start, end);
 }
+
+const LANGUAGE_NAMES = new Intl.DisplayNames(["en"], { type: "language" });
+
+/** A language's name in English, for a prompt (`pt-BR` → "Brazilian Portuguese"); its code when it has none. */
+export const languageName = (code: string) => LANGUAGE_NAMES.of(code) ?? code;
 
 export const cutTextEnd = (text: string, max: number) =>
   text.slice(Math.max(0, text.length - max)).replace(/^[\uDC00-\uDFFF]/, "");
@@ -265,6 +394,14 @@ export const foldAccentsInPlace = (text: string) =>
 /** The strings of an untrusted value: its string items when it is an array, else none. */
 export const stringsOf = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+
+/** Every string inside an untrusted value, at any depth. */
+export const stringsIn = (value: unknown): string[] =>
+  typeof value === "string"
+    ? [value]
+    : value && typeof value === "object"
+      ? Object.values(value).flatMap(stringsIn)
+      : [];
 
 /** `value` when it is a whole number from `min` to `max`, else null: a stored hour or weekday that may hold anything. */
 export const wholeIn = (value: unknown, min: number, max: number): number | null =>
@@ -310,26 +447,6 @@ export const pgSafeJson = <T>(value: T): T => {
   return json === undefined ? value : JSON.parse(json);
 };
 
-/**
- * The text of file bytes, or null when they are binary. UTF-8 first; a UTF-16 BOM decodes as UTF-16; otherwise
- * bytes with no NUL and few control characters are Windows-1252 text (an Excel CSV export, a Latin-1 file).
- */
-export function textOfBytes(bytes: Uint8Array): string | null {
-  const bom =
-    bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : null;
-  if (bom) return new TextDecoder(bom).decode(bytes, { stream: true });
-  if (bytes.includes(0)) return null;
-  try {
-    // `stream`: a character cut at the end (the read stopped mid-file) is no reason to call it binary.
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: true });
-  } catch {
-    let control = 0;
-    for (const b of bytes) if ((b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0d) || b === 0x7f) control++;
-    // ponytail: control-byte share as the binary test; magic bytes would catch a NUL-free binary that passes it.
-    return control > bytes.length / 20 ? null : new TextDecoder("windows-1252").decode(bytes);
-  }
-}
-
 /** A moment as m:ss (h:mm:ss past an hour). */
 export function clockOf(seconds: number): string {
   const s = Math.floor(seconds);
@@ -374,6 +491,9 @@ export function dayAndTime(at: Date, timeZone: string, locale: AppLocale) {
   };
 }
 
+/** The start of the UTC day `now` is in: daily limits count from it. */
+export const utcDayStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+
 /** A `YYYY-MM-DD` day from 2000 to 2999 as the ms of its start in UTC, or null when it isn't a real day. */
 export function utcDayMs(day: string) {
   const ms = Date.parse(`${day}T00:00:00Z`);
@@ -398,6 +518,12 @@ export function getOrMake<K, V>(map: Map<K, V>, key: K, make: () => V): V {
   const made = make();
   map.set(key, made);
   return made;
+}
+
+export function groupBy<T>(rows: readonly T[], key: (row: T) => string) {
+  const groups = new Map<string, T[]>();
+  for (const r of rows) getOrMake(groups, key(r), () => []).push(r);
+  return groups;
 }
 
 /** Letters and digits without accents, as the apps make a handle from a name (`handleFrom` in packages/client). */
@@ -461,6 +587,10 @@ export function tableToCsv(columns: string[], rows: string[][]): string {
  * nothing but brackets is read once, not once per bracket: this runs in the server's own thread on text a model wrote.
  */
 const LINK = /!?\[([^\][]*)\]\(([^)\s]{0,2048})\)/g;
+/** The address of a picture embedded in Markdown (`![Logo](data:image/png;base64,…)`): as long as the picture. */
+const EMBEDDED_PICTURE = /\(data:image\/[\w.+-]{1,40};base64,[\w+/=]+\)/g;
+/** Markdown with each embedded picture's address left out, for what looks for a link's end within bounds. */
+export const withoutEmbedded = (text: string) => text.replace(EMBEDDED_PICTURE, "(-)");
 
 /**
  * Text with nothing an app turns into a link, whatever grammar the app reads it by. Two things hold for what comes
@@ -472,21 +602,22 @@ const LINK = /!?\[([^\][]*)\]\(([^)\s]{0,2048})\)/g;
  * when it has none). What this takes for code is for looks only: there a link stays as typed, its joint pulled apart.
  */
 export function inertLinks(text: string): string {
-  return (
-    text
-      .split(/(```[\s\S]*?```|`[^`\n]+`)/)
-      .map((part, i) =>
-        i % 2 ? part : part.replace(LINK, (_, words: string, address: string) => words.trim() || address),
-      )
-      .join("")
-      .replace(/https?:\/\//gi, "")
-      // What dropping a scheme put together again ("hthttps://tps://"), and any other scheme: pulled apart, which
-      // only adds a space and so puts nothing together.
-      .replace(/:\/\/(?=\S)/g, ":// ")
-      // Last: a scheme dropped between "]" and "(" makes a joint.
-      .replaceAll("](", "] (")
-  );
+  const dropped = text
+    .split(/(```[\s\S]*?```|`[^`\n]+`)/)
+    .map((part, i) =>
+      i % 2 ? part : part.replace(LINK, (_, words: string, address: string) => words.trim() || address),
+    )
+    .join("")
+    .replace(/https?:\/\//gi, "");
+  // Last: what dropping a scheme put together again ("hthttps://tps://", "]https://(").
+  return apartLinks(dropped);
 }
+
+/**
+ * The links in a text pulled apart, whatever their scheme, and nothing taken out of it: for one that has to stay whole,
+ * as an email address does. It only adds spaces, and so puts nothing together.
+ */
+export const apartLinks = (text: string) => text.replace(/:\/\/(?=\S)/g, ":// ").replaceAll("](", "] (");
 
 /** A JSON value with every string in it made inert (`inertLinks`). */
 export const inertJson = <T>(value: T): T =>
@@ -614,4 +745,39 @@ export function parseNumber(written: string): number | null {
   }
   const value = Number(n);
   return Number.isFinite(value) ? value : null;
+}
+
+/** `text` in pieces of at most `max` as `sizeOf` counts, cut between lines: a line longer than that is a piece alone. */
+export function splitLines(text: string, max: number, sizeOf: (s: string) => number = (s) => s.length): string[] {
+  const pieces: string[][] = [[]];
+  let size = 0;
+  for (const line of text.split("\n")) {
+    const n = sizeOf(line) + 1;
+    if (size > 0 && size + n > max) {
+      pieces.push([]);
+      size = 0;
+    }
+    pieces.at(-1)?.push(line);
+    size += n;
+  }
+  return pieces.map((lines) => lines.join("\n"));
+}
+
+/**
+ * What comes before the first line of only `---` and what comes after it; with no such line, all of it and nothing. A
+ * `---` inside a code block is the code's own.
+ */
+export function splitAtRule(text: string): [string, string] {
+  const line = /^[ \t]*-{3,}[ \t]*$/m.exec(text);
+  if (!line || text.slice(0, line.index).includes("```")) return [text.trim(), ""];
+  return [text.slice(0, line.index).trim(), text.slice(line.index + line[0].length).trim()];
+}
+
+/**
+ * Bytes from base64 as AIs and browsers send it, a `data:` address, lines or the URL-safe alphabet included; null when
+ * it is anything else.
+ */
+export function base64Bytes(text: string): Uint8Array | null {
+  const clean = text.replace(/^data:[^,]{0,200};base64,/, "").replace(/\s+/g, "");
+  return /^[A-Za-z0-9+/_-]*={0,2}$/.test(clean) ? new Uint8Array(Buffer.from(clean, "base64")) : null;
 }

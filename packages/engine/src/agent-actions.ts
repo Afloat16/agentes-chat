@@ -1,5 +1,5 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, asc, type Database, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { and, asc, type Database, type Executor, eq, inArray, isAnyOf, isNull, schema, sql } from "@agenteschat/db";
 import { publishChannelEvent } from "./events";
 import { personBehindCall } from "./requester";
 import type { ToolContext } from "./tools/types";
@@ -13,6 +13,9 @@ const { agentActions, messages, users } = schema;
  * opens the window again from that moment.
  */
 export const UNDO_WINDOW_MS = 5 * 60_000;
+
+/** Nobody may be there when a routine ends itself: Undo waits for them this long. */
+export const ROUTINE_END_UNDO_MS = 7 * 24 * 3600_000;
 
 /**
  * What an agent did. Covered: issues (created, fields changed, assigned),
@@ -142,6 +145,50 @@ export interface ActionRecord {
   after?: Record<string, unknown> | null;
   /** Nothing undoes it: its receipt is plain history from the start. */
   final?: boolean;
+  /** How long Undo is there (default `UNDO_WINDOW_MS`). */
+  undoMs?: number;
+  /** Who it was for, where nobody is behind the run (a routine's creator); they may undo it. */
+  requestedByUserId?: string | null;
+  /** The message that carries it, already posted; without it, the run's reply (`linkRunActions`). */
+  messageId?: string;
+}
+
+/** In a receipt's `after`, the approval that holds an action set for later (`params.scheduledFor`). */
+export const SCHEDULED_APPROVAL = "approvalId";
+
+/** The receipts of actions set for later, by the approvals that hold them. */
+export const scheduledFor = (approvalIds: string[]) =>
+  and(
+    eq(agentActions.kind, "routine.created"),
+    inArray(sql`${agentActions.after} ->> ${SCHEDULED_APPROVAL}`, approvalIds),
+  );
+
+/**
+ * Actions set for later were taken back, moved or changed (`rows`: their approvals): their lines read undone and offer
+ * nothing.
+ */
+export async function closeScheduled(
+  deps: { db: Database; pubsub?: PubSub },
+  rows: { id: string; orgId: string; routineId: string | null }[],
+  actorId: string | null,
+) {
+  const [first] = rows;
+  const routineIds = rows.flatMap((r) => r.routineId ?? []);
+  if (!first || routineIds.length === 0) return;
+  const now = new Date();
+  const closed = await deps.db
+    .update(agentActions)
+    .set({ undoneAt: now, undoneByUserId: actorId, undoableUntil: now })
+    .where(
+      and(
+        eq(agentActions.orgId, first.orgId),
+        inArray(agentActions.targetId, routineIds),
+        scheduledFor(rows.map((r) => r.id)),
+        isNull(agentActions.undoneAt),
+      ),
+    )
+    .returning({ messageId: agentActions.messageId });
+  for (const { messageId } of closed) if (messageId) await publishMessageActions(deps, first.orgId, messageId);
 }
 
 /** The receipt of every catalog action (`workspace-actions.ts`, `params.action` says which): Undo runs the entry's own inverse. */
@@ -204,7 +251,8 @@ export async function recordAgentActions(
           runId: ctx.runId,
           agentId: ctx.agentId,
           channelId: ctx.channelId,
-          requestedByUserId,
+          messageId: r.messageId ?? null,
+          requestedByUserId: r.requestedByUserId ?? requestedByUserId,
           kind: r.kind,
           targetType: type,
           targetId: id,
@@ -214,7 +262,7 @@ export async function recordAgentActions(
           after: r.after ?? null,
           // Several in one call keep their order.
           createdAt: new Date(now.getTime() + i),
-          undoableUntil: new Date(now.getTime() + i + (r.final ? 0 : UNDO_WINDOW_MS)),
+          undoableUntil: new Date(now.getTime() + i + (r.final ? 0 : (r.undoMs ?? UNDO_WINDOW_MS))),
         };
       }),
     )
@@ -263,13 +311,21 @@ export async function actionsFor(
   orgId: string,
   messageIds: string[],
 ): Promise<Map<string, AgentActionView[]>> {
-  const out = new Map<string, AgentActionView[]>();
-  if (messageIds.length === 0) return out;
-  const rows = await db
+  return messageIds.length === 0 ? new Map() : actionsOf(await actionsRead(db, orgId, messageIds));
+}
+
+/** The rows `actionsOf` reads, a query to await or to read with others (`readTogether`). */
+export function actionsRead(db: Executor, orgId: string, messageIds: string[]) {
+  return db
     .select()
     .from(agentActions)
-    .where(and(eq(agentActions.orgId, orgId), inArray(agentActions.messageId, messageIds)))
+    .where(and(eq(agentActions.orgId, orgId), isAnyOf(agentActions.messageId, messageIds)))
     .orderBy(asc(agentActions.createdAt), asc(agentActions.id));
+}
+
+/** `actionsFor` from its rows. */
+export function actionsOf(rows: Row[]): Map<string, AgentActionView[]> {
+  const out = new Map<string, AgentActionView[]>();
   for (const r of rows) {
     if (!r.messageId) continue;
     out.set(r.messageId, [...(out.get(r.messageId) ?? []), actionView(r)]);
@@ -328,9 +384,9 @@ export function describeAction(a: Pick<AgentActionView, "kind" | "target" | "par
     case "memory.forgotten":
       return `forgot a memory: "${String(p.text ?? "").slice(0, 120)}"`;
     case "routine.created":
-      return `created the routine${title}`;
+      return typeof p.scheduledFor === "string" ? `set${title} for ${p.scheduledFor}` : `created the routine${title}`;
     case "routine.updated":
-      return `changed the routine${title}`;
+      return p.ended === true ? `ended the routine${title}, its goal met` : `changed the routine${title}`;
     case "routine.deleted":
       return `deleted the routine${title}`;
     case "channel.agent_added":

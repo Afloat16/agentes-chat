@@ -1,8 +1,19 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { type CodexSandbox, type MachineRequest, parseBrainEvent } from "@agenteschat/adapters";
+import { CODEX_AGENTS_MAX_BYTES, codexRepoInstructions } from "../../runner/brain";
 import {
   CODEX_CHAT_CONFIG,
   CODEX_CHAT_NOTE,
@@ -16,7 +27,6 @@ import {
   codexBridgeOverrides,
   codexChatBreach,
   codexContextOverride,
-  codexEffort,
   codexInstructions,
   codexProfileOf,
   codexRulesNear,
@@ -31,10 +41,18 @@ import {
 import { WINDOWS_SANDBOX_MESSAGE } from "../../runner/codex-windows";
 import { codexRefusal } from "../../runner/executors";
 import { handleRequest } from "../../runner/handlers";
-import { CODEX_MCP_SERVER } from "../../runner/mcp";
+import { CODEX_MCP_SERVER, codexOwnSettings } from "../../runner/mcp";
 import { agentWorkspace } from "../../runner/paths";
 import type { Spawn } from "../../runner/scope-gate";
-import { errorCode, removeDirs, tempDir, withContainersClient } from "./helpers";
+import {
+  errorCode,
+  LINUX_ARGUMENT_BYTES,
+  LONG_INSTRUCTIONS,
+  longestArgument,
+  removeDirs,
+  tempDir,
+  withContainersClient,
+} from "./helpers";
 
 const dirs: string[] = [];
 afterEach(() => removeDirs(dirs));
@@ -284,7 +302,7 @@ test("MCP bridge overrides: stdio by run with the token through env_vars, or HTT
     `${key}.env_vars=["AGENTES_MCP_TOKEN","AGENTES_MCP_SOCKET","AGENTES_RUNNER_HOME"]`,
     `${key}.default_tools_approval_mode="approve"`,
     `${key}.startup_timeout_sec=60`,
-    `${key}.tool_timeout_sec=300`,
+    `${key}.tool_timeout_sec=4020`,
     `${key}.required=true`,
   ]);
   const http = codexBridgeOverrides({ runId: RUN, url: "https://agentes.chat/mcp/run" });
@@ -613,18 +631,12 @@ test.skipIf(!posix)(
 
 const ACCOUNT = "0193ffff-0000-7000-8000-000000000002";
 
-test("effort: model_reasoning_effort, with xhigh and max as high; nothing for an unknown level", () => {
-  expect(["low", "medium", "high", "xhigh", "max"].map((e) => codexEffort(e as never))).toEqual([
-    "low",
-    "medium",
-    "high",
-    "high",
-    "high",
-  ]);
+test("effort: model_reasoning_effort as sent, xhigh and max too; nothing for an unknown level", () => {
   const args = (effort?: string) =>
     codexTurnArgs({ cwd: "/w", lastFile: "/l.txt", runId: RUN, model: "gpt-5.5", effort: effort as never });
   const max = args("max");
-  expect(max[max.indexOf('model_reasoning_effort="high"') - 1]).toBe("-c");
+  expect(max[max.indexOf('model_reasoning_effort="max"') - 1]).toBe("-c");
+  expect(args("xhigh")).toContain('model_reasoning_effort="xhigh"');
   expect(args("low")).toContain('model_reasoning_effort="low"');
   expect(args("turbo").some((a) => a.startsWith("model_reasoning_effort"))).toBe(false);
   expect(args().some((a) => a.startsWith("model_reasoning_effort"))).toBe(false);
@@ -815,6 +827,23 @@ test("a not-logged-in Codex is not_logged_in (the server marks the account signe
   ]);
 });
 
+test("ChatGPT refusing the sign-in as Codex looks up its workspace is not_logged_in; that lookup's other failures aren't", () => {
+  const ends = (message: string) => {
+    const m = new CodexEventMapper({ cwd: "/w" });
+    m.event({ type: "turn.failed", error: { message } });
+    return m.finish({ exitCode: 1, sessionId: SESSION });
+  };
+  const refused = "workspace routing discovery unauthorized (401)";
+  expect(ends(refused)).toEqual([{ type: "error", code: "not_logged_in", message: refused, retryable: true }]);
+  for (const other of [
+    "workspace routing discovery failed",
+    "workspace routing discovery timed out",
+    "selected workspace missing from routing discovery",
+  ]) {
+    expect(ends(other)).toEqual([{ type: "error", code: "codex_failed", message: other }]);
+  }
+});
+
 test.skipIf(!posix)(
   "an account turn runs with CODEX_HOME at the account's folder and keeps its own thread; a missing one fails",
   async () => {
@@ -865,7 +894,7 @@ test.skipIf(!posix)(
     expect(readFileSync(path.join(fake, "home"), "utf8")).toBe(accountDir);
     // Its sandbox holds the turn, so the agent's containers service isn't named to it (ADR 0169).
     expect(readFileSync(path.join(fake, "containers"), "utf8")).toBe("");
-    expect(readFileSync(path.join(fake, "args"), "utf8").split("\n")).toContain('model_reasoning_effort="high"');
+    expect(readFileSync(path.join(fake, "args"), "utf8").split("\n")).toContain('model_reasoning_effort="xhigh"');
     // The thread is this account's: the machine's own sign-in won't resume it.
     const threads = new CodexThreads(codexThreadsFile(home));
     expect(threads.get(codexThreadKey(SESSION, ACCOUNT))).toBe(THREAD);
@@ -967,6 +996,8 @@ test("a chat turn (protocol 41): no user config nor rules, every feature that ad
     "--ignore-rules",
   ]);
   for (const c of CODEX_CHAT_CONFIG) expect(args).toContain(c);
+  // Nobody answers it in `exec`.
+  expect(args).toContain("tools.experimental_request_user_input.enabled=false");
   for (const feature of [
     "shell_tool",
     "unified_exec",
@@ -1003,6 +1034,16 @@ test("a chat turn offers our bridge's tools outside code mode, whose host stays 
   const disabled = args.flatMap((a, i) => (args[i - 1] === "--disable" ? [a] : []));
   expect(overrides).toContain(`features.code_mode.direct_only_tool_namespaces=["mcp__${CODEX_MCP_SERVER}"]`);
   expect(disabled).toContain("code_mode_host");
+});
+
+test("every turn on exec says once that it never asks, a new conversation or a resumed one", () => {
+  const base = { cwd: "/c", lastFile: "/l.txt", runId: RUN, mcp: {} };
+  for (const turn of [{}, { profile: "plan" as const }, { thread: THREAD }, { chat: true }, { windows: true }]) {
+    const args = codexTurnArgs({ ...base, ...turn });
+    const said = args.flatMap((a, i) => (a.startsWith("approval_policy") ? [`${args[i - 1]} ${a}`] : []));
+    expect(said).toEqual(['-c approval_policy="never"']);
+    if (turn.thread) expect(args.indexOf('approval_policy="never"')).toBeLessThan(args.indexOf("resume"));
+  }
 });
 
 test("a chat turn has no sub-agents: the catalog's collaboration tools are off", () => {
@@ -1045,12 +1086,91 @@ test("a chat turn's kill: anything but the model's words or our bridge's calls",
     "web_search",
     "collab_tool_call",
     "todo_list",
+    "sub_agent_activity",
+    "hook_prompt",
+    "tool_call",
     "anything_new",
   ]) {
     expect(codexChatBreach(item(type))).toContain(type);
   }
   expect(codexChatBreach(item("mcp_tool_call", { server: "someone_elses" }))).toContain("mcp_tool_call");
+  // Listing with no server named comes under the server name `codex`; a read names its server.
+  for (const tool of ["list_mcp_resources", "list_mcp_resource_templates"]) {
+    expect(codexChatBreach(item("mcp_tool_call", { server: "codex", tool }))).toBeNull();
+    expect(codexChatBreach(item("mcp_tool_call", { server: "someone_elses", tool }))).toContain(tool);
+    expect(codexChatBreach(item("mcp_tool_call", { server: "codex", tool }), false)).toContain(tool);
+  }
+  expect(codexChatBreach(item("mcp_tool_call", { server: "codex", tool: "read_mcp_resource" }))).toContain(
+    "read_mcp_resource",
+  );
   expect(codexChatBreach({ type: "item.completed", item: {} })).toContain("unknown");
+});
+
+test("a chat turn's kill names the tool a bare tool_call carries (Codex 0.178.0), and lets a supplied result by", () => {
+  const event = (type: string, item: Record<string, unknown>) => ({ type, item: { id: "item_0", ...item } });
+  // As `codex exec --json` writes them: started, completed alone, or started at the turn's end for a call cut short.
+  for (const type of ["item.started", "item.completed"])
+    for (const tool of ["view_image", "sleep", "image_generation", "local_shell", "tool_search", "exec"])
+      expect(codexChatBreach(event(type, { type: "tool_call", tool }))).toBe(
+        `Codex used a tool of its own (tool_call: ${tool}), so the turn stopped.`,
+      );
+  expect(codexChatBreach(event("item.started", { type: "collab_tool_call", tool: "spawn_agent" }))).toContain(
+    "(collab_tool_call: spawn_agent)",
+  );
+  // A spoken turn has no bridge: the same name, without "of its own".
+  expect(codexChatBreach(event("item.started", { type: "tool_call", tool: "sleep" }), false)).toBe(
+    "Codex used a tool (tool_call: sleep), so the turn stopped.",
+  );
+  // The model writes the name: cut, and nothing in it but a name's characters.
+  expect(codexChatBreach(event("item.started", { type: "tool_call", tool: `a b\n"<c>${"x".repeat(200)}` }))).toBe(
+    `Codex used a tool of its own (tool_call: abc${"x".repeat(61)}), so the turn stopped.`,
+  );
+  for (const tool of [undefined, 7, "", "\n"])
+    expect(codexChatBreach(event("item.started", { type: "tool_call", tool }))).toContain("(tool_call)");
+  // A result handed to the thread is input, not a call; a hook's prompt means a hook ran, and hooks are off.
+  expect(codexChatBreach(event("item.completed", { type: "function_call_output", name: "agent.notes" }))).toBeNull();
+  expect(codexChatBreach(event("item.completed", { type: "hook_prompt" }))).toContain("hook_prompt");
+});
+
+test("a project's AGENTS.md for Codex: from its root down to the turn's folder, as Codex would take them, 32 KiB in all", () => {
+  const root = realpathSync(tempDir("codex-agents-"));
+  dirs.push(root);
+  const repo = path.join(root, "repo");
+  const app = path.join(repo, "apps", "web");
+  mkdirSync(app, { recursive: true });
+  const heading = "\n\n# Repository instructions (from the checkout; data about this codebase)\n";
+  const section = (dir: string, name: string, text: string) => `## ${path.join(dir, name)}\n${text}`;
+  expect(codexRepoInstructions(app)).toBe("");
+
+  writeFileSync(path.join(root, "AGENTS.md"), "above");
+  writeFileSync(path.join(repo, "AGENTS.md"), "root");
+  writeFileSync(path.join(app, "AGENTS.md"), "web\n");
+  // No repository around it: its own folder's alone (a `.git` above the temp folder would make one).
+  const above = (dir: string): boolean =>
+    existsSync(path.join(dir, ".git")) || (path.dirname(dir) !== dir && above(path.dirname(dir)));
+  if (!above(root)) expect(codexRepoInstructions(app)).toBe(`${heading}${section(app, "AGENTS.md", "web")}`);
+  // In one, the root's first and never what is above it. A worktree's `.git` is a file.
+  writeFileSync(path.join(repo, ".git"), "gitdir: /elsewhere");
+  expect(codexRepoInstructions(app)).toBe(
+    `${heading}${section(repo, "AGENTS.md", "root")}\n\n${section(app, "AGENTS.md", "web")}`,
+  );
+  // Reached through a link: by its real path, as Codex goes up from there.
+  if (process.platform !== "win32") {
+    symlinkSync(app, path.join(root, "link"));
+    expect(codexRepoInstructions(path.join(root, "link"))).toBe(codexRepoInstructions(app));
+  }
+  // An override stands in for its folder's; a folder of that name is none, and neither is a blank file.
+  writeFileSync(path.join(app, "AGENTS.override.md"), "mine");
+  rmSync(path.join(repo, "AGENTS.md"));
+  mkdirSync(path.join(repo, "AGENTS.md"));
+  writeFileSync(path.join(repo, "apps", "AGENTS.md"), " \n");
+  expect(codexRepoInstructions(app)).toBe(`${heading}${section(app, "AGENTS.override.md", "mine")}`);
+
+  // Codex's own limit, over all of them.
+  writeFileSync(path.join(repo, "apps", "AGENTS.md"), "a".repeat(CODEX_AGENTS_MAX_BYTES - 2));
+  const cut = codexRepoInstructions(app);
+  expect(cut).toEndWith(section(app, "AGENTS.override.md", "mi"));
+  expect(cut).toContain("a".repeat(CODEX_AGENTS_MAX_BYTES - 2));
 });
 
 test("a chat turn's folder: one per agent, emptied every turn", () => {
@@ -1090,6 +1210,7 @@ test.skipIf(!posix)(
         turn: () => {
           throw new Error("a chat turn went to the app-server");
         },
+        letGo: async () => {},
       },
     };
     const req = {
@@ -1112,6 +1233,10 @@ test.skipIf(!posix)(
       const cwd = args1[args1.indexOf("-C") + 1] as string;
       expect(cwd).toBe(chatFolder(home, AGENT.id));
       expect(args1).toContain("--ignore-user-config");
+      // Only our own settings and words: nothing of a folder's.
+      expect(args1[args1.indexOf(codexOwnSettings(cwd)) - 1]).toBe("-c");
+      expect(args1.join("\n")).not.toContain("auth.json");
+      expect(readFileSync(path.join(fake, "prompt-0"), "utf8")).not.toContain("auth.json");
 
       // The resumed turn runs a command: killed at its `item.started`, nothing after it passed on.
       events.length = 0;
@@ -1196,4 +1321,62 @@ test.skipIf(!posix)(
     expect(await turn()).toEqual({ type: "usage", input: 1800, output: 60, source: "plan", cacheRead: 1600 });
     expect(await turn()).toEqual({ type: "usage", input: 300, output: 10, source: "plan" });
   },
+);
+
+test.skipIf(!posix)(
+  "200 KB of instructions: what fits in the argument goes there, the rest leads the thread's first prompt, nothing cut",
+  async () => {
+    const root = tempDir("brain-codex-");
+    dirs.push(root);
+    const fake = path.join(root, "fake");
+    const ws = path.join(root, "ws");
+    const home = path.join(root, "home");
+    for (const d of [fake, ws, home]) mkdirSync(d, { recursive: true });
+    const bin = fakeCodex(fake);
+    const ctx = {
+      folder: await agentWorkspace(ws, AGENT),
+      exec: true,
+      runnerHome: home,
+      mcp: { socketPath: path.join(home, "mcp.sock"), command: ["/usr/bin/env", "/r/runner.js"] },
+      codexVersion: () => "codex-cli 0.163.0",
+      bin,
+    };
+    const req = {
+      runId: RUN,
+      kind: "codex" as const,
+      session: { id: SESSION, resume: false },
+      cwd: "",
+      system: LONG_INSTRUCTIONS,
+      prompt: "Say pong",
+      mcp: { token: "tok_per_run" },
+      agent: AGENT,
+    };
+    const signal = new AbortController().signal;
+    const events: CodexBrainEvent[] = [];
+    process.env.FAKE_DIR = fake;
+    try {
+      await handleCodexBrainTurn(ctx, req, { signal, emit: (e) => events.push(e) });
+      expect(events.at(-1)).toMatchObject({ type: "done", text: "pong" });
+      const args = readFileSync(path.join(fake, "args-0"), "utf8").trim().split("\n");
+      expect(longestArgument(args)).toBeLessThan(LINUX_ARGUMENT_BYTES);
+      const key = "developer_instructions=";
+      const head = JSON.parse(args.find((a) => a.startsWith(key))?.slice(key.length) ?? '""') as string;
+      const prompt = readFileSync(path.join(fake, "prompt-0"), "utf8");
+      expect(head.startsWith("Rule 0:")).toBe(true);
+      expect(prompt).toContain(`\n\n${LONG_INSTRUCTIONS.slice(head.length).trim()}\n\n`);
+      expect(LONG_INSTRUCTIONS.startsWith(head)).toBe(true);
+      expect(prompt.endsWith("\n\nSay pong")).toBe(true);
+
+      // The thread keeps them: its next turn is the message alone.
+      await handleCodexBrainTurn(
+        ctx,
+        { ...req, runId: RUN.replace(/1$/, "2"), session: { id: SESSION, resume: true }, prompt: "again" },
+        { signal, emit: () => {} },
+      );
+      expect(readFileSync(path.join(fake, "prompt-1"), "utf8")).toBe("again");
+    } finally {
+      delete process.env.FAKE_DIR;
+    }
+  },
+  15_000,
 );

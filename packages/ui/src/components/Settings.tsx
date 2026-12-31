@@ -115,6 +115,12 @@ export type SettingRowProps = SettingRowHelp & {
   id?: string;
   /** A face or a maker's logo before the title. Never an icon tile. */
   lead?: ReactNode;
+  /**
+   * A tile (36) the row's words stand beside, for a card whose rows are things of their own (an agent's apps): every
+   * row of it takes one, so names share an edge and rows a height, with a `status` or without. In a narrow card the
+   * value starts the quiet line under the title. Never with a `lead` or an `under` too.
+   */
+  mark?: ReactNode;
   /** Why the control is off, what it waits on, what the row opens to: stays in sight under the title. */
   status?: ReactNode;
   /** A value before the control (the plan a row uses, a card's day and hour, who a switch is for). */
@@ -148,9 +154,9 @@ const isHintNamed = (h: unknown): h is { name: string; text: ReactNode } =>
 /**
  * The one settings row of web and desktop: an optional face or logo, its title (with an ⓘ, or a line under it), a
  * state line, a value, and its control or actions at the end, centred on each other. Too narrow for both, the end goes
- * under the words on the same side. A row with a `Switch` is the switch's label: a press anywhere on it toggles. With
- * `onOpen` the row is a button with a chevron. `under` holds what belongs to the row at its full width. In a card,
- * rows go in `SettingRows` (hairlines between, each the card's width).
+ * under the words, from their start edge. A row with a `Switch` is the switch's label: a press anywhere on it toggles.
+ * With `onOpen` the row is a button with a chevron. `under` holds what belongs to the row at its full width. In a
+ * card, rows go in `SettingRows` (hairlines between, each the card's width).
  */
 export function SettingRow({
   id,
@@ -158,6 +164,7 @@ export function SettingRow({
   hint,
   sub,
   lead,
+  mark,
   status,
   value,
   htmlFor,
@@ -211,8 +218,15 @@ export function SettingRow({
   ) : (
     label
   );
+  const state = status && (
+    <small className="ac-setrow__status" id={statusId}>
+      {status}
+    </small>
+  );
+  const shown = Boolean(value) && <span className="ac-setrow__value">{value}</span>;
   const body = (
     <>
+      {mark != null && <span className="ac-setrow__mark">{mark}</span>}
       <span className="ac-setrow__text">
         {lead != null ? (
           // The face or logo and the title share one line; what goes under the title starts at the face's edge.
@@ -224,15 +238,19 @@ export function SettingRow({
           heading
         )}
         {sub && <small className="ac-setrow__sub">{sub}</small>}
-        {status && (
-          <small className="ac-setrow__status" id={statusId}>
-            {status}
-          </small>
-        )}
+        {mark == null ? (
+          state
+        ) : state || shown ? (
+          // Where the row is narrow the value and the state line are one line of words.
+          <span className="ac-setrow__line">
+            {state}
+            {shown}
+          </span>
+        ) : null}
       </span>
       {(Boolean(value) || controls.length > 0 || onOpen) && (
         <span className="ac-setrow__end">
-          {Boolean(value) && <span className="ac-setrow__value">{value}</span>}
+          {mark == null && shown}
           {onOpen ? <Icon name="chevronRight" size={16} className="ac-setrow__chevron" /> : end}
         </span>
       )}
@@ -242,6 +260,7 @@ export function SettingRow({
   const classes = cx(
     "ac-setrow",
     lead != null && "ac-setrow--lead",
+    mark != null && "ac-setrow--mark",
     toggle && "ac-setrow--toggle",
     onOpen && "ac-setrow--open",
     nested && "ac-setrow--nested",
@@ -260,8 +279,8 @@ export function SettingRow({
 /**
  * Settings rows in a card: hairlines between them, each the card's full width, so a row's hover reaches the card's
  * edges. Under a card's head the rows start below it; over its foot the last ends on the foot's hairline. `dialog`:
- * no card, in a dialog's body after its fields: the rows on the dialog's inset and its full width, the last on the
- * dialog's bottom edge.
+ * no card, in a dialog's body after its fields or in its list: the rows on the dialog's inset and its full width, the
+ * last on a body's bottom edge.
  */
 export function SettingRows({
   className,

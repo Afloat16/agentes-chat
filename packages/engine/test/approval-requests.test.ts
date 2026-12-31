@@ -78,6 +78,11 @@ test("the built-in request_approval may be asked from any run; the mission's sta
   expect(toolPolicy(routine, { name: "request_approval", scope: "sandbox:run" }).action).toBe("refuse");
 });
 
+test("the agent is told to put a text to approve whole in the request", async () => {
+  const [tool] = await createApprovalRequestToolSource().tools({} as ToolContext);
+  expect(JSON.stringify(tool?.inputSchema)).toContain("paste it whole");
+});
+
 test("a member's request goes to the agent's owner, never back to the member, and the decision wakes the agent", async () => {
   const { bia, results } = await memberAsks();
   await ask(bia.id);
@@ -87,7 +92,12 @@ test("a member's request goes to the agent's owner, never back to the member, an
   expect(mine?.tool).toBe("request_approval");
   expect(mine?.title).toBe("Query last month's sales");
   expect(mine?.canDecide).toBe(false);
-  expect(mine?.approvers).toEqual({ label: f.owner.name, requestedByUserId: bia.id, requesterDecides: false });
+  expect(mine?.approvers).toEqual({
+    label: f.owner.name,
+    requestedByUserId: bia.id,
+    requesterDecides: false,
+    askerOnly: false,
+  });
   const [row] = await f.db.select().from(schema.approvals);
   if (!row) throw new Error("no approval");
   expect(await approverIds(f.db, row)).toEqual([f.owner.id]);
@@ -151,7 +161,12 @@ test("an approver by role may decide their own request, and it says so", async (
   await ask(carla.id);
   const [view] = await listApprovals(f.db, carla.id, f.org.id, { status: "pending" });
   expect(view?.canDecide).toBe(true);
-  expect(view?.approvers).toEqual({ label: "Diretoria", requestedByUserId: carla.id, requesterDecides: true });
+  expect(view?.approvers).toEqual({
+    label: "Diretoria",
+    requestedByUserId: carla.id,
+    requesterDecides: true,
+    askerOnly: false,
+  });
   await decideApproval({ db: f.db, pubsub: f.pubsub }, carla.id, f.org.id, view?.id ?? "", { decision: "approve" });
 });
 

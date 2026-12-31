@@ -388,15 +388,45 @@ describe("pasting", () => {
   });
 });
 
+describe("a link in the text", () => {
+  test("a click opens it while reading; while writing, only with ⌘ or Ctrl", async () => {
+    const link = "https://example.com/plan";
+    const { view } = await setup({
+      blocks: [{ type: "paragraph", id: "p1aaaaaaaa", runs: [{ text: "See " }, { text: "the plan", link }] }],
+    });
+    // The editor's own opening, which stops the click; a browser follows no link in text that can be edited.
+    const open = window.open;
+    let opened: unknown[] = [];
+    window.open = ((url: string) => opened.push(url)) as unknown as typeof window.open;
+    const words = document.querySelector(".lf-doc__body a") as HTMLAnchorElement;
+    const opens = async (init: MouseEventInit = {}) => {
+      opened = [];
+      let ours = false;
+      await act(async () => {
+        fireEvent.mouseDown(words, init);
+        fireEvent.mouseUp(words, init);
+        ours = !fireEvent.click(words, init);
+      });
+      return ours && opened.length === 1 && opened[0] === link;
+    };
+    try {
+      expect(await opens()).toBe(true);
+      await act(async () => view().focus());
+      expect(await opens()).toBe(false);
+      expect(await opens({ metaKey: true, ctrlKey: true })).toBe(true);
+    } finally {
+      window.open = open;
+    }
+  });
+});
+
 describe("read-only", () => {
-  test("no toolbar, the text can't be typed in, the title is only a heading", async () => {
+  test("no toolbar, and the text can't be typed in", async () => {
     await setup({ readOnly: true });
     expect(screen().queryByRole("toolbar", { name: "Ferramentas do documento" })).toBeNull();
     const body = document.querySelector(".lf-doc__body");
     expect(body?.getAttribute("contenteditable")).toBe("false");
     expect(body?.getAttribute("aria-readonly")).toBe("true");
-    expect(screen().queryByRole("textbox", { name: "Título do documento" })).toBeNull();
-    expect(screen().getByRole("heading", { level: 1 }).textContent).toBe("Campanha de verão");
   });
 });
 
@@ -449,6 +479,26 @@ describe("the file's conversation", () => {
     act(() => select(view(), 53, 53 + 300));
     expect(seen.selection?.text?.length).toBe(200);
     expect(seen.selection?.block).toBe("p3aaaaaaaa");
+  });
+
+  test("a selection over several blocks names the first and the last it has words of", async () => {
+    const { view, seen } = await setup();
+    act(() => select(view(), 10, 41));
+    expect(seen.selection).toEqual({
+      label: "Trecho selecionado",
+      text: "Pessoas de 25 a 40 anos Banner",
+      block: "p1aaaaaaaa",
+      toBlock: "p2aaaaaaaa",
+    });
+    // Up to where the next one starts, it has none of that one's.
+    act(() => select(view(), 10, 35));
+    expect(seen.selection).toEqual({
+      label: "Trecho selecionado",
+      text: "Pessoas de 25 a 40 anos",
+      block: "p1aaaaaaaa",
+    });
+    act(() => select(view(), 1, 35));
+    expect(seen.selection).toMatchObject({ block: "h1aaaaaaaa", toBlock: "p1aaaaaaaa" });
   });
 
   test("Ask Atlas floats over a selection and asks in the conversation", async () => {
@@ -530,6 +580,16 @@ describe("the file's conversation", () => {
     // A block named alone (a picture, a table): the whole block.
     act(() => seen.reveal({ selection: { label: "Trecho selecionado", block: "h1aaaaaaaa" }, key: 2 }));
     await waitFor(() => expect(document.querySelector(".lf-doc__reveal")?.textContent).toBe("Público"));
+    // Several: every one of them.
+    const several = {
+      label: "Trecho selecionado",
+      text: "Público Pessoas",
+      block: "h1aaaaaaaa",
+      toBlock: "p1aaaaaaaa",
+    };
+    act(() => seen.reveal({ selection: several, key: 3 }));
+    const lit = () => [...document.querySelectorAll(".lf-doc__reveal")].map((el) => el.textContent);
+    await waitFor(() => expect(lit()).toEqual(["Público", "Pessoas de 25 a 40 anos"]));
   });
 });
 

@@ -1,19 +1,26 @@
 /**
  * "macOS asks four things, once" (route `prepare`, ADR 0265 §7): right after this Mac was made ready, the
  * permissions agents need, asked now so nothing stops them later. Each row reads its state live (`useMacGrants`: when
- * the window comes back to the front, and every few seconds while one is off): "On" in the ok colour, or Allow. Allow
+ * the window comes back to the front, and every few seconds while one is off): "On" in the ok colour, or Turn on. Turn on
  * raises the system's prompt the first time and opens System Settings after that (always for Full Disk Access); the
  * row being turned on there says so under it, with the pixel spinner, until macOS says it is on.
  *
  * Kept by the app from the start (`setSetupState`), so when macOS quits it for Screen Recording or Full Disk Access
- * it opens here again (`resumed`, every state read fresh). Do it later and Continue both end it: being ready never
- * depends on it.
+ * it opens here again (`resumed`, every state read fresh). Do it later ends it, Continue once every one is on: being
+ * ready never depends on it.
  */
 import { Button, Icon, type IconName } from "@agenteschat/ui";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost } from "../../app";
-import { allDone, type Grants, MAC_PERMISSIONS, type MacPermission, viaSettings } from "../../control/permissions";
+import {
+  allDone,
+  appAsk,
+  type Grants,
+  MAC_PERMISSIONS,
+  type MacPermission,
+  viaSettings,
+} from "../../control/permissions";
 import { useMacGrants } from "../../ui/permissions";
 import { hintFor, PrefRow } from "../../ui/settings";
 import { Sheet, SheetIcon, SheetWaiting } from "./SheetFrame";
@@ -66,7 +73,7 @@ export function PrepareSheet({
   };
   const allow = (p: MacPermission, grant: Grants[MacPermission]) => {
     // Sent to System Settings (or to the prompt that leads there): the row says what to do there.
-    if (viaSettings(p, grant) || p === "screen") setSent(p);
+    if (viaSettings(p, grant) || appAsk(host, p)) setSent(p);
     void ask(p);
   };
   // Opened again by macOS with the ones it quits for on: it says so where the help line was.
@@ -86,12 +93,13 @@ export function PrepareSheet({
         )
       }
       acts={
-        <>
-          {!(grants && allDone(grants)) && <Button onClick={finish}>{t("desktop.sheets.prepare.later")}</Button>}
+        grants && allDone(grants) ? (
           <Button variant="primary" onClick={finish}>
             {t("desktop.common.continue")}
           </Button>
-        </>
+        ) : (
+          <Button onClick={finish}>{t("desktop.sheets.prepare.later")}</Button>
+        )
       }
     >
       <div className="dk-sh__rows">
@@ -123,7 +131,7 @@ export function PrepareSheet({
                     disabled={pending !== null && pending !== p}
                     onClick={() => allow(p, grant)}
                   >
-                    {t("desktop.pair.allow")}
+                    {t("desktop.settings.essentials.turnOn")}
                   </Button>
                 ) : null
               }

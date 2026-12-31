@@ -15,9 +15,14 @@ describe("loading is the list's shape, a failure asks again", () => {
       "ai/AgentAiScreen.tsx",
       "ai/AgentAdvancedScreen.tsx",
       "ai/AgentSetupScreen.tsx",
-      "ai/AiAccountsScreen.tsx",
+      "ai/AccountsTab.tsx",
+      "ai/AgentsAiTab.tsx",
+      "ai/AiAccounts.tsx",
       "ai/ConnectAi.tsx",
-      "usage/UsageScreen.tsx",
+      "ai/ConnectHome.tsx",
+      "ai/ConnectPlan.tsx",
+      "ai/WhoUses.tsx",
+      "usage/UsageTab.tsx",
       "usage/AgentUsageScreen.tsx",
       "usage/people.tsx",
       "usage/UsageAccountScreen.tsx",
@@ -29,8 +34,8 @@ describe("loading is the list's shape, a failure asks again", () => {
     }
     // A usage view that didn't load says so with the way to ask again, never a line of words alone.
     expect(source("usage/AgentUsageScreen.tsx")).toContain(
-      '<LoadFailed onRetry={() => void usage.refetch()} size="page" />',
+      '<LoadFailed error={usage.error} onRetry={() => void usage.refetch()} size="page" />',
     );
-    expect(source("usage/people.tsx").match(/<LoadFailed onRetry=/g)).toHaveLength(2);
+    expect(source("usage/people.tsx").match(/<LoadFailed error=\{usage\.error\} onRetry=/g)).toHaveLength(2);
   });
 });

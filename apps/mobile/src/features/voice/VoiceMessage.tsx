@@ -6,7 +6,7 @@ import type { AudioSource } from "expo-audio";
 import { LinearGradient } from "expo-linear-gradient";
 import { memo, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { GestureDetector, useExclusiveGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
 import { useSharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
@@ -14,7 +14,7 @@ import { inCall } from "@/lib/audio-mode";
 import { appHeaders, authedFetch, lastCookie } from "@/lib/auth";
 import { reportError } from "@/lib/error-reports";
 import { serverUrl } from "@/lib/server";
-import { Icon, PressScale, Text, TOUCH, useToast } from "@/ui";
+import { Icon, Pressable, PressScale, Text, TOUCH, useToast } from "@/ui";
 import { BUBBLE_X, SPACE } from "@/ui/rhythm";
 import { CHAT_TEXT_MAX_SCALE } from "../chat/logic";
 import { useRowLook } from "../chat/look";
@@ -90,7 +90,7 @@ function speedFormatOf(locale: string): Intl.NumberFormat {
 export const VoiceMessage = memo(function VoiceMessage({
   message,
   bare = false,
-  under = false,
+  under = 0,
   tone,
   own,
   behind,
@@ -98,8 +98,8 @@ export const VoiceMessage = memo(function VoiceMessage({
   message: Message;
   /** Inside the message's bubble (Bolhas, my own row): the bubble is its card, the player and its words its lines. */
   bare?: boolean;
-  /** In a bubble, under what stands over it there (the words typed beside it, a quote): 4 under it. */
-  under?: boolean;
+  /** In a bubble, how far under what stands over it there (the words typed beside it, a quote). */
+  under?: number;
   /** What it has played, in who said it: their name's color over the bubble. Ink when not given. */
   tone?: string;
   /** On my bubble of a color of my own: the bubble's words' color for the key, the wave, the clock and the words. */
@@ -155,7 +155,7 @@ export function VoiceClip({
   isGone,
   onFailed,
   bare = false,
-  under = false,
+  under = 0,
   text = null,
   nowPlaying,
   tone,
@@ -177,8 +177,8 @@ export function VoiceClip({
   onFailed?: () => void;
   /** Inside a bubble: no card of its own, the player 8 from the bubble's sides, the words on its words' edge. */
   bare?: boolean;
-  /** In a bubble, under what stands over it there: 4 under it. */
-  under?: boolean;
+  /** In a bubble, how far under what stands over it there. */
+  under?: number;
   /** The conversation's words (`RowLook.text`): the words take their size and line. */
   text?: { fontSize: number; lineHeight: number } | null;
   /** What the system shows while it plays (the Lock Screen, the notification): who said it, or the file's name. */
@@ -360,7 +360,7 @@ export function VoiceClip({
   return (
     <View style={styles.box}>
       <View style={bare ? styles.bare : [styles.card, { backgroundColor: c.raised, borderColor: c.line }]}>
-        <View style={[styles.player, bare && styles.barePlayer, bare && under && styles.under]}>
+        <View style={[styles.player, bare && styles.barePlayer, bare && { marginTop: under }]}>
           {gone ? null : (
             <PressScale
               to={0.92}
@@ -542,7 +542,6 @@ const styles = StyleSheet.create({
   bare: { gap: SPACE[1] },
   // The play key and the speed's plate as far from the bubble's sides as from its top (8).
   barePlayer: { marginHorizontal: -(BUBBLE_X - SPACE[2]) },
-  under: { marginTop: SPACE[1] },
   player: { flexDirection: "row", alignItems: "center", gap: ROW_GAP, minHeight: PLAY },
   play: { width: PLAY, height: PLAY, borderRadius: PLAY / 2 },
   playNudge: { marginLeft: 2 },

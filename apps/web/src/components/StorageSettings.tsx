@@ -59,16 +59,19 @@ import {
   UsageSwatch,
 } from "@agenteschat/ui";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { AskAgentButton } from "@/components/AskAgentButton";
 import { BillingLinkButton } from "@/components/BillingLinkButton";
+import { ConnectorIcon } from "@/components/ConnectorIcon";
+import { Step } from "@/components/devices/Step";
 import { StorageMeter, useBillingAccess } from "@/components/Limits";
-import { LoadingCards } from "@/components/Loading";
+import { ErrorState, LoadingCards } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useRevealsFiles } from "@/components/ThisMac";
 import { managedOf, useComputerEdition } from "@/components/WorkspaceComputer";
 import { useDirectory } from "@/hooks/useDirectory";
+import { Trans } from "@/i18n/Trans";
 import { copyText } from "@/lib/context-menu";
 import { thisMac } from "@/lib/desktop";
 import { softBreaks } from "@/lib/soft-breaks";
@@ -116,20 +119,10 @@ function PathCode({ path }: { path: string }) {
  */
 function ProviderMark({ provider, size = 20 }: { provider: StorageProvider; size?: 14 | 16 | 20 }) {
   if (provider === "other") return <Icon name="database" size={size} className="storage-mark" />;
-  const mark = MARKS[provider];
   return (
-    <span
-      className="storage-mark storage-mark--brand"
-      aria-hidden="true"
-      style={
-        {
-          "--connector-icon": `url("${mark.iconUrl}")`,
-          "--connector-color": mark.brandColor,
-          width: size,
-          height: size,
-        } as CSSProperties
-      }
-    />
+    <span className="storage-mark" style={{ width: size, height: size }}>
+      <ConnectorIcon def={MARKS[provider]} label={provider} size="line" />
+    </span>
   );
 }
 
@@ -187,6 +180,9 @@ export function StorageSection() {
       <Card aria-label={t("storage.title")}>
         <StorageMeter />
         {(storage.isLoading || (storage.data && !edition)) && <LoadingCards count={2} />}
+        {storage.isError && !storage.data && (
+          <ErrorState error={storage.error} onRetry={() => void storage.refetch()} />
+        )}
         {config && (
           <>
             <RadioGroup
@@ -248,7 +244,7 @@ export function StorageSection() {
                 </div>
               )
             )}
-            <ConnectDialog
+            <ConnectStorageDialog
               open={connect !== null}
               editing={connect === "edit"}
               config={config}
@@ -501,7 +497,7 @@ function CopyFiles({ config, place }: { config: StorageConfig; place: string }) 
  * service and takes what the step gives), test, then activate. Editing opens on the saved service's steps, the keys
  * blank (kept until replaced).
  */
-function ConnectDialog({
+function ConnectStorageDialog({
   open,
   editing,
   config,
@@ -676,20 +672,20 @@ function ProviderSteps({
         >
           <Locked when={busy}>
             {provider === "r2" && (
-              <ol className="storage-steps">
-                <Step n={1} title={t("storage.connect.step.bucketTitle")} text="storage.connect.step.r2Bucket">
+              <ol className="dv-steps">
+                <SetupStep title={t("storage.connect.step.bucketTitle")} text="storage.connect.step.r2Bucket">
                   <OutLink href={LINKS.r2}>{t("storage.connect.openR2")}</OutLink>
                   {bucket}
-                </Step>
-                <Step n={2} title={t("storage.connect.step.keyTitle")} text="storage.connect.step.r2Key">
+                </SetupStep>
+                <SetupStep title={t("storage.connect.step.keyTitle")} text="storage.connect.step.r2Key">
                   {keys()}
                   {text("endpoint", t("storage.connect.r2Endpoint"), t("storage.connect.theirName.r2Endpoint"))}
-                </Step>
+                </SetupStep>
               </ol>
             )}
             {provider === "s3" && (
-              <ol className="storage-steps">
-                <Step n={1} title={t("storage.connect.step.bucketTitle")} text="storage.connect.step.s3Bucket">
+              <ol className="dv-steps">
+                <SetupStep title={t("storage.connect.step.bucketTitle")} text="storage.connect.step.s3Bucket">
                   <OutLink href={LINKS.s3}>{t("storage.connect.openS3")}</OutLink>
                   {bucket}
                   <Field label={t("storage.connect.region")} id="st-region" error={errorOf("region")}>
@@ -706,8 +702,8 @@ function ProviderSteps({
                       }))}
                     />
                   </Field>
-                </Step>
-                <Step n={2} title={t("storage.connect.step.userTitle")} text="storage.connect.step.s3User">
+                </SetupStep>
+                <SetupStep title={t("storage.connect.step.userTitle")} text="storage.connect.step.s3User">
                   <div className="row" style={{ gap: 8 }}>
                     <Button
                       size="sm"
@@ -725,22 +721,22 @@ function ProviderSteps({
                       {t("storage.connect.openIam")}
                     </OutLink>
                   </div>
-                </Step>
-                <Step n={3} title={t("storage.connect.step.keyTitle")} text="storage.connect.step.s3Key">
+                </SetupStep>
+                <SetupStep title={t("storage.connect.step.keyTitle")} text="storage.connect.step.s3Key">
                   {keys(t("storage.connect.theirName.s3Key"), t("storage.connect.theirName.s3Secret"))}
-                </Step>
+                </SetupStep>
               </ol>
             )}
             {provider === "b2" && (
-              <ol className="storage-steps">
-                <Step n={1} title={t("storage.connect.step.bucketTitle")} text="storage.connect.step.b2Bucket">
+              <ol className="dv-steps">
+                <SetupStep title={t("storage.connect.step.bucketTitle")} text="storage.connect.step.b2Bucket">
                   <OutLink href={LINKS.b2}>{t("storage.connect.openB2")}</OutLink>
                   {bucket}
                   {text("endpoint", t("storage.connect.b2Endpoint"), t("storage.connect.theirName.b2Endpoint"))}
-                </Step>
-                <Step n={2} title={t("storage.connect.step.keyTitle")} text="storage.connect.step.b2Key">
+                </SetupStep>
+                <SetupStep title={t("storage.connect.step.keyTitle")} text="storage.connect.step.b2Key">
                   {keys(t("storage.connect.theirName.b2Key"), t("storage.connect.theirName.b2Secret"))}
-                </Step>
+                </SetupStep>
               </ol>
             )}
             {provider === "other" && (
@@ -816,20 +812,11 @@ function ProviderSteps({
 }
 
 /** A numbered step: the number, the title and what to do in the service, then the fields that step fills. */
-function Step({ n, title, text, children }: { n: number; title: string; text: StepText; children?: ReactNode }) {
+function SetupStep({ title, text, children }: { title: string; text: StepText; children?: ReactNode }) {
   return (
-    <li className="storage-step">
-      <span className="storage-step__n" aria-hidden="true">
-        {n}
-      </span>
-      <div className="storage-step__main">
-        <h3 className="storage-step__title">{title}</h3>
-        <p className="storage-step__text">
-          <Trans i18nKey={text} components={{ b: <b /> }} />
-        </p>
-        {children}
-      </div>
-    </li>
+    <Step state="waiting" title={title} text={<Trans i18nKey={text} components={{ b: <b /> }} />}>
+      {children}
+    </Step>
   );
 }
 

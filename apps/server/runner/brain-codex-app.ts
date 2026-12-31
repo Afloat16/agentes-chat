@@ -5,6 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { CommandProfile, CommandScope } from "@agenteschat/adapters/command-policy";
 import {
   BRAIN_LIMITS,
@@ -17,12 +18,15 @@ import {
 } from "@agenteschat/adapters/machine-protocol";
 import { accountEnv, withoutContainers, yieldRoute } from "./accounts";
 import { awakeClock } from "./awake";
-import { RECLAIM_EXIT_MS } from "./brain";
+import { brainKey, RECLAIM_EXIT_MS } from "./brain";
 import {
   CODEX_DIRECT_MCP_CONFIG,
   CODEX_LIVE_SEARCH,
   CODEX_NO_NETWORK,
   CODEX_OUR_APPROVALS,
+  CODEX_THREAD_HELD,
+  CODEX_THREAD_HELD_EVERY_MS,
+  CODEX_THREAD_HELD_MS,
   type CodexAppRunner,
   type CodexBrainEvent,
   type CodexTurnInput,
@@ -30,8 +34,8 @@ import {
   codexBridgeOverrides,
   codexCommandCall,
   codexContextOverride,
-  codexEffort,
   codexFileChangeCall,
+  codexHomeOf,
   codexProblem,
   codexSandbox,
   codexThreadKey,
@@ -41,12 +45,14 @@ import {
   unwrapShell,
 } from "./brain-codex";
 import { exitWithin, type IdleCli, YIELD_EXIT_MS } from "./brain-route";
+import { CodexPluginWatch, openPlugins } from "./codex-plugins";
 import { type CodexWindowsSandbox, codexLaunch, codexWindowsConfig } from "./codex-windows";
 import { ConsoleDecoder } from "./console-text";
 import { killTree } from "./exec";
 import { envValue } from "./executors";
 import {
   CODEX_MCP_ENV,
+  codexOwnSettings,
   codexWritableRoots,
   type IpcReply,
   ipcCall,
@@ -72,7 +78,9 @@ import type { Spawn } from "./scope-gate";
  *   our MCP bridge; no network) and the same env (the agent's secrets,
  *   `CODEX_HOME` = the turn's account). A change of folder, roots, account,
  *   secrets or permission profile starts it again; a background turn
- *   (`keepAlive: false`) closes it when it ends.
+ *   (`keepAlive: false`) closes it when it ends. Either close waits for the
+ *   account's plugins Codex is still downloading (`codex-plugins.ts`), which
+ *   the next process would download again from zero.
  * - `initialize` + `initialized`, then the session's Codex thread:
  *   `thread/resume` of the stored id (the threads file exec keeps too), else
  *   `thread/start` with the instructions (`developerInstructions`), always
@@ -87,6 +95,8 @@ import type { Spawn } from "./scope-gate";
  *   list, secrets, plain reads, a `plan` turn's refusals, then the server's
  *   rules or a person), `accept` or `decline`. A decline carries no reason in
  *   the protocol: the reason is steered into the turn (`DECLINED_PREFIX`).
+ *   An accepted command that then fails in the sandbox is asked about again
+ *   from Codex 0.179.0 on: the same answer, once (`commandAsked`).
  * - Notifications → the same events exec gives: `item/agentMessage/delta`
  *   streamed as text deltas (batched), a completed `commandExecution` /
  *   `fileChange` as an executed `tool_call`, `thread/tokenUsage/updated`
@@ -127,6 +137,8 @@ import type { Spawn } from "./scope-gate";
 export const CODEX_APP_MIN_VERSION = "0.163.0";
 export const CODEX_APP_IDLE_MS = 10 * 60_000;
 export const CODEX_APP_MAX_PROCESSES = 3;
+/** How often a process that is only waiting for its plugins' downloads is looked at. */
+const PLUGINS_CHECK_MS = 5000;
 /** Text deltas are sent at most this often (batched), as Claude Code's. */
 export const CODEX_APP_DELTA_MS = 50;
 const START_TIMEOUT_MS = 20_000;
@@ -134,6 +146,8 @@ const RPC_TIMEOUT_MS = 60_000;
 /** `turn/steer` and `turn/interrupt` answer at once. */
 const STEER_RPC_MS = 5_000;
 const CLOSE_GRACE_MS = 3_000;
+/** A closed app-server has exited by then: its input ended, then SIGTERM, then SIGKILL (`CodexAppClient.close`). */
+const CLOSED_MS = 2 * CLOSE_GRACE_MS + 1_000;
 const STDERR_KEEP = 4000;
 
 // ── Protocol (codex-cli 0.163.0, `codex app-server generate-ts`) ─────────────
@@ -148,13 +162,13 @@ interface TurnError {
   additionalDetails: string | null;
 }
 /** `v2/Turn` (the fields read). */
-interface Turn {
+export interface Turn {
   id: string;
   status: "completed" | "interrupted" | "failed" | "inProgress";
   error: TurnError | null;
 }
 /** `v2/TokenUsageBreakdown`. */
-interface TokenUsageBreakdown {
+export interface TokenUsageBreakdown {
   totalTokens: number;
   inputTokens: number;
   cachedInputTokens: number;
@@ -194,11 +208,13 @@ export function codexAtLeast(version: string | undefined, min = CODEX_APP_MIN_VE
  * The `codex app-server` arguments: our `-c` overrides (a process serves one folder, one set of roots
  * and one permission profile). No network in the sandbox (ADR 0053 §3): a command that needs it asks,
  * and the command policy answers. Its writable roots are ours too (none but the agent's folders),
- * whatever the Codex home's config says.
+ * whatever the Codex home's config says, and so are its settings (`codexOwnSettings`).
  */
 export function codexAppServerArgs(input: {
   /** The process id: our MCP bridge is `mcp --run <id>` (`McpTaskInfo` in the bridge's registry). */
   processId: string;
+  /** The folder its threads work in. */
+  cwd: string;
   mcp?: { command?: string[] };
   writableRoots?: string[];
   /** Protocol 28: the agent's context limit (a process serves one). */
@@ -218,6 +234,8 @@ export function codexAppServerArgs(input: {
     CODEX_LIVE_SEARCH,
     "-c",
     codexWritableRoots(input.writableRoots ?? []),
+    "-c",
+    codexOwnSettings(input.cwd, input.windows ? "win32" : undefined),
     ...(input.windows ? codexWindowsConfig(input.windows).flatMap((c) => ["-c", c]) : []),
     ...codexContextOverride(input.contextTokens),
     ...(input.mcp
@@ -515,7 +533,7 @@ export class CodexAppMapper {
   private anyText = false;
   /** The thread's totals before this `brain.turn`, and now. */
   private base?: TokenUsageBreakdown;
-  private total?: TokenUsageBreakdown;
+  total?: TokenUsageBreakdown;
   /** Model requests of this `brain.turn`, the most input one read, and what the last one read. */
   private calls = 0;
   private maxContext = 0;
@@ -534,8 +552,13 @@ export class CodexAppMapper {
       folder?: string;
       model?: string;
       redact?: (text: string) => string;
+      /** The thread's totals before this turn, where they are known: Codex says them again for a turn cut early. */
+      base?: TokenUsageBreakdown;
     },
-  ) {}
+  ) {
+    this.base = opts.base;
+    this.total = opts.base;
+  }
 
   private clean(t: string) {
     return this.opts.redact ? this.opts.redact(t) : t;
@@ -672,7 +695,7 @@ export class CodexAppMapper {
       case "imageGeneration":
         return { events: codexImageEvents(item, id, this.opts.folder, (t) => this.clean(t)) };
       case "webSearch":
-        return { events: [codexWebSearchCall(id, this.clean(str(item.query)))] };
+        return { events: [codexWebSearchCall({ ...item, id }, (t) => this.clean(t))] };
       default:
         // Our bridge's calls (`mcpToolCall`) aren't repeated (the engine ran them); the rest isn't a tool call.
         return { events: [] };
@@ -704,27 +727,29 @@ export class CodexAppMapper {
     return a;
   }
 
+  /** What this `brain.turn` used so far. */
+  used(): Extract<CodexBrainEvent, { type: "usage" }> {
+    const u = this.base && this.total ? usageDiff(this.total, this.base) : undefined;
+    return {
+      type: "usage",
+      input: u?.inputTokens ?? 0,
+      output: u?.outputTokens ?? 0,
+      source: "plan",
+      ...(this.opts.model ? { model: this.opts.model } : {}),
+      // Codex counts cached input inside `inputTokens`.
+      ...(u && u.cachedInputTokens > 0 ? { cacheRead: u.cachedInputTokens } : {}),
+      ...(u && u.cacheWriteInputTokens > 0 ? { cacheWrite: u.cacheWriteInputTokens } : {}),
+      ...(this.calls > 0 ? { calls: this.calls } : {}),
+      ...(this.maxContext > 0 ? { maxContext: this.maxContext } : {}),
+      ...(this.lastContext > 0 ? { lastContext: this.lastContext } : {}),
+    };
+  }
+
   /** `turn/completed`: `usage` + `done` (held answers first), or how it failed. */
   end(turn: Turn, sessionId: string, held: string[]): CodexBrainEvent[] {
     if (turn.status === "completed") {
-      const u = this.base && this.total ? usageDiff(this.total, this.base) : undefined;
       const answer = [...held, this.answer ?? ""].filter(Boolean).join("\n\n");
-      return [
-        {
-          type: "usage",
-          input: u?.inputTokens ?? 0,
-          output: u?.outputTokens ?? 0,
-          source: "plan",
-          ...(this.opts.model ? { model: this.opts.model } : {}),
-          // Codex counts cached input inside `inputTokens`.
-          ...(u && u.cachedInputTokens > 0 ? { cacheRead: u.cachedInputTokens } : {}),
-          ...(u && u.cacheWriteInputTokens > 0 ? { cacheWrite: u.cacheWriteInputTokens } : {}),
-          ...(this.calls > 0 ? { calls: this.calls } : {}),
-          ...(this.maxContext > 0 ? { maxContext: this.maxContext } : {}),
-          ...(this.lastContext > 0 ? { lastContext: this.lastContext } : {}),
-        },
-        { type: "done", text: answer, session: { id: sessionId } },
-      ];
+      return [this.used(), { type: "done", text: answer, session: { id: sessionId } }];
     }
     const info = turn.error?.codexErrorInfo;
     const message = this.clean(
@@ -815,6 +840,25 @@ export function approvalCalls(
   return null;
 }
 
+/** How Codex marks the second question about a command (`approvalId`): it failed in the sandbox, run it without? */
+const SANDBOX_RETRY = "sandbox-retry:";
+
+/**
+ * Of a command's approval, what one `accept` covers: that very command of that item, in that turn and folder. Null for
+ * any other question, which is always decided: a host the network rules hold back (it names no command, and Codex never
+ * took an earlier answer for it), a subcommand (an id of its own), input to a terminal, a person's own checkpoint
+ * (`kind`), a file change.
+ */
+export function commandAsked(method: string, params: Record<string, unknown>): { key: string; retry: boolean } | null {
+  if (method !== "item/commandExecution/requestApproval" || params.networkApprovalContext) return null;
+  if (params.kind !== undefined && params.kind !== "command") return null;
+  const { turnId, itemId, command, cwd } = params;
+  if (!str(turnId) || !str(itemId) || !str(command)) return null;
+  const retry = str(params.approvalId).startsWith(SANDBOX_RETRY);
+  if (params.approvalId && !retry) return null;
+  return { key: JSON.stringify([turnId, itemId, params.environmentId ?? null, cwd ?? null, command]), retry };
+}
+
 /**
  * `accept` only when the policy allows every call of the approval (`permissionPrompt`, as Claude Code's prompt).
  * `onDecline` gets why, the words Claude Code's prompt would have answered.
@@ -890,9 +934,15 @@ interface AppLive {
   idleTimer: ReturnType<typeof setTimeout> | null;
   /** The bridge entry between turns (no run: its calls are refused quietly). */
   bridge: McpTaskInfo | null;
+  /** The account's plugins it may still be downloading. */
+  plugins: CodexPluginWatch;
+  /** Nothing needs it any more: it closes once its plugins are down, unless a turn comes first. */
+  retiring: boolean;
   /** The turn in progress: messages for it mid-turn. */
   turn: { runId: string; steer(messages: SteerMessage[]): Promise<BrainSteerReply> } | null;
 }
+
+const sessionKey = (l: AppLive) => brainKey(l.agentId, l.sessionId);
 
 interface AppOutcome {
   died?: boolean;
@@ -909,6 +959,8 @@ export interface CodexAppServersOptions {
   /** Tests: the delta batching and how long `initialize` may take. */
   deltaMs?: number;
   startTimeoutMs?: number;
+  /** Tests: how often a process waiting for its plugins is looked at, and how long they may take. */
+  plugins?: { checkMs?: number; startMs?: number; eachMs?: number };
   /**
    * How an approval reaches the server (`permission_prompt` for the turn's run). Default: the daemon's MCP
    * endpoint, as the process's own bridge (its id and local token). Tests: a fake server.
@@ -925,6 +977,8 @@ const canceledEvent: CodexBrainEvent = { type: "error", code: "canceled", messag
 
 export class CodexAppServers implements CodexAppRunner {
   private readonly live = new Map<string, AppLive>();
+  /** App-servers closed and not exited yet: each still has its thread open. */
+  private readonly closing = new Set<AppLive>();
   private readonly chains = new Map<string, Promise<unknown>>();
   /** Runs on a process now (steering finds them), and runs `codex exec` runs instead. */
   private readonly running = new Map<string, AppLive>();
@@ -1041,12 +1095,14 @@ export class CodexAppServers implements CodexAppRunner {
     if (!handled) await viaExec();
   }
 
-  private signature(input: CodexTurnInput, opts: CodexTurnOptions) {
+  private signature(input: CodexTurnInput & { version: string }, opts: CodexTurnOptions) {
     return JSON.stringify({
       cwd: input.cwd,
       roots: input.writableRoots ?? [],
       account: input.account?.home ?? null,
       bin: opts.bin ?? "codex",
+      // Another Codex on this computer (or the one before it again) is another process.
+      version: input.version,
       mcp: opts.mcpCommand ?? null,
       socket: opts.socketPath ?? null,
       env: opts.env ?? {},
@@ -1094,15 +1150,22 @@ export class CodexAppServers implements CodexAppRunner {
       if (!started) return false;
       live = started;
     }
-    const out = await this.onLive(live, input, opts, warm);
+    let refused = false;
+    const emit = (e: CodexBrainEvent) => {
+      if (e.type === "error" && e.code === "not_logged_in") refused = true;
+      opts.emit(e);
+    };
+    const out = await this.onLive(live, input, { ...opts, emit }, warm);
     if (out.died) {
       this.log(`codex app-server for ${input.sessionId.slice(0, 8)} died mid-turn; running it with exec`);
       this.drop(live);
       return false;
     }
     // Canceled, a steered message it never read (Codex might still act on it unheard), or a background
-    // turn (nothing stays alive for it): the process goes.
-    if (out.canceled || out.unread?.length || input.keepAlive === false) this.drop(live);
+    // turn (nothing stays alive for it): the process goes. So does one whose sign-in was refused: it holds that
+    // sign-in in memory, and reads its folder again only for the same ChatGPT account, so a new one needs a new process.
+    if (out.canceled || out.unread?.length || refused) this.drop(live);
+    else if (input.keepAlive === false) this.retire(live);
     return true;
   }
 
@@ -1127,6 +1190,7 @@ export class CodexAppServers implements CodexAppRunner {
     const platform = opts.platform ?? process.platform;
     const args = codexAppServerArgs({
       processId: id,
+      cwd: input.cwd,
       mcp: { ...(opts.mcpCommand ? { command: opts.mcpCommand } : {}) },
       ...(input.writableRoots?.length ? { writableRoots: input.writableRoots } : {}),
       ...(input.contextTokens ? { contextTokens: input.contextTokens } : {}),
@@ -1142,6 +1206,13 @@ export class CodexAppServers implements CodexAppRunner {
       this.log(`codex app-server didn't start: ${launch.error}`);
       return null;
     }
+    if (input.account) openPlugins(input.account.home);
+    const plugins = new CodexPluginWatch({
+      home: codexHomeOf(input.account),
+      account: !!input.account,
+      log: this.log,
+      ...this.opts.plugins,
+    });
     let client: CodexAppClient;
     try {
       client = new CodexAppClient(launch.file, launch.args, {
@@ -1175,6 +1246,11 @@ export class CodexAppServers implements CodexAppRunner {
         this.opts.startTimeoutMs ?? START_TIMEOUT_MS,
       );
       client.notify("initialized");
+      // Now and only now: Codex answers from the list it has just begun to download by. Later it could begin again.
+      client.request("plugin/installed", {}).then(
+        (r) => plugins.listed(r),
+        () => plugins.listed(null),
+      );
     } catch (err) {
       const tail = client.stderr.trim().split(/\r?\n/).slice(-2).join(" ");
       this.log(
@@ -1214,6 +1290,8 @@ export class CodexAppServers implements CodexAppRunner {
       idleSince: awakeClock.read(),
       idleTimer: null,
       bridge,
+      plugins,
+      retiring: false,
       turn: null,
     };
     this.live.set(key, live);
@@ -1236,6 +1314,7 @@ export class CodexAppServers implements CodexAppRunner {
     warm: boolean,
   ): Promise<AppOutcome> {
     live.busy = true;
+    live.retiring = false;
     if (live.idleTimer) clearTimeout(live.idleTimer);
     live.idleTimer = null;
     // The bridge relays for this run now, with its server token.
@@ -1281,7 +1360,13 @@ export class CodexAppServers implements CodexAppRunner {
       ...(input.model ? { model: input.model } : {}),
     };
     const stored = opts.threads.get(live.threadKey);
-    if (stored) {
+    if (stored) await this.letGo(live.agentId, live.threadKey, opts.signal);
+    const giveUpAt = Date.now() + CODEX_THREAD_HELD_MS;
+    for (; stored; await sleep(CODEX_THREAD_HELD_EVERY_MS)) {
+      if (opts.signal.aborted) {
+        opts.emit(canceledEvent);
+        return { canceled: true };
+      }
       try {
         const r = await client.request<ThreadResponse>("thread/resume", {
           threadId: stored,
@@ -1292,10 +1377,11 @@ export class CodexAppServers implements CodexAppRunner {
         return true;
       } catch (err) {
         if (client.exited) return { died: true };
+        const message = err instanceof Error ? err.message : String(err);
+        if (CODEX_THREAD_HELD.test(message) && Date.now() < giveUpAt) continue;
         // Lost (another Codex home, a cleaned folder): a new thread, with the instructions again, as exec does.
-        this.log(
-          `codex thread ${stored.slice(0, 8)} not resumed (${err instanceof Error ? err.message : String(err)})`,
-        );
+        this.log(`codex thread ${stored.slice(0, 8)} not resumed (${message})`);
+        break;
       }
     }
     const instructions = input.system.trim();
@@ -1332,7 +1418,7 @@ export class CodexAppServers implements CodexAppRunner {
     });
     const overrides = {
       ...(input.model ? { model: input.model } : {}),
-      ...(isBrainEffort(input.effort) ? { effort: codexEffort(input.effort) } : {}),
+      ...(isBrainEffort(input.effort) ? { effort: input.effort } : {}),
       serviceTier: input.speed === "fast" ? "fast" : null,
     };
     return new Promise<AppOutcome>((resolve) => {
@@ -1355,6 +1441,8 @@ export class CodexAppServers implements CodexAppRunner {
       let timer: ReturnType<typeof setTimeout> | null = null;
       /** Commands and changes Codex started (an approval names its item; a change's files are only here). */
       const items = new Map<string, Record<string, unknown>>();
+      /** The commands accepted here whose retry outside the sandbox Codex hasn't asked about (`commandAsked`). */
+      const accepted = new Set<string>();
       /** Approvals end with the turn: one still waiting for a person is refused then. */
       const approvals = new AbortController();
       /**
@@ -1648,6 +1736,10 @@ export class CodexAppServers implements CodexAppRunner {
           this.log(`codex approval declined on Windows: ${redact(JSON.stringify(calls)).slice(0, 300)}`);
           return Promise.resolve({ result: { decision: "decline" } });
         }
+        // Accepting a command also covers running it without the sandbox if it fails there: Codex did so by itself
+        // until 0.179.0, which asks again. One `accept`, one retry.
+        const asked = commandAsked(method, params);
+        if (asked?.retry && accepted.delete(asked.key)) return Promise.resolve({ result: { decision: "accept" } });
         return decideApproval(calls, ask, {
           scope,
           profile: input.profile ?? "work",
@@ -1657,6 +1749,7 @@ export class CodexAppServers implements CodexAppRunner {
         }).then((decision) => {
           if (decision === "decline")
             this.log(`codex approval declined: ${redact(JSON.stringify(calls)).slice(0, 300)}`);
+          else if (asked && !asked.retry) accepted.add(asked.key);
           return { result: { decision } };
         });
       });
@@ -1701,8 +1794,25 @@ export class CodexAppServers implements CodexAppRunner {
       const left = (this.opts.idleMs ?? CODEX_APP_IDLE_MS) - (awakeClock.read() - live.idleSince);
       if (left > 0) return this.checkIdle(live, left);
       this.log(`codex app-server for ${live.sessionId.slice(0, 8)} idle; closing`);
-      this.drop(live);
+      this.retire(live);
     }, waitMs);
+    live.idleTimer.unref?.();
+  }
+
+  /**
+   * Closes it, once the account's plugins it is downloading are down or had their time. Meanwhile it is an idle
+   * process as any other: a turn of its session uses it, and it is the first to go for the cap, for memory or for a
+   * person's route.
+   */
+  private retire(live: AppLive) {
+    if (live.busy || this.live.get(live.key) !== live) return;
+    if (!live.plugins.pending()) return this.drop(live);
+    live.retiring = true;
+    if (live.idleTimer) clearTimeout(live.idleTimer);
+    live.idleTimer = setTimeout(() => {
+      live.idleTimer = null;
+      this.retire(live);
+    }, this.opts.plugins?.checkMs ?? PLUGINS_CHECK_MS);
     live.idleTimer.unref?.();
   }
 
@@ -1715,12 +1825,16 @@ export class CodexAppServers implements CodexAppRunner {
     return [...this.live.values()].filter((l) => l.agentId === agentId && !l.client.exited).length;
   }
 
-  /** No agent: any agent's. A queued turn's process (its chain) is skipped too: it is about to be used. */
-  private lruIdle(agentId?: string): AppLive | undefined {
+  /**
+   * One that only waits for its plugins goes first, the waiting turn's own session (`spare`, a `brainKey`) last. No
+   * agent: any agent's. A queued turn's process (its chain) is skipped too: it is about to be used.
+   */
+  private lruIdle(agentId?: string, spare?: string): AppLive | undefined {
+    const rank = (l: AppLive) => (sessionKey(l) === spare ? Number.MAX_SAFE_INTEGER : l.retiring ? -1 : l.lastUsed);
     let lru: AppLive | undefined;
     for (const l of this.live.values()) {
       if (l.busy || (agentId !== undefined ? l.agentId !== agentId : this.chains.has(l.key))) continue;
-      if (!lru || l.lastUsed < lru.lastUsed) lru = l;
+      if (!lru || rank(l) < rank(lru)) lru = l;
     }
     return lru;
   }
@@ -1734,24 +1848,32 @@ export class CodexAppServers implements CodexAppRunner {
     }
   }
 
-  /** When the app-server `reclaimIdle` would close was last used (system mode's root picks across workers). */
-  idleCandidate(): IdleCli | null {
-    const l = this.lruIdle();
-    return l ? { since: l.lastUsed, spare: false, codex: true } : null;
+  /** What `reclaimIdle(spare)` would close: when it was last used, and whether it is `spare`'s (system mode's root picks). */
+  idleCandidate(spare?: string): IdleCli | null {
+    const l = this.lruIdle(undefined, spare);
+    return l ? { since: l.lastUsed, spare: sessionKey(l) === spare, codex: true } : null;
   }
 
   /**
    * The computer is short of memory: closes the least recently used idle app-server of any agent (its thread resumes
    * on its next turn) and resolves once it exited (at most `RECLAIM_EXIT_MS`, inside system mode's worker reply time);
-   * false when every one has a turn.
+   * false when every one has a turn. The waiting turn's own session (`spare`) closes only when nothing else can.
    */
-  async reclaimIdle(): Promise<boolean> {
-    const l = this.lruIdle();
+  async reclaimIdle(spare?: string): Promise<boolean> {
+    const l = this.lruIdle(undefined, spare);
     if (!l) return false;
     this.log(`codex app-server for ${l.sessionId.slice(0, 8)} idle; closing to make room for a turn`);
     this.drop(l);
     await exitWithin(l.client, RECLAIM_EXIT_MS);
     return true;
+  }
+
+  async letGo(agentId: string, threadKey: string, signal: AbortSignal) {
+    const key = `${agentId}:${threadKey}`;
+    const live = this.live.get(key);
+    if (live && !live.busy) this.drop(live);
+    const closing = [...this.closing].filter((l) => l.key === key);
+    await Promise.all(closing.map((l) => exitWithin(l.client, CLOSED_MS, signal)));
   }
 
   private drop(live: AppLive) {
@@ -1760,6 +1882,12 @@ export class CodexAppServers implements CodexAppRunner {
     if (this.live.get(live.key) === live) this.live.delete(live.key);
     this.opts.runs.delete(live.id);
     live.bridge = null;
+    // The plugins that had their time and failed are noted now; the ones cut short are not a failure.
+    if (!this.closed) live.plugins.pending();
+    if (!live.client.exited) {
+      this.closing.add(live);
+      live.client.onExit(() => this.closing.delete(live));
+    }
     live.client.close();
   }
 

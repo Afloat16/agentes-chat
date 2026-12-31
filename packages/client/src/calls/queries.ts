@@ -1,8 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useApi } from "../api/context";
 import { keys } from "../api/keys";
-import type { CallParticipantKind, CallPresence, CallView, CallWork } from "./types";
+import { cacheMessageMeta } from "../api/queries";
+import type { Message, ServerId } from "../api/types";
+import { agentCallOf } from "../lib/call-card";
+import { askedNow, callsWithoutMySeat, presenceWithoutMySeat } from "./my-seat";
+import type {
+  AgentCallMark,
+  CallParticipantKind,
+  CallPresence,
+  CallView,
+  CallWork,
+  MeetingPlatform,
+  RecapTaskInput,
+} from "./types";
 
 /**
  * React Query hooks around calls (ADR 0297). Joining, leaving and the media are the call session's (one per device);
@@ -21,6 +33,7 @@ export const callKeys = {
   one: (orgId: string, callId: string) => ["org", orgId, "calls", "one", callId] as const,
   transcript: (orgId: string, callId: string) => ["org", orgId, "calls", "transcript", callId] as const,
   voices: (orgId: string) => ["org", orgId, "calls", "voices"] as const,
+  ways: (orgId: string) => ["org", orgId, "calls", "ways"] as const,
 };
 
 /** `GET …/calls/available`: whether calls are on here, and whether the server records them. */
@@ -47,12 +60,76 @@ export function useCallsRecordable(orgId: string | null | undefined): boolean {
   return useAvailableAnswer(orgId)?.recording === true;
 }
 
-/** Live calls in conversations I can read (the sidebar's voice rooms and call marks). */
+/** Whether people outside a direct conversation can be invited into its call: false on a server that can't yet. */
+export function useCallsTakeGuests(orgId: string | null | undefined): boolean {
+  return useAvailableAnswer(orgId)?.guests === true;
+}
+
+/** Whether any agent may come into another agent's direct call: only the right hand does on a server that can't yet. */
+export function useCallsTakeVisits(orgId: string | null | undefined): boolean {
+  return useAvailableAnswer(orgId)?.visits === true;
+}
+
+/** Whether agents here speak on their own AI in calls: one that has none can't answer there. */
+export function useCallsOnOwnAi(orgId: string | null | undefined): boolean {
+  return useAvailableAnswer(orgId)?.ownAi === true;
+}
+
+/** Whether agents here may call a person: false (or a server from before) hides the switches for it. */
+export function useAgentsCallPeople(orgId: string | null | undefined): boolean {
+  return useAvailableAnswer(orgId)?.agentCalls === true;
+}
+
+/** How often an open page showing the server's id has the server ask whether it has calls now. */
+export const SERVER_ID_CHECK_MS = 60_000;
+
+/**
+ * This server's id at agentes.chat's voice service (ADR 0298); no `id` for anyone but the installation's owner. Once
+ * they copied it (`copied`), and until calls are on, the server asks while this shows: a yes brings the workspace's
+ * call buttons at once.
+ */
+export function useServerId(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const heard = (now: ServerId) => {
+    qc.setQueryData(keys.serverId, now);
+    if (!now.waiting) void qc.invalidateQueries({ queryKey: callKeys.available(orgId) });
+    return now;
+  };
+  const seen = useQuery({
+    queryKey: keys.serverId,
+    queryFn: () => api.system.serverId(),
+    // `outdated` comes and goes with what the server hears by itself; whoever has no id to see has nothing to ask.
+    refetchInterval: ({ state }) => (state.data ? SERVER_ID_CHECK_MS : false),
+  }).data;
+  useQuery({
+    queryKey: keys.serverIdCheck,
+    queryFn: async () => heard(await api.system.checkServerId()),
+    enabled: seen?.waiting === true,
+    staleTime: 0,
+    refetchInterval: SERVER_ID_CHECK_MS,
+    retry: false,
+    meta: { quiet: true },
+  });
+  // Nobody pressed "tell the server": a failure isn't theirs to hear of, so it is tried again first.
+  const { mutate } = useMutation({
+    mutationFn: () => api.system.copiedServerId(),
+    onSuccess: heard,
+    retry: 3,
+    meta: { silent: true },
+  });
+  return { id: seen?.id, outdated: seen?.outdated === true, copied: () => mutate() };
+}
+
+/** Live calls in conversations I can read, and those I am a guest in (the sidebar's voice rooms and call marks). */
 export function useLiveCalls(orgId: string, enabled = true) {
   const api = useApi();
   return useQuery({
     queryKey: callKeys.live(orgId),
-    queryFn: () => api.calls.live(orgId),
+    queryFn: async () => {
+      const asked = askedNow();
+      return callsWithoutMySeat(await api.calls.live(orgId), asked);
+    },
     enabled,
     meta: { quiet: true },
   });
@@ -64,7 +141,10 @@ export function useCallPresence(orgId: string): ReadonlyMap<string, CallPresence
   const available = useCallsAvailable(orgId);
   const { data } = useQuery({
     queryKey: callKeys.presence(orgId),
-    queryFn: () => api.calls.presence(orgId),
+    queryFn: async () => {
+      const asked = askedNow();
+      return presenceWithoutMySeat(orgId, await api.calls.presence(orgId), asked);
+    },
     enabled: available,
     select: byWho,
     meta: { quiet: true },
@@ -83,6 +163,19 @@ export function useInCallWhere(orgId: string, kind: CallParticipantKind, id: str
 export function useChannelCall(orgId: string, channelId: string | null | undefined, enabled = true): CallView | null {
   const { data } = useLiveCalls(orgId, enabled && !!channelId);
   return data?.find((c) => c.channelId === channelId && c.state === "live") ?? null;
+}
+
+/** The outside meetings Lodi can be sent to from here; none where the server has no calls. */
+export function useMeetingWays(orgId: string, enabled = true): readonly MeetingPlatform[] {
+  const api = useApi();
+  const { data } = useQuery({
+    queryKey: callKeys.ways(orgId),
+    queryFn: () => api.calls.meetingWays(orgId),
+    enabled,
+    retry: false,
+    meta: { quiet: true },
+  });
+  return data?.guest ?? [];
 }
 
 export function useCallTranscript(orgId: string, callId: string, enabled = true) {
@@ -134,6 +227,33 @@ export function useQuietAgentInCall(orgId: string, callId: string) {
   );
 }
 
+export function useStopAgentScreenInCall(orgId: string, callId: string) {
+  const api = useApi();
+  return useCallWrite(orgId, (agentId: string) => api.calls.stopAgentScreen(orgId, callId, agentId));
+}
+
+/**
+ * Tells this person that someone else in the call took over the computer they had control of (`onTaken`: which agent's,
+ * and who has it now). A control handed back, or that ended, is nobody's taking.
+ */
+export function useControlTakenOver(
+  call: Pick<CallView, "id" | "participants"> | null | undefined,
+  meId: string,
+  onTaken: (agentId: string, userId: string) => void,
+) {
+  const mine = useRef<{ callId: string; agents: string[] } | null>(null);
+  const tell = useRef(onTaken);
+  tell.current = onTaken;
+  useEffect(() => {
+    const had = mine.current?.callId === call?.id ? (mine.current?.agents ?? []) : [];
+    for (const p of call?.participants ?? [])
+      if (p.controlledBy && p.controlledBy !== meId && had.includes(p.id)) tell.current(p.id, p.controlledBy);
+    mine.current = call
+      ? { callId: call.id, agents: call.participants.filter((p) => p.controlledBy === meId).map((p) => p.id) }
+      : null;
+  }, [call, meId]);
+}
+
 export function useRemovePersonFromCall(orgId: string, callId: string) {
   const api = useApi();
   return useCallWrite(orgId, (userId: string) => api.calls.removePerson(orgId, callId, userId));
@@ -144,14 +264,65 @@ export function useMutePersonInCall(orgId: string, callId: string) {
   return useCallWrite(orgId, (userId: string) => api.calls.mutePerson(orgId, callId, userId));
 }
 
-/** "Make tasks" on a recap card: the card's message is published again by the server; the list reads it anyway. */
-export function useMakeRecapTasks(orgId: string, channelId: string) {
+/**
+ * "Create tasks" on a recap card, of the steps picked. Its message takes the card as it is now.
+ * Silent: the dialog it was asked from says what went wrong.
+ */
+export function useMakeRecapTasks(orgId: string, message: Pick<Message, "id" | "channelId">) {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (callId: string) => api.calls.makeTasks(orgId, callId),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.messages(orgId, channelId) }),
+    mutationFn: ({ callId, items }: { callId: string; items: RecapTaskInput[] }) =>
+      api.calls.makeTasks(orgId, callId, items),
+    meta: { silent: true },
+    onSuccess: ({ made: _made, failed: _failed, ...callRecap }) =>
+      cacheMessageMeta(qc, orgId, message.channelId, message.id, () => ({ callRecap })),
   });
+}
+
+/**
+ * "Don't call me for this" and its Undo, on what an agent's call left in a conversation: said at once, and as it was
+ * again if the server refuses. Null on anything but a call an agent placed to `me` (`agentCallOf`).
+ */
+export function useCloseAgentCall(
+  orgId: string,
+  me: string | null,
+  message: Pick<Message, "id" | "channelId" | "meta">,
+) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const call = agentCallOf(message.meta, me);
+  const said = call?.closed === true;
+  // No cache update reaches a page of older messages, which a screen holds by itself: what was pressed stands until the
+  // message says otherwise.
+  const [pressed, setPressed] = useState<boolean | null>(null);
+  const [was, setWas] = useState(said);
+  if (was !== said) {
+    setWas(said);
+    setPressed(null);
+  }
+  const mark = (agentCall: AgentCallMark) =>
+    cacheMessageMeta(qc, orgId, message.channelId, message.id, () => ({ agentCall }));
+  const close = useMutation({
+    mutationFn: (next: AgentCallMark) => api.calls.closeAgentCall(orgId, next.callId, next.closed === true),
+    onMutate: (next) => {
+      setPressed(next.closed === true);
+      mark(next);
+    },
+    onError: (_error, next) => {
+      setPressed(!next.closed);
+      mark({ ...next, closed: !next.closed });
+    },
+  });
+  if (!call) return null;
+  const closed = pressed ?? said;
+  return {
+    call,
+    closed,
+    pending: close.isPending,
+    press: (options?: { onSuccess?: () => void; onError?: (error: Error) => void }) =>
+      close.mutate({ ...call, closed: !closed }, options),
+  };
 }
 
 /**

@@ -3,7 +3,7 @@ import type { Message } from "@agenteschat/client";
 import { QueryClient, useQueryClient } from "@tanstack/react-query";
 import { createElement, type ReactNode, useImperativeHandle } from "react";
 import { act } from "../../../../packages/ui/node_modules/@testing-library/react";
-import { ADA_ID, controls, ENG_ID, ORG_ID, phone, press, seedState, settle, show, words } from "../render";
+import { ADA_ID, controls, ENG_ID, ORG_ID, on, phone, press, seedState, settle, show, words } from "../render";
 
 const { FlatList } = await import("react-native");
 mock.module("@legendapp/list/keyboard", () => ({
@@ -35,6 +35,7 @@ const { messageActionsOf } = await import("../../src/features/chat/sheets");
 const { messageTalkFile, useTalkFocus } = await import("../../src/features/live-files/talk/hooks");
 const { default: i18n } = await import("i18next");
 const { MessageRow } = await import("../../src/features/chat/MessageRow");
+const { RealtimeProvider } = await import("../../src/providers/realtime");
 
 const NOON = "2026-10-14T15:00:00.000Z";
 /** A person's message in #eng, `more` of it said. */
@@ -78,7 +79,7 @@ test("a picture's message shows no thread, and Reply opens the picture's comment
   expect(controls().filter((name) => name === "1 reply")).toHaveLength(1);
   const [onPicture, onWords] = document.querySelectorAll<HTMLElement>("[aria-label='Swipe to reply']");
   await press(onWords as HTMLElement);
-  expect(words()).toContain("Replying to João");
+  expect(on().getByLabelText(/^Replying to João/)).toBeTruthy();
   expect(phone.opened).toEqual([]);
   await press(onPicture as HTMLElement);
   await settle(20);
@@ -142,6 +143,39 @@ async function opens(kind: string, mentions: number, messageId?: string) {
   await settle(8);
   return [atOnce, phone.opened];
 }
+
+const { Runs } = await import("../../src/features/live-files/document/DocWords");
+test("a link in a document opens over the app, the words beside it do nothing", async () => {
+  await show(<Runs runs={[{ text: "See " }, { text: "the plan", link: "https://example.com/plan" }]} />);
+  await press("the plan");
+  expect(phone.links).toEqual(["https://example.com/plan"]);
+});
+
+const liveScreens = {
+  canvas: (await import("../../src/features/live-files/canvas/CanvasScreen")).CanvasScreen,
+  document: (await import("../../src/features/live-files/document/DocumentScreen")).DocumentScreen,
+  slides: (await import("../../src/features/live-files/slides/SlidesScreen")).SlidesScreen,
+  spreadsheet: (await import("../../src/features/live-files/spreadsheet/SpreadsheetScreen")).SpreadsheetScreen,
+};
+test.each(Object.entries(liveScreens))(
+  "a %s opened for a message of its conversation opens that conversation at it",
+  async (kind, Screen) => {
+    const file = { id: "file", kind, title: "Plan", version: 1, content: { kind } };
+    const conversation = { channelId: `talk-of-${kind}`, rootId: "root" };
+    await show(
+      <RealtimeProvider>
+        <Screen id="file" slide={null} focusId="comment" />
+      </RealtimeProvider>,
+      {
+        server: (api) => {
+          api.artifacts.get = async () => ({ ...file, conversation }) as never;
+        },
+      },
+    );
+    await settle(8);
+    expect(phone.opened).toEqual([`/chat/talk-of-${kind}?thread=root&m=comment`]);
+  },
+);
 
 test("a file's conversation comes up by itself only for a named message or a mention of me, and never while I work", async () => {
   expect(await opens("canvas", 0)).toEqual([[], []]);

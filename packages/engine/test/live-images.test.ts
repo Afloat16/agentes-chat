@@ -14,6 +14,7 @@ import {
   getAsset,
   imageModelsFor,
   type JobHandlers,
+  joinChannel,
   LIVE_IMAGE_JOB,
   type LiveDocs,
   type LiveImageDeps,
@@ -22,10 +23,12 @@ import {
   retryImages,
   revokeCredential,
   runImageRequest,
+  setPersonLimits,
   ValidationError,
 } from "../src";
-import { type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, setup } from "./fixtures";
 import { liveDocsFor, makeLiveFile, personActor } from "./live-fixtures";
+import { runContext } from "./mail-fixtures";
 
 /** Nano Banana 2.1 at 1K, per picture (the workspace's default image model with a Gemini key). */
 const BANANA = 33_600_000;
@@ -157,6 +160,28 @@ describe("a person's request on a canvas", () => {
       .where(and(eq(schema.usageRecords.orgId, f.org.id), eq(schema.usageRecords.kind, "image")));
     expect(usage).toMatchObject({ agentId: null, personId: f.owner.id, costNanoUsd: 2 * BANANA });
     expect(provider.imageCalls[0]?.apiKey).toBe("AQ.gemini-test-key-1234");
+  });
+
+  test("a stored selection of a retired model runs on its replacement", async () => {
+    await createCredential(f.db, f.keyWrapper, f.owner.id, f.org.id, {
+      provider: "openai",
+      label: "pictures",
+      apiKey: "sk-openai-test-key-1234",
+    });
+    const canvas = await makeLiveFile(f, "canvas");
+    const view = await requestImages(deps, owner(), f.org.id, canvas.id, {
+      prompt: "a fox",
+      model: "gpt-image-1-mini",
+    });
+    expect(view.model).toBe("gpt-image-2.5-flare");
+    // A request stored before the model was retired still runs on its replacement.
+    await f.db
+      .update(schema.liveImageRequests)
+      .set({ model: "gpt-image-1-mini" })
+      .where(eq(schema.liveImageRequests.id, view.requestId));
+    await runImageRequest(deps, f.org.id, view.requestId);
+    expect(provider.imageCalls.at(-1)?.request.model).toBe("gpt-image-2.5-flare");
+    expect((await requestRow(view.requestId))?.model).toBe("gpt-image-2.5-flare");
   });
 
   test("pictures it starts from go to the provider; one not on the canvas is refused", async () => {
@@ -314,6 +339,33 @@ describe("an agent's pictures on a canvas", () => {
     await drainOutbox(f.db, handlers);
     expect(await requestRow(out.request.requestId)).toMatchObject({ status: "done" });
   });
+
+  test("a background task's count on the limit of the person whose run started it", async () => {
+    const canvas = await makeLiveFile(f, "canvas");
+    const ana = await addMember(f.db, f.org.id, "member", "Ana");
+    await joinChannel(f.db, ana.id, f.org.id, f.general.id);
+    const bridge = {
+      machineId: crypto.randomUUID(),
+      taskId: crypto.randomUUID(),
+      startedByRunId: (await runContext(f, ana.id)).runId,
+    };
+    const ctx = { orgId: f.org.id, agentId: f.agent.id, runId: "", bridge, channelId: f.general.id, threadId: null };
+    const ask = async () => {
+      const out = await generateForAgent(deps, ctx, { prompt: "a lighthouse", canvas: canvas.id, timeoutMs: 50 });
+      await drainOutbox(f.db, handlers);
+      return requestRow(out.request.requestId);
+    };
+    expect(await ask()).toMatchObject({ status: "done", costNanoUsd: BANANA });
+    await setPersonLimits(f.db, f.owner.id, f.org.id, {
+      default: null,
+      roles: {},
+      people: { [ana.id]: BANANA },
+      onLimit: "block",
+      warn: true,
+    });
+    expect(await ask()).toMatchObject({ status: "failed", error: "limit", costNanoUsd: 0 });
+    expect(provider.imageCalls).toHaveLength(1);
+  });
 });
 
 describe("an agent's pictures in a conversation", () => {
@@ -340,6 +392,12 @@ describe("an agent's pictures in a conversation", () => {
     expect(await f.db.select().from(schema.liveImageRequests)).toHaveLength(0);
     const [usage] = await f.db.select().from(schema.usageRecords).where(eq(schema.usageRecords.kind, "image"));
     expect(usage).toMatchObject({ agentId: f.agent.id, costNanoUsd: 2 * BANANA });
+    // A background task's count on the limit of the person whose run started it.
+    const startedByRunId = (await runContext(f)).runId;
+    const bridge = { machineId: crypto.randomUUID(), taskId: crypto.randomUUID(), startedByRunId };
+    await generateInChat(deps, { ...ctx(), runId: "", bridge }, { prompt: "The same at dawn" });
+    const spent = await f.db.select().from(schema.usageRecords).where(eq(schema.usageRecords.personId, f.owner.id));
+    expect(spent).toMatchObject([{ kind: "image", runId: startedByRunId }]);
   });
 
   test("variations start from a picture in the conversation; a file that isn't a picture is refused", async () => {

@@ -3,10 +3,12 @@ import { CUSTOM_PROXY_PROTOCOL } from "@agenteschat/adapters/machine-protocol";
 import { eq, schema } from "@agenteschat/db";
 import {
   type AgentProxyDeps,
+  createChannel,
   createSetupToolSource,
   createToolGateway,
   insertMessage,
   listAgentProxies,
+  postPersonMessage,
   proxiesIn,
   proxyForMachine,
   removeAgentProxy,
@@ -144,6 +146,24 @@ test("from the chat: the card holds no password; saving reads it from the messag
     })
     .returning();
   if (!run) throw new Error("no run");
+  // A turn still at work on a computer: only what its calls leave for the reply holds the address.
+  const update = { text: "Proxy is socks5://ana:s3cret@proxy.example.com:1080", action: "proposed" };
+  const [turn] = await f.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      threadRootId: said.id,
+      triggerMessageId: crypto.randomUUID(),
+      trigger: "mention",
+      hop: 1,
+      status: "running",
+      transcript: { messages: [] },
+      bridge: { calls: 1, effects: { memoryUpdates: [update] } },
+    })
+    .returning();
+  if (!turn) throw new Error("no turn");
   // An agent that repeated it, and an inbox row that quotes it.
   const echoed = await insertMessage(f.db, {
     orgId: f.org.id,
@@ -163,6 +183,25 @@ test("from the chat: the card holds no password; saving reads it from the messag
     })
     .returning();
   if (!noted) throw new Error("no summary");
+  // Whoever passed it on in another conversation, and what waits there for an Undo.
+  const { id: away } = await createChannel(f.db, f.owner.id, f.org.id, { name: "away", visibility: "private" });
+  const passed = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, away, {
+    body: "",
+    forward: said.id,
+  });
+  await f.db
+    .update(schema.messageForwards)
+    .set({ kept: { at: 0, forwarded: passed.meta.forwarded as Record<string, unknown>, artifacts: [], trashed: [] } });
+  // What an edit or a delete kept of the address: earlier words in the body, a sealed body in the meta.
+  await f.db.insert(schema.messageVersions).values({
+    orgId: f.org.id,
+    channelId: f.general.id,
+    messageId: echoed.id,
+    messageCreatedAt: echoed.createdAt,
+    kind: "delete",
+    body: "Saved socks5://ana:s3cret@proxy.example.com:1080",
+    meta: { sealedBody: "Saved socks5://ana:s3cret@proxy.example.com:1080" },
+  });
   const ctx: ToolContext = {
     db: f.db,
     orgId: f.org.id,
@@ -206,6 +245,15 @@ test("from the chat: the card holds no password; saving reads it from the messag
   const [echo] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, echoed.id));
   expect(echo?.body).toBe("Saving socks5://ana:•••@proxy.example.com:1080 now");
   expect(JSON.stringify(await f.db.select().from(schema.notifications))).not.toContain("s3cret");
+  const [on] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, passed.id));
+  expect(on?.meta.forwarded).toMatchObject({ body: hidden?.body });
+  expect(await f.db.select().from(schema.messageForwards)).toMatchObject([
+    { kept: { forwarded: { body: hidden?.body } } },
+  ]);
+  const clean = "Saved socks5://ana:•••@proxy.example.com:1080";
+  expect(await f.db.select().from(schema.messageVersions)).toMatchObject([
+    { body: clean, meta: { sealedBody: clean } },
+  ]);
   const reindexed = (await f.db.select().from(schema.outbox)).filter((j) => j.kind === "search.index");
   expect(reindexed.map((j) => (j.payload as { sourceId: string }).sourceId)).toEqual(
     expect.arrayContaining([said.id, echoed.id, noted.id]),
@@ -214,6 +262,11 @@ test("from the chat: the card holds no password; saving reads it from the messag
   expect(summary?.content).toBe("Ana shared socks5://ana:•••@proxy.example.com:1080 for the browser.");
   const [cleaned] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.id));
   expect(JSON.stringify(cleaned?.transcript)).not.toContain("s3cret");
+  const [working] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, turn.id));
+  expect(working?.bridge).toEqual({
+    calls: 1,
+    effects: { memoryUpdates: [{ ...update, text: "Proxy is socks5://ana:•••@proxy.example.com:1080" }] },
+  });
   const [after] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, cardId));
   expect(after?.meta.actionCard).toMatchObject({ savedAt: expect.any(String), exit: { ip: "198.51.100.7" } });
   const notices = (await f.db.select().from(schema.messages).where(eq(schema.messages.orgId, f.org.id))).filter(
@@ -237,7 +290,15 @@ test("from the chat: the card holds no password; saving reads it from the messag
   });
   expect(redone.type === "result" && redone.output.isError).toBe(true);
 
-  // A host nobody typed: no card.
+  // A host nobody typed, in the agent's own question even: no card.
+  const question = "Use socks5://other.example.com:1080 ?";
+  await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "person", userId: f.owner.id },
+    body: `${question} no`,
+    meta: { choiceReply: { answers: [{ question, answer: "no" }] } },
+  });
   const none = await gateway.invoke(ctx, {
     toolUseId: "tu_2",
     name: "offer_proxy",
@@ -266,6 +327,7 @@ test("proxies in a message: SOCKS, or HTTP with a port or a user, a sentence's p
       "use (socks5://ana:pw@a.example.com:1080). or http://b.example.com:3128, not https://c.example.com/page",
     ).map((p) => `${p.scheme}://${p.host}:${p.port}`),
   ).toEqual(["socks5://a.example.com:1080", "http://b.example.com:3128"]);
+  expect(proxiesIn("请用http://b.example.com:3128，谢谢").map((p) => p.host)).toEqual(["b.example.com"]);
   // Many closing marks in a row read in one pass.
   expect(proxiesIn(`socks5://a.example.com:1080${")".repeat(50_000)}x`)).toEqual([]);
 });

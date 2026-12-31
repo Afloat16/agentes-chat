@@ -1,10 +1,13 @@
 import type { ReactNode } from "react";
-import { Pressable, Text as RNText, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Text as RNText, StyleSheet, View } from "react-native";
+import { InlineJoiner } from "./InlineIcon";
+import { Pressable } from "./Pressable";
 import { useContentWidth } from "./pane";
 import { READABLE_MAX } from "./readable";
 import { SPACE } from "./rhythm";
 import { os } from "./Text";
-import { inlineChipBox, weightOn, weights } from "./type-scale";
+import { drawnAt, useLineCap } from "./text-scale";
+import { inlineChipBox, inlineDrop, weightOn, weights } from "./type-scale";
 
 /**
  * The line of words a chip stands in, as its `Text` sets it after the person's text size (`useTextScale`) and before
@@ -31,6 +34,7 @@ export function InlineChip({
   line,
   color,
   plate,
+  lead,
   words,
   children,
   onPress,
@@ -39,33 +43,36 @@ export function InlineChip({
   line: ChipLine;
   color: string;
   plate: string;
+  /** An icon before the words. */
+  lead?: ReactNode;
   words?: string;
   /** Icons after the words. */
   children?: ReactNode;
   onPress?: () => void;
   accessibilityLabel?: string;
 }) {
-  const { fontScale } = useWindowDimensions();
+  const { cap, scale } = useLineCap(line.cap);
   // The column the words run in: a pane's on a large screen, never past the readable width.
   const width = Math.min(useContentWidth(), READABLE_MAX);
-  const box = inlineChipBox(line, line.cap ? Math.min(fontScale, line.cap) : fontScale, width);
-  // The joiner is text in the line: a line holding the chip alone keeps the font's height on Android, not the room's.
-  // The zero-width space before it is where the line may break, so the word before the chip doesn't wrap with it.
+  const drawn = { fontSize: drawnAt(line.fontSize, scale), lineHeight: drawnAt(line.lineHeight, scale) };
+  const box = inlineChipBox(drawn, width);
+  const drop = inlineDrop(os, box.room, drawn);
   return (
     <>
-      {WORD_JOINER}
-      <View style={[styles.room, { height: box.room }]}>
+      <InlineJoiner />
+      <View style={[styles.room, { height: box.room, transform: [{ translateY: drop }] }]}>
         <Pressable
           accessibilityRole={onPress ? "link" : undefined}
           accessibilityLabel={accessibilityLabel}
           onPress={onPress}
           style={[styles.chip, { height: box.height, maxWidth: box.maxWidth, backgroundColor: plate }]}
         >
+          {lead}
           {words ? (
             <RNText
               numberOfLines={1}
               ellipsizeMode="middle"
-              maxFontSizeMultiplier={line.cap ?? 0}
+              maxFontSizeMultiplier={cap ?? 0}
               style={[styles.words, { fontSize: line.fontSize, lineHeight: line.lineHeight, color }]}
             >
               {words}
@@ -77,9 +84,6 @@ export function InlineChip({
     </>
   );
 }
-
-/** U+200B then U+2060: no width; a line may break before the joiner, never between it and the chip. */
-const WORD_JOINER = "\u200b\u2060";
 
 const styles = StyleSheet.create({
   // The plate, taller than the room, stands out of it evenly above and below.
