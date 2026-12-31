@@ -11,21 +11,32 @@
  * them is added here too (test/index-exports.test.ts checks).
  */
 import type { ApiClient } from "./api/client";
-import type { FetchLike } from "./api/http";
+import type { TransportOptions } from "./api/http";
 import { createHttpApi } from "./api/http-client";
 
+export * from "./api/account-safety";
+export * from "./api/agent-email";
 export * from "./api/agent-proxies";
 export * from "./api/ai-hub";
+export * from "./api/apps";
+export * from "./api/billing";
 export * from "./api/client";
+export * from "./api/connection-levels";
 export * from "./api/context";
+export * from "./api/databases";
+export * from "./api/email-domain";
 export * from "./api/http";
 export * from "./api/http-client";
 export * from "./api/keys";
 export * from "./api/missions";
 export * from "./api/outbox";
+export * from "./api/phone-setup";
 export * from "./api/queries";
+export * from "./api/read-ahead";
 export * from "./api/snapshot";
 export * from "./api/types";
+export type { DiskFile } from "./api/upload";
+export * from "./api/who-uses";
 export {
   AGENT_ARROW,
   applyBrowserHandoff,
@@ -50,6 +61,7 @@ export {
   type BrowserLiveUnavailable,
   type BrowserModifiers,
   type BrowserPointer,
+  type BrowserRefusal,
   type BrowserStep,
   type BrowserTrailKind,
   type BrowserTrailLine,
@@ -75,6 +87,9 @@ export {
   browserTrailPages,
   browserTrailSpanMs,
   browserWatchFrame,
+  CAPTCHA_OPEN_MAX_MS,
+  CAPTCHA_OUTCOME_MS,
+  type CaptchaPlace,
   type CountedPointer,
   CURSOR_IDLE_MS,
   CURSOR_MARKS,
@@ -85,6 +100,10 @@ export {
   type CursorMarkKind,
   type CursorSpot,
   type CursorWords,
+  captchaEndUnheard,
+  captchaPhaseKey,
+  captchaShownFor,
+  captchaSolvingSince,
   clickEvents,
   controlledBy,
   copiesSelection,
@@ -92,6 +111,7 @@ export {
   createBrowserWatches,
   createTouchInput,
   cursorLook,
+  cursorSolves,
   cursorTagFlips,
   cursorTagLifts,
   DESKTOP_TOOL_SCOPE,
@@ -111,6 +131,7 @@ export {
   HANDOFF_OVER,
   HELD_STALE_MS,
   type HeldPlace,
+  handoffEnding,
   handoffIsMine,
   handoffScreen,
   heldRowsIn,
@@ -126,9 +147,12 @@ export {
   jpegSize,
   keyboardEvents,
   keyEvents,
+  liveDrawsBrowser,
   machineProfiles,
   modifiersOf,
   nextPointer,
+  noteCaptchaAttempt,
+  noteCaptchaRunFinished,
   noteHandoffPlace,
   noteLooksSecret,
   type OpenPageInput,
@@ -150,6 +174,7 @@ export {
   profileUser,
   releaseEvent,
   rememberHeldPlace,
+  resetCaptchaAttempts,
   resetHeldPlaces,
   runProfile,
   type ScreenStep,
@@ -172,6 +197,8 @@ export {
   useBrowserProfileMutations,
   useBrowserProfiles,
   useBrowserStuck,
+  useCaptchaFor,
+  useCaptchaPlaces,
   useHeldPlaces,
   usesBrowser,
   usesScreen,
@@ -223,7 +250,9 @@ export {
   createCodeApi,
   isLocalPlace,
   looksLikeRepo,
+  type MaestriDevices,
   newestCodeSessionNotices,
+  type PairMaestri,
   useAddCodeSessionDevice,
   useCloseCodeSession,
   useCodeCommands,
@@ -241,28 +270,34 @@ export {
   useEndCodeTerminal,
   useKeepCodeSuggestionHere,
   useNewCodeConversation,
-  useOpenCodeSuggestion,
   useRemoveCodeSessionDevice,
   useRetryCodeSession,
   useSaveCodeFile,
 } from "./code";
+export * from "./code/coding";
+export * from "./code/session";
 export {
   applyDashboardEvent,
   type BarsWidgetSpec,
   type BoardItem,
+  type BoardShare,
+  boardAudienceOf,
   boardItems,
+  boardShareOf,
   busyWidgets,
   type ConfirmWidgetInput,
   type CreateDashboardInput,
   type CreateWidgetInput,
+  type CustomPress,
+  type CustomWidgetSpec,
   cacheDashboard,
   cacheWidget,
   canSetDefaultDashboard,
   createDashboardsApi,
+  customWidgetWords,
   DASHBOARD_CHANGED,
   DASHBOARD_WIDGET,
   type Dashboard,
-  type DashboardAccess,
   type DashboardAudience,
   type DashboardEditors,
   type DashboardEditPolicy,
@@ -276,15 +311,9 @@ export {
   type DashboardSummary,
   type DashboardsApi,
   type DaysWidgetSpec,
-  dashboardAccessOf,
   dashboardGroups,
   dropWidget,
-  type EditorsSummary,
-  editorsInput,
-  editorsSummary,
-  editorsText,
   type FunnelWidgetSpec,
-  fitEditRoles,
   frozenBoard,
   type GoalWidgetSpec,
   type HomeTile,
@@ -298,15 +327,15 @@ export {
   type PinWidgetInput,
   type RankWidgetSpec,
   resizeItem,
-  roleSeesBoard,
+  roleShareLevel,
   type ShareDashboardInput,
   type ShareWidgetSpec,
   type StatsWidgetSpec,
   type StatusWidgetSpec,
   type TextWidgetSpec,
-  toggleEditRole,
   type UpdateDashboardInput,
   type UpdateWidgetInput,
+  useAllowWidget,
   useAskWidgetChange,
   useBuildOnceAi,
   useConfirmWidget,
@@ -317,8 +346,10 @@ export {
   useDeleteDashboard,
   useHomeBoard,
   useHomeDashboard,
+  useHomeParts,
   usePinnableBlocks,
   usePinWidget,
+  usePressWidget,
   useRefreshWidget,
   useRemoveWidget,
   useSaveLayout,
@@ -337,6 +368,7 @@ export {
   WIDGET_LINE_NOTE_MS,
   WIDGET_STILL_MS,
   type Widget,
+  type WidgetAllow,
   type WidgetCostEstimate,
   type WidgetCostLine,
   type WidgetDetail,
@@ -345,6 +377,10 @@ export {
   type WidgetFormat,
   type WidgetHeight,
   type WidgetKind,
+  type WidgetLastRun,
+  type WidgetLook,
+  type WidgetLookInput,
+  type WidgetPress,
   type WidgetSchedule,
   type WidgetSize,
   type WidgetSpec,
@@ -356,12 +392,18 @@ export {
   type WidgetWait,
   type WidgetWidth,
   widgetAiReady,
+  widgetAllowWords,
   widgetCardStatus,
   widgetCostLine,
   widgetFailureCause,
   widgetFailureKey,
   widgetFailureText,
+  widgetLastRunText,
+  widgetLookWords,
   widgetNeedsAi,
+  widgetPressText,
+  widgetSettings,
+  widgetSettingsPatch,
   widgetSizeHint,
   widgetStepActivity,
   widgetStepWords,
@@ -371,6 +413,7 @@ export {
   widgetWaitOf,
   widgetWaitText,
   withEditRoles,
+  withRoleShare,
 } from "./dashboards";
 export {
   askControlWords,
@@ -388,6 +431,7 @@ export {
   desktopCloseState,
   desktopMode,
   desktopModeFrame,
+  desktopOffCall,
   desktopOpenFailed,
   desktopReasonState,
   desktopRetryMs,
@@ -395,12 +439,16 @@ export {
   desktopStatusState,
   desktopSwitch,
   drivesOnDesktop,
+  opensComputer,
   PASTE_MAX_BYTES,
+  PERSON_POINTER_MS,
   PICTURE_IDLE_MS,
   PICTURE_WORKING_MS,
   pasteBytes,
+  personPointerFrame,
   pictureRefreshMs,
   previewGivesUp,
+  refusesComputer,
   SCREEN_LINGER_MS,
   SCREEN_REFUSAL_MAX_MS,
   SCREEN_REFUSAL_MS,
@@ -417,6 +465,7 @@ export {
   useBrowserScreen,
   useDesktopPicture,
   useDesktopStatus,
+  useLastPicture,
   useStopHold,
 } from "./desktop";
 export {
@@ -544,6 +593,8 @@ export {
   type PluginStatus,
   type PluginStep,
   pluginBusy,
+  pluginStopped,
+  resumesPlugin,
 } from "./plugins/types";
 export * from "./realtime/connection";
 export * from "./realtime/consults";
@@ -574,6 +625,7 @@ export type {
   SecretRequestSaved,
   SecretToVaultInput,
   VaultAccess,
+  VaultCertificateInput,
   VaultConnectField,
   VaultConnectInput,
   VaultConnection,
@@ -598,6 +650,6 @@ export type {
 } from "./vault/types";
 
 /** The client the web app uses: the real backend on the same origin (`/api/health`, `/api/app/*`). */
-export function createApiClient(options: { fetch?: FetchLike } = {}): ApiClient {
-  return createHttpApi({ fetch: options.fetch });
+export function createApiClient(options: Pick<TransportOptions, "fetch" | "headers"> = {}): ApiClient {
+  return createHttpApi(options);
 }

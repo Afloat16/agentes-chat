@@ -1,8 +1,9 @@
 import type { TFunction } from "i18next";
 import type { AgentAudience } from "../api/types";
 import type { Level } from "./access-levels";
+import { parseAmount } from "./amounts";
 import { formatBudgetUsd } from "./format";
-import { handleFrom, parseAmount } from "./text";
+import { handleFrom } from "./text";
 
 /**
  * "Criar agente" in steps: the pure part
@@ -209,14 +210,11 @@ export const BLANK_LOOK = { color: "sky", eyes: "round", accessory: "none" } as 
 
 /**
  * Each connection's level for a role: the preset's level for its catalog connector, else write, as every agent already
- * has it (`grantInitialAccess`). A custom server's account starts with none: only its first one is everyone's. In a
- * personal workspace (`broad`) it starts at write too: one person's agents start with everything (ADR 0159 §3a).
+ * has it (`grantInitialAccess`) and the server gives a new one (`createAgent`), a custom server's account too.
  */
-export function presetLevels(role: RoleId, items: { id: string; def: { id: string } | null }[], broad = false) {
+export function presetLevels(role: RoleId, items: { id: string; def: { id: string } | null }[]) {
   const levels: Record<string, Level> = ROLE_DEFAULTS[role].levels;
-  const level = (i: (typeof items)[number]): Level =>
-    i.def ? (levels[i.def.id] ?? "write") : broad ? "write" : "none";
-  return Object.fromEntries(items.map((i) => [i.id, level(i)])) as Record<string, Level>;
+  return Object.fromEntries(items.map((i) => [i.id, (i.def && levels[i.def.id]) || "write"])) as Record<string, Level>;
 }
 
 /** The role's channels among the ones given (by name, accents and case ignored). */
@@ -313,10 +311,10 @@ export function handleProblemText(t: TFunction, handle: string, taken: Set<strin
 /** Quick amounts next to the budget field (US$ per month). */
 export const QUICK_BUDGETS = [10, 30, 100] as const;
 
-/** Empty = the workspace default (null); otherwise a positive amount, or invalid. */
-export function readBudget(text: string): { amount: number | null; invalid: boolean } {
+/** Empty = the workspace default (null); otherwise a positive amount, or invalid (`amountProblem` says why). */
+export function readBudget(text: string, locale: string): { amount: number | null; invalid: boolean } {
   if (text.trim() === "") return { amount: null, invalid: false };
-  const amount = parseAmount(text);
+  const amount = parseAmount(text, locale);
   return { amount, invalid: !(amount > 0) };
 }
 
@@ -332,6 +330,8 @@ export interface DraftCheck {
   ownerRoleId?: string | null;
   audience: AgentAudience;
   budget: string;
+  /** The person's language: its thousands and decimal signs read the budget. */
+  locale: string;
   /** The chosen model can be used (a key for its provider, or the platform key). */
   modelOk: boolean;
 }
@@ -361,7 +361,7 @@ export function stepErrors(step: NewAgentStep, d: DraftCheck): DraftError[] {
   }
   if (step === "model") {
     if (!d.modelOk) out.push({ field: "model", code: "unavailable" });
-    if (readBudget(d.budget).invalid) out.push({ field: "budget", code: "invalid" });
+    if (readBudget(d.budget, d.locale).invalid) out.push({ field: "budget", code: "invalid" });
   }
   return out;
 }

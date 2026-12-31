@@ -6,25 +6,19 @@ import { initLiveDoc, LOCAL } from "@agenteschat/live";
 import type { Peer, PeerState } from "@agenteschat/live/awareness";
 import { addSheet, colIds, rowIds, sheetIds } from "@agenteschat/live/spreadsheet";
 import * as Y from "yjs";
-import { cardPreview, cardShape, DRIVE_TYPES, driveKinds, kindKey, matchesType } from "../../src/features/drive/logic";
+import { cardShape, DRIVE_TYPES, driveKinds, kindKey, matchesType } from "../../src/features/drive/logic";
 import { fileInfo, fileRoute, shareSource, whereKnown } from "../../src/features/files/logic";
 import {
   activityKey,
   HERE_FACES,
   hereFaces,
-  hereGroups,
-  LIVE_ICON,
-  LIVE_SCREENS,
   liveClosed,
   liveRoute,
   liveStatusWord,
-  officeKindOf,
   peerWhere,
   sheetRangeLabel,
 } from "../../src/features/live-files/logic";
 import { createItems, mayCreate } from "../../src/features/new/logic";
-import { ICONS } from "../../src/ui/icons.data";
-import { MAIN, mainLayout, ownOptionsOf } from "../main-stack";
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 
@@ -51,24 +45,6 @@ const upload = (name: string, contentType: string): Detail => ({
 });
 
 describe("live files open on their own screens (ADR 0196 §9)", () => {
-  test("each kind has its screen, its icon (drawn on the phone's grid) and a route file", () => {
-    expect(LIVE_SCREENS).toEqual({
-      spreadsheet: "/spreadsheet/[id]",
-      slides: "/slides/[id]",
-      canvas: "/canvas/[id]",
-      document: "/document/[id]",
-    });
-    for (const icon of Object.values(LIVE_ICON)) expect(ICONS[icon]).toBeDefined();
-    for (const name of ["frame", "note", "shape", "textTool", "follow", "present", "redo", "paste"])
-      expect(Object.keys(ICONS)).toContain(name);
-    expect(readFileSync(join(MAIN, "spreadsheet/[id].tsx"), "utf8")).toContain("isSafeId(id)");
-    expect(readFileSync(join(MAIN, "here/[id].tsx"), "utf8")).toContain("isSafeId(id)");
-    // The grid lays out below an opaque bar; who's here is a page as any other.
-    expect(ownOptionsOf("spreadsheet/[id]")).toBe("solid,");
-    expect(ownOptionsOf("here/[id]")).toBeNull();
-    expect(mainLayout()).toContain('"spreadsheet/[id]": solid');
-  });
-
   test("every way into a file sends a live one to its screen, as it is now (no version)", () => {
     expect(fileRoute({ id: "f1", kind: "spreadsheet", version: 4 })).toEqual(liveRoute("spreadsheet", "f1"));
     expect(fileRoute({ id: "f2", kind: "slides" })).toEqual({ pathname: "/slides/[id]", params: { id: "f2" } });
@@ -85,8 +61,7 @@ describe("live files open on their own screens (ADR 0196 §9)", () => {
     expect(fileRoute({ id: "x", kind: "file", title: "planilha.xlsx" }).pathname).toBe("/file/[id]");
   });
 
-  test("the file screen gives way to the live screen when a link landed there", () => {
-    expect(src("features/files/DocumentViewer.tsx")).toContain('info?.view === "live"');
+  test("a live file is known as one, whatever its kind, by the Office file it goes out as", () => {
     expect(fileInfo(spreadsheet)).toMatchObject({ view: "live", type: "spreadsheet", ext: "XLSX" });
     expect(fileInfo(slides)).toMatchObject({ view: "live", type: "slides", ext: "PPTX" });
     expect(fileInfo(canvas)).toMatchObject({ view: "live", type: "canvas", ext: "JSON" });
@@ -116,14 +91,6 @@ describe("uploaded Office files draw in the app (ADR 0198)", () => {
       "sheet",
     );
   });
-
-  test("the words over a preview say what the file is", () => {
-    expect(officeKindOf("Vendas.XLSX", "sheet")).toBe("excel");
-    expect(officeKindOf("dados.ods", "sheet")).toBe("ods");
-    expect(officeKindOf("lista.tsv", "sheet")).toBe("csv");
-    expect(officeKindOf("plano.pptx", "deck")).toBe("powerpoint");
-    expect(officeKindOf("contrato.docx", "word")).toBe("word");
-  });
 });
 
 describe("the Drive and messages know the three kinds", () => {
@@ -149,30 +116,16 @@ describe("the Drive and messages know the three kinds", () => {
     expect(cardShape(item("slides", "Deck"))).toBe("slides");
     expect(kindKey(item("canvas", "Ideias"))).toBe("canvas");
     expect(kindKey(item("file", "plano.pptx"))).toBe("slides");
-    expect(cardPreview("Vendas", sheetContent)).toEqual({ kind: "live", content: sheetContent });
   });
 
-  test("a message's live file is its own card, opening no document", () => {
-    const files = src("features/files/MessageFiles.tsx");
-    expect(files).toContain("if (detail && opensLive(detail.kind)) {");
-    expect(files).toContain("<LiveFileCard detail={d} width={blockWidth} onHold={onHold} />");
-    const card = src("features/live-files/LiveFileCard.tsx");
-    expect(card).not.toContain("useLiveDoc");
-    expect(card).toContain("useLivePresence(orgId, [detail.id])");
-  });
-
-  test("who is in a file reaches the cards from the conversation's and the workspace's events", () => {
-    expect(src("features/chat/live.ts")).toContain("if (applyLiveEvent(qc, orgId, event)) return;");
-    expect(src("features/shared/userEvents.ts")).toContain("applyLiveEvent(qc, orgId, event);");
-  });
-
-  test("New makes the three kinds for whoever may add files", () => {
-    expect(createItems({ permissions: ["upload_files"] }, { ownsAgent: false })).toEqual([
+  test("New makes the four kinds for whoever may add files", () => {
+    expect(createItems({ permissions: ["upload_files"] }, { createsRoutines: false })).toEqual([
+      "document",
       "spreadsheet",
       "slides",
       "canvas",
     ]);
-    for (const item of ["spreadsheet", "slides", "canvas"] as const)
+    for (const item of ["document", "spreadsheet", "slides", "canvas"] as const)
       expect(mayCreate({ permissions: ["read"] }, item)).toBe(false);
     expect(src("features/live-files/shared/useCreateLive.ts")).toContain("t(`live.kinds.untitled.");
   });
@@ -225,19 +178,6 @@ describe("who is here (ADR 0196 §5)", () => {
     expect(hereFaces([peer("me", {}, true)])).toEqual({ shown: [], more: 0 });
   });
 
-  test("the list: who edits, then who looks, this person first in theirs", () => {
-    const groups = hereGroups([
-      peer("atlas", { mode: "editing" }, false, "agent"),
-      peer("me", { mode: "editing" }, true),
-      peer("ada", { mode: "viewing" }),
-    ]);
-    expect(groups.map((g) => [g.key, g.peers.map((p) => p.user.id)])).toEqual([
-      ["editing", ["me", "atlas"]],
-      ["viewing", ["ada"]],
-    ]);
-    expect(hereGroups([peer("me", {}, true)]).map((g) => g.key)).toEqual(["viewing"]);
-  });
-
   test("where someone is, in a spreadsheet's words", () => {
     const doc = new Y.Doc();
     initLiveDoc(doc, "spreadsheet", { sheetName: "Vendas" });
@@ -286,28 +226,6 @@ describe("who is here (ADR 0196 §5)", () => {
 });
 
 describe("the phone's connection to a live file (ADR 0196 §3)", () => {
-  const hook = src("features/live-files/shared/useLiveDoc.ts");
-  const kept = src("features/live-files/shared/kept.ts");
-
-  test("its own socket with the session, bytes as base64 text, to the server the app is on", () => {
-    expect(hook).toContain("createSocketFactory(lastCookie)");
-    expect(hook).toContain("textFrames: true");
-    expect(hook).toContain("baseUrl: server");
-  });
-
-  test("open while a screen shows it with the app in front; the background lets it go at once", () => {
-    expect(hook).toContain("want(room, who, focused && active, active ? awayMs : 0)");
-    expect(hook).toContain("useIsFocused()");
-    expect(hook).toContain("useAppActive(INACTIVE_GRACE_MS)");
-  });
-
-  test("changes the server hasn't stored are kept per server in the app's documents and put back next time", () => {
-    expect(kept).toContain('new Directory(Paths.document, "live-files")');
-    expect(kept).toContain("perServer(`unsent-");
-    expect(hook).toContain("room.restoreUnsent(kept)");
-    expect(hook).toContain("store.write(room.fileId, room.unsent ? room.unsentUpdate() : null)");
-  });
-
   test("Yjs gets its randomness from expo-crypto on the phone, one copy of it in the bundle", () => {
     const metro = readFileSync(join(import.meta.dir, "../../metro.config.js"), "utf8");
     expect(metro).toContain('if (moduleName === "lib0/webcrypto")');

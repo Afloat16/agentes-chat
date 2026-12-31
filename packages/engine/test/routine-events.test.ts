@@ -9,12 +9,17 @@ import {
   createChannel,
   createIssue,
   createRoutine,
+  drainOutbox,
   executeRoutineRun,
   fireRoutineEvent,
   ingestMail,
   insertMessage,
+  openDm,
+  postPersonMessage,
   type RoutineDeps,
   stopRoutineRun,
+  updateIssue,
+  WORK_IN_BACKGROUND_TOOL,
   webhookEvent,
 } from "../src";
 import { lockBriefly, MAX_QUEUED_RUNS, queueEventRun, requeueEventRun } from "../src/routine-events";
@@ -178,6 +183,49 @@ describe("issue.created", () => {
     });
   });
 
+  test("never fires for the card of work a person asked for in a direct conversation", async () => {
+    f = await setup({
+      workTools: true,
+      reply: (_req, call) =>
+        call === 1
+          ? {
+              chunks: [],
+              toolUses: [
+                {
+                  name: WORK_IN_BACKGROUND_TOOL,
+                  input: {
+                    title: "Refazer o carrossel",
+                    say: "Vou refazer. Te aviso aqui.",
+                    next_update_minutes: 10,
+                    card: true,
+                    plan: [{ text: "Refazer" }],
+                  },
+                },
+              ],
+            }
+          : { chunks: ["Pronto: carrossel refeito."] },
+    });
+    // Another administrator's routine, which sees every task (ADR 0151).
+    const bia = await addMember(f.db, f.org.id, "admin", "bia");
+    const watcher = await channelRoutine(f, { trigger: { type: "event", event: "issue.created" } }, bia.id);
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, dm.id, {
+      body: "refaz o carrossel",
+    });
+    await drainOutbox(f.db, f.handlers);
+
+    const [card] = await f.db.select().from(schema.issues);
+    expect(card).toMatchObject({ title: "Refazer o carrossel", status: "done" });
+    expect(await runsOf(watcher.id)).toHaveLength(0);
+
+    // A task a person makes still does.
+    await createIssue({ db: f.db, pubsub: f.pubsub }, { type: "person", userId: f.owner.id }, f.org.id, {
+      title: "Trocar a capa",
+      channelId: f.general.id,
+    });
+    expect(await runsOf(watcher.id)).toHaveLength(1);
+  });
+
   test("only routines whose creator can see the issue fire", async () => {
     f = await setup();
     // A plain member: an administrator sees every task (ADR 0151).
@@ -195,6 +243,61 @@ describe("issue.created", () => {
     });
     expect(await runsOf(mine.id)).toHaveLength(1);
     expect(await runsOf(hers.id)).toHaveLength(0);
+  });
+});
+
+describe("issue.updated", () => {
+  /** Every event a routine got, in its runs' order: one run's own, or the ones it gathered. */
+  const eventsOf = async (routineId: string) =>
+    (await runsOf(routineId)).flatMap((r) => (r.event?.events as Record<string, unknown>[] | undefined) ?? [r.event]);
+
+  test("a person's change starts it with what changed; a routine's starts the others, never itself; an unattended run's none", async () => {
+    f = await setup();
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const event = { trigger: { type: "event" as const, event: "issue.updated" as const } };
+    const first = await channelRoutine(f, event);
+    const next = await channelRoutine(f, event);
+    const task = await createIssue(deps, { type: "person", userId: f.owner.id }, f.org.id, { title: "Relatório" });
+    const byAgent = (runId: string | undefined, description: string) =>
+      updateIssue(
+        deps,
+        { type: "agent", agentId: f.agent.id, channelId: f.general.id, ...(runId ? { runId } : {}) },
+        f.org.id,
+        task.id,
+        { description },
+      );
+
+    await updateIssue(deps, { type: "person", userId: f.owner.id }, f.org.id, task.id, { description: "Passo 1" });
+    // Saving the same text changes nothing: no event.
+    await updateIssue(deps, { type: "person", userId: f.owner.id }, f.org.id, task.id, { description: "Passo 1" });
+    expect(await eventsOf(first.id)).toEqual([
+      expect.objectContaining({ issueId: task.id, changes: ["description_changed"], origin: "person" }),
+    ]);
+    expect(await eventsOf(next.id)).toHaveLength(1);
+
+    // The first routine's own run saves the task: the next one starts, the first doesn't start itself.
+    const [queued] = await runsOf(first.id);
+    await executeRoutineRun(routineDeps(f), queued?.id ?? "");
+    const [started] = await runsOf(first.id);
+    await byAgent(started?.agentRunId ?? undefined, "Passo 2");
+    expect(await eventsOf(first.id)).toHaveLength(1);
+    expect(await eventsOf(next.id)).toEqual([
+      expect.objectContaining({ origin: "person" }),
+      expect.objectContaining({ issueId: task.id, origin: "routine" }),
+    ]);
+
+    // A run nobody is behind, and an agent with no run: nothing.
+    const note = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 0, stretchId: null },
+      body: "Nota interna.",
+    });
+    const [unattended] = await createAgentRuns(f.db, note, [f.agent.id], "mention");
+    await byAgent(unattended?.id, "Passo 3");
+    await byAgent(undefined, "Passo 4");
+    expect(await eventsOf(first.id)).toHaveLength(1);
+    expect(await eventsOf(next.id)).toHaveLength(2);
   });
 });
 

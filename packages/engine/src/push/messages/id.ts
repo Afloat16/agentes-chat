@@ -17,6 +17,7 @@ export const strings: Partial<PushStrings> = {
   callIncomingBody: "Ketuk untuk menjawab.",
   callMissedTitle: (a) => `Panggilan tak terjawab dari ${a}`,
   callMissedBody: "Ketuk untuk menelepon balik.",
+  callUrgent: (reason) => `Mendesak: ${reason}`,
   missionStoppedTitle: "Sebuah misi berhenti",
   routineFailedTitle: "Sebuah rutinitas tidak selesai",
   runFailedTitle: (a) => `${a} tidak bisa menyelesaikannya`,
@@ -29,6 +30,9 @@ export const strings: Partial<PushStrings> = {
   agentUnreachedBody: "Hanya orang yang bekerja dengan agen ini yang bisa bicara dengannya. Ketuk untuk mengizinkan.",
   routineStalledTitle: "Sebuah rutinitas menunggu komputernya",
   routineStalledBody: (c) => `Rutinitas ini berjalan saat ${c} kembali.`,
+  routinesStalledTitle: (n) => `${n} rutinitas menunggu komputernya`,
+  routinesStalledBody: (c) => `Rutinitas ini berjalan saat ${c} kembali.`,
+  routinesWaitingPlanTitle: (n) => `${n} rutinitas menunggu paketnya diperbarui`,
   routineWaitingPlanTitle: "Sebuah rutinitas menunggu paketnya diperbarui",
   routineWaitingPlanBody: "Rutinitas ini berjalan saat paketnya diperbarui.",
   planResetUnknownTitle: (p) => `${p} tidak bilang kapan batasnya diperbarui`,
@@ -106,13 +110,15 @@ export const strings: Partial<PushStrings> = {
     f ? `${a} meminta ${f} di ${d} milikmu` : `${a} meminta sebuah folder di ${d} milikmu`,
   deviceFolderBody: "Izinkan di aplikasi pada komputer itu.",
   adminAskTitle: (a, what, l) =>
-    what === "voice"
-      ? `${a} memintamu menyalakan pesan suara`
-      : what === "channel_agent"
-        ? `${a} memintamu menambahkan agen ke #${l}`
-        : what === "create_agents"
-          ? `${a} meminta izin membuat agen`
-          : `${a} memintamu menyiapkan webhook ${l} untuk rutinitas`,
+    what === "agent_ai"
+      ? `${a} meminta AI untuk ${l}, yang sekarang tidak bisa menjawab`
+      : what === "voice"
+        ? `${a} memintamu menyalakan pesan suara`
+        : what === "channel_agent"
+          ? `${a} memintamu menambahkan agen ke #${l}`
+          : what === "create_agents"
+            ? `${a} meminta izin membuat agen`
+            : `${a} memintamu menyiapkan webhook ${l} untuk rutinitas`,
   deviceWaitingTitle: (p, d) => `Agen ${p} sedang menunggu ${d} milikmu`,
   deviceWaitingBody: "Mulai begitu perangkatnya kembali.",
   teamWeekReady: "Ringkasan minggu timmu sudah siap",

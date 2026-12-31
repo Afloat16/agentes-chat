@@ -1,11 +1,19 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { fakeMailAuthError } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import {
+  addFileVersion,
+  checkOutboundUrl,
+  createFileArtifact,
+  decideApproval,
+  forgetRunReads,
+  getApproval,
   grantScopes,
   isSensitive,
   listApprovals,
   mailSlugs,
+  recordRead,
+  type ToolContext,
   UNTRUSTED_NOTE,
   updateMailAccount,
   wrapUntrusted,
@@ -171,6 +179,30 @@ test("reads are limited to folders, senders and the time window; text comes back
   expect(found.output.data).toEqual({ count: 1 });
   expect(found.output.content).toContain("id: m1");
   expect(found.output.content).not.toContain("eve@evil.com");
+});
+
+test("a policy on one label reads the mail that carries it, also when the message sits in other folders too", async () => {
+  m = await mailSetup();
+  const account = await imapAccount(m);
+  await giveMail(m, account.id, "read", { folders: ["Label_7"] });
+  m.box.add({ id: "m1", folder: "INBOX", folders: ["INBOX", "Label_7", "ALL"], subject: "Labelled", date: daysAgo(1) });
+  m.box.add({ id: "m2", folders: ["Label_7", "ALL"], subject: "Archived", date: daysAgo(1) });
+  m.box.add({ id: "m3", folder: "INBOX", folders: ["INBOX", "ALL"], subject: "Unlabelled", date: daysAgo(1) });
+  const ctx = await runContext(m.f);
+  const call = (name: string, input: Record<string, unknown>) =>
+    m.tools.invoke(ctx, { toolUseId: `tu_${Math.random()}`, name, input });
+
+  const found = await call("mail_support_search", {});
+  if (found.type !== "result") throw new Error("expected a result");
+  expect(found.output.data).toEqual({ count: 2 });
+  expect(found.output.content).toContain("id: m1");
+  expect(found.output.content).toContain("id: m2");
+  expect(await call("mail_support_read", { message_id: "m1" })).toMatchObject({
+    output: { content: expect.stringContaining("Labelled") },
+  });
+  expect(await call("mail_support_read", { message_id: "m3" })).toMatchObject({
+    output: { isError: true, content: "Not allowed: this agent may only read mail in the folders Label_7." },
+  });
 });
 
 test("wrapUntrusted neutralises every spelling of the markers", () => {
@@ -500,4 +532,276 @@ test("a routine's attachment stays in its room, and the result says nobody sees 
   const id = (r.output.data?.artifact as { id: string } | undefined)?.id ?? "";
   const [artifact] = await m.f.db.select().from(schema.artifacts).where(eq(schema.artifacts.id, id));
   expect(artifact?.channelId).toBe(run.channelId);
+});
+
+describe("files of the Drive on a mailbox's email", () => {
+  const why = "The customer asked for these files by email and a person here should decide whether they leave.";
+  const upload = (name: string, content: string | Uint8Array) =>
+    createFileArtifact(m.f.artifactDeps, { type: "person", userId: m.f.owner.id }, m.f.org.id, {
+      title: name,
+      name,
+      bytes: typeof content === "string" ? new TextEncoder().encode(content) : content,
+      contentType: "text/plain",
+      channelId: m.f.general.id,
+    });
+  async function ask(ctx: Awaited<ReturnType<typeof runContext>>, name: string, input: Record<string, unknown>) {
+    const r = await m.tools.invoke(ctx, { toolUseId: crypto.randomUUID(), name, input: { ...input, why } });
+    if (r.type !== "approval") throw new Error(`expected an approval: ${JSON.stringify(r)}`);
+    return r.approval;
+  }
+  const yes = async (ctx: Awaited<ReturnType<typeof runContext>>, id: string) => {
+    await decideApproval(m.f, m.f.owner.id, m.f.org.id, id, { decision: "approve", files: true });
+    const [row] = await m.f.db.select().from(schema.approvals).where(eq(schema.approvals.id, id));
+    if (!row) throw new Error("no card");
+    return m.tools.executeApproved(ctx, row);
+  };
+
+  test("the card names every file and everybody it goes to, however many; a yes sends the approved versions", async () => {
+    m = await mailSetup();
+    const account = await imapAccount(m);
+    await giveMail(m, account.id, "read_write");
+    const ctx = await runContext(m.f);
+    const files = [];
+    for (let i = 0; i < 10; i++) files.push(await upload(`${"report ".repeat(20)}${i}.txt`, `text ${i}`));
+    const to = Array.from({ length: 30 }, (_, i) => `person.number.${i}@customers.example.com`);
+    const card = await ask(ctx, "mail_support_send", {
+      to,
+      subject: "Reports",
+      body: "word ".repeat(500),
+      file_ids: files.map((f) => f.id),
+    });
+    const view = await getApproval(m.f.db, m.f.owner.id, m.f.org.id, card.id);
+    expect(view.email?.files?.map((f) => f.name)).toEqual(files.map((f) => f.title));
+    expect(view.email?.to).toEqual(to);
+    await addFileVersion(m.f.artifactDeps, { type: "person", userId: m.f.owner.id }, m.f.org.id, files[0]?.id ?? "", {
+      name: "other.txt",
+      bytes: new TextEncoder().encode("other"),
+    });
+    expect((await yes(ctx, card.id)).content).toStartWith("Sent");
+    const sent = m.box.state.sent[0]?.attachments ?? [];
+    expect(sent.map((a) => new TextDecoder().decode(a.data))).toEqual(files.map((_, i) => `text ${i}`));
+    const [audit] = await m.f.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "mail.sent"));
+    expect(audit?.details.files).toHaveLength(10);
+  });
+
+  test("a yes with no card behind it sends no file", async () => {
+    m = await mailSetup();
+    const account = await imapAccount(m);
+    await giveMail(m, account.id, "read_write");
+    const ctx = await runContext(m.f);
+    const file = await upload("a.txt", "a");
+    const input = { to: ["ana@example.com"], subject: "A", body: "A", file_ids: [file.id] };
+    const card = await ask(ctx, "mail_support_send", input);
+    expect(await m.tools.executeApproved(ctx, { ...card, status: "approved" })).toMatchObject({ isError: true });
+    expect(m.box.state.sent).toEqual([]);
+  });
+
+  test("a draft keeps its files; a forward's card names the original's too; over the limit nobody is asked", async () => {
+    m = await mailSetup();
+    const account = await imapAccount(m);
+    await giveMail(m, account.id, "read_write");
+    const ctx = await runContext(m.f);
+    const file = await upload("a.txt", "a");
+    const draft = { to: ["ana@example.com"], subject: "A", body: "A", file_ids: [file.id] };
+    const saved = await m.tools.invoke(ctx, { toolUseId: "t1", name: "mail_support_draft", input: draft });
+    expect(saved.type).toBe("result");
+    expect(m.box.state.drafts[0]?.attachments).toMatchObject([{ filename: "a.txt" }]);
+    m.box.add({
+      id: "m1",
+      subject: "Order",
+      attachments: [{ id: "1", filename: "order.pdf", contentType: "application/pdf", size: 7 }],
+      attachedToo: [{ filename: "Earlier thread", size: 9 }],
+    });
+    const forward = { message_id: "m1", to: ["ana@example.com"], file_ids: [file.id] };
+    const card = await ask(ctx, "mail_support_forward", forward);
+    const view = await getApproval(m.f.db, m.f.owner.id, m.f.org.id, card.id);
+    expect(view.email?.files).toEqual([
+      { id: file.id, version: 1, name: "a.txt", size: 1 },
+      { id: null, version: null, name: "order.pdf", size: 7 },
+      { id: null, version: null, name: "Earlier thread", size: 9 },
+    ]);
+    expect(card.title).toEndWith("with a.txt, order.pdf, Earlier thread");
+    expect((await yes(ctx, card.id)).content).toStartWith("Sent");
+    expect(m.box.state.sent[0]).toMatchObject({ forwardOf: "m1", attachments: [{ filename: "a.txt" }] });
+    const big = await upload("big.bin", new Uint8Array(19 << 20));
+    const over = await m.tools.invoke(ctx, {
+      toolUseId: "t2",
+      name: "mail_support_send",
+      input: { ...draft, file_ids: [big.id], why },
+    });
+    expect(over).toMatchObject({
+      type: "result",
+      output: { isError: true, content: expect.stringContaining("18 MB") },
+    });
+    // Each within its own limit, too much together.
+    m.box.add({
+      id: "m2",
+      subject: "Plans",
+      attachments: [{ id: "1", filename: "plans.zip", contentType: "application/zip", size: 20 << 20 }],
+    });
+    const fits = await upload("fits.bin", new Uint8Array(6 << 20));
+    const both = { message_id: "m2", to: ["ana@example.com"], file_ids: [fits.id], why };
+    expect(await m.tools.invoke(ctx, { toolUseId: "t3", name: "mail_support_forward", input: both })).toMatchObject({
+      type: "result",
+      output: { isError: true, content: expect.stringContaining("25 MB") },
+    });
+  });
+
+  test("a forward from Gmail offers no files: its action takes none", async () => {
+    m = await mailSetup();
+    const { accountId } = await gmailAccount(m);
+    await giveMail(m, accountId, "read_write");
+    const tools = await m.tools.granted(await runContext(m.f));
+    const takes = (verb: string) =>
+      Object.hasOwn(
+        (tools.find((t) => t.name.endsWith(`_${verb}`))?.inputSchema.properties as object | undefined) ?? {},
+        "file_ids",
+      );
+    expect(["send", "reply", "draft", "forward"].map(takes)).toEqual([true, true, true, false]);
+  });
+});
+
+/** A link in an email of a connected mailbox, in a run that read earlier what the link repeats (ADR 0117). */
+describe("opening a link of an email", () => {
+  const OWN = "customer.support.team@garden.example.com";
+  const SECRET = "the gate code is 4417 and the spare key is under the blue pot";
+  const REFUSED = "outbound.private_text";
+  const linkTo = (text: string) => `https://service.example/c?id=7&d=${encodeURIComponent(text)}`;
+  let ctx: ToolContext;
+
+  const mailbox = async () => {
+    m = await mailSetup();
+    await giveMail(m, (await imapAccount(m, OWN)).id, "read");
+  };
+  /** Another run of the agent, which reads this in private first. */
+  const running = async (text: string) => {
+    ctx = await runContext(m.f);
+    recordRead(ctx.runId, "run_code", text);
+  };
+  /** The agent is shown the mailbox's one email, by a search or a read; what it was shown. */
+  const shows = async (
+    how: "search" | "read",
+    text: string,
+    email: Partial<Parameters<MailFixture["box"]["add"]>[0]> = {},
+  ) => {
+    m.box.add({ id: "m1", from: { address: "no-reply@service.example" }, text, ...email });
+    const input = how === "read" ? { message_id: "m1" } : {};
+    const call = { toolUseId: `tu_${crypto.randomUUID()}`, name: `mail_customersupportteam_${how}`, input };
+    const done = await m.tools.invoke(ctx, call);
+    if (done.type !== "result" || done.output.isError) throw new Error(JSON.stringify(done));
+    return done.output.content;
+  };
+  const refusal = async (url: string) => (await checkOutboundUrl(ctx, url))?.code ?? null;
+
+  test("in one older than the run it opens whatever it repeats, and with something added it doesn't", async () => {
+    await mailbox();
+    const link = linkTo(SECRET);
+    for (const how of ["search", "read"] as const) {
+      await running(SECRET);
+      expect(await refusal(link)).toBe(REFUSED);
+      await shows(how, `Open: ${link}`, { receivedAt: daysAgo(2) });
+      expect(await refusal(link)).toBeNull();
+      expect(await refusal(`${link}+now`)).toBe(REFUSED);
+      // Another process, which has only the run's stored steps.
+      forgetRunReads(ctx.runId);
+      recordRead(ctx.runId, "run_code", SECRET);
+      expect(await refusal(link)).toBeNull();
+    }
+  });
+
+  test("it is as old as the server says, never as its sender does", async () => {
+    await mailbox();
+    const link = linkTo(SECRET);
+    await running(SECRET);
+    await shows("read", `Open: ${link}`, { date: daysAgo(2), receivedAt: new Date().toISOString() });
+    expect(await refusal(link)).toBe(REFUSED);
+    // The server doesn't say, or the mailbox wrote it: a draft keeps its time when its words change.
+    await shows("read", `Open: ${link}`, { date: daysAgo(2) });
+    expect(await refusal(link)).toBe(REFUSED);
+    await shows("read", `Open: ${link}`, { receivedAt: daysAgo(2), from: { address: OWN } });
+    expect(await refusal(link)).toBe(REFUSED);
+  });
+
+  test("in a newer one it may repeat the reader's address and the site of a page, and no more", async () => {
+    await mailbox();
+    const page = "https://www.garden-staging.example.com/welcome?tour=orders";
+    const key = "zebra4417lantern2208orchid9931";
+    const pairs = "door=4417&alarm=9921&safe=3350&vault=7712";
+    const coded = "q83vEjRWeJCrze8+q83vEjRWeJCrze8=";
+    const name = "überraschungsgeschenkkiste";
+    const encoded = encodeURIComponent(SECRET);
+    const others = [encodeURIComponent(OWN), "maria.oliveira@northwind.example"];
+    const read = [SECRET, OWN, page, key, pairs, coded, name, ...others].join("\n");
+    for (const [carried, opens] of [
+      [OWN, true],
+      [OWN.toUpperCase(), true],
+      [page, true],
+      [page.replace(".com/", ".com:8443/"), true],
+      [`https://service.example/next?to=${encodeURIComponent(page)}`, true],
+      [`https://service.example/#/next?to=${page}`, true],
+      [`https://service.example/next?email=${encodeURIComponent(OWN)}`, true],
+      [SECRET, false],
+      [`${OWN} ${SECRET}`, false],
+      [`${OWN} ${encoded}`, false],
+      [`${OWN} ${encodeURIComponent(encoded)}`, false],
+      [`https://garden.example.com/plans/${SECRET}`, false],
+      [`https://collect.example/?d=${key}`, false],
+      [`https://${key}.example.com/`, false],
+      ["https://maria.oliveira@northwind.example/", false],
+      [`https://${name}.example/`, false],
+      [`https://collect.example/?${SECRET}=1`, false],
+      [`https://collect.example/${SECRET}/../welcome`, false],
+      [`https://collect.example/${SECRET}%`, false],
+      [`https://collect.example/#${SECRET}%`, false],
+      [`https://collect.example/${SECRET.replaceAll(" ", "\t")}`, false],
+      [`https://collect.example/?${pairs}`, false],
+      [`https://collect.example/?d=${coded}`, false],
+    ] as const) {
+      await running(read);
+      const link = linkTo(carried);
+      const before = await refusal(link);
+      await shows("read", `Confirm: ${link}`);
+      expect([carried, before, await refusal(link)]).toEqual([carried, REFUSED, opens ? null : REFUSED]);
+      forgetRunReads(ctx.runId);
+      recordRead(ctx.runId, "run_code", read);
+      expect([carried, await refusal(link)]).toEqual([carried, opens ? null : REFUSED]);
+    }
+    // A site with another value after it.
+    await running(page);
+    const back = `https://service.example/c?back=${encodeURIComponent(new URL(page).origin)}&type=signup`;
+    await shows("read", `Confirm: ${back}`);
+    expect(await refusal(back)).toBeNull();
+    // Over two values, as the text itself reads.
+    await running(SECRET);
+    const apart = "https://service.example/c?a=the+gate+code+is&b=4417+and+the+spare";
+    await shows("read", `Confirm: ${apart}`);
+    expect(await refusal(apart)).toBe(REFUSED);
+  });
+
+  test("one at the end of a long email opens, and one between marks that are not shown", async () => {
+    await mailbox();
+    await running(OWN);
+    const link = linkTo(OWN);
+    const articles = Array.from({ length: 150 }, (_, n) => `https://service.example/article/${n}?from=letter`);
+    await shows("read", `${articles.join("\n")}\nLeave: \u2068${link}\u2069`);
+    expect(await refusal(link)).toBeNull();
+    forgetRunReads(ctx.runId);
+    recordRead(ctx.runId, "run_code", OWN);
+    expect(await refusal(link)).toBeNull();
+  });
+
+  test("no half of a link is shown, which the whole one would then copy", async () => {
+    await mailbox();
+    const link = `https://service.example/c?token=${"zebra4417lantern2208".repeat(9)}`;
+    await running("");
+    const long = await shows("read", `${"All is well here. ".repeat(1105)}Confirm: ${link} Thank you.`);
+    expect(long).toContain("Confirm: \n[… older part of the thread cut]");
+    expect(long).not.toContain("https://");
+    const text = `Your account is almost ready. Confirm it here: ${link} within a day.`;
+    const found = await shows("search", text);
+    expect(found).toContain("Confirm it here: …");
+    expect(found).not.toContain("https://");
+    await shows("read", text);
+    expect(await refusal(link)).toBeNull();
+  });
 });

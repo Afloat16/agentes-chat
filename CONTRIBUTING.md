@@ -9,6 +9,18 @@ pass, the conventions that matter, and how contributions are licensed.
 - **Bugs and concrete feature requests:** issues (please use the issue forms).
 - **Security problems:** never a public issue. See [SECURITY.md](SECURITY.md).
 
+## What we don't take
+
+Some parts of agentes.chat are services that agentes.chat Cloud runs: voice and video calls, WhatsApp
+and captcha solving, for example. We keep those services out of this repository, so a pull request that
+adds one is closed, however good it is. Where a service speaks a public contract (for calls,
+[ADR 0298](docs/adr/0298-calls.md)), you're free to build your own on it, as a project of your own.
+
+Fixes to code that is already here are always welcome, also where that code talks to one of those services.
+
+If you aren't sure where your idea falls, ask in
+[Discussions](https://github.com/agentes-chat/agentes-chat/discussions) before you write the code.
+
 ## Run it for development
 
 You need [Bun](https://bun.sh) (the version in `packageManager` in `package.json`) and a PostgreSQL
@@ -32,9 +44,27 @@ desktop app (macOS, Windows and Linux) in the Desktop workflow (`.github/workflo
 
 ## Checks
 
-CI does not start by itself on a pull request: a maintainer runs it on the branch before merging. These must pass:
+[CI](.github/workflows/ci.yml) runs when you open or reopen a pull request or push to its branch.
+Resolve any merge conflicts first. For pull requests from forks, GitHub may ask a maintainer to
+approve the run before the checks start.
 
-| Check | Command |
+**What changed** selects jobs by the files in your pull request. If you change only `CONTRIBUTING.md`,
+the other jobs are **Secret scan and boundaries** and **CI result**. Changing a `.tsx` component in
+`packages/ui` runs the web tests. Changing code in `packages/client` runs both web and backend tests.
+
+On pull requests, CI builds and checks the [catalog](tools/catalog/README.md) for the `shared`, `web`,
+`mobile`, `desktop` or `catalog` group. It boots the image with `docker-compose.yml` for the `shared`,
+`backend`, `engine`, `web` or `docker` group.
+
+The merge queue tests your changes again with the latest `main` and any pull requests ahead of yours.
+It runs the backend, web, phone and desktop tests even for a documentation change. The queue skips
+Geometry and uses the combined changes to decide whether to run the isolation tests and the catalog's
+capture tests in Chrome.
+
+`bun run ci:local` runs the checks below and prints a PASS/FAIL summary. Install `shellcheck` and
+`gitleaks` first.
+
+| Check | Local command |
 | --- | --- |
 | Lint and format (Biome) | `bun run lint` (`bun run format` fixes what it can) |
 | `apps/` and `packages/` never import Cloud or `ee` code; comments and docs cite ADRs, not the maintainers' private notes | `bun run check:boundaries` |
@@ -43,17 +73,15 @@ CI does not start by itself on a pull request: a maintainer runs it on the branc
 | Build | `bun run build` |
 | Migrations match the schema | `bun run db:generate <name>` creates nothing |
 | Tests | `bun test <paths>` |
-| No secrets in the history | gitleaks, with `.gitleaks.toml` |
+| No secrets in the branch's history | gitleaks, with `.gitleaks.toml` |
 
-`bun run ci:local` runs all of these in CI's order and prints a PASS/FAIL table (it needs `shellcheck` and
-`gitleaks` installed). Booting the image with `docker-compose.yml` is the one CI check it leaves out.
-
-Tests run on in-memory PGlite with a fake model provider: no `.env`, no Docker, no network. CI runs
-the browser-DOM tests (`apps/web`, `packages/ui`) in a process of their own, apart from the backend
-tests (`packages/*`, `apps/server`) and the phone and desktop tests (`apps/mobile/test`,
-`apps/desktop/test`); run them the same way, or just the files you touched
-(`bun test packages/engine/test/router.test.ts`). A pull request that touches the server, the web
-app, a package or the Docker files also boots the image with `docker-compose.yml`.
+Tests use in-memory PGlite and a fake model provider. They run without `.env`, Docker or network access.
+CI and `ci:local` run the browser-DOM suite (`apps/web`, `packages/ui`) with Bun's `--parallel` flag
+so each file gets a fresh JavaScript global environment. Both run the new event dialog tests separately.
+To run those locally, use `RUN_NEW_EVENT=1 bun test --timeout 20000 apps/web/test/new-event.test.tsx`.
+Backend tests (`apps/server` and packages such as `packages/engine`) and phone and desktop tests
+(`apps/mobile/test`, `apps/desktop/test`) run separately from the DOM suite. To run a single file,
+pass its path to Bun, as in `bun test ./packages/engine/test/router.test.ts`.
 
 ## Conventions that matter
 
@@ -67,6 +95,10 @@ app, a package or the Docker files also boots the image with `docker-compose.yml
   (`bun run check:migrations`). Generate such an index in a migration of its own: nothing else in
   that migration is undone on a failure either. Not on `messages`: Postgres builds no index
   concurrently on a partitioned table.
+  Any other migration waits at most 5 seconds for a lock, so the table's queries don't queue behind it
+  for as long as a dump reads the table. It is then rolled back with the pending ones of its step and
+  tried again, for 5 minutes, and so is one that loses a deadlock: write no `lock_timeout` of your
+  own, unless it needs another limit (`SET LOCAL`).
 - **Environment variables** are declared only in `packages/config/src/schema.ts`. Then run
   `bun run docs:env`, which regenerates `.env.example`.
 - **Drizzle operators** come from `@agenteschat/db`, never from `drizzle-orm` directly.

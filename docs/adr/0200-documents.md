@@ -5,6 +5,8 @@
 - Extends: 0196 (live files), 0198 (Office files open in the apps)
 - Amends: 0019 (a document is no longer Markdown saved whole as a new version), 0198 ("Edit as document" makes a live
   document)
+- Amended by: 0339 (§5 the phone's page: choosing over several paragraphs, what is chosen held by its letters while
+  others write, the format in the glass at its foot)
 - Code: `packages/live/src/document/*` (`@agenteschat/live/document`: `DOC_SCHEMA_SPEC`, `DocBlock`,
   `readDocument`/`writeDocument`, `blockElement`/`readBlocks`, `insertBlocks`, `replaceBlocks`, `deleteBlocks`,
   `replaceText`, `rewriteDocument`, `ensureBlockIds`, `markdownToBlocks`, `documentToMarkdown`, `documentPreview`,
@@ -79,6 +81,13 @@ header row, pictures at the document's width, links and every mark), as `.md` (i
 as `data:` addresses, since a downloaded file is read where the app's sign-in doesn't reach) or as a PDF (the Drive's
 Markdown PDF, its pictures drawn at the document's width; one in a quote shows as its alt text), at its head or at a
 version. Every download puts the title first, so a first heading that only repeats it is left out.
+
+An agent sends a document to a connected app, or to an upload address one gave it, by its id with the format it
+should arrive in: `<id>.pdf`, `<id>.docx` or `<id>.md`. The id alone goes as a PDF, or as Word when the text has
+characters the PDF's font lacks (it has Latin and Cyrillic letters, no other script and no emoji). It is the same export,
+made when the call runs from what the agent may read (`fileBytesOf`), named by the document's title; no copy is kept in
+the Drive. One whose pictures alone pass what the app takes is refused before they are read. A spreadsheet goes as xlsx,
+a presentation as pptx and a table as csv unless their id says otherwise.
 
 ### 5. The apps meanwhile
 

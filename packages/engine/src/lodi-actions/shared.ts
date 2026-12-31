@@ -2,6 +2,7 @@ import { eq, schema } from "@agenteschat/db";
 import { listChannels, namesChannel, typedChannelName } from "../channels";
 import { findMember } from "../chat-tools";
 import { ValidationError } from "../errors";
+import { inTheApp } from "../own-reach";
 import { canonicalJson } from "../tools/json-schema";
 import type { ToolContext } from "../tools/types";
 import type { ActionDeps, ActionServices } from "../workspace-actions";
@@ -10,6 +11,16 @@ import type { ActionDeps, ActionServices } from "../workspace-actions";
 
 export type Input = Record<string, unknown>;
 export type ActionRow = typeof schema.agentActions.$inferSelect;
+
+/**
+ * The thing an action would change already is that way (someone made it since the card was posted, or another card
+ * did): a card applied then ends as stale (`decideWorkspaceAction`), never as an error its reader can't act on.
+ */
+export class AlreadySoError extends ValidationError {
+  constructor(message: string) {
+    super(message, "action.already");
+  }
+}
 
 export const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 export const list = (v: unknown) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
@@ -29,6 +40,8 @@ export const agentRef = { type: "string", minLength: 1, maxLength: 64, descripti
 export const idRef = (what: string) => ({ type: "string", minLength: 36, maxLength: 36, description: what }) as const;
 
 const EVERYONE_NAMES = new Set(["everyone", "todos", "@everyone", "@todos"]);
+/** A name that stands for the `everyone` role. */
+export const isEveryoneName = (name: string) => EVERYONE_NAMES.has(name.trim().toLowerCase());
 
 /** A role by name (`everyone` and its words too), or why not. */
 export async function roleNamed(ctx: Pick<ToolContext, "db" | "orgId">, name: string) {
@@ -37,7 +50,7 @@ export async function roleNamed(ctx: Pick<ToolContext, "db" | "orgId">, name: st
     .from(schema.orgRoles)
     .where(eq(schema.orgRoles.orgId, ctx.orgId));
   const key = name.trim().toLowerCase();
-  const hit = EVERYONE_NAMES.has(key)
+  const hit = isEveryoneName(key)
     ? rows.find((r) => r.kind === "everyone")
     : rows.find((r) => r.kind === "custom" && r.name.toLowerCase() === key);
   return (
@@ -71,10 +84,12 @@ export async function personNamed(ctx: Pick<ToolContext, "db" | "orgId">, who: s
     : `No one called "${who}" in this workspace.`;
 }
 
-/** A channel the person sees, by name. */
+/** A channel the person sees in the app, by the name they gave: an administrator may act on one they aren't in. */
 export async function channelNamed(ctx: Pick<ToolContext, "db" | "orgId">, person: string, name: string) {
   const wanted = typedChannelName(name);
-  const channel = (await listChannels(ctx.db, person, ctx.orgId)).find((c) => namesChannel(c.name, wanted));
+  const channel = (await inTheApp(() => listChannels(ctx.db, person, ctx.orgId))).find((c) =>
+    namesChannel(c.name, wanted),
+  );
   return channel ?? `They see no channel #${wanted}.`;
 }
 

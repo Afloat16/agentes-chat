@@ -17,6 +17,7 @@ export const strings: Partial<PushStrings> = {
   callIncomingBody: "Cevaplamak için dokunun.",
   callMissedTitle: (a) => `${a} kişisinden cevapsız arama`,
   callMissedBody: "Geri aramak için dokunun.",
+  callUrgent: (reason) => `Acil: ${reason}`,
   missionStoppedTitle: "Bir misyon durdu",
   routineFailedTitle: "Bir rutin tamamlanamadı",
   runFailedTitle: (a) => `${a} işi bitiremedi`,
@@ -29,6 +30,9 @@ export const strings: Partial<PushStrings> = {
   agentUnreachedBody: "Ajanla yalnızca birlikte çalıştığı kişiler konuşabilir. İzin vermek için dokunun.",
   routineStalledTitle: "Bir rutin bilgisayarını bekliyor",
   routineStalledBody: (c) => `${c} geri geldiğinde çalışacak.`,
+  routinesStalledTitle: (n) => `${n} rutin bilgisayarını bekliyor`,
+  routinesStalledBody: (c) => `${c} geri geldiğinde çalışacaklar.`,
+  routinesWaitingPlanTitle: (n) => `${n} rutin planının yenilenmesini bekliyor`,
   routineWaitingPlanTitle: "Bir rutin planının yenilenmesini bekliyor",
   routineWaitingPlanBody: "Plan yenilendiğinde çalışacak.",
   planResetUnknownTitle: (p) => `${p}, limitin ne zaman yenileneceğini söylemedi`,
@@ -106,13 +110,15 @@ export const strings: Partial<PushStrings> = {
     f ? `${a}, ${d} cihazınızda ${f} istiyor` : `${a}, ${d} cihazınızda bir klasör istiyor`,
   deviceFolderBody: "O bilgisayardaki uygulamadan izin verin.",
   adminAskTitle: (a, what, l) =>
-    what === "voice"
-      ? `${a}, sesli mesajları açmanızı istiyor`
-      : what === "channel_agent"
-        ? `${a}, #${l} kanalına bir ajan eklemenizi istiyor`
-        : what === "create_agents"
-          ? `${a}, ajan oluşturabilmek istiyor`
-          : `${a}, rutinler için ${l} webhook'unu kurmanızı istiyor`,
+    what === "agent_ai"
+      ? `${a}, şu an yanıt veremeyen ${l} için bir yapay zeka istiyor`
+      : what === "voice"
+        ? `${a}, sesli mesajları açmanızı istiyor`
+        : what === "channel_agent"
+          ? `${a}, #${l} kanalına bir ajan eklemenizi istiyor`
+          : what === "create_agents"
+            ? `${a}, ajan oluşturabilmek istiyor`
+            : `${a}, rutinler için ${l} webhook'unu kurmanızı istiyor`,
   deviceWaitingTitle: (p, d) => `${p} için çalışan ajan ${d} cihazınızı bekliyor`,
   deviceWaitingBody: "Cihaz geri geldiğinde başlar.",
   teamWeekReady: "Ekibinin haftası hazır",

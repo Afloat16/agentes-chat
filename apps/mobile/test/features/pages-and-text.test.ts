@@ -16,31 +16,11 @@ test("a page opens as a page: an HTML file or an agent's page, never its source"
   expect(fileInfo({ kind: "html", title: "Painel", content: { kind: "html", html: "<p>x</p>" } } as never).view).toBe(
     "html",
   );
-  const viewer = src("features/files/DocumentViewer.tsx");
-  expect(viewer).toMatch(/info\.view === "html" \? \(\s*<HtmlPage detail=\{detail\} \/>/);
-  // Apart from the app, as every page an agent writes: the blocks' isolated web view, the network cut off.
-  expect(viewer).toContain("isolatedPage(html, PAGE_HEAD)");
-  expect(viewer).toContain("{...ISOLATED_WEB_VIEW}");
+  // What an agent writes runs apart from the app in a message too, as in the file's page (`document-viewer.test.tsx`).
   expect(src("features/blocks/LiveBlock.tsx")).toContain("{...ISOLATED_WEB_VIEW}");
-  // A page that touches the storage it has none of here keeps drawing: stand-ins run before its own head.
-  expect(viewer).toMatch(/const PAGE_HEAD = `<meta name="viewport"[^`]*\$\{STORAGE_STANDINS\}`;/);
   const blocks = src("features/blocks/logic.ts");
   for (const what of ['["localStorage","sessionStorage"]', 'Object.defineProperty(document,"cookie"'])
     expect(blocks).toContain(what);
-});
-
-test("a page's end clears the home indicator and Android's navigation bar", () => {
-  const viewer = src("features/files/DocumentViewer.tsx");
-  const page = viewer.slice(
-    viewer.indexOf("function HtmlPage("),
-    viewer.indexOf("\n}\n", viewer.indexOf("function HtmlPage(")),
-  );
-  // Android: a web view has no content inset, so the page stops over a band as tall as the bar, on the page's white.
-  expect(page).toContain('Platform.OS === "android" && html !== undefined ? (');
-  expect(page).toContain("<View style={[styles.white, { height: insets.bottom }]} />");
-  // iOS: the page scrolls under the home indicator and ends above it.
-  const html = viewer.slice(viewer.indexOf("function IsolatedHtml("));
-  expect(html).toContain('contentInsetAdjustmentBehavior="automatic"');
 });
 
 test("a long text shows in pieces the phone can draw, nothing lost", () => {
@@ -75,7 +55,7 @@ test("a JSON file opens formatted, in chunks just like its source, keeping long 
     expect(formatted).toContain('"id": 99999999999999999999');
     const pieces = textChunks(formatted ?? "");
     expect(pieces.length).toBeGreaterThan(1);
-    expect(pieces.join("\n")).toBe(formatted);
+    expect(formatted).toBe(pieces.join("\n"));
     expect(textChunks(source).join("")).toBe(source);
   }
 });

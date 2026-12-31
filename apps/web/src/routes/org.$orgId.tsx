@@ -2,7 +2,7 @@ import { useApi, useMe } from "@agenteschat/client";
 import { membershipIn, settingUp } from "@agenteschat/client/lib/guards";
 import { can } from "@agenteschat/client/lib/permissions";
 import { useToolLabelSource } from "@agenteschat/client/lib/tool-labels";
-import { MorphRoom } from "@agenteschat/ui";
+import { mustSetUpTwoStep } from "@agenteschat/client/lib/two-step";
 import { createFileRoute, redirect, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,7 +11,6 @@ import { CallOverlays } from "@/calls/CallOverlays";
 import { CallProvider } from "@/calls/CallProvider";
 import { usePageTextSize } from "@/chat/look";
 import { ServerUpdateNotice } from "@/components/AboutSettings";
-import { AgentBrainPanelHost } from "@/components/AgentBrainPanel";
 import { useFollowPickedAgent } from "@/components/AppIconPicker";
 import { ArchiveAgentProvider } from "@/components/ArchiveAgentDialog";
 import { AppStoreProvider } from "@/components/app-store-context";
@@ -19,8 +18,9 @@ import { Arrival } from "@/components/arrival/Arrival";
 import { FeedbackHost } from "@/components/arrival/FeedbackDialog";
 import { ArtifactViewerProvider } from "@/components/artifacts/viewer-context";
 import { CommandMenu } from "@/components/CommandMenu";
-import { ConfirmEmailBanner } from "@/components/ConfirmEmail";
+import { ConfirmEmailBanner, TwoStepEndingBanner } from "@/components/ConfirmEmail";
 import { ConversationOutlet, conversationChunks } from "@/components/ConversationPool";
+import { CodingPanelProvider } from "@/components/code/session-context";
 import { ComputerDialogProvider } from "@/components/computer/provider";
 import { ConnectAiProvider } from "@/components/connect-ai-context";
 import { DeleteAgentProvider } from "@/components/DeleteAgentDialog";
@@ -36,6 +36,7 @@ import { LodiCursor } from "@/components/lodi-cursor/LodiCursor";
 import { OutageNotices } from "@/components/MachineOutages";
 import { NavDrawerProvider, NavScrim, ShellBar } from "@/components/NavDrawer";
 import { NoticeIsland } from "@/components/NoticeIsland";
+import { NoticeStack } from "@/components/NoticeStack";
 import { PushOpens } from "@/components/NotificationOpen";
 import { NotMember } from "@/components/NotMember";
 import { NewAgentProvider } from "@/components/new-agent/new-agent-context";
@@ -46,8 +47,10 @@ import { Sidebar } from "@/components/Sidebar";
 import { BootSplash } from "@/components/Sky";
 import { DeletingBanner, HoldBanner, SuspendedScreen } from "@/components/Standing";
 import { SupportChatHost } from "@/components/SupportChat";
+import { TwoStepScreen } from "@/components/TwoStepScreen";
 import { useWebPushClear, useWebPushRefresh } from "@/components/WebPush";
 import { WereAt } from "@/components/WereAt";
+import { WhoThinksHost } from "@/components/WhoThinksHost";
 import { ComputerSetupNotice } from "@/components/WorkspaceComputer";
 import { HeaderSearchProvider } from "@/hooks/useWorkspaceSearch";
 import { useServerLocale } from "@/i18n";
@@ -66,6 +69,9 @@ import { RealtimeProvider } from "@/realtime/context";
 const LIVE_FILE_PATH = /\/drive\/[^/]+\/?$/;
 /** That page presenting (`?present`): the slide takes the window, the sidebar steps aside (ADR 0196 §9). */
 const PRESENTING = /[?&]present=(true|1)(&|$)/;
+/** A call's own page (`org.$orgId.call.$channelId`) in its focus view (`?focus`): the call alone in the window. */
+const CALL_PATH = /\/call\/[^/]+\/?$/;
+const CALL_FOCUS = /[?&]focus=(true|1)(&|$)/;
 
 /** The workspace shell of an organization: sidebar + page, and its WebSocket. */
 export const Route = createFileRoute("/org/$orgId")({
@@ -108,12 +114,14 @@ function OrgLayout() {
   const membership = membershipIn(me, orgId);
   const mayCreateAgents = can(membership, "create_agents");
   // "Criar agente" is a focused flow with its own rail: no sidebar while it's open (admins only; others see why not).
-  // A live file's page is a page of the app with the sidebar (ADR 0199), but presenting takes the whole window.
+  // A live file's page is a page of the app with the sidebar (ADR 0199), but presenting takes the whole window; so does a
+  // call's page in its focus view.
   // Selected as a boolean so switching between conversations never re-renders the entire OrgLayout tree.
   const focused = useRouterState({
     select: (s) =>
       (mayCreateAgents && /\/agents\/new\/?$/.test(s.location.pathname)) ||
-      (LIVE_FILE_PATH.test(s.location.pathname) && PRESENTING.test(s.location.href)),
+      (LIVE_FILE_PATH.test(s.location.pathname) && PRESENTING.test(s.location.href)) ||
+      (CALL_PATH.test(s.location.pathname) && CALL_FOCUS.test(s.location.href)),
   });
   const needsRestart = Boolean(membership && settingUp(membership));
   const restart = useRouterState({
@@ -122,7 +130,7 @@ function OrgLayout() {
   const bannerWaits = useHoldBannerWaits();
   // Notifications in this browser (ADR 0071), when already on: the server hears of them again, quietly.
   useWebPushRefresh(me.user.id);
-  useServerLocale(me.user);
+  useServerLocale();
   // Connector tools' names in the person's language on the work lines, written for this workspace.
   const { i18n } = useTranslation();
   useToolLabelSource(i18n, orgId, useApi().connectors.toolLabels);
@@ -143,6 +151,10 @@ function OrgLayout() {
   const shown = useRef<{ id: string; name: string } | null>(null);
   if (membership) shown.current = { id: orgId, name: membership.name };
   const removedFrom = !membership && shown.current?.id === orgId ? shown.current.name : null;
+  // Asked as the workspace opens, never over the work of somebody who was in it when its owner started asking.
+  const leadsToTwoStep = useRef({ orgId: "", must: false });
+  if (leadsToTwoStep.current.orgId !== orgId)
+    leadsToTwoStep.current = { orgId, must: Boolean(membership && mustSetUpTwoStep(me, membership)) };
   const navigate = useNavigate();
   useEffect(() => {
     if (gone) void navigate({ to: "/", replace: true });
@@ -169,6 +181,15 @@ function OrgLayout() {
     );
   }
 
+  if (leadsToTwoStep.current.must && mustSetUpTwoStep(me, membership)) {
+    return (
+      <OrgProvider org={membership} me={me}>
+        {strip}
+        <TwoStepScreen org={membership} me={me} />
+      </OrgProvider>
+    );
+  }
+
   return (
     <OrgProvider org={membership} me={me}>
       <RealtimeProvider orgId={membership.id}>
@@ -176,7 +197,7 @@ function OrgLayout() {
         <CallProvider orgId={membership.id}>
           <HeaderSearchProvider>
             <ArtifactViewerProvider>
-              <NavDrawerProvider>
+              <NavDrawerProvider enabled={!focused}>
                 {inDesktopApp() && <DesktopTitleBar />}
                 {inDesktopApp() && <MenuBarActions orgId={membership.id} />}
                 {/* One invite dialog for the workspace (ADR 0090): the menu, ⌘K, Members and a channel open it. */}
@@ -211,31 +232,34 @@ function OrgLayout() {
                                   {membership.deletion && <DeletingBanner />}
                                   {/* Coming or going, the page glides under them: nothing pushes it in one frame. */}
                                   {!focused && !membership.deletion && (
-                                    <MorphRoom pace="panel" className="shell__notices">
-                                      <ConfirmEmailBanner />
-                                      <InvitedBanner />
+                                    <NoticeStack>
                                       {/* Lodi's cursor shows a new team land first, then the page glides under the banner. */}
                                       {!bannerWaits && <HoldBanner />}
-                                      <ComputerSetupNotice />
+                                      <TwoStepEndingBanner />
                                       <OutageNotices />
-                                    </MorphRoom>
+                                      <ComputerSetupNotice />
+                                      <ConfirmEmailBanner />
+                                      <InvitedBanner />
+                                    </NoticeStack>
                                   )}
                                   <div ref={watchSheets} className="shell__pages">
                                     <ComputerDialogProvider>
-                                      <DetailsHost>
-                                        {/* An agent's "Who thinks" over a page with no conversation's panel (a no-AI notice). */}
-                                        <AgentBrainPanelHost>
-                                          <PushOpens />
-                                          {/* What reaches me while I'm here, at the top of the work area (ADR 0071 §9). */}
-                                          {!focused && <NoticeIsland />}
-                                          <Arrival />
-                                          <WereAt />
-                                          <FeedbackHost />
-                                          <SupportChatHost />
-                                          <ServerUpdateNotice />
-                                          <ConversationOutlet orgId={membership.id} />
-                                        </AgentBrainPanelHost>
-                                      </DetailsHost>
+                                      <CodingPanelProvider>
+                                        <DetailsHost>
+                                          {/* An agent's "Who thinks", and its page beside, over any page. */}
+                                          <WhoThinksHost>
+                                            <PushOpens />
+                                            {/* What reaches me while I'm here, at the top of the work area (ADR 0071 §9). */}
+                                            {!focused && <NoticeIsland />}
+                                            <Arrival />
+                                            <WereAt />
+                                            <FeedbackHost />
+                                            <SupportChatHost />
+                                            <ServerUpdateNotice />
+                                            <ConversationOutlet orgId={membership.id} />
+                                          </WhoThinksHost>
+                                        </DetailsHost>
+                                      </CodingPanelProvider>
                                     </ComputerDialogProvider>
                                   </div>
                                 </div>

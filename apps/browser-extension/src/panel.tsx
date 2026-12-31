@@ -1,4 +1,6 @@
 import type { BrowserAgent } from "@agenteschat/adapters/browser-device";
+import { CLOUD_SERVER, CONNECT_BROWSER_PATH } from "@agenteschat/client/lib/browser-extension";
+import { clockHour } from "@agenteschat/client/lib/format";
 import {
   Alert,
   Avatar,
@@ -18,28 +20,39 @@ import {
   SettingRow,
   SettingRows,
   Stack,
+  Switch,
   setGaze,
   switchTheme,
   trackInput,
 } from "@agenteschat/ui";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Activity, type ReactNode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserSky } from "./BrowserSky";
+import { ChatPanel } from "./Chat";
+import { type Pref, usePref } from "./prefs";
 import {
+  type Answer,
+  appAddress,
+  appServer,
   ask,
+  type Credential,
+  connectingPage,
   currentTab,
   type Issue,
   type Message,
   Problem,
   type Profile,
+  pairingIssue,
   pairingPage,
   parsePairing,
   permissionPattern,
+  serverAddress,
   suggestedPairing,
   type View,
 } from "./protocol";
 import { Approval, Sharing, useCandidate } from "./Sharing";
-import { t } from "./words";
+import { useWatches, whenSaid } from "./Watching";
+import { ago, issueWords, t, whyNot } from "./words";
 import "./panel.css";
 
 const media = matchMedia("(prefers-color-scheme: dark)");
@@ -48,9 +61,11 @@ theme();
 media.addEventListener("change", theme);
 trackInput();
 
-export type Controls = { run: (message: Message, permission?: string) => Promise<void>; busy: boolean };
+/** `run`: what the extension's worker says after it did what was asked, or nothing when it couldn't. */
+export type Controls = { run: (message: Message, permission?: string) => Promise<Answer | undefined>; busy: boolean };
 
-async function onDevicesPage() {
+/** What the app's page in front offers: a code with its workspace, or `coming` while it makes one. */
+async function onAppPage() {
   const tab = await currentTab();
   if (!tab || tab.id === undefined || tab.pendingUrl || tab.incognito || !pairingPage(tab.url)) return;
   const [top] = await chrome.scripting.executeScript({
@@ -63,108 +78,163 @@ async function onDevicesPage() {
     },
   });
   const result = top?.result;
-  if (!result || top?.frameId !== 0 || tab.url !== result.url || !suggestedPairing(result.url, result.text)) return;
+  if (!result || top?.frameId !== 0 || tab.url !== result.url) return;
+  if (!result.text) return "coming";
+  if (!suggestedPairing(result.url, result.text)) return;
   return { pairing: result.text, workspace: result.workspace.slice(0, 100) };
 }
 
+/** A server's own way to connect this browser: its Devices, signed in there, or how to go on in the desktop app. */
+const openServer = (server: string) => chrome.tabs.create({ url: `${server}${CONNECT_BROWSER_PATH}` });
+
+/**
+ * Not connected yet. The app does the rest: its page hands over the code, and the person confirms here beside the
+ * server's address. This panel only has to find out which server is theirs. A code can also be pasted.
+ */
 function Pair({ run, busy }: Controls) {
-  const [pairing, setPairing] = useState("");
-  const [suggestion, setSuggestion] = useState<Awaited<ReturnType<typeof onDevicesPage>>>();
+  const [seen, setSeen] = useState<{ offer: Awaited<ReturnType<typeof onAppPage>>; url?: string }>();
   const [manual, setManual] = useState(false);
   useEffect(() => {
     let n = 0;
-    const read = () => {
+    let given: string | undefined;
+    const read = async () => {
       const turn = ++n;
-      void onDevicesPage()
-        .catch(() => undefined)
-        .then((next) => {
-          if (turn === n) {
-            setSuggestion(next);
-            if (next) setManual(false);
-          }
-        });
+      const [offer, tab] = await Promise.all([onAppPage().catch(() => undefined), currentTab()]);
+      if (turn !== n) return;
+      setSeen({ offer, url: tab?.url });
+      // A new code asks at once. The one already seen leaves a person who chose to type where they are.
+      const code = offer === "coming" ? undefined : offer?.pairing;
+      if (code && code !== given) setManual(false);
+      given = code ?? given;
     };
     const again = (message: { type: string }) => {
-      if (message.type === "pairing-gesture") read();
+      if (message.type === "pairing-gesture") void read();
     };
+    const turned = () => void read();
     chrome.runtime.onMessage.addListener(again);
-    read();
+    chrome.tabs.onActivated.addListener(turned);
+    turned();
     return () => {
       n++;
       chrome.runtime.onMessage.removeListener(again);
+      chrome.tabs.onActivated.removeListener(turned);
     };
   }, []);
-  const pair = parsePairing(pairing);
-  const auto = suggestion && !manual ? parsePairing(suggestion.pairing) : null;
-  if (auto && suggestion)
-    return (
-      <div className="automatic step">
-        <h1>{t("pair")}</h1>
-        <p>
-          <strong>
-            <bdi>{suggestion.workspace}</bdi>
-          </strong>
-          <br />
-          <bdi className="site">{auto.server}</bdi>
-        </p>
-        <div className="actions">
-          <Button
-            variant="primary"
-            loading={busy}
-            onClick={() => void run({ type: "pair", pairing: suggestion.pairing, name: t("browser") }, auto.server)}
-          >
-            {t("connect")}
-          </Button>
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => setManual(true)}>
-            {t("manualCode")}
-          </Button>
-        </div>
-      </div>
-    );
+  if (manual) return <Manual run={run} busy={busy} back={() => setManual(false)} />;
+  const offer = seen?.offer;
+  const pair = offer && offer !== "coming" ? parsePairing(offer.pairing) : null;
+  const server = appServer(seen?.url) ?? CLOUD_SERVER;
+  const other = (
+    <Button variant="ghost" size="sm" disabled={busy} onClick={() => setManual(true)}>
+      {t("manualCode")}
+    </Button>
+  );
+  return (
+    <div className="step">
+      <h1>{t("pair")}</h1>
+      {!seen || offer === "coming" ? (
+        <PixelSpinner />
+      ) : offer && pair ? (
+        <>
+          <p>
+            <strong>
+              <bdi>{offer.workspace}</bdi>
+            </strong>
+            <br />
+            <bdi className="site">{pair.server}</bdi>
+          </p>
+          <div className="actions">
+            <Button
+              variant="primary"
+              loading={busy}
+              onClick={() => void run({ type: "pair", pairing: offer.pairing, name: t("browser") }, pair.server)}
+            >
+              {t("connect")}
+            </Button>
+            {other}
+          </div>
+        </>
+      ) : connectingPage(seen.url) ? (
+        <>
+          <p>{t("beside")}</p>
+          <div className="actions">{other}</div>
+        </>
+      ) : (
+        <>
+          <p>{t("where")}</p>
+          <div className="actions actions--wide">
+            <Button variant="primary" block onClick={() => void openServer(server)}>
+              {server === CLOUD_SERVER ? t("cloud") : <bdi>{new URL(server).host}</bdi>}
+            </Button>
+            <Button block onClick={() => setManual(true)}>
+              {t("ownServer")}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setManual(true)}>
+              {t("haveCode")}
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** One field for what a person has at hand: their server's address, or the text with a code the app gave them. */
+function Manual({ run, busy, back }: Controls & { back: () => void }) {
+  const [text, setText] = useState("");
+  const [checked, setChecked] = useState(false);
+  const pair = parsePairing(text);
+  const server = pair ? null : serverAddress(text);
+  const found = pair?.server ?? server;
   return (
     <>
       <h1>{t("pair")}</h1>
-      <p>{t("setup")}</p>
       <form
         className="ac-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (pair) void run({ type: "pair", pairing, name: t("browser") }, pair.server);
+          if (pair) void run({ type: "pair", pairing: text, name: t("browser") }, pair.server);
+          else if (server) void openServer(server).then(back);
+          else setChecked(true);
         }}
       >
         <Field
-          label={t("pairing")}
+          label={t("address")}
           id="pairing"
-          example={pair ? <bdi>{pair.server}</bdi> : undefined}
-          error={!pair && pairing.trim() ? t("code") : undefined}
+          example={found ? <bdi>{found}</bdi> : t("either")}
+          error={checked && !found && text.trim() ? t(pairingIssue(text)) : undefined}
         >
           <Input
+            autoFocus
             autoComplete="off"
+            autoCapitalize="none"
             spellCheck={false}
-            type="password"
+            // The code is a secret for the few minutes it lasts. An address is not.
+            type={text.includes("acbp_") ? "password" : "text"}
             disabled={busy}
-            placeholder={t("placeholder")}
-            value={pairing}
-            onChange={(e) => setPairing(e.target.value)}
+            placeholder="chat.example.com"
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              // Said at once for what was pasted. While typing, only once they ask to go on.
+              setChecked((e.nativeEvent as InputEvent).inputType === "insertFromPaste");
+            }}
           />
         </Field>
-        <Button type="submit" variant="primary" block disabled={!pair} loading={busy}>
-          {t("connect")}
+        <Button type="submit" variant="primary" block disabled={!text.trim()} loading={busy}>
+          {t(pair ? "connect" : "continue")}
         </Button>
-        {suggestion && (
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => setManual(false)}>
-            {t("back")}
-          </Button>
-        )}
+        <Button variant="ghost" size="sm" disabled={busy} onClick={back}>
+          {t("back")}
+        </Button>
       </form>
     </>
   );
 }
 
-/** Open the signed-in app. The browser device token is never put in a URL or used as an app session. */
-async function openApp(server: string, orgId: string, agentId?: string) {
-  const page = agentId ? `dm/agent/${encodeURIComponent(agentId)}` : "settings/devices";
-  const url = `${server}/org/${encodeURIComponent(orgId)}/${page}`;
+/** Open the app where its owner is signed in. The browser device token is never put in a URL or used as an app session. */
+async function openApp(server: string, profile: Profile, agentId?: string) {
+  const url = appAddress(server, profile, agentId);
   const existing = (await chrome.tabs.query({ url: permissionPattern(server), windowType: "normal" })).find(
     (tab) => !tab.incognito && tab.url === url,
   );
@@ -174,9 +244,9 @@ async function openApp(server: string, orgId: string, agentId?: string) {
   } else await chrome.tabs.create({ url });
 }
 
-const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+const clock = new Intl.DateTimeFormat(undefined, { hour: clockHour(navigator.language), minute: "2-digit" });
 function Recent({ view, profile }: { view: View; profile: Profile }) {
-  const steps = view.recent.filter((step) => !view.prompt || step.state !== "working");
+  const steps = view.recent.filter((step) => !view.prompt || step.state !== "working").slice(-5);
   if (!steps.length) return null;
   return (
     <Disclosure summary={t("recent")}>
@@ -209,6 +279,15 @@ function Recent({ view, profile }: { view: View; profile: Profile }) {
   );
 }
 
+function PrefRow({ pref, title }: { pref: Pref; title: string }) {
+  const [on, set] = usePref(pref);
+  return (
+    <SettingRow title={title}>
+      <Switch checked={on !== false} onCheckedChange={set} aria-label={title} />
+    </SettingRow>
+  );
+}
+
 function DeviceSettings({
   view,
   server,
@@ -218,6 +297,7 @@ function DeviceSettings({
 }: { view: View; server: string; back: () => void } & Controls) {
   const [confirm, setConfirm] = useState(false);
   const { profile, tabs } = view;
+  const watches = useWatches();
   const previous = useRef<HTMLButtonElement>(null);
   useEffect(() => previous.current?.focus(), []);
   return (
@@ -259,10 +339,40 @@ function DeviceSettings({
         </div>
       )}
       {profile && <Recent view={view} profile={profile} />}
+      {watches.length > 0 && (
+        <div>
+          <GroupHeading title={t("watching")} count={watches.length} />
+          <SettingRows>
+            {watches.map((watch) => (
+              <SettingRow
+                key={watch.id}
+                title={<bdi>{watch.title}</bdi>}
+                status={
+                  <>
+                    {whenSaid(watch.when, watch.was)} · <bdi>{watch.last.value.slice(0, 40)}</bdi> {ago(watch.last.at)}
+                  </>
+                }
+              >
+                <CloseButton
+                  label={`${t("stopWatch")} · ${watch.title}`}
+                  disabled={busy}
+                  onClick={() => void run({ type: "endWatch", id: watch.id })}
+                />
+              </SettingRow>
+            ))}
+          </SettingRows>
+        </div>
+      )}
+      {profile && (
+        <SettingRows>
+          <PrefRow pref="knows" title={t("knowsSetting")} />
+          <PrefRow pref="bar" title={t("barSetting")} />
+        </SettingRows>
+      )}
       <SettingRows>
         {profile && <SettingRow title={<bdi>{profile.name}</bdi>} status={<bdi>{profile.workspace}</bdi>} />}
         <SettingRow title={t("server")} status={<bdi>{server}</bdi>} />
-        {profile && <SettingRow title={t("manage")} onOpen={() => void openApp(server, profile.orgId)} />}
+        {profile && <SettingRow title={t("manage")} onOpen={() => void openApp(server, profile)} />}
       </SettingRows>
       {confirm ? (
         <Stack gap={3}>
@@ -331,6 +441,22 @@ function Scene({
   );
 }
 
+/** The browser's own credential, for the conversation in the panel (ADR 0341 §1). It never leaves this extension. */
+function useCredential(server: string | undefined) {
+  const [credential, setCredential] = useState<Credential>();
+  useEffect(() => {
+    let live = true;
+    void chrome.storage.local
+      .get<{ credential?: Credential }>("credential")
+      .then((kept) => live && setCredential(kept.credential?.server === server ? kept.credential : undefined));
+    return () => {
+      live = false;
+    };
+  }, [server]);
+  return credential;
+}
+
+/** With a server older than the conversation in the panel, a tab is shared here and the app has the conversation. */
 function Home({
   view,
   server,
@@ -389,7 +515,7 @@ function Home({
             <h1>{t("ready")}</h1>
             <p>{t("pick")}</p>
             <div className="actions">
-              <Button variant="primary" onClick={() => void openApp(server, profile.orgId)}>
+              <Button variant="primary" onClick={() => void openApp(server, profile)}>
                 {t("agent")}
               </Button>
             </div>
@@ -416,7 +542,7 @@ function Home({
             select={setSelected}
             busy={busy}
             run={run}
-            openApp={() => void openApp(server, profile.orgId, agent.id)}
+            openApp={() => void openApp(server, profile, agent.id)}
             settings={settings}
           />
         )}
@@ -425,7 +551,17 @@ function Home({
   );
 }
 
-function Panel() {
+/**
+ * The worker says all of how things are each time. Who is here is the same profile until something in it changes, also
+ * while the worker starts again and doesn't know them yet.
+ */
+const next = (now: View) => (last?: View) => {
+  if (!now.server || now.server !== last?.server) return now;
+  const same = !now.profile || JSON.stringify(now.profile) === JSON.stringify(last.profile);
+  return same ? { ...now, profile: last.profile } : now;
+};
+
+export function Panel() {
   const [view, setView] = useState<View>();
   const [issue, setIssue] = useState<Issue>();
   const [settings, setSettings] = useState(false);
@@ -434,7 +570,7 @@ function Panel() {
   useEffect(() => {
     const listener = (msg: { type: string; value: View }, sender: chrome.runtime.MessageSender) => {
       if (sender.id === chrome.runtime.id && msg.type === "state") {
-        setView(msg.value);
+        setView(next(msg.value));
         if (!msg.value.server || msg.value.prompt) {
           setSettings(false);
           setIssue(undefined);
@@ -442,7 +578,10 @@ function Panel() {
       }
     };
     chrome.runtime.onMessage.addListener(listener);
-    void ask({ type: "view" }).then(setView, () => setIssue("offline"));
+    void ask({ type: "view" }).then(
+      (now) => setView(next(now)),
+      () => setIssue("offline"),
+    );
     return () => chrome.runtime.onMessage.removeListener(listener);
   }, []);
   const run: Controls["run"] = async (message, url) => {
@@ -454,15 +593,17 @@ function Panel() {
         if (message.type === "decide") await ask({ ...message, allow: false });
         throw new Problem("refused");
       }
-      const next = await ask(message);
-      setView(next);
-      if (!next.server) setSettings(false);
+      const { seen, ...now } = await ask(message);
+      setView(next(now));
+      if (!now.server) setSettings(false);
+      return { ...now, seen };
     } catch (error) {
       setIssue(error instanceof Problem ? error.issue : "offline");
     } finally {
       setBusy(false);
     }
   };
+  const credential = useCredential(view?.server);
   const error = issue ?? view?.notice;
   const controls = { run, busy };
   const offline = error === "revoked" || error === "disconnected";
@@ -485,6 +626,16 @@ function Panel() {
       leave();
     };
   }, []);
+  const home = view?.profile && view.server && (
+    <Home
+      {...controls}
+      view={view}
+      profile={view.profile}
+      server={view.server}
+      button={button}
+      settings={() => setSettings(true)}
+    />
+  );
   return (
     <main>
       {error && (
@@ -509,7 +660,7 @@ function Panel() {
             )
           }
         >
-          {t(error)}
+          {view?.server && error === "invalid" ? whyNot(error) : issueWords(error)}
         </Notice>
       )}
       {!view || (view.server && !view.profile && !error) ? (
@@ -518,17 +669,27 @@ function Panel() {
         <Scene view={view} stage="pair">
           <Pair {...controls} />
         </Scene>
-      ) : settings || !view.profile ? (
-        <DeviceSettings {...controls} view={view} server={view.server} back={back} />
       ) : (
-        <Home
-          {...controls}
-          view={view}
-          profile={view.profile}
-          server={view.server}
-          button={button}
-          settings={() => setSettings(true)}
-        />
+        <>
+          {(settings || !view.profile) && <DeviceSettings {...controls} view={view} server={view.server} back={back} />}
+          {/* Behind the settings the conversation keeps what is being written. */}
+          <Activity mode={settings ? "hidden" : "visible"}>
+            {view.profile?.agents.length ? (
+              <ChatPanel
+                {...controls}
+                credential={credential}
+                view={view}
+                profile={view.profile}
+                settings={() => setSettings(true)}
+                openApp={(agentId) => void openApp(view.server ?? "", view.profile as Profile, agentId)}
+                fail={setIssue}
+                fallback={home}
+              />
+            ) : (
+              home
+            )}
+          </Activity>
+        </>
       )}
     </main>
   );

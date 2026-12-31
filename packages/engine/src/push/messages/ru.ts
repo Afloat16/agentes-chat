@@ -17,6 +17,7 @@ export const strings: Partial<PushStrings> = {
   callIncomingBody: "Нажмите, чтобы ответить.",
   callMissedTitle: (a) => `Пропущенный звонок от ${a}`,
   callMissedBody: "Нажмите, чтобы перезвонить.",
+  callUrgent: (reason) => `Срочно: ${reason}`,
   missionStoppedTitle: "Миссия остановлена",
   routineFailedTitle: "Регулярная задача не завершилась",
   runFailedTitle: (a) => `${a}: не удалось завершить`,
@@ -29,6 +30,9 @@ export const strings: Partial<PushStrings> = {
   agentUnreachedBody: "С агентом могут говорить только те, с кем он работает. Нажмите, чтобы разрешить.",
   routineStalledTitle: "Регулярная задача ждёт свой компьютер",
   routineStalledBody: (c) => `Она запустится, когда ${c} снова будет на связи.`,
+  routinesStalledTitle: (n) => `Регулярные задачи ждут свой компьютер: ${n}`,
+  routinesStalledBody: (c) => `Они запустятся, когда ${c} снова будет на связи.`,
+  routinesWaitingPlanTitle: (n) => `Регулярные задачи ждут обновления лимита тарифа: ${n}`,
   routineWaitingPlanTitle: "Регулярная задача ждёт обновления лимита тарифа",
   routineWaitingPlanBody: "Она запустится, когда лимит обновится.",
   planResetUnknownTitle: (p) => `${p} не сообщает, когда обновится лимит`,
@@ -105,13 +109,15 @@ export const strings: Partial<PushStrings> = {
   deviceFolderTitle: (a, f, d) => (f ? `${a} просит ${f} на вашем ${d}` : `${a} просит папку на вашем ${d}`),
   deviceFolderBody: "Разрешите её в приложении на этом компьютере.",
   adminAskTitle: (a, what, l) =>
-    what === "voice"
-      ? `${a} просит включить голосовые сообщения`
-      : what === "channel_agent"
-        ? `${a} просит добавить агента в #${l}`
-        : what === "create_agents"
-          ? `${a} просит разрешить создавать агентов`
-          : `${a} просит настроить вебхук ${l} для рутин`,
+    what === "agent_ai"
+      ? `${a} просит ИИ для агента ${l}, который сейчас не может отвечать`
+      : what === "voice"
+        ? `${a} просит включить голосовые сообщения`
+        : what === "channel_agent"
+          ? `${a} просит добавить агента в #${l}`
+          : what === "create_agents"
+            ? `${a} просит разрешить создавать агентов`
+            : `${a} просит настроить вебхук ${l} для рутин`,
   deviceWaitingTitle: (p, d) => `Агент для ${p} ждёт ваше устройство ${d}`,
   deviceWaitingBody: "Начнёт, когда оно вернётся.",
   teamWeekReady: "Итоги недели команды готовы",

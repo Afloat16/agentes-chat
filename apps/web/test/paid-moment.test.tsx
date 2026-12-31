@@ -30,7 +30,8 @@ afterEach(() => {
 const ON = "O seu plano está ativo";
 /** The welcome wizard's first step (ADR 0160, addendum of 2026-11-26), named after the workspace and the person. */
 const WELCOME = "Boas-vindas à Acme, Walter";
-const CONNECT = "Conecte uma IA para o seu time pensar";
+/** The right hand alone waits for an AI of the person's: the other agents are someone else's. */
+const CONNECT = "Conectar uma IA para o Lodi";
 const SETTINGS = `/org/${ORG_ID}/settings/billing`;
 const OTHER_ID = "00000000-0000-4000-8000-0000000000b2";
 const PENDING = `${STORAGE_KEYS.paidMoment}.${ORG_ID}`;
@@ -218,9 +219,11 @@ describe("the plan card in Settings", () => {
   /** The card's rows, each as its label and its value. */
   const rows = () =>
     // By its markup: under the paid moment's dialog the page is hidden from the roles' queries.
-    [...(document.querySelector('[aria-labelledby="settings-part-billing"]')?.querySelectorAll(".row") ?? [])].map(
-      (r) => [r.querySelector("b")?.textContent, r.querySelector(".muted")?.textContent].join(": "),
-    );
+    [
+      ...(document
+        .querySelector('section[aria-label="Plano e cobrança"]')
+        ?.querySelectorAll(".ac-setrow:has(.ac-setrow__value)") ?? []),
+    ].map((r) => [r.querySelector("b")?.textContent, r.querySelector(".ac-setrow__value")?.textContent].join(": "));
   const bought = () => {
     const state = workspace();
     state.limits = limits(null, null);

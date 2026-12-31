@@ -9,21 +9,19 @@ import type {
   VaultSourceInfo,
   VaultUse,
 } from "@agenteschat/client";
+import { codeSendable } from "@agenteschat/client/lib/secret-requests";
 import { webSettingsUrl } from "@agenteschat/client/lib/server";
-import { vaultNoAgents } from "@agenteschat/client/lib/vault";
+import { defaultAccess, vaultNoAgents } from "@agenteschat/client/lib/vault";
 import type { TFunction } from "i18next";
 import {
   accessProblem,
   accessSentence,
-  agentOn,
   agentsSummary,
-  codeComplete,
   codeLength,
   connectInput,
   connectionLine,
   connectionState,
   connectMissing,
-  defaultAccess,
   editProblem,
   emptyForm,
   firstTab,
@@ -49,7 +47,6 @@ import {
   sourceErrorKey,
   textParam,
   titleOf,
-  toggleAgent,
   usageFacts,
   usageWords,
   type VaultForm,
@@ -192,24 +189,11 @@ describe("the Vault's tabs and rows", () => {
 });
 
 describe("who has access", () => {
-  test("defaults: personal for the owner's agents, the team's for everyone and no agent, a card's for its agent", () => {
-    expect(defaultAccess("personal")).toEqual(access({ allAgents: true }));
-    expect(defaultAccess("team")).toEqual(access({ everyone: true }));
-    expect(defaultAccess("team", "a1")).toEqual(access({ everyone: true, agentIds: ["a1"] }));
-    expect(defaultAccess("personal", "a1")).toEqual(access({ agentIds: ["a1"] }));
-  });
-
-  test("a personal item has no audience, and the agents' switches keep their list under All agents", () => {
+  test("a personal item has no audience, and keeps its agents", () => {
     const shared = access({ everyone: true, roleIds: ["r1"], userIds: ["u2"], agentIds: ["a1"] });
     expect(forScope(shared, "personal")).toEqual(access({ agentIds: ["a1"] }));
     const team = access({ roleIds: ["r1"] });
     expect(forScope(team, "team")).toBe(team);
-    const on = toggleAgent(access(), "a1");
-    expect(on.agentIds).toEqual(["a1"]);
-    expect(toggleAgent(on, "a1").agentIds).toEqual([]);
-    expect(agentOn(access({ allAgents: true }), "a9")).toBe(true);
-    expect(agentOn(on, "a1")).toBe(true);
-    expect(agentOn(on, "a2")).toBe(false);
   });
 
   test("saves only a change, in any order, and within the server's caps", () => {
@@ -528,13 +512,13 @@ describe("the request card and the screens", () => {
     expect(codeLength(request({ codeDigits: null }))).toBeNull();
     expect(codeLength(request({ codeDigits: 3 }))).toBeNull();
     expect(codeLength(request({ codeDigits: 13 }))).toBeNull();
-    expect(codeComplete("123456", 6)).toBe(true);
-    expect(codeComplete("12345", 6)).toBe(false);
-    expect(codeComplete("12a456", 6)).toBe(false);
+    // The agent asked before the code came, so one of another length goes too.
+    for (const code of ["1234", "123456", "123456789012"]) expect(codeSendable(code)).toBe(true);
+    for (const code of ["", "123", "12a456", "1234567890123"]) expect(codeSendable(code)).toBe(false);
   });
 
   test("every Vault screen is a route of the app, and the org event refreshes the Vault's queries", () => {
-    const app = join(import.meta.dir, "..", "..", "app", "(app)", "(main,sheet)");
+    const app = join(import.meta.dir, "..", "..", "app", "(app)", "(main)");
     const hrefs = [
       vaultHref.list,
       vaultHref.item("i1"),

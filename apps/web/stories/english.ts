@@ -42,6 +42,8 @@ export const ENGLISH: Record<string, string> = {
     "The numbers are in the reviews table. High priority for the quarter.",
   // Routines
   "Resumo da semana": "Weekly summary",
+  "toda segunda às 9h": "every Monday at 9 AM",
+  "dias úteis às 18h": "weekdays at 6 PM",
   "Resuma o que aconteceu na semana: decisões, issues fechadas e o que ficou pendente.":
     "Sum up the week: decisions, closed issues and what is still open.",
   "Erros do Sentry do dia": "Today's Sentry errors",
@@ -67,6 +69,8 @@ export const ENGLISH: Record<string, string> = {
   "Monta o resumo da semana.": "Puts together the week's summary.",
   "Decisões, entregas e pendências.": "Decisions, deliveries and what is pending.",
   Atendimento: "Support",
+  Engenharia: "Engineering",
+  Jurídico: "Legal",
   "Tom e respostas padrão do suporte.": "The support team's tone and standard answers.",
   "Seja breve e cordial.": "Be brief and kind.",
   "Seja cordial.": "Be kind.",

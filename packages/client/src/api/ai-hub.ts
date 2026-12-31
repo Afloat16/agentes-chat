@@ -11,13 +11,14 @@ import {
   aiChoiceRows,
   aiChoiceSetup,
 } from "../lib/ai-choice";
-import type { EffortLevel } from "../lib/brain-advanced";
+import { choiceSpeedFits, type EffortLevel } from "../lib/brain-advanced";
 import type { ModelRow } from "../lib/brain-picker";
 import { useApi } from "./context";
-import { keys } from "./keys";
+import { aiLists, keys } from "./keys";
 import { useMissionBrain, useSetMissionBrain } from "./missions";
 import {
   useAgentBrain,
+  useAgents,
   useAiAccounts,
   useBrainMachines,
   useMe,
@@ -26,7 +27,7 @@ import {
   useSettings,
   useUpdateSettings,
 } from "./queries";
-import type { AccountPermissions, AgentSetupResult, AiAccounts, BrainOption } from "./types";
+import type { AccountPermissions, AgentSetupResult, AiAccounts, BrainOption, BrainSpeed } from "./types";
 
 /**
  * "Contas de IA" as one view (`GET …/ai-accounts`'s `hub`): every plan account on the workspace's computers with the
@@ -37,6 +38,7 @@ export function useAiHub(orgId: string, enabled = true) {
   return {
     hub: query.data?.hub ?? null,
     loading: query.isLoading,
+    fetching: query.isFetching,
     error: query.error,
     refetch: query.refetch,
   };
@@ -133,8 +135,14 @@ export interface AiChoiceState {
   selected: AiChoiceRow | null;
   /** The "Modelo" select for a row, worded with the app's `t`. */
   models: (row: AiChoiceRow, t: TFunction) => ModelRow[];
+  /** The list that names a row's models is on its way: until then its model has only an id, which no picker shows. */
+  naming: (row: AiChoiceRow) => boolean;
   /** The "Esforço" select for a row on `model` (as the choice stores it). */
   efforts: (row: AiChoiceRow, model: string | null | undefined) => readonly EffortLevel[];
+  /** One agent's Velocidade as saved (ADR 0149), whatever it thinks with; null for any other target. */
+  speed: BrainSpeed | null;
+  /** That speed means something for a row on `model`: a brain, a sign-in and a model with a faster way. */
+  speedFits: (row: AiChoiceRow, model: string | null | undefined) => boolean;
   /** The choice a row makes (its model and effort kept while the brain stays). */
   choose: (row: AiChoiceRow) => AiChoice;
   /**
@@ -147,10 +155,10 @@ export interface AiChoiceState {
   /** The caller may change it (an agent's owner or who manages it; a mission before Start). */
   canEdit: boolean;
   /**
-   * Where the row thinks, its commands are held only in part (Codex on Windows without MXC, `BrainOption.sandbox`).
-   * Never for Lodi: its turns run no commands.
+   * What to know of its commands where the row thinks (`BrainOption.sandbox`, said by `sandboxHint`): Codex's held only
+   * in part on Windows without MXC, Gemini's own not running on that Linux. Never for Lodi: its turns run no commands.
    */
-  sandboxPartial: (row: AiChoiceRow) => boolean;
+  sandbox: (row: AiChoiceRow) => NonNullable<BrainOption["sandbox"]> | null;
 }
 
 const agentId = (t: AiChoiceTarget) => (t.kind === "agent" || t.kind === "lodi" ? t.agentId : "");
@@ -182,20 +190,27 @@ export function useAiChoice(orgId: string, target: AiChoiceTarget): AiChoiceStat
   const settings = useSettings(orgId);
   const updateSettings = useUpdateSettings(orgId);
   const models = useModels();
+  // On the API an agent's model is its own field, which its brain's view leaves out.
+  const listed = useAgents(orgId, target.kind === "agent").data;
 
   const current = currentOf(target, {
     brain: brain.data,
     newSetup: newSetup.data,
     mission: mission.data,
     autoModels: settings.data?.autoModels,
+    ...(target.kind === "agent" ? { apiModel: listed?.find((a) => a.id === target.agentId)?.model } : {}),
   });
   const view = brain.data;
+  // The right hand has none of its own (its view's `scope`).
+  const speed = target.kind === "agent" && view && !view.scope ? view.speed : null;
   const rows = aiChoiceRows(hub, {
     target,
     viewerId,
     current,
     // An agent's plan thinks on its computer; Lodi's on any.
     ...(target.kind === "agent" ? { machineId: view?.computer?.machineId ?? null } : {}),
+    // Only once the view is there: before it, no computer reads the same as a view not loaded yet.
+    ...(target.kind === "agent" && view && view.computer === null ? { noComputer: true as const } : {}),
     ...(target.kind === "agent" && view
       ? { usable: new Set(view.accounts.filter((a) => a.usable ?? a.serves !== "owner").map((a) => a.id)) }
       : {}),
@@ -219,9 +234,10 @@ export function useAiChoice(orgId: string, target: AiChoiceTarget): AiChoiceStat
           // Lodi on the API is the workspace's, whose model isn't theirs to change.
           if (choice.brain === "model") {
             const { model, ...rest } = choice;
+            const modelChanged = !!model && model !== current?.model;
             const fields = {
               ...(choice.key !== undefined ? { credentialId: choice.key } : {}),
-              ...(model ? { model } : {}),
+              ...(model && (choice.key !== undefined || modelChanged) ? { model } : {}),
             };
             if (scope !== "mine" && Object.keys(fields).length > 0)
               await api.agents.update(orgId, target.agentId, fields);
@@ -259,10 +275,8 @@ export function useAiChoice(orgId: string, target: AiChoiceTarget): AiChoiceStat
       }
     },
     onSuccess: () => {
-      if (brainTarget || target.kind === "agents")
-        for (const key of [keys.agentPages(orgId), keys.agents(orgId), keys.aiStatus(orgId)])
-          void qc.invalidateQueries({ queryKey: key });
-      void qc.invalidateQueries({ queryKey: keys.aiAccounts(orgId) });
+      for (const key of brainTarget || target.kind === "agents" ? aiLists(orgId) : [keys.aiAccounts(orgId)])
+        void qc.invalidateQueries({ queryKey: key });
     },
   });
 
@@ -272,7 +286,14 @@ export function useAiChoice(orgId: string, target: AiChoiceTarget): AiChoiceStat
     current,
     selected: rows.find((r) => r.selected) ?? null,
     models: (row, t) => aiChoiceModels(t, row, { current, options: optionsFor(row), models: catalog }),
+    // A plan's from its computer (an agent's own view, a mission's, already have it), a key's from the catalog.
+    naming: (row) =>
+      row.type === "key"
+        ? models.isLoading
+        : (target.kind === "agents" || target.kind === "newAgent") && machines.isLoading,
     efforts: (row, model) => aiChoiceEfforts(row, model, optionsFor(row), catalog),
+    speed,
+    speedFits: (row, model) => speed !== null && choiceSpeedFits(row, model, optionsFor(row)),
     choose: (row) => aiChoiceOf(row, current),
     save: (choice, options) => mutation.mutateAsync({ choice, ...(options?.preview ? { preview: true } : {}) }),
     saving: mutation.isPending,
@@ -283,8 +304,8 @@ export function useAiChoice(orgId: string, target: AiChoiceTarget): AiChoiceStat
       (target.kind === "newAgent" && newSetup.isLoading),
     canEdit:
       target.kind === "mission" ? (mission.data?.canSetModel ?? false) : brainTarget ? (view?.canEdit ?? false) : true,
-    sandboxPartial: (row) =>
-      target.kind !== "lodi" && optionsFor(row).find((o) => o.kind === row.brain)?.sandbox === "partial",
+    sandbox: (row) =>
+      target.kind === "lodi" ? null : (optionsFor(row).find((o) => o.kind === row.brain)?.sandbox ?? null),
   };
 }
 
@@ -296,6 +317,7 @@ export function currentOf(
       brain: AiChoice["brain"];
       account: string | null;
       model: string | null;
+      apiModel?: string | null;
       effort: AiChoice["effort"];
       computer: { machineId: string } | null;
       keyId?: string | null;
@@ -310,6 +332,8 @@ export function currentOf(
     } | null;
     mission?: { effectiveBrain: AiChoice["brain"]; effectiveModel: string | null };
     autoModels?: Partial<Record<string, Partial<Record<string, string>>>>;
+    /** An agent's own model, what it thinks with on the API (its brain's view says null there). */
+    apiModel?: string | undefined;
   },
 ): AiChoice | null {
   switch (target.kind) {
@@ -321,7 +345,7 @@ export function currentOf(
         brain: b.brain,
         account: b.brain === "model" ? null : b.account,
         machineId: b.computer?.machineId ?? null,
-        model: b.model,
+        model: b.brain === "model" ? (b.apiModel ?? from.apiModel ?? b.model) : b.model,
         effort: b.effort,
         ...(b.brain === "model" && b.keyId ? { usesKey: b.keyId } : {}),
       };

@@ -1,5 +1,8 @@
+import type { TFunction } from "i18next";
 import { ApiError } from "../api/http";
-import type { ChoiceQuestion } from "../api/types";
+import type { ChoiceQuestion, Message } from "../api/types";
+import { errorText, noAnswer } from "./errors";
+import { tooLongRefusal } from "./message-length";
 
 /**
  * Choice cards (ADR 0124), the same on the web and the phone: options numbered 1, 2, 3… as an agent's question's
@@ -76,24 +79,6 @@ export function moveStep(draft: ChoiceDraft, by: -1 | 1): ChoiceDraft {
   return { ...draft, step };
 }
 
-/** What was picked, or written instead, question by question, as the answered card shows it. */
-export function choiceSummary(
-  questions: readonly ChoiceQuestion[],
-  picks: readonly number[],
-  others: readonly (string | null)[] = [],
-) {
-  return questions.map((q, i) => {
-    const pick = picks[i] ?? -1;
-    const written = pick === otherChoice(q) ? others[i] : null;
-    return {
-      question: q.question,
-      letter: pick >= 0 ? choiceLetter(pick) : "",
-      label: written ?? q.options[pick]?.label ?? "",
-      ...(written ? { written: true } : {}),
-    };
-  });
-}
-
 /** The person's reply as its compact line shows it: without the agent's @handle the server put in front. */
 export const choiceReplyLine = (body: string) => body.replace(/^@[\w.-]+\s+/, "");
 
@@ -122,5 +107,36 @@ export function choiceReplyRows(
   return said === choiceReplyLine(body) ? rows : null;
 }
 
+/**
+ * Whether the row right above a pick's message is the agent's message with its card: the card says what was picked, so
+ * the message says nothing again. Away from it (other messages came between, its page isn't loaded, the card was
+ * deleted) the message is the record.
+ */
+export function pickedOnCardAbove(card: Message, reply: Message): boolean {
+  const id = (reply.meta?.choiceReply as { id?: unknown } | undefined)?.id;
+  const files = card.meta?.artifacts;
+  return (
+    typeof id === "string" &&
+    id !== "" &&
+    !reply.local &&
+    !reply.deleted &&
+    !card.local &&
+    card.author.type === "agent" &&
+    reply.author.type === "person" &&
+    card.channelId === reply.channelId &&
+    card.threadId === reply.threadId &&
+    Array.isArray(files) &&
+    files.some((f) => f?.id === id && !f.deleted)
+  );
+}
+
 /** Someone answered first (409 `choices.answered`): not a failure to retry, the card just shows their pick. */
 export const answeredFirst = (e: unknown) => e instanceof ApiError && e.code === "choices.answered";
+
+/**
+ * Why a pick wasn't taken: a written answer too long (`fix` says what to do), the server's refusal, or no answer from
+ * it. A failure of the server's own says nothing the person can use: `failed`.
+ */
+export const choiceFailure = (t: TFunction, locale: string, e: unknown, words: { failed: string; fix: string }) =>
+  tooLongRefusal(t, locale, e, words.fix) ??
+  (noAnswer(e) || (e instanceof ApiError && e.status < 500) ? errorText(t, e, locale) : words.failed);

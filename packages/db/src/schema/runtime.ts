@@ -71,6 +71,12 @@ export const outbox = pgTable(
     // has to land among them. Built concurrently, as any index of this table has to be: every job the server queues
     // is a row, and a plain build keeps them all waiting until it ends.
     index("outbox_created_idx").on(t.createdAt, t.id).concurrently(),
+    // The same order over open jobs alone: the operator's stuck jobs, which are old, so a walk of the index above from
+    // the newest job reads every finished one first. The stuck filter's states must be literals to match.
+    index("outbox_open_created_idx")
+      .on(t.createdAt, t.id)
+      .where(sql`${t.status} in ('pending', 'processing')`)
+      .concurrently(),
     // A run's jobs, by how their name starts (only those rows are indexed). `text_pattern_ops` compares bytes, so a
     // prefix is a range of this index whatever the database's collation; of the unique index on the name it is one
     // only in the C collation.
@@ -178,7 +184,7 @@ export const agentRuns = pgTable(
      * analytics read it without decompressing the transcript; null on runs that ended before it existed.
      */
     profiles: jsonb().$type<unknown[]>(),
-    /** Model calls made so far (capped by AGENT_MAX_TOOL_TURNS, raised by it each time the run went on by itself). */
+    /** Model calls made so far (no cap: a run found stuck ends at its `stuck.endAt`). */
     turns: integer().notNull().default(0),
     /**
      * People's messages for this run that arrived while it was active (one
@@ -205,8 +211,25 @@ export const agentRuns = pgTable(
     browserProfileId: uuid(),
     browserProfileOwn: boolean(),
     browserProfileTurnAt: timestamp({ withTimezone: true }),
+    /**
+     * Another computer whose browser this run uses (`computer` on `browser_open` and `browser_do`), once the device
+     * check let it; null for the agent's own. A computer removed since makes the browser say so.
+     */
+    browserMachineId: uuid(),
     /** Bumped by the worker while it executes the run; a stale one means the worker died (recovered on boot). */
     heartbeatAt: timestamp({ withTimezone: true }),
+    /**
+     * What the runner bridge keeps of a computer turn's calls until the engine takes it (`takeBridgeResult`): how many
+     * ran, and what they leave for the reply. Beside the transcript, never in it: this is written on every call, and any
+     * write of the transcript writes all of it again.
+     */
+    bridge: jsonb().$type<{ calls?: number; effects?: Record<string, unknown> }>(),
+    /**
+     * `heartbeatAt` as written by a worker that takes `bridge`. A server from before the column beats without it, and
+     * reads what the bridge kept in the transcript: while the two differ, the `agent_runs_bridge` trigger moves it there
+     * (`bridgeCalls`, `bridgeEffects`; migration 0561).
+     */
+    bridgeBeat: timestamp({ withTimezone: true }),
     /**
      * When the work it is doing now began, for the conversation's "thinking for …": set each time it goes back to
      * work (after waiting for a person, an approval or its computer) and each time it posts and goes on. Null until
@@ -249,6 +272,12 @@ export const agentRuns = pgTable(
      * work's thread and its end goes home; the newest run with this id is the work's current one.
      */
     workId: uuid().references((): AnyPgColumn => agentWorks.id, { onDelete: "set null" }),
+    /**
+     * A person moved the email it works on to Spam while it was at work (ADR 0333): it goes no further and asks nobody
+     * anything, also once the email is back, which a run of its own answers then. Written with the move, never by the
+     * run's own saves.
+     */
+    mailSetAside: boolean().notNull().default(false),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     startedAt: timestamp({ withTimezone: true }),
     finishedAt: timestamp({ withTimezone: true }),
@@ -266,7 +295,7 @@ export const agentRuns = pgTable(
     // The operator's work analytics read every workspace's runs in a range of dates.
     index().on(t.createdAt),
     index().on(t.issueId, t.createdAt),
-    // A stretch's runs, counted before an agent starts another (`stretchStop`).
+    // A stretch's runs, read by their stretch (`consultations.ts`).
     index().on(t.orgId, t.stretchId).where(sql`${t.stretchId} is not null`),
     // A computer brain's session's runs (`resolveBrain`, a cut tool call read back from an earlier run).
     index().on(t.orgId, t.brainSessionId).where(sql`${t.brainSessionId} is not null`),
@@ -420,8 +449,13 @@ export const agentRunSteps = pgTable(
   },
   (t) => [
     unique().on(t.runId, t.seq),
-    // The operator's work analytics look up a run's waits for room among all its steps.
-    index().on(t.runId).where(sql`${t.kind} = 'error' and ${t.data}->>'reason' = 'brain_unavailable'`),
+    // The operator's work analytics look up a run's waits for its computer among all its steps.
+    // In line for room, or the computer just gone or waking: a `context` step, an `error` one on older runs. Away for
+    // real: an `error` one.
+    index("agent_run_steps_computer_wait_idx")
+      .on(t.runId)
+      .where(sql`(${t.kind} = 'error' or ${t.kind} = 'context') and ${t.data}->>'reason' = 'brain_unavailable'`)
+      .concurrently(),
     // The same lookup for a run's waits on its provider. An index of its own: the planner reads rows through a partial
     // index only for a condition it can prove from the index's, and one reason by equality is all it proves here.
     // Built concurrently, as the next one is.
@@ -434,6 +468,11 @@ export const agentRunSteps = pgTable(
     index("agent_run_steps_tool_calls_idx").on(t.orgId, t.createdAt).where(sql`${t.kind} = 'tool_call'`).concurrently(),
     // The task list's count of a run's tool calls and its latest one, without reading the run's other steps.
     index("agent_run_steps_tool_call_run_idx").on(t.runId, t.seq).where(sql`${t.kind} = 'tool_call'`),
+    // A computer brain's own calls by run (`cliWorkSql`), for the search of an agent's past work. Built concurrently.
+    index("agent_run_steps_cli_tool_run_idx")
+      .on(t.runId)
+      .where(sql`${t.kind} = 'context' and ${t.data} ? 'cliTool'`)
+      .concurrently(),
   ],
 );
 
@@ -510,9 +549,10 @@ export const usageRecords = pgTable(
     /**
      * Who it is billed to: `org` for model calls and embeddings, also when the
      * platform model key paid (`credentialId` null), `platform` for internal
-     * services on this server's own keys (Jev, with its TypeSafe key), and
-     * `plan` for a computer brain's plan. Org usage reports keep `platform`
-     * rows apart.
+     * services on this server's own keys (Jev, with its TypeSafe key),
+     * `plan` for a computer brain's plan, and `server` for what whoever runs
+     * the server asked about the workspace, with no agent or run. Org usage
+     * reports keep `platform` rows apart and never hold `server` ones.
      */
     billedTo: text().notNull().default("org"),
     /**
@@ -649,6 +689,8 @@ export const routingDecisions = pgTable(
     reason: text(),
     /** The router's steps that failed before one decided (`jev: TypeSafe answered 529`), or `no_ai`. */
     error: text(),
+    /** Agents code left out of `candidates` before any step read the message, and why (`out_of_office`). */
+    dropped: jsonb().$type<{ agentId: string; why: "out_of_office" }[]>(),
     usageRecordId: uuid(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
@@ -723,7 +765,10 @@ export const approvals = pgTable(
     why: text().notNull().default(""),
     /**
      * Asked while nobody was watching (ADR 0053): `{ kind: "routine" | "unattended", routineId?,
-     * routineName? }`. The card and the notification say so. Null when a person was behind the run.
+     * routineName?, mail?, stranger?, inside? }`. The card and the notification say so, but where an email started the
+     * run (`mail` a member's, `stranger` a stranger's, whose refusal teaches nothing): they show the email. Null when a
+     * person was behind the run. `inside`: it may hold something from inside the workspace, so approving it takes having
+     * read it whole.
      */
     origin: jsonb().$type<Record<string, unknown>>(),
     status: approvalStatusEnum().notNull().default("pending"),
@@ -750,12 +795,25 @@ export const approvals = pgTable(
      */
     approveAlways: jsonb().$type<{ tool: string; actions: string[]; routineId?: string }>(),
     /**
+     * Why the Tool Gateway offered no "Aprovar sempre" when it asked, for the card to say beside the faint choice (ADR
+     * 0273, addendum of 2026-12-16): `level` (the agent always asks), `mail` (a mailbox's tool), `outside` (a run a
+     * webhook or an integration app fed), `asked` (a tool whose job is asking), `once` (anything else). Null: offered,
+     * or a request from before the column.
+     */
+    approveAlwaysOff: text(),
+    /**
      * Approved ahead (ADR 0015 addendum, 2026-10-31): the routine whose run at `run_at` (that run's slot) this exact
      * action is for. Once approved, that run does it without asking until `run_at` plus a short grace. Both null for
      * an action that runs as soon as it is approved.
      */
     routineId: uuid(),
     runAt: timestamp({ withTimezone: true }),
+    /**
+     * Why nobody was asked about an action set ahead (ADR 0338), so its run lets it out only while that still holds:
+     * `never` (the agent never asks), `order` (the person's own words asked for the post), `rule` (a saved "Aprovar
+     * sempre") or `free` (a call of it opens no card). Null: a person decides it, or `never` in a row from before this.
+     */
+    unaskedFor: text().$type<"never" | "order" | "rule" | "free">(),
     /**
      * Asked with `request_approval` (ADR 0126): who decides it, snapshot when it was asked. Null: the agent's owner
      * and whoever may approve actions, as for any other approval.
@@ -1378,6 +1436,7 @@ export const machineTasks = pgTable(
     index().on(t.orgId, t.agentId, t.createdAt),
     index().on(t.orgId, t.channelId, t.threadRootId),
     index().on(t.missionId),
+    index().on(t.runId).where(sql`${t.runId} is not null`),
     // One live task per mission session: two resumes of the same session never run at once (ADR 0029).
     uniqueIndex("machine_tasks_live_session")
       .on(t.missionId, t.sessionId)
@@ -1409,6 +1468,8 @@ export const machineHolds = pgTable(
     why: text().notNull(),
     pid: integer(),
     browser: boolean().notNull().default(false),
+    /** The command that starts its program again, credentials masked: the agent reads it after the computer restarts. */
+    restart: text(),
     until: timestamp({ withTimezone: true }),
     endedAt: timestamp({ withTimezone: true }),
     endReason: text().$type<"exited" | "expired" | "stopped_by_person" | "ended_by_agent" | "restarted">(),
@@ -1420,6 +1481,7 @@ export const machineHolds = pgTable(
     foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade"),
     index().on(t.orgId, t.agentId, t.createdAt),
     index().on(t.machineId).where(sql`${t.endedAt} is null`),
+    index().on(t.runId).where(sql`${t.runId} is not null`),
   ],
 );
 
@@ -1465,6 +1527,7 @@ export const machineAccessRequests = pgTable(
     foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade"),
     index().on(t.machineId, t.status),
     index().on(t.orgId, t.agentId, t.createdAt),
+    index().on(t.runId).where(sql`${t.runId} is not null`),
   ],
 );
 

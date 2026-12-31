@@ -1,9 +1,14 @@
 import {
   codeSessionOf,
+  codingAcknowledged,
+  codingProgressText,
   fileConversationOf,
+  keys,
   type Message,
   type ReceiptsState,
   type RunConsultation,
+  sessionApp,
+  useApi,
   useConsultations,
   useSteerState,
 } from "@agenteschat/client";
@@ -15,18 +20,20 @@ import {
   placeConsults,
 } from "@agenteschat/client/lib/consult-group";
 import { consultationsOf } from "@agenteschat/client/lib/consultations";
-import { taskConversationOf } from "@agenteschat/client/lib/issues";
-import { handedReportsShown } from "@agenteschat/client/lib/long-work";
+import { handedTasksOf, linedTasksOf, taskConversationOf } from "@agenteschat/client/lib/issues";
+import { handedReportsShown, receiptBesideWork, workFailuresShown } from "@agenteschat/client/lib/long-work";
 import { supersededBrainNotices } from "@agenteschat/client/lib/machine-outages";
 import { talkFolds } from "@agenteschat/client/lib/talk-line";
 import { stopsMovedOn } from "@agenteschat/client/lib/work";
+import { useQueries } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { useTranslation } from "react-i18next";
+import { codingRequest } from "../../coding/logic";
 import { markRowId, receiptMessageId } from "../agent-receipts";
-import { buildRows, inTimeOrder, keepSameRows, sameItems } from "../logic";
+import { buildRows, inTimeOrder, isPage, keepSameRows, pausesSaid, sameItems } from "../logic";
 import type { Unseen } from "../scroll";
 import { movedOnKey, stoppedRunsKey, stoppedRunsOf } from "../stopped-runs";
-import { DIVIDER_KEY, type Row, visibleTurn, withLiveRows } from "./rows";
+import { DIVIDER_KEY, type Row, stackReports, visibleTurn, wholeReports, withLiveRows } from "./rows";
 import type { ChatData } from "./useChatData";
 
 /** No questions to other agents here (yet): the same list each time, so the memos over it keep. */
@@ -52,12 +59,16 @@ export function useChatRows({
     | "atWork"
     | "browsing"
     | "channelThreads"
+    | "coding"
     | "consults"
+    | "convoDm"
     | "held"
+    | "captchas"
     | "isThread"
     | "list"
     | "live"
     | "making"
+    | "openedFor"
     | "readable"
     | "rowLook"
     | "runs"
@@ -70,12 +81,16 @@ export function useChatRows({
     atWork,
     browsing,
     channelThreads,
+    coding,
     consults,
+    convoDm,
     held,
+    captchas,
     isThread,
     list,
     live,
     making,
+    openedFor,
     readable,
     rowLook,
     runs,
@@ -101,13 +116,18 @@ export function useChatRows({
   // #eng"). Its count, not the lists' objects: the DM and channel lists are read again with each message, and the rows
   // were all built again with them.
   const replyCount = thread.data?.replyCount;
+  const requestId = openedFor?.requestId ?? null;
+  // A new message in the parent chat should not rebuild the thread's rows.
+  const cached = requestId ? top.data?.find((m) => m.id === requestId) : undefined;
+  const request = useMemo(() => codingRequest(cached, channelId, requestId), [cached, channelId, requestId]);
   // Both the time dividers and which requests join the speaker's turn depend on the look.
   const style = rowLook.style;
+  const pauses = pausesSaid(rowLook);
   // Questions agents asked other agents from here, and work they handed over: each is one card in the conversation
-  // (`placeConsults`), and the consulted agents' words draw nothing of their own. An asker at work that posted nothing
-  // yet shows none: the line says them, and its reply brings the card. Out of the rows themselves, so what groups
-  // around them groups as if they weren't there; worked out again with the messages, the rows built again only when a
-  // fold changes.
+  // (`placeConsults`), and the consulted agents' words draw nothing of their own but the report of handed work. An asker
+  // at work that posted nothing yet shows none: the line says them, and its reply brings the card. Out of the rows
+  // themselves, so what groups around them groups as if they weren't there; worked out again with the messages, the rows
+  // built again only when a fold changes.
   const consultations = useConsultations(orgId, channelId);
   const consultData = consultations.data;
   const consultList = consultData ?? NO_CONSULTATIONS;
@@ -133,6 +153,7 @@ export function useChatRows({
   );
   const relaysKey = [
     ...relaysNow.relayed,
+    ...[...relaysNow.wordless].map((id) => `${id}:files`),
     ...[...relaysNow.standIns].map(([id, c]) => `${id}:${c.id}`),
     ...[...relaysNow.folds].map(([id, f]) => `${id}:${f.fold}`),
   ].join(" ");
@@ -141,21 +162,34 @@ export function useChatRows({
   // The messages' rows, built again only when the messages (or the thread's head) change: an agent's run events, many a
   // second while it works, touch only the live rows after them.
   const messageRows = useMemo<Row[]>(() => {
-    // The asker's message that passes another agent's words on carries them, for its quote; words no message of
-    // its asker quotes carry their question, for the pair row drawn in their place.
+    // A consulted agent's folded words carry their question, for the pair row drawn in their place.
     const withRelays = (rows: Row[]): Row[] =>
-      relays.standIns.size === 0
+      relays.standIns.size === 0 && relays.wordless.size === 0
         ? rows
         : rows.map((row, i) => {
             if (row.kind !== "message") return row;
             const standIn = relays.standIns.get(row.message.id);
             if (standIn) return { ...row, standIn, grouped: false };
+            if (convoDm && relays.wordless.has(row.message.id)) return { ...row, wordless: true };
             // Under a pair row, a card of the same agent shows its face and name again, as on the web.
             const prev = rows[i - 1];
             return row.grouped && prev?.kind === "message" && relays.standIns.has(prev.message.id)
               ? { ...row, grouped: false, above: undefined }
               : row;
           });
+    // A DM names no one: its agent is named again right after another agent's message.
+    const withNames = (rows: Row[]): Row[] => {
+      if (!convoDm) return rows;
+      let before: string | null = null;
+      return rows.map((row) => {
+        if (row.kind !== "message" || row.standIn || row.talk || relays.folds.has(row.message.id)) return row;
+        const { type, id } = row.message.author;
+        const speaker = type === "agent" ? id : null;
+        const named = speaker !== null && before !== null && before !== speaker;
+        before = speaker;
+        return named ? { ...row, named: true } : row;
+      });
+    };
     const folded = (m: Message) => relays.relayed.has(m.id) && !relays.standIns.has(m.id);
     // Agents asking one another, row after row with an agent in common: one line ("Theo and Iris ⇄ Atlas"), as on
     // the web. Any other row between two breaks the run; a notice that draws nothing doesn't.
@@ -169,7 +203,7 @@ export function useChatRows({
               : [{ id: r.message.id, meta: r.message.meta }],
         ),
       );
-      if (groups.size === 0) return rows;
+      if (groups.size === 0 && gone.size === 0) return rows;
       return rows.flatMap((r): Row[] => {
         if (r.kind !== "message") return [r];
         if (gone.has(r.message.id)) return [];
@@ -185,43 +219,76 @@ export function useChatRows({
       // is never shown: under where it was opened from, when a suggestion opened it (§11).
       const file = root ? fileConversationOf(root.meta) : null;
       const code = root ? codeSessionOf(root.meta) : null;
-      const head: Row[] = file
-        ? [{ kind: "origin", key: "origin", artifactId: file.artifactId, fileKind: file.kind }]
-        : code?.fromChat
-          ? [{ kind: "codeOrigin", key: "code-origin", sessionId: code.sessionId }]
-          : root && !taskConversationOf(root.meta) && !codeSessionOf(root.meta)
-            ? [
-                // The root as it started the thread (its mission card is pinned above already).
-                {
-                  kind: "message",
-                  key: root.id,
-                  message: { ...root, meta: { ...root.meta, missionStart: undefined, missionLink: undefined } },
-                  grouped: false,
-                },
-                {
-                  kind: "marker",
-                  key: "replies",
-                  text: t("mobile.chat.replies", { count: replyCount ?? replies.length }),
-                },
-              ]
-            : [];
+      // Keep the agent's own acknowledgement after the request. Older generated roots repeat the session header.
+      const acknowledgement = openedFor && root && codingAcknowledged(root) ? root : null;
+      const codingIntro = !!acknowledgement || !!(coding && replies.length);
+      const showRoot = root && !taskConversationOf(root.meta) && !codeSessionOf(root.meta) && !codingIntro;
+      const head: Row[] = request
+        ? [{ kind: "codingRequest", key: "coding-request", message: request }]
+        : file
+          ? [{ kind: "origin", key: "origin", artifactId: file.artifactId, fileKind: file.kind }]
+          : code?.fromChat
+            ? [{ kind: "codeOrigin", key: "code-origin", sessionId: code.sessionId }]
+            : showRoot
+              ? [
+                  // The root as it started the thread (its mission card is pinned above already).
+                  {
+                    kind: "message",
+                    key: root.id,
+                    message: { ...root, meta: { ...root.meta, missionStart: undefined, missionLink: undefined } },
+                    grouped: false,
+                  },
+                  {
+                    kind: "marker",
+                    key: "replies",
+                    text: t("mobile.chat.replies", { count: replyCount ?? replies.length }),
+                  },
+                ]
+              : [];
+      if (acknowledgement)
+        head.push({
+          kind: "message",
+          key: acknowledgement.id,
+          message: acknowledgement,
+          grouped: false,
+          ...(openedFor?.shared && { sharedRoot: true }),
+        });
       const hidden = (m: Message) => superseded.has(m.id) || folded(m);
-      return withTalks(withRelays([...head, ...buildRows(replies, hidden, style)]));
+      return withNames(withTalks(withRelays([...head, ...buildRows(replies, hidden, style, pauses)])));
     }
     // A thread's replies live in the thread; the channel shows its link.
     const hidden = (m: Message) => superseded.has(m.id) || Boolean(m.threadId) || folded(m);
-    return withTalks(withRelays(buildRows(list, hidden, style)));
-  }, [isThread, threadId, list, replyCount, superseded, style, relays, t]);
+    return withNames(withTalks(withRelays(buildRows(list, hidden, style, pauses))));
+  }, [isThread, threadId, list, replyCount, superseded, style, pauses, relays, convoDm, t, coding, openedFor, request]);
+  // The thread header refreshes this task. Observe that same cache only while the dedicated thread is open.
+  const api = useApi();
+  const [session] = useQueries({
+    queries: (coding ? [coding] : []).map(({ id }) => ({
+      queryKey: keys.codingTask(orgId, id),
+      queryFn: () => api.code.task(orgId, id),
+      enabled: false,
+    })),
+  });
+  const task = session?.isError ? undefined : session?.data;
+  const progress = useMemo(
+    () =>
+      coding && task?.id === coding.id && task.threadId === coding.threadId ? codingProgressText(task, list) : null,
+    [coding, task, list],
+  );
   // What agents do here now, after the messages (a browser card where it showed): browser cards, a picture on its way,
   // turns waiting for a computer.
   const liveRows = useMemo<Row[]>(
     () => [
       ...browsing.map((run) => ({ kind: "browser" as const, key: `browser-${run.agentId}`, run })),
       ...held.map((h) => ({ kind: "browser" as const, key: `browser-${h.agentId}`, run: null, handoff: h })),
+      ...captchas.map((c) => ({ kind: "browser" as const, key: `browser-${c.agentId}`, run: null, captcha: c })),
       ...making.map((run) => ({ kind: "image" as const, key: `image-${run.runId}`, run })),
       ...waits.map((wait) => ({ kind: "wait" as const, key: `wait-${wait.runId ?? wait.agentId}`, wait })),
+      ...(progress && task
+        ? [{ kind: "codingProgress" as const, key: "coding-progress", app: sessionApp(task), text: progress }]
+        : []),
     ],
-    [browsing, held, making, waits],
+    [browsing, held, captchas, making, waits, progress, task],
   );
   // The exchanges a hand-off card stands for, the same lists while they are the same: the rows aren't drawn again.
   const earlierNow = relaysNow.earlier;
@@ -235,6 +302,7 @@ export function useChatRows({
     const { works, elsewhere } = relaysNow;
     if (works.size === 0 && elsewhere.size === 0) return messageRows;
     const asked = groupsByRun(consultList);
+    const lined = linedTasksOf(works);
     return messageRows.map((row) => {
       // A thread's root carries every work handed into the thread, whoever wrote it.
       if (row.kind !== "message" || (!row.message.agentRunId && !works.has(row.message.id))) return row;
@@ -244,7 +312,9 @@ export function useChatRows({
         ...((agentRunId && asked.get(agentRunId)) || []).map((c) => c.id),
         ...consultationsOf(meta).map((c) => c.consultationId),
       ].filter((c) => elsewhere.has(c));
-      if (!mine && own.length === 0) return row;
+      // A task it handed whose work has its card here: that card is the task, no chip says it again.
+      const taken = handedTasksOf(meta).flatMap((task) => (lined.has(task.issueId) ? [task.issueId] : []));
+      if (!mine && own.length === 0 && taken.length === 0) return row;
       const before = mine?.[0] ? earlier.get(mine[0].id) : undefined;
       return {
         ...row,
@@ -252,6 +322,7 @@ export function useChatRows({
         ...(mine ? { works: sameItems(handedWorks ?? [], mine) } : {}),
         ...(before ? { before } : {}),
         ...(own.length > 0 ? { elsewhere: own.join(" ") } : {}),
+        ...(taken.length > 0 ? { linedTasks: taken.join(" ") } : {}),
       };
     });
   }, [messageRows, relaysNow, consultList, earlier]);
@@ -330,11 +401,14 @@ export function useShownRows({
   unseen,
   focused,
   openingKey,
+  reports,
 }: {
   rows: Row[];
   unseen: Unseen;
   focused: boolean;
   openingKey: string | null;
+  /** Where one routine's reports of a day read as one (`stackReports`): the messages it never folds. Null elsewhere. */
+  reports: ((m: Message) => boolean) | null;
 }) {
   // "Novas": before the first new row while the person reads above, in the same frame as that row (put a render later,
   // it pushed the row down under the person's eyes). It stays where it was put for as long as the conversation is on
@@ -345,18 +419,25 @@ export function useShownRows({
   useEffect(() => {
     if (unseen.firstKey && !placedDivider) setPlacedDivider(unseen.firstKey);
   }, [unseen.firstKey, placedDivider]);
+  // The reports shown whole while the person is here stay whole (`wholeReports`): the routine's next one never closes
+  // the one they are reading. Out of sight they start over, as the line does.
+  const [inFront, setInFront] = useState(() => new Set<string>());
   useEffect(() => {
-    if (!focused) setPlacedDivider(null);
+    if (focused) return;
+    setPlacedDivider(null);
+    setInFront((ids) => (ids.size > 0 ? new Set() : ids));
   }, [focused]);
   // Each row object as it was when nothing in it changed (`keepSameRows`): the list redraws the rows that did.
   const shownRef = useRef<readonly Row[]>([]);
   const shownRows = useMemo(() => {
     const at = dividerKey ? rows.findIndex((r) => r.key === dividerKey) : -1;
     const all: Row[] = at >= 0 ? [...rows.slice(0, at), { kind: "unseen", key: DIVIDER_KEY }, ...rows.slice(at)] : rows;
-    const next = all.map(visibleTurn);
+    const turns = all.map(visibleTurn);
+    const next = reports ? stackReports(turns, (m) => inFront.has(m.id) || reports(m)) : turns;
+    if (reports) for (const id of wholeReports(next)) inFront.add(id);
     shownRef.current = keepSameRows(shownRef.current, next);
     return shownRef.current;
-  }, [rows, dividerKey]);
+  }, [rows, dividerKey, reports, inFront]);
   return { shownRows, setPlacedDivider };
 }
 
@@ -391,11 +472,16 @@ export function useRowReceipts({
         ? null
         : receiptMine
           ? receiptId
-          : markRowId(rows, receiptId, { faces: rowLook.faces, bubbles: rowLook.style === "bubbles" }),
+          : markRowId(rows, receiptId, {
+              // Compact's grouped rows keep a face's column for it. A page has none.
+              faces: rowLook.faces && !isPage(rowLook.style),
+              bubbles: rowLook.style === "bubbles",
+            }),
     [receiptId, receiptSteered, receiptMine, rows, rowLook.faces, rowLook.style],
   );
   // The line redraws when what it shows changes, not on every event that touches the receipt (typing).
-  const receiptNow = receiptId ? live.receipts[receiptId] : undefined;
+  const reported = useMemo(() => workFailuresShown(shownMessages), [shownMessages]);
+  const receiptNow = receiptId ? receiptBesideWork(live.receipts[receiptId], reported) : undefined;
   const receiptKey = receiptNow
     ? JSON.stringify([
         receiptNow.agents,
@@ -420,10 +506,13 @@ export function useRowReceipts({
       ),
     [shownMessages],
   );
-  const fanNow = fanned.map((m) => [m.id, live.receipts[m.id]] as const);
+  const fanNow = fanned.flatMap((m) => {
+    const shown = receiptBesideWork(live.receipts[m.id], reported);
+    return shown ? [[m.id, shown] as const] : [];
+  });
   const fanKey = JSON.stringify(fanNow);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `fanKey` stands for the receipts
-  const receipts: ReceiptsState = useMemo(() => Object.fromEntries(fanNow.filter(([, r]) => r)), [fanKey]);
+  const receipts: ReceiptsState = useMemo(() => Object.fromEntries(fanNow), [fanKey]);
   return { receiptId, receipt, markAt, receipts };
 }
 

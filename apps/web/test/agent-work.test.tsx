@@ -105,12 +105,35 @@ describe("the sidebar's agents", () => {
     // Whom it helps and where: the row's tip, which its line says whole (no title saying the line again).
     expect(atlas.querySelector(".sidebar__item")?.hasAttribute("title")).toBe(false);
     expect(atlas.querySelector(".work-line")?.getAttribute("data-tip-whole")).toBe(
-      "Trabalhando · ajudando a Ada · #general · 22 min",
+      "Trabalhando · a pedido da Ada · #general · 22 min",
     );
     const ada = agentRow(ADA_ID);
     expect(ada.querySelector(".work-line")?.textContent).toBe("esperando você 3 min");
     expect(ada.querySelector(".work-line")?.getAttribute("data-tone")).toBe("you");
     expect(ada.querySelector(".ac-presence")?.getAttribute("data-presence")).toBe("waiting");
+  });
+
+  test("its card says that it works and who asked, never who asked alone", async () => {
+    const state = seedState();
+    state.agentStatuses = [status(ATLAS_ID, { presence: "busy", working: true, work: work({ forAgentId: ADA_ID }) })];
+    state.messages.push({
+      id: "m-atlas",
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "agent", id: ATLAS_ID },
+      body: "Bom dia!",
+      mentionedAgentIds: [],
+      agentRunId: null,
+      createdAt: ago(30),
+    });
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(8);
+    const name = document.querySelector('[data-message-id="m-atlas"] .profile-trigger--name') as HTMLElement;
+    await act(async () => name.click());
+    await settle(4);
+    expect(
+      screen().getByRole("dialog", { name: "Perfil" }).querySelector(".profile-card__facts")?.textContent,
+    ).toContain("PresençaTrabalhando · a pedido da Ada");
   });
 
   test("an agent idle a while reads Inativo, never a person's Ausente; its role comes back", async () => {
@@ -219,7 +242,7 @@ describe("on the icon rail, which hides the lines", () => {
     try {
       expect(nav().getAttribute("data-rail")).toBe("true");
       const title = (id: string) => agentRow(id).querySelector(".sidebar__item")?.getAttribute("title");
-      expect(title(ATLAS_ID)).toBe("Trabalhando · ajudando a Ada · #general · 22 min");
+      expect(title(ATLAS_ID)).toBe("Trabalhando · a pedido da Ada · #general · 22 min");
       expect(title(ADA_ID)).toStartWith("Sem limite no plano");
       // Why she is out, once.
       expect(title(ADA_ID)?.split("Sem limite no plano")).toHaveLength(2);
@@ -406,6 +429,19 @@ describe("a thread's chip", () => {
     const css = await Bun.file(new URL("../src/pages/threads.css", import.meta.url)).text();
     const tag = Number(/\.thread-row__end \{[^}]*grid-template-columns: (\d+)px/.exec(css)?.[1]);
     expect(tag).toBeGreaterThanOrEqual(184);
+  });
+
+  test("replies for me not read there: the channel's red count on the thread's line, gone while it is open", async () => {
+    const api = await withThread({ unread: 2 });
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(8);
+    const count = within(chip()).getByRole("img", { name: "2 para você" });
+    expect(count.textContent).toBe("2");
+    expect(count.classList.contains("sidebar__unread")).toBe(true);
+    fireEvent.click(chip());
+    await settle(8);
+    expect(chip().getAttribute("aria-pressed")).toBe("true");
+    expect(within(chip()).queryByRole("img", { name: "2 para você" })).toBeNull();
   });
 
   test("a return to come: 'Retorno às 00:32' with the quiet clock, its time in its words, no second clock", async () => {

@@ -72,8 +72,8 @@ export type TalkerSkip =
  * Whether the conversation layer is worth a model call at all (code decides;
  * cheap and quiet by default). A "stop" is no word list here, so it is the
  * same in any language: the model passes on it, the stop judge cancels the
- * task, and a reply that loses that race is never posted (the run ended). Considered: a run that waits (a question,
- * browser help, another agent, its computer), a computer brain mid-turn (it
+ * task, and a reply that loses that race is never posted (the run ended). Considered: a run that waits (browser
+ * help, another agent, its computer; not on what holds messages, `holdsMessages`), a computer brain mid-turn (it
  * may not read the message for minutes), or a model-brain run quiet for
  * `TALKER_QUIET_MS` (a long tool). Skipped: background work, a
  * message that ended the wait, a model-brain run moving along (it reads the
@@ -216,15 +216,19 @@ async function lastActivityAt(db: Database, run: AgentRun): Promise<Date> {
  * the message went to (or, read before the pause, after the decision): a fast reply now would be a second
  * answer, one that run never reads.
  */
-async function heldOrHandedOn(db: Executor, run: AgentRun, messageId: string): Promise<boolean> {
-  if (await holdsMessages(db, run)) return true;
+async function heldOrHandedOn(
+  db: Executor,
+  run: AgentRun,
+  message: Pick<Message, "id" | "authorUserId">,
+): Promise<boolean> {
+  if (await holdsMessages(db, run, message.authorUserId)) return true;
   const [handed] = await db
     .select({ id: agentRunSteps.id })
     .from(agentRunSteps)
     .where(
       and(
         eq(agentRunSteps.runId, run.id),
-        sql`${agentRunSteps.data} @> ${JSON.stringify({ redispatchedMessageIds: [messageId] })}::jsonb`,
+        sql`${agentRunSteps.data} @> ${JSON.stringify({ redispatchedMessageIds: [message.id] })}::jsonb`,
       ),
     )
     .limit(1);
@@ -303,7 +307,7 @@ export function createTalker(deps: TalkerDeps): Talker {
       // run's model and to no other, so nobody answers for it meanwhile.
       if (await threadIsConfidential(deps.db, run.orgId, run.threadRootId)) return decide("confidential");
       // No model call for a reply that can't be posted (checked again before posting: it may pause meanwhile).
-      if (await heldOrHandedOn(deps.db, run, message.id)) return decide("held");
+      if (await heldOrHandedOn(deps.db, run, message)) return decide("held");
       if (await answersItself(deps.db, run.id, message.id)) return decide("own_line");
       try {
         const snapshot = await loadTalkerSnapshot(deps.db, {
@@ -393,7 +397,7 @@ async function postReply(
   const result = await deps.db.transaction(async (tx) => {
     const [locked] = await tx.select().from(agentRuns).where(eq(agentRuns.id, run.id)).for("update");
     if (!locked || isTerminal(locked.status)) return "ended" as const;
-    if (await heldOrHandedOn(tx, locked, message.id)) return "held" as const;
+    if (await heldOrHandedOn(tx, locked, message)) return "held" as const;
     // Under the same lock as a tool boundary that hands the message to the turn with a line of its own.
     if (await answersItself(tx, run.id, message.id)) return "own_line" as const;
     // Under the run's lock: two messages considered at once get one reply.

@@ -14,6 +14,7 @@ import {
   ne,
   not,
   or,
+  planOnce,
   rowsOf,
   schema,
   sql,
@@ -21,11 +22,13 @@ import {
 } from "@agenteschat/db";
 import { type AppLocale, appLocale, isAppLocale, LOCALE_CODES } from "@agenteschat/i18n/locale";
 import { enqueueAccountContact } from "./account-contacts";
+import { agentMailFor, givesAddresses, ownDomainAllowed, renameInboxes } from "./agent-mail/addresses";
 import { type AgentStyle, isAgentStyle, saveAgentStyle } from "./agent-style";
 import { dropAgentRules } from "./approval-rules";
 import { revokeMemberApps } from "./apps/revoke";
 import { recordAudit } from "./audit";
 import { caches, cachesEnabled } from "./cache";
+import { unproveInMeetings } from "./calls/meeting-proof";
 import { memberCardVia } from "./card-via";
 import {
   assertOwnWallpaper,
@@ -64,6 +67,7 @@ import { enqueueAnalyticsDelete, firstIn, productEvent } from "./product-events"
 import { ensureRightHand, followOwner } from "./right-hand";
 import { queueWelcome } from "./right-hand-welcome";
 import { addMemberRolesInTx, createDefaultRoles, givableRoleIds, rolesStillThere, stillGivableRoleIds } from "./roles";
+import { passSkillsOn } from "./skill-access";
 import {
   accountClosed,
   accountInUse,
@@ -128,6 +132,8 @@ export interface Membership {
   standing?: WorkspaceStanding;
   /** What opens when the app starts here (listMemberships). */
   start?: StartChoice;
+  /** Its people are led to set up two-step sign-in (listMemberships, ADR 0352). */
+  twoStepRequired?: boolean;
   /** The person pays for the workspace's plan, as the billing service said (listMemberships, ADR 0079). */
   paysPlan?: boolean;
   /** Whether the person sees what agents did under each reply (listMemberships, `setShowActivity`). */
@@ -138,6 +144,8 @@ export interface Membership {
   chatPrefs?: ChatPrefs;
   /** Who the workspace is for (listMemberships, ADR 0159): `team` or `personal`. */
   mode?: WorkspaceMode;
+  /** Its agents have their own email addresses (listMemberships, ADR 0333); absent where they have none. */
+  agentMail?: { domain: string; suffix: string | null; newAgents: boolean; ownDomain: boolean };
 }
 
 /** What opens when the app starts in a workspace (ADR 0108), the person's own. */
@@ -180,6 +188,39 @@ const ROLE_COLUMNS = {
   roleIds: MEMBER_ROLE_IDS,
 };
 
+/** The workspace's own domain (its row joined) where a new agent's address goes on it, as `giveAddress` decides. */
+export const newAgentsDomain = and(
+  eq(schema.agentMailDomains.orgId, schema.organizationSettings.orgId),
+  schema.agentMailDomains.inUse,
+  eq(schema.agentMailDomains.state, "ready"),
+);
+
+/**
+ * What a new agent's address ends with: the workspace's own domain (`newAgentsDomain`), else
+ * `@acme.agents.example.com`; null until its first agent has one.
+ */
+export const agentEmailSuffix = (domain: string, slug: string | null, own: string | null) =>
+  own ? `@${own}` : slug ? `@${slug}.${domain}` : null;
+
+function agentMailOf(
+  orgId: string,
+  slug: string | null,
+  own: string | null,
+  newAgents: boolean | null,
+): Pick<Membership, "agentMail"> {
+  const domain = agentMailFor(orgId)?.domain;
+  if (!domain) return {};
+  const suffix = agentEmailSuffix(domain, slug, own);
+  return {
+    agentMail: {
+      domain,
+      suffix,
+      newAgents: (newAgents ?? true) && givesAddresses(),
+      ownDomain: ownDomainAllowed(orgId),
+    },
+  };
+}
+
 export async function listMemberships(db: Database, userId: string): Promise<Membership[]> {
   const rows = await db
     .select({
@@ -196,6 +237,10 @@ export async function listMemberships(db: Database, userId: string): Promise<Mem
       agentStyle: organizationMembers.agentStyle,
       chatPrefs: organizationMembers.chatPrefs,
       mode: schema.organizationSettings.mode,
+      twoStepRequired: sql<boolean>`coalesce(${schema.organizationSettings.requireTwoStep}, false)`,
+      mailSlug: schema.organizationSettings.mailSlug,
+      mailNewAgents: schema.organizationSettings.mailNewAgents,
+      mailDomain: schema.agentMailDomains.domain,
       payer: organizations.payerUserId,
       ...ROLE_COLUMNS,
     })
@@ -203,15 +248,19 @@ export async function listMemberships(db: Database, userId: string): Promise<Mem
     .innerJoin(organizations, eq(organizations.id, organizationMembers.orgId))
     .innerJoin(users, eq(users.id, organizationMembers.userId))
     .leftJoin(schema.organizationSettings, eq(schema.organizationSettings.orgId, organizations.id))
+    .leftJoin(schema.agentMailDomains, newAgentsDomain)
     .where(and(eq(organizationMembers.userId, userId), accountInUse))
     .orderBy(asc(organizations.createdAt));
-  return rows.map(({ startPage, startChannelId, chatPrefs, mode, payer, ...row }) => ({
-    ...withPermissions(row),
-    paysPlan: payer === userId,
-    chatPrefs: chatPrefsOf(chatPrefs),
-    mode: isWorkspaceMode(mode) ? mode : "team",
-    start: { page: startPage, channelId: startPage === "channel" ? startChannelId : null },
-  }));
+  return rows.map(
+    ({ startPage, startChannelId, chatPrefs, mode, mailSlug, mailDomain, mailNewAgents, payer, ...row }) => ({
+      ...withPermissions(row),
+      paysPlan: payer === userId,
+      chatPrefs: chatPrefsOf(chatPrefs),
+      mode: isWorkspaceMode(mode) ? mode : "team",
+      ...agentMailOf(row.orgId, mailSlug, mailDomain, mailNewAgents),
+      start: { page: startPage, channelId: startPage === "channel" ? startChannelId : null },
+    }),
+  );
 }
 
 /**
@@ -237,10 +286,12 @@ export async function getMembership(
       .innerJoin(organizations, eq(organizations.id, organizationMembers.orgId))
       .innerJoin(users, eq(users.id, organizationMembers.userId))
       .where(
-        and(
-          eq(organizationMembers.userId, userId),
-          eq(organizationMembers.orgId, orgId),
-          options.includeBlocked ? undefined : accountInUse,
+        planOnce(
+          and(
+            eq(organizationMembers.userId, userId),
+            eq(organizationMembers.orgId, orgId),
+            options.includeBlocked ? undefined : accountInUse,
+          ),
         ),
       );
     return row ? withPermissions(row) : null;
@@ -272,7 +323,11 @@ export async function requireActiveMembership(db: Database, userId: string, orgI
  * workspace. Returns the membership.
  */
 export async function requirePermission(db: Database, userId: string, orgId: string, permission: Permission) {
-  const membership = await requireActiveMembership(db, userId, orgId);
+  return requireKey(await requireActiveMembership(db, userId, orgId), permission);
+}
+
+/** `requirePermission` of a membership read already. */
+export function requireKey(membership: Membership, permission: Permission): Membership {
   if (!can(membership, permission)) throw new ForbiddenError();
   return membership;
 }
@@ -363,8 +418,11 @@ export async function createOrganization(
     await recordFirstWorkspace(tx, userId, organization.id);
     await tx.insert(organizationMembers).values({ orgId: organization.id, userId, role: "owner" });
     // A personal workspace (ADR 0159) is one from the start: its first screens are already shaped for one person.
-    if (input.mode === "personal")
-      await tx.insert(schema.organizationSettings).values({ orgId: organization.id, mode: "personal" });
+    // Every workspace gets its row, so its approvals level (the column's default, `never`) is written down and an
+    // earlier release, which reads a missing row as `risky`, agrees with the level its agents copied.
+    await tx
+      .insert(schema.organizationSettings)
+      .values({ orgId: organization.id, ...(input.mode === "personal" ? { mode: "personal" as const } : {}) });
     await createDefaultRoles(tx, organization.id);
     await assignHandle(tx, organization.id, userId);
     // The team's right hand comes with the workspace (ADR 0137), after the owner's handle so `@lodi` stays theirs if
@@ -461,23 +519,28 @@ export async function updateOrganization(
   orgId: string,
   input: { name?: string; context?: string },
 ) {
-  const before = await requirePermission(db, actorId, orgId, "configure");
-  const [row] = await db.update(organizations).set(input).where(eq(organizations.id, orgId)).returning();
-  if (row && row.name !== before.orgName) await followWorkspaceName(db, orgId, before.orgName, row.name);
-  if (row) {
+  await requirePermission(db, actorId, orgId, "configure");
+  const { name } = input;
+  const row = await db.transaction(async (tx) => {
+    const from = name === undefined ? null : await followWorkspaceName(tx, orgId, name);
+    const [saved] = await tx.update(organizations).set(input).where(eq(organizations.id, orgId)).returning();
+    if (!saved) return undefined;
+    const renamed = from !== null && from !== saved.name;
+    if (renamed) await renameInboxes(tx, orgId);
     // The context goes into every agent's prompt: the audit says it changed, not what it says.
-    await recordAudit(db, {
+    await recordAudit(tx, {
       orgId,
       actor: { type: "person", id: actorId },
       action: "organization.updated",
       target: { type: "organization", id: orgId },
       details: {
-        name: row.name,
-        ...(row.name !== before.orgName ? { from: before.orgName } : {}),
+        name: saved.name,
+        ...(renamed ? { from } : {}),
         ...(input.context !== undefined ? { contextChanged: true } : {}),
       },
     });
-  }
+    return saved;
+  });
   caches.orgs.delete(`${orgId}:`);
   caches.membership.deletePrefix(`${orgId}:`);
   return row;
@@ -695,6 +758,7 @@ export async function unlinkSignIn(
     );
     if (!left) throw new ConflictError("This is the only way this account signs in", "sign_in.last");
     await tx.delete(accounts).where(and(eq(accounts.userId, userId), eq(accounts.providerId, provider)));
+    if (provider === "google") await unproveInMeetings(tx, userId);
   });
 }
 
@@ -1018,13 +1082,17 @@ export async function myAccount(db: Database, userId: string) {
       locale: users.locale,
       localeAuto: users.localeAuto,
       workArea: users.workArea,
+      aiSharing: users.aiSharing,
       productAnalytics: users.productAnalytics,
       productAnalyticsAsk: users.productAnalyticsAsk,
+      twoStep: users.twoFactorEnabled,
+      twoStepOffAt: schema.twoFactors.offAt,
       deletionDueAt: users.deletionDueAt,
       deletionRequestedAt: users.deletionRequestedAt,
       emailUndelivered: users.emailUndelivered,
     })
     .from(users)
+    .leftJoin(schema.twoFactors, eq(schema.twoFactors.userId, users.id))
     .where(eq(users.id, userId));
   return {
     deletionDueAt: row?.deletionDueAt ?? null,
@@ -1034,8 +1102,11 @@ export async function myAccount(db: Database, userId: string) {
     locale: row?.locale ?? null,
     localeAuto: row?.localeAuto ?? true,
     workArea: row?.workArea ?? null,
+    aiSharing: row?.aiSharing ?? null,
     productAnalytics: row?.productAnalytics ?? null,
     productAnalyticsAsk: row?.productAnalyticsAsk ?? true,
+    twoStep: row?.twoStep ?? false,
+    twoStepOffAt: row?.twoStepOffAt ?? null,
     emailUndelivered: row?.emailUndelivered ?? null,
   };
 }
@@ -1130,7 +1201,7 @@ export async function announceProfile(db: Database, pubsub: PubSub | undefined, 
 const SYSTEM = { type: "system", id: null } as const;
 
 /** Who an outside collaborator works for (ADR 0191); null for an ordinary member, and for someone who isn't in. */
-async function outsideOfMember(db: Executor, orgId: string, userId: string) {
+export async function outsideOfMember(db: Executor, orgId: string, userId: string) {
   const [row] = await db
     .select({ outsideOf: organizationMembers.outsideOf })
     .from(organizationMembers)
@@ -1400,7 +1471,7 @@ async function takeOut(
   const { dropPersonalConnections, forgetConnectionCaches } = await import("./connectors/connections");
   const { removeSeat } = await import("./right-hand-seats");
   const { dropMemberDashboards } = await import("./dashboards/service");
-  const { released, removed, handed, changed, heir, secrets, mailActions, toApi, tasks } = await db.transaction(
+  const { released, removed, handed, changed, heir, secrets, mailActions, toApi, tasks, passed } = await db.transaction(
     async (tx) => {
       await lockOrgMembers(tx, orgId);
       const outsideOf = await outsideOfMember(tx, orgId, targetUserId);
@@ -1421,6 +1492,8 @@ async function takeOut(
       await tx
         .delete(channelMembers)
         .where(and(eq(channelMembers.orgId, orgId), eq(channelMembers.userId, targetUserId)));
+      // And nobody in an outside meeting Lodi is in is them any more.
+      await unproveInMeetings(tx, targetUserId, orgId);
       // And their inbox here, snippets included: invited back later, nothing from before returns.
       await tx
         .delete(schema.notifications)
@@ -1491,6 +1564,17 @@ async function takeOut(
             sql`${targetUserId} = any(${schema.vaultConnections.audienceUserIds})`,
           ),
         );
+      // And who each app is for (ADR 0350): invited back later, they wait to be let in again.
+      await tx
+        .update(schema.connectorConnections)
+        .set({ audienceUserIds: sql`array_remove(${schema.connectorConnections.audienceUserIds}, ${targetUserId})` })
+        .where(
+          and(
+            eq(schema.connectorConnections.orgId, orgId),
+            sql`${targetUserId} = any(${schema.connectorConnections.audienceUserIds})`,
+          ),
+        );
+      caches.connections.delete(`${orgId}:active`);
       // Their home and private dashboards go, with their widgets' routines (ADR 0135).
       await dropMemberDashboards(tx, orgId, targetUserId);
       // They leave every task they were on (ADR 0188): a task is never assigned to someone who can't open it.
@@ -1512,6 +1596,8 @@ async function takeOut(
             .where(and(eq(agents.orgId, orgId), eq(agents.ownerUserId, targetUserId)))
             .returning()
         : [];
+      // The skills they answered for go the same way (ADR 0348).
+      const passed = await passSkillsOn(tx, orgId, targetUserId, heir);
       await dropAgentRules(
         tx,
         orgId,
@@ -1546,7 +1632,7 @@ async function takeOut(
       const toApi = await offPlansNotOwners(tx, orgId, touched);
       const changed = [...new Set([...touched, ...released.agents.flatMap((a) => a.agentIds)])];
       await followOwner(tx, orgId);
-      return { released, removed, handed, changed, heir, secrets, mailActions, toApi, tasks };
+      return { released, removed, handed, changed, heir, secrets, mailActions, toApi, tasks, passed };
     },
   );
   forgetConnectionCaches(orgId);
@@ -1576,6 +1662,9 @@ async function takeOut(
       );
     }
   }
+  const { reaskRoleSkillChanges, reaskSkillChanges } = await import("./skill-changes");
+  await reaskSkillChanges({ db, pubsub: options.pubsub }, orgId, passed).catch(() => {});
+  await reaskRoleSkillChanges({ db, pubsub: options.pubsub }, orgId).catch(() => {});
   await announceReleasedAccounts({ db, pubsub: options.pubsub }, released);
   const by = remover ? { type: "person" as const, id: remover } : SYSTEM;
   for (const { computer, freed } of removed) {
@@ -2260,7 +2349,7 @@ async function invitedAccount(db: Database, email: string) {
 }
 
 /** Whether the workspace has no seat left (`assertMemberRoom`), said on the invite page before any account is made. */
-async function seatsFull(db: Executor, orgId: string) {
+export async function seatsFull(db: Executor, orgId: string) {
   try {
     await assertMemberRoom(db, orgId);
     return false;
@@ -2274,7 +2363,8 @@ async function seatsFull(db: Executor, orgId: string) {
  * What the invite page shows before signing in (`email` is empty for an org link): the organization and its logo,
  * who invited (their name), the role and its first agents. Only for a valid token, which reached the person.
  * A link that was turned off, expired, or whose workspace is paused or being deleted, and an email invitation to a
- * workspace paused or being deleted, say only that (`closed`), never why. An email invitation also says how its
+ * workspace paused or being deleted, say only that (`closed`), and whether it's the workspace that takes nobody now
+ * (`paused`), never why. An email invitation also says how its
  * address signs in (`account`) and whether the workspace is full (`full`), before anyone makes an account
  * (ADR 0090). One that works also says who the workspace is for (`mode`): a personal one's page speaks of the
  * person who invited, not of a team or of its name ("Personal"), ADR 0159.
@@ -2327,6 +2417,7 @@ export async function previewInvitation(db: Database, token: string, now = new D
         invitedBy: null,
         agents: [],
         closed: true as const,
+        ...(link.open ? {} : { paused: true as const }),
       };
     }
     const [creator] = link.link.createdByUserId
@@ -2356,6 +2447,7 @@ export async function previewInvitation(db: Database, token: string, now = new D
       invitedBy: null,
       agents: [],
       closed: true as const,
+      paused: true as const,
     };
   }
   // What accepting would give now, and who sent it only while they're still here.

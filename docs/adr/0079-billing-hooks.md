@@ -61,7 +61,7 @@ Bytes count in GiB (1024³), the unit the apps print. The storage check takes no
 
 ### 6. What people see
 
-- The server's words name no plan, price or currency. A billing hold says its code's words, and owners and admins get the button that fixes it on the billing service; other members read that whoever runs the workspace can. Settings gets "Plan and billing" for owners and admins only where `billingUrl` is set.
+- The server's words name no plan, price or currency. A billing hold says its code's words, and owners and admins get the button that fixes it on the billing service; other members read that whoever runs the workspace can. Settings gets "Plan and billing" for owners and admins only where `billingUrl` is set (a page of its own since the amendment of 2026-12-29).
 - A plan a hold stops says so where it would sign in, on every plan and every screen that offers one (`planGate`'s `billing`, `PlanHold`): owners and admins get the button, others read that whoever runs the workspace can. *Amended 2026-11-06:* no screen offers an API key on a hold, since a hold stops the Model Gateway, keys included: Connect shows `PlanHold` in place of its picker, wherever it was opened from, and Settings › keys says keys open with the plan (`connectAi.key.closed`). `createCredential` and `rotateCredential` refuse too (`credentials.plan_hold`, 403). A key saved before the hold stays listed, and can only be removed. A self-hosted server never gets this (`planHoldOf`, which counts a hold until the edition is known, so no moment of Connect shows first).
 - The phone app shows the words and never a button or a link to pay: the stores allow paying only through their own purchase flow. The desktop app loads the site and gets the site's buttons. A full workspace's note on the phone never names Plan and billing, a seat to add or a plan to change (App Store 3.1.1): on a server with a billing service it says only that every paid seat is taken and, to anyone but the payer, to talk to whoever pays (`membersFullWhoPhone`); without one, the words of every app.
 
@@ -242,3 +242,108 @@ Deploy order: either. Until the billing service answers the address, the step sh
 - Once the workspace's own computer's disk passes 95% (ADR 0115), its email says it, and the web app's Storage gives whoever pays the way there (`from` `disk_full`, back to Settings › Storage) and tells other owners and admins whom to ask. The phone says nothing of it (App Store 3.1.1), and a self-hosted server never has it.
 - Deploy order: this server first (an older one drops `biggerDisk`), then the billing service, which accepts `disk_full`
   in the same release that starts sending `biggerDisk`, so no link to it is offered before it can open one.
+
+## Amendment (2026-12-16): past the platform AI, a key that refuses the small model (§5)
+
+The amendment of 2026-11-20 sent Jev's judgments to the workspace's own small model past `platformUsdPerMonth`. When
+the workspace's key refuses that model (a provider's guardrail or a model the key may not use: a 4xx that a retry won't
+change), every judgment failed with the provider's raw error: turn ends closed as `judge_error` on every turn, so agents
+stopped mid-work, and `browser_do` checks handed the agent the provider's words. Now:
+
+- **The same cap.** `platformCapFallback` (`limits.ts`) wraps the judge: past the cap, a small-model call refused by the
+  workspace's key throws `PlatformCapRefusedError` (`platform-cap.ts`), which `isPlatformCapError` reads as the cap. A
+  turn end takes the cap's path (one self-check per run, `untried`), tool groups load as for the cap (`platform_cap`),
+  and a calibrated or image request that never reaches the key carries that month's refusal too. A timeout, overload
+  or rate limit stays the failure it was, and under the cap nothing changes. So does a refusal on the server's own key
+  (`platformKey`: the small model on the platform's key, when the workspace has none that serves): that one is ours to
+  fix, so nobody in the workspace is told and no words blame its key (`refusedByOwnKey`).
+- **Said to the agent.** A screen check, a match by words and a find on a screen fail with plain words: the platform AI
+  for the month is used up, the workspace's key refused the model (with the provider's reason), and the person should
+  be told (`platformCapWords`). A wait stops at once instead of polling a refused judge.
+- **Told to the workspace.** This replaces "Not told" of 2026-11-20 for this case: who manages billing or AI keys gets
+  `platform_ai_refused` once a month (`notifyPlatformAiRefused`, group `platform_ai_refused:<month>`), with the model and
+  the provider's reason, and the way out: raise the platform AI in Plan and billing, or allow the model on the key. On
+  the phone only the key's way out is said (App Store 3.1.1). The cap alone, with nothing refused, is still not told.
+
+## Amendment (2026-12-25): the plan picked before signing up (§3, §6)
+
+Someone who picks a plan and a period on the billing service's price page, or on a site that sends them through it,
+finds the onboarding's plan step open on that plan and period. This server and its app carry nothing through sign-up,
+so the e-mail code, a provider's sign-in and a reload can't lose it: the billing service keeps the pick in a cookie of
+its own, says when it ends, and names it in the answer the plan step already reads (`billing-offer`, amendment of
+2026-12-03).
+
+- **The answer** may add `"choice": { "plan", "period", "price", "billed" }`: the plan's key in `plans.json`, `month` or
+  `year`, its price a month on that period and, on a yearly one, what the year is billed, in the billing service's words
+  and the app's language. `offer`'s percent and prices are then that period's. Left out: nothing was picked. The app
+  drops one that doesn't read whole (`planChoiceOf`) or whose plan the list doesn't have, and shows the recommended plan
+  as before (`openingOfferOf`).
+- **The plan step's button** opens the billing link with `plan`, as before, and `&period=month|year` beside the token
+  when the step opened on a pick: outside the sealed claims, like the theme, since it grants nothing and Checkout shows
+  the period before anyone pays. Every plan stays one click away, and nothing opens or charges without a click.
+- Without a billing service nothing is asked, so a self-hosted server changes nothing. The desktop app's window never
+  holds the billing service's cookie, so it shows the recommended plan. The phone app shows no plan (§6).
+- Deploy order: the billing service first, then this server. An older app ignores `choice`.
+
+## Amendment (2026-12-29): an iPhone's owner is never told to wait for an admin (§6, §7)
+
+The iPhone app names no place where the plan is chosen (App Store 3.1.3(f): no call to buy outside the app), so its
+owner read what a member reads: that whoever runs the workspace can sort it out. That person is the owner, who had
+nothing to press and nobody to wait for.
+
+- **What the iPhone says to who pays** (`planNextKey` in `apps/mobile/src/lib/store-rules.ts`, every place on the
+  phone that speaks of a hold): that the plan's details come by email, on a first plan, the one hold with an email of
+  its own (`plan.waiting`). On `unpaid` and `ended` it says what waits and stops there. It is a statement: it
+  asks for nothing and has no link or place to pay. Guideline 3.1.3 lets an email tell people what the app may not.
+  Android says where, as before, and a member still reads who can.
+- **The email goes at once.** Ending the setup on an iPhone sends `planByEmail` with `finished`. The server queues both
+  `plan.waiting` emails and makes the first due now (`queuePlanEmailNow`), or brings forward the hour's one already
+  queued. Their keys stay the same, so it goes once, and the second keeps its third day. An owner whose address isn't
+  confirmed keeps the hour. An older server ignores the field and sends the first after the hour, as before.
+- **Known limit.** The app knows the hold, not the emails. The line also stands for an owner who ended the setup on the
+  web and hasn't written to an agent or made a team yet, where nothing is queued until they do, and after both emails
+  went, when no third follows.
+
+## Amendment (2026-12-29): Plan and billing on its own page (§3, §6)
+
+Plan and billing stood under the list of AI accounts, on AI and usage's page, while the billing service's pages and
+mails send people to "Settings › Plan and billing", which the list didn't have.
+
+- **Its own line** in Settings, after AI and usage, for owners and admins where `billingUrl` is set, in a team's and a
+  personal workspace's list. `/org/{orgId}/settings/billing` opens it, as every link and mail already said.
+- **The page** shows the plan, its next charge (or the day it ends), people and storage against the limits, and the way
+  to the billing service, where the card, the invoices and cancelling stay. This server still names no plan nor price:
+  the browser reads them where the plan step reads its discount (`billing-offer`, amendment of 2026-12-03).
+- **The answer** may add `"plan": { "name", "period", "next": { "on", "amount" }, "ends", "late": { "until" } }`: the
+  plan in force, in the billing service's words and the app's language, its days as `YYYY-MM-DD` on the calendar its own
+  pages use. `period` is `month` or `year`. `next` is the next charge, after its discounts and credits, with `amount`
+  only to whoever pays. It is before tax, as its pages' prices are: the page says under it that tax is added where it
+  applies, never under a zero amount nor where none shows. `ends`, in its place, is the day a plan that stops renewing
+  ends. `late` comes while the last payment failed and the agents still work, with the last day they do. A part that
+  doesn't read is left out (`planFactsOf`), and without `plan` the page shows the rest.
+- **A late payment** leads the page: what happened, until when the agents work, and one button, for whoever pays. Anyone
+  else who manages billing reads who can update it. Once the workspace is held for it, the web's banner says it alone.
+- **The phone** has the page on Android, in words only (§6 stands): the plan's facts, people and storage, and, to
+  whoever pays for the plan, that the card, the invoices and cancelling are on the web, at agentes.chat. With no banner
+  over the phone's screens, it says a hold too. The iPhone has neither the line nor the page (`planNextKey`, App
+  Store 3.1.3(f)). A link, a notice or the right hand's card to `/settings/billing` opens this page from inside the app;
+  the system never opens the app at that address, where the billing service sends the browser back. On the iPhone that
+  card has no button: it says the agent's words alone.
+- **Why Android has no button** to the billing service, for a late payment either. Google Play's
+  [Payments policy](https://support.google.com/googleplay/android-developer/answer/9858738), as read on 2026-12-29 (the
+  page carries no date; its latest update was announced on 2026-10-29):
+  - It covers the plan: "cloud software and services (such as data storage services, business productivity software…)"
+    used in the app.
+  - Apps "may not lead users to a payment method other than Google Play's billing system", through "webviews, buttons,
+    links, messaging" included. An account management page may be linked only "as long as the webpage does not eventually
+    lead to an alternate payment method"
+    ([guidance](https://support.google.com/googleplay/android-developer/answer/10281818)).
+  - Links out exist by country, each for apps enrolled in its program, through its API, reported and with a fee:
+    [external content links](https://support.google.com/googleplay/android-developer/answer/16470497) in the United
+    States, [external offers](https://support.google.com/googleplay/android-developer/answer/14372887) in the European
+    Economic Area, and [billing choice](https://support.google.com/googleplay/android-developer/answer/17161464), beside
+    Google Play's own billing, there and in the United Kingdom (2026-06-30), Australia and Japan (2026-09-30), South
+    Africa, South Korea and Turkey (2026-12-31). No other country where Google Play's billing works has one.
+  - An app where nothing can be bought may say where, "without direct links": "Go to our website to upgrade your
+    subscription to Premium". Those are the words this app uses.
+- Deploy order: either. An older app ignores `plan`.

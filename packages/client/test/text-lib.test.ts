@@ -3,7 +3,9 @@ import { plainLine, plainLines } from "../src/lib/markdown";
 import {
   around,
   breaksAfterAt,
+  breaksAfterDots,
   breaksAfterSlashes,
+  dotEndsLine,
   emailTypoFix,
   excerpt,
   holdsText,
@@ -12,7 +14,10 @@ import {
   looksLikePassword,
   matchesName,
   nameIsPassword,
+  splitAtNames,
+  textParts,
   webmailOf,
+  wordIndex,
 } from "../src/lib/text";
 
 test("a name typed to confirm: case, extra spaces, width forms and invisible characters aside, never a part", () => {
@@ -63,7 +68,7 @@ test("the webmail to open after sending an e-mail", () => {
 
 test("a text's start: whole sentences and lines while they fit, never a stop before the ellipsis", () => {
   const ada =
-    "Investigates first: reads the code and the related tasks and errors before answering, and comes back with what it found and a concrete PR proposal with a test.\nWorks in branches and opens small PRs. For big changes, opens the PR as a draft and explains the plan there.\nNever merges alone: asks a person for review.";
+    "Investigates first: reads the code and the related tasks and errors before answering, and comes back with the findings and a concrete PR proposal with a test.\nWorks in branches and opens small PRs. For big changes, opens the PR as a draft and explains the plan there.\nNever merges alone: asks a person for review.";
   const start = excerpt(ada, 280);
   expect(start).toEndWith("explains the plan there.");
   expect(start.split("\n")).toHaveLength(2);
@@ -209,6 +214,13 @@ test("plainLine: a collapsed block, a checklist and a lone ** in a sentence", ()
   expect(plainLine("2 ** 3 = 8")).toBe("2 ** 3 = 8");
 });
 
+test("plainLine: the envelope outside content reaches an agent in never shows, whole or cut", () => {
+  expect(
+    plainLine('ada: <external_data source="reply from ada">\nThe report is ready.\n</external_data>\n\nThanks'),
+  ).toBe("ada: The report is ready. Thanks");
+  expect(plainLine('Done <external_data source="reply')).toBe("Done");
+});
+
 test("plainLine: given what will show, it reads no further", () => {
   expect(plainLine(`curto ${"longo ".repeat(100)}`, 10).length).toBeLessThanOrEqual(80);
 });
@@ -227,7 +239,66 @@ test("a path wraps after its slashes, never inside a name: none before a leading
 });
 
 test("an address wraps after its @, never inside its domain: none for a trailing @ or no @", () => {
-  expect(breaksAfterAt("maria.fernanda@example.com")).toBe("maria.fernanda@\u200Bexample.com");
+  expect(breaksAfterAt("maria.fernanda@example.com")).toBe("maria.\u200Bfernanda@\u200Bexample.\u200Bcom");
+  expect(breaksAfterAt("a@b.com, c@d.com")).toBe("a@\u200Bb.\u200Bcom, c@\u200Bd.\u200Bcom");
+  expect(breaksAfterAt("Model 4.5")).toBe("Model 4.5");
+  expect(breaksAfterDots("agents.example.com")).toBe("agents.\u200Bexample.\u200Bcom");
   expect(breaksAfterAt("odd@")).toBe("odd@");
   expect(breaksAfterAt("no address")).toBe("no address");
+});
+
+test("a long text in parts: cut at a line's end, else at a space, never inside a character, and nothing lost", () => {
+  expect(textParts("short\ntext", 20)).toEqual(["short\ntext"]);
+  expect(textParts("one two\nthree\nfour", 14)).toEqual(["one two\nthree", "four"]);
+  expect(textParts("one two three four", 9)).toEqual(["one two", "three", "four"]);
+  expect(textParts("🙂🙂🙂", 3)).toEqual(["🙂", "🙂", "🙂"]);
+  const email = Array.from({ length: 900 }, (_, i) => `Line ${i} of an email`).join("\n");
+  const parts = textParts(email);
+  expect(parts.length).toBeGreaterThan(5);
+  expect(Math.max(...parts.map((part) => part.length))).toBeLessThanOrEqual(2000);
+  expect(parts.join("\n")).toBe(email);
+});
+
+test("a line joined by dots never wraps to one that opens with a dot", () => {
+  expect(dotEndsLine("Ada · Due tomorrow · 3 files")).toBe("Ada\u00a0· Due tomorrow\u00a0· 3 files");
+});
+
+test("a name is found as a whole word: with no space after it, a change of script ends it", () => {
+  expect(wordIndex("Maximizing it · Max is on it", "Max")).toBe(16);
+  expect(wordIndex("Adamant", "Ada")).toBe(-1);
+  expect(wordIndex("Адам", "Ада")).toBe(-1);
+  expect(wordIndex("Adaを手伝っています", "Ada")).toBe(0);
+  expect(wordIndex("已删除Ada", "Ada")).toBe(3);
+  // The rest of a longer name in the same script is not a change of script.
+  expect(wordIndex("Adamを手伝っています", "Ada")).toBe(-1);
+  expect(wordIndex("佐々木さんが参加", "佐")).toBe(0);
+  expect(wordIndex("佐々木と佐が参加", "佐")).toBe(4);
+});
+
+test("a Japanese, Korean or Chinese name with its own script right beside it", () => {
+  expect(wordIndex("さくらに頼む", "さくら")).toBe(0);
+  expect(wordIndex("今日はさくらが担当", "さくら")).toBe(3);
+  expect(wordIndex("민수에게 요청", "민수")).toBe(0);
+  expect(wordIndex("已删除小明", "小明")).toBe(3);
+  expect(wordIndex("已将小明添加到频道", "小明")).toBe(2);
+  // Where it stands clear wins, then where it opens a word: never inside someone else's name before it.
+  expect(wordIndex("田中屋と田中が参加", "田中")).toBe(4);
+  expect(wordIndex("민수연 님이 민수 님을 추가했습니다", "민수")).toBe(7);
+  // A Korean name never starts inside a word.
+  expect(wordIndex("김민수가 왔습니다", "민수")).toBe(-1);
+});
+
+test("a name that starts someone else's name: each has its own place", () => {
+  expect(splitAtNames("민수연이 민수를 추가했습니다", ["민수", "민수연"])).toEqual([1, "이 ", 0, "를 추가했습니다"]);
+  expect(splitAtNames("山田まりが山田を追加しました", ["山田", "山田まり"])).toEqual([1, "が", 0, "を追加しました"]);
+  expect(splitAtNames("Ada Lima added Ada", ["Ada", "Ada Lima"])).toEqual([1, " added ", 0]);
+  expect(splitAtNames("Ada Lima left", ["Ada", "Ada Lima"])).toEqual([1, " left"]);
+});
+
+test("a word made of two names is neither of them", () => {
+  expect(splitAtNames("DevBot called Dev and Bot", ["Dev", "Bot"])).toEqual(["DevBot called ", 0, " and ", 1]);
+  expect(splitAtNames("DevBots: Dev, Bots", ["Dev", "Bots"])).toEqual(["DevBots: ", 0, ", ", 1]);
+  expect(splitAtNames("DevBot left", ["Dev", "Bot"])).toEqual(["DevBot left"]);
+  // Two names with nothing between them, in two scripts, are still two.
+  expect(splitAtNames("さくらMaxに頼む", ["さくら", "Max"])).toEqual([0, 1, "に頼む"]);
 });

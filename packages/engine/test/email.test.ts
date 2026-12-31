@@ -26,6 +26,7 @@ import {
   RIGHT_HAND_DEFAULTS,
   renderEmail,
   sendQueuedEmail,
+  setNoticePref,
 } from "../src";
 import { BREAK } from "../src/email/inert";
 import { ASSISTANT_LOOK } from "../src/email/layout";
@@ -137,6 +138,7 @@ describe("every email, in both languages", () => {
       invite_request: true,
       calendar_invite: true,
       waitlist_confirm: true,
+      partner_waitlist: true,
       early_access: true,
       early_access_allowed: true,
       budget: true,
@@ -150,9 +152,13 @@ describe("every email, in both languages", () => {
       deletion_code: true,
       email_change_code: true,
       sign_in_code: true,
+      new_sign_in: true,
+      two_step_code: true,
+      two_step: true,
       email_change_link: true,
       email_changed: true,
       github_linked: true,
+      google_linked: true,
       surface_linked: true,
       surface_unlinked: true,
       surface_request: true,
@@ -173,6 +179,13 @@ describe("every email, in both languages", () => {
   });
 });
 
+test("the agents' report names its day in words, in the reader's language", () => {
+  const sample = EMAIL_SAMPLES["autonomy_report.en"] as EmailTemplate;
+  const on = (locale: "en" | "pt-BR") => renderEmail({ ...sample, day: "2026-10-27", locale } as EmailTemplate, art);
+  expect(headline(on("en").html)).toBe("Stalls and noise on October 27, 2026");
+  expect(on("pt-BR").subject).toStartWith("Agentes em 27 de outubro de 2026:");
+});
+
 describe("the look", () => {
   const verify = EMAIL_SAMPLES["verify_email.en"] as EmailTemplate;
 
@@ -190,7 +203,9 @@ describe("the look", () => {
     const { html } = renderEmail(verify, art);
     expect(html).toContain('<meta name="color-scheme" content="light dark">');
     expect(html).toContain(":root{color-scheme:light dark;");
-    expect(html).toContain("@media (prefers-color-scheme:dark){.bg{background:#0f0f0e!important}");
+    expect(html).toContain("@media (prefers-color-scheme:dark){.bg{background:#0c0c0d!important}");
+    // Ignored in a dark rule, either would leave the light design's colour there: dark words on a dark card.
+    expect(EMAIL_DARK_HEAD).not.toMatch(/#(ffffff|000000)/);
     expect(html).toContain("[data-ogsb] .logo-ink{display:none!important}");
     expect(html).toContain('<!--[if !mso]><!--><img class="logo-bone"');
   });
@@ -198,25 +213,25 @@ describe("the look", () => {
   test("the button is the app's primary at its large size, in layers a client can drop one by one", () => {
     const { html } = renderEmail(EMAIL_SAMPLES["join_request.en"] as EmailTemplate, art);
     // The flat fill inline, with no shadow, as the app's; the gradient only where a client reads the colour scheme.
-    expect(html).toContain("background-color:#151514;border:1px solid #151514;border-radius:14px;color:#fbfbfa");
+    expect(html).toContain("background-color:#0d0d0f;border:1px solid #0d0d0f;border-radius:14px;color:#ffffff");
     expect(html).not.toContain("box-shadow");
     expect(html).toContain(
-      "@media (prefers-color-scheme:light){.btn{background-image:linear-gradient(180deg,#2f2f2e 0%,#151514 100%)!important}}",
+      "@media (prefers-color-scheme:light){.btn{background-image:linear-gradient(180deg,#282829 0%,#0d0d0f 100%)!important}}",
     );
     expect(html).not.toMatch(/style="[^"]*background-image/);
     expect(html).toContain("font-size:15px;line-height:20px;font-weight:600;text-decoration:none;padding:13px 15px");
     // Dark: the flat bone wherever our dark applies, and the bone gradient in a block of its own after Outlook's hooks.
-    expect(html).toContain(".btn{background:#efefec!important;color:#0f0f0e!important;border-color:#efefec!important}");
+    expect(html).toContain(".btn{background:#f1f1f3!important;color:#0c0c0d!important;border-color:#f1f1f3!important}");
     const gradient =
-      "<style>\n@media (prefers-color-scheme:dark){.btn{background-image:linear-gradient(180deg,#efefec 0%,#d9d9d6 100%)!important}}\n</style>";
+      "<style>\n@media (prefers-color-scheme:dark){.btn{background-image:linear-gradient(180deg,#f1f1f3 0%,#dadadc 100%)!important}}\n</style>";
     expect(html.indexOf(gradient)).toBeGreaterThan(html.lastIndexOf("[data-ogsb] "));
     // Classic Outlook: its spacers in em at the 15 px label, both labels raised alike, no exact line height on a link.
     expect(html).toContain('<i style="mso-font-width:107%;mso-text-raise:187%" hidden>&emsp;</i>');
     expect(html).toContain('<i style="mso-font-width:107%" hidden>&emsp;&#8203;</i>');
-    expect(html).toContain('<span style="mso-text-raise:93%;color:#fbfbfa">Approve</span>');
-    expect(html).toContain('<span style="mso-text-raise:93%">Deny</span>');
+    expect(html).toContain('<span style="mso-text-raise:93%;color:#ffffff">Approve</span>');
+    expect(html).toContain('<span style="mso-text-raise:93%">Refuse</span>');
     expect(html).not.toMatch(/<a [^>]*mso-line-height-rule:exactly/);
-    // Deny 16 px after the button, as the app spaces its actions, a quiet link in the text's ink, never an alarm's red.
+    // Refuse 16 px after the button, as the app spaces its actions, a quiet link in the text's ink, never an alarm's red.
     // Four spaces where the width is ignored.
     expect(html).toContain(
       '<span class="also-sp" style="display:inline-block;width:16px;font-size:15px;line-height:20px">&nbsp;&nbsp;&nbsp;&nbsp;</span><a class="ln also"',
@@ -378,7 +393,7 @@ describe("the look", () => {
       expect(e.subject).toBe(subject);
       expect(e.text).toContain(`\n\n${body} Acme evil.${BREAK}com.\n\n482913\n\n`);
       expect(e.html).toContain(
-        'letter-spacing:8px;font-variant-numeric:tabular-nums;color:#151514;text-align:center">482913</td>',
+        'letter-spacing:8px;font-variant-numeric:tabular-nums;color:#0d0d0f;text-align:center">482913</td>',
       );
       expect(e.html).toContain('<table width="100%" class="well"');
       expect(e.html).not.toContain('class="btn"');
@@ -401,6 +416,41 @@ describe("the look", () => {
     expect(renderEmail({ ...verify, locale: "pt-BR" }, emailArtAt("https://chat.acme.com")).text).toContain(
       "Enviado pelo servidor do agentes.chat em chat.acme.com.",
     );
+  });
+
+  test("the footer says where to get help: the app's Contact us and a reply, else the server's address, else nothing", () => {
+    const cloud = { ...emailArtAt("https://agentes.chat"), help: { chat: true, replies: true, email: null } };
+    expect(renderEmail(verify, cloud).text).toContain(
+      "\nQuestions? Reply to this email or use Contact us in the app.\n",
+    );
+    expect(renderEmail(verify, cloud).html).toContain("<b");
+    expect(renderEmail({ ...verify, locale: "pt-BR" }, cloud).text).toContain(
+      "Dúvidas? Responda a este e-mail ou use Fale conosco no app.",
+    );
+    const noReplies = { ...cloud, help: { chat: true, replies: false, email: "help@example.com" } };
+    expect(renderEmail(verify, noReplies).text).toContain("\nQuestions? Use Contact us in the app.\n");
+    const box = {
+      ...emailArtAt("https://chat.acme.com"),
+      help: { chat: false, replies: true, email: "help@example.com" },
+    };
+    expect(renderEmail(verify, box).text).toContain("\nQuestions? Write to help@example.com.\n");
+    expect(renderEmail(verify, { ...box, help: { chat: false, replies: true, email: null } }).text).not.toContain(
+      "Questions?",
+    );
+    // The sign-in code already says whom to write to.
+    expect(renderEmail(EMAIL_SAMPLES["sign_in_code.en"] as EmailTemplate, cloud).text).not.toContain("Questions?");
+  });
+
+  test("someone who may have no account is given an address before the app's support chat", () => {
+    const help = { chat: true, replies: true, email: "help@example.com" };
+    const at = (id: string, over = help as Omit<typeof help, "email"> & { email: string | null }) =>
+      renderEmail(EMAIL_SAMPLES[id] as EmailTemplate, { ...emailArtAt("https://agentes.chat"), help: over }).text;
+    for (const id of ["partner_waitlist.en", "waitlist_confirm.en", "early_access.en", "invitation.en"]) {
+      expect(at(id)).toContain("\nQuestions? Write to help@example.com.\n");
+      expect(at(id)).not.toContain("in the app");
+      expect(at(id, { ...help, email: null })).toContain("use Contact us in the app");
+    }
+    expect(at("password_reset.en")).toContain("use Contact us in the app");
   });
 
   test("a self-hosted server's sign-up and password emails name it, not agentes.chat, as the place", () => {
@@ -446,7 +496,7 @@ describe("the look", () => {
   test("a closing line's last words move down together: no word alone on the last line, no e-mail split at its hyphen", () => {
     const code = EMAIL_SAMPLES["join_code.en"] as EmailTemplate;
     expect(renderEmail(code, art).html).toContain(
-      'ask, <span style="display:inline-block">ignore this email.</span></p>',
+      'you, <span style="display:inline-block">ignore this email.</span></p>',
     );
     expect(renderEmail({ ...code, locale: "pt-BR" }, art).html).toContain(
       'você, <span style="display:inline-block">ignore este e-mail.</span></p>',
@@ -465,12 +515,12 @@ describe("the look", () => {
   test("every text keeps its last two words together, in every email: none ends on a word alone", () => {
     const nobr = '<span style="display:inline-block">';
     const html = (id: string) => renderEmail(EMAIL_SAMPLES[id] as EmailTemplate, art).html;
-    expect(html("verify_email.pt-BR")).toContain(`pode ignorar ${nobr}este e-mail.</span></p>`);
+    expect(html("verify_email.pt-BR")).toContain(`ignore ${nobr}este e-mail.</span></p>`);
     expect(html("join_request.pt-BR")).toContain(`e pediu ${nobr}para entrar.</span></p>`);
     expect(html("join_code.en")).toContain(`Souza Bakery ${nobr}on agentes.chat.</span></p>`);
     // A name in bold moves down with its period, still bold.
     expect(html("join_code.en")).toContain(
-      `to ask to join ${nobr}<b class="ink" style="font-weight:600;color:#151514">Souza Bakery</b>.</span></p>`,
+      `to ask to join ${nobr}<b class="ink" style="font-weight:600;color:#0d0d0f">Souza Bakery</b>.</span></p>`,
     );
     expect(html("verify_email.en")).toContain(`Confirm ${nobr}your email</span></h1>`);
     // A pair longer than half a phone's line is left free: held, it would push the word before it onto a line alone.
@@ -493,7 +543,7 @@ describe("the look", () => {
       expect({ id, loose }).toEqual({ id, loose: [] });
     }
     expect(renderEmail(EMAIL_SAMPLES["verify_email.pt-BR"] as EmailTemplate, art).text).toContain(
-      "Se não foi você que se cadastrou, pode ignorar este e-mail.\n",
+      "Se não foi você, ignore este e-mail.\n",
     );
   });
 
@@ -527,25 +577,25 @@ describe("the computer ready email's button: its first step", () => {
   };
 
   test("connect the AI, give a first task, or create an agent first, from the workspace's URL of any job", () => {
-    expect(button(true, true)).toBe(`Connect your AI ${base.url}?connect=ai`);
+    expect(button(true, true)).toBe(`Connect an AI ${base.url}?connect=ai`);
     expect(button(false, true)).toBe(`Give a first task ${base.url}`);
     expect(button(true, false)).toBe(`Create an agent ${base.url}/agents/new`);
     expect(button(false, false)).toBe(`Create an agent ${base.url}/agents/new`);
-    expect(button(true, true, `${base.url}?connect=ai`)).toBe(`Connect your AI ${base.url}?connect=ai`);
-    expect(button(true, true, `${base.url}/`)).toBe(`Connect your AI ${base.url}?connect=ai`);
+    expect(button(true, true, `${base.url}?connect=ai`)).toBe(`Connect an AI ${base.url}?connect=ai`);
+    expect(button(true, true, `${base.url}/`)).toBe(`Connect an AI ${base.url}?connect=ai`);
   });
 
   test("the steps count only those shown, in both parts", () => {
     const steps = (t: Partial<typeof base>) => renderEmail({ ...base, ...t }, art).text;
     expect(steps({})).toContain(
-      "Next steps\n\n1. Connect your AI. Sign in with your Claude or ChatGPT plan, another AI's coding plan, or an API key. Your agents think with it.\n2. Give a first task.",
+      "Next steps\n\n1. Connect an AI. Sign in with your Claude or ChatGPT plan, another AI's coding plan, or an API key. Your agents think with it.\n2. Give a first task.",
     );
     expect(steps({ needsAi: false })).toContain("Next steps\n\n1. Give a first task.");
     expect(steps({ needsAi: false })).toContain("\n2. Watch them work.");
     expect(steps({ hasAgents: false })).toContain(
-      "\n1. Create an agent. It works on this computer from the start.\n2. Connect your AI.",
+      "\n1. Create an agent. They work on this computer from the start.\n2. Connect an AI.",
     );
-    expect(steps({ hasAgents: false, needsAi: false })).not.toContain("Connect your AI");
+    expect(steps({ hasAgents: false, needsAi: false })).not.toContain("Connect an AI");
     // Its size is the computer's page's to say: the email keeps to what to do next.
     expect(steps({})).not.toContain("CPUs");
     const html = renderEmail(base, art).html;
@@ -633,6 +683,8 @@ describe("the picture over the headline", () => {
       "invitation.en": faces("sky", "violet", "teal"),
       "invitation-starts.en": faces("amber", "sky"),
       "invitation.pt-BR": ONBOARDING,
+      "partner_waitlist.en": ONBOARDING,
+      "partner_waitlist.pt-BR": ONBOARDING,
       "early_access.en": ONBOARDING,
       "early_access_allowed.en": ONBOARDING,
       "join_answer-joined.en": [...faces("graphite"), "agent-rose-dots-flower.png 36×46"],
@@ -1068,6 +1120,12 @@ describe("outbox delivery", () => {
         template: { url: `https://x/org/${f.org.id}/approvals?open=${approval?.id}` },
       });
     }
+    // Turned off in this workspace: none, and turning it on again brings nothing back for that request.
+    await f.db.update(schema.approvals).set({ remindedAt: null });
+    await setNoticePref(f.db, f.org.id, f.owner.id, "waitingEmail", false);
+    expect(await queueApprovalDigests(f.db, "https://x", 4, later)).toBe(0);
+    await setNoticePref(f.db, f.org.id, f.owner.id, "waitingEmail", true);
+    expect(await queueApprovalDigests(f.db, "https://x", 4, later)).toBe(0);
   });
 
   test("invitation: what it gives, named, a list cut at five places; an owner's stays an owner's (ADR 0184)", () => {

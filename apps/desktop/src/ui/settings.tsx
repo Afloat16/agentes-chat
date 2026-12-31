@@ -1,4 +1,4 @@
-import { InfoHint } from "@agenteschat/ui";
+import { CountChip, Icon, type IconName, InfoHint } from "@agenteschat/ui";
 import type { TFunction } from "i18next";
 import { createContext, type ReactNode, useContext } from "react";
 import { createPortal } from "react-dom";
@@ -11,6 +11,16 @@ export const hintFor = (t: TFunction, label: string, text: ReactNode): Hint => (
   name: t("common.about", { label }),
   text,
 });
+
+/** A disclosure's label names what's inside, including how many rows it holds. */
+export function SettingsSummary({ icon, label, count }: { icon: IconName; label: string; count: number }) {
+  return (
+    <span className="dk-sx__summary">
+      <Icon name={icon} size={16} tone="muted" />
+      <span>{label}</span> <CountChip>{count}</CountChip>
+    </span>
+  );
+}
 
 /** The This Mac dialog's head line, where the open section puts its actions (beside ×). */
 export const HeadActions = createContext<HTMLElement | null>(null);
@@ -42,7 +52,7 @@ export function CardTitle({ children, hint }: { children: ReactNode; hint?: Hint
 
 /**
  * One row: optional lead, a title with its ⓘ and one line under it, the control at the end. The line under the
- * title is for a state ("Turn on reach first."); what a setting does goes in the ⓘ. The end is a line of actions
+ * title is for a state ("Turn on access first."); what a setting does goes in the ⓘ. The end is a line of actions
  * (`ac-acts`): a ghost or icon button there reaches out to the same edge as a switch or a button.
  */
 export function PrefRow({

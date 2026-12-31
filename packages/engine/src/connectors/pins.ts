@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, type Database, eq, inArray, schema } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, inArray, schema } from "@agenteschat/db";
 import { recordAudit } from "../audit";
 import { cachesEnabled, TtlCache } from "../cache";
 import { cutText } from "../format";
@@ -24,7 +24,9 @@ export const toolFingerprint = (t: { description?: string | null; inputSchema?: 
 
 /**
  * The tools as the model sees them, each `pinned` tool's description and schema recorded by fingerprint (ADR 0117).
- * A tool listed for the first time is pinned as is. One the server changed since is served as listed now and its
+ * A tool listed for the first time is pinned as is; on a connection that already had pins it is one the server added
+ * since, so `reclassify` gives it its level first and a failure leaves it unpinned, for a later listing to try again.
+ * One the server changed since is served as listed now and its
  * pin moves to that version, with no person in between: `reclassify` first works out the tool's level again from
  * the new version (a custom server's; a catalog connector's level comes from our catalog by name), then the pin
  * moves and the workspace's audit log keeps what changed. When the level can't be worked out, the tool keeps its
@@ -34,6 +36,10 @@ export async function applyToolPins(
   deps: {
     db: Database;
     reclassify?: () => Promise<unknown>;
+    /** The levels stored are behind this listing in something no pin holds: they are worked out again too. */
+    behind?: boolean;
+    /** Agents get other tools than before, and a changed one's level is stored: a pin moves, or a tool was added. */
+    onMoved?: () => void;
     log?: { warn(message: string, data?: Record<string, unknown>): void };
   },
   connection: Pick<ConnectorConnection, "id" | "orgId" | "label" | "accountLabel" | "ownerUserId">,
@@ -43,7 +49,7 @@ export async function applyToolPins(
   const prints = new Map(tools.filter((t) => pinned(t.name)).map((t) => [t.name, toolFingerprint(t)]));
   if (prints.size === 0) return tools;
   const seen = cachesEnabled() ? pinsSeen.get(connection.id) : undefined;
-  if (seen && [...prints].every(([name, print]) => seen.get(name) === print)) return tools;
+  if (!deps.behind && seen && [...prints].every(([name, print]) => seen.get(name) === print)) return tools;
   const rows = await deps.db
     .select()
     .from(pins)
@@ -72,15 +78,9 @@ export async function applyToolPins(
       });
     } else if (pin.fingerprint !== fingerprint) changed.push({ tool, pin, fingerprint });
   }
-  if (fresh.length > 0) await deps.db.insert(pins).values(fresh).onConflictDoNothing();
-  if (changed.length === 0) {
-    // Every pin holds this very listing: the next listings like it need no read.
-    pinsSeen.set(connection.id, prints);
-    return tools;
-  }
   try {
-    // Before the pin moves: a listing that finds the new pin may trust the stored level.
-    await deps.reclassify?.();
+    // Before a pin is made or moves: a listing that finds the new pin may trust the stored level.
+    if (deps.behind || changed.length > 0 || (fresh.length > 0 && rows.length > 0)) await deps.reclassify?.();
   } catch (error) {
     deps.log?.warn("connector tools changed but could not be classified again", {
       orgId: connection.orgId,
@@ -92,6 +92,13 @@ export async function applyToolPins(
       const pin = kept.get(t.name);
       return pin ? { ...t, description: pin.description, inputSchema: pin.inputSchema } : t;
     });
+  }
+  if (changed.length > 0 || (fresh.length > 0 && rows.length > 0)) deps.onMoved?.();
+  if (fresh.length > 0) await deps.db.insert(pins).values(fresh).onConflictDoNothing();
+  if (changed.length === 0) {
+    // Every pin holds this very listing: the next listings like it need no read.
+    pinsSeen.set(connection.id, prints);
+    return tools;
   }
   const moved: Record<string, unknown>[] = [];
   for (const { tool, pin, fingerprint } of changed) {
@@ -131,18 +138,26 @@ export async function applyToolPins(
 
 /**
  * The tools a custom server listed when an admin classified them, pinned as listed then (a tool already pinned
- * keeps its pin): the first text an agent sees is the one the levels were worked out from.
+ * keeps its pin): the first text an agent sees is the one the levels were worked out from. Only the tools with no pin
+ * are sent: a server's schemas may weigh megabytes, and the caller holds the connection's levels meanwhile.
  */
 export async function seedToolPins(
-  db: Database,
+  db: Executor,
   connection: Pick<ConnectorConnection, "id" | "orgId">,
   tools: McpTool[],
 ) {
   if (tools.length === 0) return;
+  const rows = await db
+    .select({ name: pins.toolName })
+    .from(pins)
+    .where(and(eq(pins.orgId, connection.orgId), eq(pins.connectionId, connection.id)));
+  const pinned = new Set(rows.map((r) => r.name));
+  const fresh = tools.filter((t) => !pinned.has(t.name));
+  if (fresh.length === 0) return;
   await db
     .insert(pins)
     .values(
-      tools.map((t) => ({
+      fresh.map((t) => ({
         orgId: connection.orgId,
         connectionId: connection.id,
         toolName: t.name,

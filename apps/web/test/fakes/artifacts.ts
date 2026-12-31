@@ -398,6 +398,7 @@ export function createMockArtifacts(
           version: 1,
           channelId: input.channelId ?? null,
           threadId: null,
+          folderId: input.folderId ?? null,
           createdBy: author,
           updatedBy: author,
           createdAt: at,
@@ -531,6 +532,12 @@ export function createMockArtifacts(
       const kept = all.filter((f) => !gone.has(f.id));
       all.splice(0, all.length, ...kept);
       return { trashed, kept: 0 };
+    },
+    zip: async (orgId, picked) => {
+      record("artifacts.zip", picked);
+      const only = picked.files?.length ? undefined : (await folders(orgId)).find((f) => f.id === picked.folders?.[0]);
+      const name = `${only?.name ?? "agentes-chat-files"}.zip`;
+      return { url: `/api/app/organizations/${orgId}/drive-zip`, name, files: 1, bytes: 1 };
     },
     remove: async (orgId, id) => {
       record("artifacts.remove", id);

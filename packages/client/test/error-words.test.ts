@@ -10,6 +10,7 @@ import {
   deviceFailure,
   errorText,
   hasWordsFor,
+  loginStartErrorText,
   noAnswer,
   oauthReturnText,
   saveErrorText,
@@ -19,6 +20,7 @@ import {
   sendWaits,
   signInRefusalText,
   vaultConnectRefusal,
+  wikiGitError,
 } from "../src/lib/errors";
 import { clippedHeight, LONG_MESSAGE, MAX_MESSAGE_LENGTH, tooLongToSend } from "../src/lib/message-length";
 
@@ -40,6 +42,38 @@ describe("a request that got no answer", () => {
     const files = createFileRequester({ fetch: unreachable });
     expect(await files.upload("/x", new FormData()).catch((e: unknown) => e)).toBeInstanceOf(NetworkError);
     expect(await files.blob("/x").catch((e: unknown) => e)).toBeInstanceOf(NetworkError);
+  });
+
+  test("the phone's fetch (Expo's) says it as a plain Error: a NetworkError too, so a message waits instead of failing", async () => {
+    const offline = new Error("fetch failed: The Internet connection appears to be offline.");
+    const unanswered = async () => {
+      throw offline;
+    };
+    const error = await createRequester({ fetch: unanswered })("/x", { json: { body: "oi" } }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NetworkError);
+    expect((error as NetworkError).cause).toBe(offline);
+    expect(sendWaits(error)).toBe(true);
+    expect(noAnswer(error)).toBe(true);
+    const files = createFileRequester({ fetch: unanswered });
+    expect(await files.upload("/x", new FormData()).catch((e: unknown) => e)).toBeInstanceOf(NetworkError);
+    // Its stop of a request the app stopped reads the same: it stays a stop.
+    const stopped = new Error("fetch failed: The operation was aborted.");
+    const stop = new AbortController();
+    stop.abort();
+    const request = createRequester({
+      fetch: async () => {
+        throw stopped;
+      },
+    });
+    expect(await request("/x", { json: {}, signal: stop.signal }).catch((e: unknown) => e)).toBe(stopped);
+    // Any other throw of the phone's is no network failure.
+    const broken = new Error("Unsupported FormDataPart implementation");
+    const failing = createRequester({
+      fetch: async () => {
+        throw broken;
+      },
+    });
+    expect(await failing("/x", { json: {} }).catch((e: unknown) => e)).toBe(broken);
   });
 
   test("a request the app stopped stays what it was", async () => {
@@ -108,6 +142,23 @@ describe("a computer that couldn't start an AI account's sign-in", () => {
       "common.ourSide {}",
     );
   });
+  test("a CLI that is missing, couldn't be fetched or gave no link says which, with its name and the computer's", () => {
+    const params = { program: "Codex", computer: "MacBook" };
+    for (const [code, key] of [
+      ["account.cli_missing", "errors.machine.signInCliMissing"],
+      ["account.cli_no_link", "errors.machine.signInNoLink"],
+      ["account.cli_offline", "connectAi.cliFetch.failed.offline"],
+      ["account.cli_hash_mismatch", "connectAi.cliFetch.failed.hash_mismatch"],
+      ["account.cli_no_build", "connectAi.cliFetch.failed.no_build"],
+      ["account.cli_disk_full", "connectAi.cliFetch.failed.disk_full"],
+      ["account.cli_not_fetched", "connectAi.cliFetch.failed.failed"],
+    ] as const) {
+      const said = loginStartErrorText(t, new ApiError(409, code, "x", params), "MacBook");
+      expect(said.split(" ")[0]).toBe(key);
+      expect(said).toContain('"program":"Codex"');
+      expect(said).toContain('"computer":"MacBook"');
+    }
+  });
   test("every language has both lines", () => {
     for (const lng of Object.keys(resources)) {
       const instance = i18next.createInstance();
@@ -129,6 +180,24 @@ describe("a failed request in the person's words (errorText)", () => {
       expect(offline(() => errorText(t, network))).toBe("common.offline");
       expect(offline(() => errorText(t, proxy))).toBe("common.offline");
     }
+  });
+
+  test("a host the server couldn't resolve says the server couldn't, and names both allow-lists", () => {
+    const lang = (lng: string) => {
+      const instance = i18next.createInstance();
+      void instance.init({ lng, fallbackLng: "en", resources, initAsync: false });
+      return instance.t;
+    };
+    const unresolved = new ApiError(400, "url.not_found", "Couldn't find git.corp.example", {
+      host: "git.corp.example",
+    });
+    expect(errorText(lang("en"), unresolved)).toBe(enStrings.errors.said.hostNotFound);
+    expect(errorText(lang("pt-BR"), unresolved)).toBe(ptBR.errors.said.hostNotFound);
+    const internal = new ApiError(400, "url.internal", "This address points to an internal network", {
+      host: "git.corp.example",
+    });
+    expect(errorText(lang("en"), internal)).toBe(enStrings.errors.said.privateNetwork);
+    expect(errorText(lang("pt-BR"), internal)).toBe(ptBR.errors.said.privateNetwork);
   });
 
   test("a 500 says it failed on our side in both languages, never the server's own line", () => {
@@ -183,7 +252,7 @@ describe("a failed request in the person's words (errorText)", () => {
   });
 
   test("a budget or a missing key in the person's words, naming the provider when the server does", () => {
-    expect(errorText(pt, new ApiError(402, "budget_exceeded", "This agent has used its monthly budget"))).toBe(
+    expect(errorText(pt, new ApiError(402, "budget_exceeded", "This agent has used their monthly budget"))).toBe(
       "agentPage.activity.errors.budget_exceeded",
     );
     const missing = "Add an API key for OpenAI in the workspace settings";
@@ -234,6 +303,9 @@ describe("a failed request in the person's words (errorText)", () => {
     expect(errorText(lang("en"), error)).toBe("That thing is busy right now.");
     expect(errorText(lang("pt-BR"), error)).toBe(ptBR.errors.said.conflict);
     expect(errorText(lang("pt-BR"), new ApiError(400, "thing.bad", "Bad thing"))).toBe(ptBR.errors.said.input);
+    const card = new ApiError(400, "card.not_applicable", "At most 5 agents");
+    expect(errorText(lang("pt-BR"), card)).toBe(ptBR.errors.said.card);
+    expect(errorText(lang("en"), card)).toBe("At most 5 agents");
     expect(errorText(lang("pt-BR"), new ApiError(404, "thing.gone", "No thing"))).toBe(ptBR.errors.said.gone);
     expect(errorText(lang("pt-BR"), new ApiError(503, "machine.busy", "Busy computer"))).toBe(
       ptBR.errors.said.computer,
@@ -293,6 +365,9 @@ describe("a failed request in the person's words (errorText)", () => {
     expect(errorText(lang("en"), refused("That column does not exist"))).toBe("That column does not exist");
     // Something gone says so plainly in English too: the server's "Agent not found" says nothing to do.
     expect(errorText(lang("en"), new ApiError(404, "not_found", "Agent not found"))).toBe(enStrings.errors.said.gone);
+    const noSuchRoute = new ApiError(404, "not_found", "Route not found");
+    expect(errorText(lang("en"), noSuchRoute)).toBe(enStrings.errors.said.oldServer);
+    expect(errorText(lang("pt-BR"), noSuchRoute)).toBe(ptBR.errors.said.oldServer);
   });
 
   test("Better Auth's refusals a person meets on sign-up say what happened, never the plain line", () => {
@@ -493,12 +568,18 @@ test("a provider refused this server's own OAuth app: what's wrong and who fixes
  * hit goes in `KNOWN` instead.
  */
 const PLAIN_LINE = new Set([
+  // An agent's own email (ADR 0333): the apps show it only to who edits the agent (`canEdit`).
+  "agent_mail.not_allowed",
+  // A yes to a request that has to be read first, from where it wasn't shown whole: the apps only offer it where it was.
+  "approval.read_first",
+  // A file changed between an email's card and its send: only the agent reads it, and asks again.
+  "artifact.changed_since",
+  // An agent's card refused by its values: the server's sentence in English, `errors.said.card` in any other language.
+  "card.not_applicable",
   // A right hand's catalog action on a server that didn't pass it what its screen needs: only the agent reads it, and
   // the app's own routes always pass it (`actionServices`).
   "action.no_service",
-  // "Pedir para falar" (talk asks): `refusalText` words the plan's refusal before `KNOWN`; the apps offer the ask only
-  // on the person's own message.
-  "audience.plan_owner_only",
+  // "Pedir para falar" (talk asks): the apps offer the ask only on the person's own message.
   "talk_ask.not_yours",
   // A DM with an agent my roles don't write to: `refusalText` words it, with the agent's name, before `KNOWN`.
   "audience.no_dm",
@@ -510,10 +591,51 @@ const PLAIN_LINE = new Set([
   "machine.own_mcp_vault_off",
   // Calls (ADR 0298): the apps offer a call only in a channel or a DM; the rest only the voice service meets, on its
   // own bridge routes.
+  "call.ai",
+  "call.hung_up",
   "call.not_here",
   "call.agent_not_in",
   "call.no_model",
   "call.speaker",
+  "call.who_failed",
+  "call.who_off",
+  // A name an agent was asked aloud to invite: only the voice service meets these, and the agent says the line.
+  "call.invitee_ambiguous",
+  "call.invitee_not_found",
+  "call.not_named",
+  "call.already_in",
+  // Recording a call: the recorder and the voice service meet the token, upload, size and agent-computer codes on
+  // their own routes; `recording.already` is adopted by the app as the live recording; a stopped one is gone from the
+  // bar.
+  "recording.agent_not_in_call",
+  "recording.already",
+  "recording.not_found",
+  "recording.not_uploading",
+  "recording.token",
+  "recording.too_large",
+  // Outside meetings (ADR 0298): the link and what is shown are asked through an agent, which says the refusal in its
+  // own words; the rest only the meeting's own page and the voice service meet.
+  "meeting.file_kind",
+  "meeting.link",
+  "meeting.media",
+  "meeting.no_controls",
+  "meeting.no_screen",
+  "meeting.not_recorded",
+  "meeting.not_shown",
+  "meeting.one_agent",
+  "meeting.outside",
+  "meeting.token",
+  "meeting.unknown",
+  "meeting.zoom",
+  // The apps offer connecting a Google account only where the server can (`MeetingGoogle.available`).
+  "meeting_google.off",
+  // Calls' media signaling (`sfu` joins): the device's media engine acts on these (rebuilds, stops, or says the call
+  // moved to the person's other device), and a failed join is worded by the apps' own media errors.
+  "call.media_busy",
+  "call.media_gone",
+  "call.media_refused",
+  "call.media_replaced",
+  "call.media_full",
   // A proxy card saved twice (ADR 0262): once saved, the card shows it and has no Save left.
   "proxy.card_saved",
   // A person's open on a computer whose Google Chrome is too old: the address bar words it (`openRefusalKey`), with
@@ -528,6 +650,7 @@ const PLAIN_LINE = new Set([
   "integration.color",
   "integration.no_webhook",
   "message.empty",
+  "message.forward_thread",
   "rate_limited",
   // A code session (ADR 0215): the apps start one only with words in the field and rename one only to a name, build
   // its git and file requests themselves, never offer removing who must stay, and retry only a failed worktree.
@@ -577,6 +700,8 @@ const PLAIN_LINE = new Set([
   "host.own",
   "host.too_many",
   "host.needs_https",
+  // Only the operator API moves a coding CLI's release (ADR 0327): no person in the apps meets its refusal.
+  "unconfirmed",
   // Only an agent names a project by a name that isn't one, and the pickers offer only projects that exist.
   "issue_project.unknown",
   "issue_project.not_found",
@@ -614,6 +739,13 @@ const PLAIN_LINE = new Set([
   "action_card.not_requester",
   "action_card.unknown",
   "action_card.yours",
+  // A plugin an .agentes package asked for (ADR 0301, addendum of 2026-12-15): Lodi's card offers Install only once the
+  // package is in, and only on the rows the package asked for (`packagePluginRows`).
+  "agent_package.not_installed",
+  "agent_package.plugin",
+  // What the sender leaves out and edits in the review (ADR 0301, addendum of 2026-12-17): the review sends only what
+  // the package holds and keeps the last agent's box, so other choices are a client fault.
+  "agent_package.choices",
   // Every "Responde a" picker and drag offers only what `mayReportTo` allows, the server's own rules.
   "agent.reports_to",
   "agent_proposal.yours",
@@ -712,6 +844,9 @@ const PLAIN_LINE = new Set([
   "routine.action_always_asks",
   "routine.action_invalid",
   "routine.connector_hook",
+  // A routine's script (ADR 0317): the apps offer its code only where the routine's view carries its summary, which
+  // the server leaves out for whoever may not read the routine's instructions.
+  "routine.script_hidden",
   "routine.unknown_event",
   "routine.webhook_rate_limited",
   "schedule.invalid_count",
@@ -729,7 +864,12 @@ const PLAIN_LINE = new Set([
   "skill.auto_update_owner_gone",
   "skill.duplicate_path",
   "skill.no_dismissed_update",
+  // The apps let only who made a change take it back, and offer no access list on a personal skill.
+  "skill.not_author",
   "skill.nothing_to_undo",
+  "skill.personal_access",
+  // One list picks who approves: an agent or a role.
+  "skill.two_approvers",
   "speech_key_invalid",
   "stale_cursor",
   "start.channel_unknown",
@@ -773,6 +913,29 @@ function serverCodes() {
     }
   return [...codes].sort();
 }
+
+test("manual and scheduled wiki sync failures use the same local words, even for an unfamiliar Git code", () => {
+  for (const [lng, words] of [
+    ["pt-BR", ptBR],
+    ["en", enStrings],
+  ] as const) {
+    const t = i18next.createInstance();
+    void t.init({ lng, resources, initAsync: false, interpolation: { escapeValue: false } });
+    for (const [code, expected] of [
+      ["wiki.git_push_failed", words.wiki.gitSync.pushError],
+      ["wiki.git_conflict_changed", words.wiki.gitSync.changed],
+      ["wiki.git_auth_required", words.wiki.gitSync.noConnection],
+      ["wiki.git_unknown", words.wiki.gitSync.syncFailed],
+    ] as const) {
+      expect(errorText(t.t, new ApiError(400, code, "Server message"), lng)).toBe(expected);
+      expect(wikiGitError(t.t, code)).toBe(expected);
+    }
+    expect(wikiGitError(t.t, "toString")).toBe(words.wiki.gitSync.syncFailed);
+    expect(wikiGitError(t.t, "org.resetting")).toBe(words.wiki.gitSync.syncFailed);
+    const reset = new ApiError(409, "org.resetting", "Reset in progress", { name: "Acme" });
+    expect(errorText(t.t, reset, lng)).toBe(words.resetOrg.resetting.replace("{{name}}", "Acme"));
+  }
+});
 
 describe("a message past the length limit", () => {
   const tooLong = new ApiError(400, "message.too_long", "Message is longer than 100000 characters", {

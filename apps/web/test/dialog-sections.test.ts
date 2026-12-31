@@ -26,10 +26,12 @@ const WRAPPERS = new Set(["form", "Suspense", "Locked", "DialogHeadContext.Provi
  * Custom sections, each with its own inset on `--dialog-pad`, or full bleed on purpose under a rule (two agents' conversation as a channel's message list and the choice of
  * asked agent above it, the computer dialog's stage that a browser profile's view uses too).
  */
-const OWN_INSET =
-  /\b(ac-dialog__\w+|cflow__steps|ac-steps|pu-drawer__body|consult-dialog__list|consult-dialog__choice|cmp-body)\b/;
+const OWN_INSET = /\b(ac-dialog__\w+|ac-steps|pu-drawer__body|consult-dialog__list|consult-dialog__choice|cmp-body)\b/;
 /** Components from other files that render sections (checked where they are defined). */
 const SECTION_COMPONENTS = new Set([
+  "WhichAgent",
+  "WhoChoice",
+  "ResourcesPage",
   "ConnectFlow",
   "ConnectedDone",
   "ConnectedRepos",
@@ -46,6 +48,7 @@ const SECTION_COMPONENTS = new Set([
   "FlowFooter",
   "JoinRequestForm",
   "Joined",
+  "WikiGitCheck",
 ]);
 
 /** What lies under the dialog's sections and holds nothing of its own (the full screen's night, ADR 0058 §19). */

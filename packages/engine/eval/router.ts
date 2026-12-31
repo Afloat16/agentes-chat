@@ -14,7 +14,7 @@
  *
  *   bun --env-file=.env packages/engine/eval/router.ts [--step jev|llm] [--only id,id]
  *
- * Needs `TYPESAFE_API_KEY` (Jev, as in production) or, with `--step llm`, `ANTHROPIC_API_KEY` for the small
+ * Needs `TYPESAFE_API_KEY` (Jev, as in production; `JEV_ROUTER_MODEL` scores another release than the pinned one) or, with `--step llm`, `ANTHROPIC_API_KEY` for the small
  * model (`EVAL_LLM_MODEL`, default claude-haiku-5-5).
  */
 import { eq, schema } from "@agenteschat/db";
@@ -54,8 +54,10 @@ export interface RouterCase {
   replyTo?: number;
   /** The message, and the lines of `before` after its first, go in the thread of that first line. */
   thread?: boolean;
-  /** What Ana writes, with no @mention. */
+  /** What Ana writes, with no agent @mentioned ("@walter" mentions Walter). */
   message: string;
+  /** The agents that read it first and passed, each with its reason ("" for none): this is the second reading. */
+  passed?: { from: string; text: string }[];
   /** Exactly these answer ([]: nobody). */
   answers: string[];
 }
@@ -135,6 +137,143 @@ export const ROUTER_CASES: RouterCase[] = [
     kind: "about",
     message: "Alguém avisa o Theo que a reunião com o cliente mudou para as 15h",
     answers: ["theo"],
+  },
+  // Three hours after an agent did the same for somebody else, with nothing said since.
+  {
+    id: "pt-same-as-before-the-pause",
+    lang: "pt",
+    kind: "anyone",
+    before: [
+      { from: "Walter", text: "@ada renova a licença do editor de vídeo da equipe?" },
+      { from: "@ada", text: "Renovada, Walter: a licença vale por mais um ano." },
+    ],
+    pause: 200,
+    message: "renova a do banco de imagens também",
+    answers: ["ada"],
+  },
+  {
+    id: "pt-news-after-the-pause",
+    lang: "pt",
+    kind: "person",
+    before: [
+      { from: "Walter", text: "@ada renova a licença do editor de vídeo da equipe?" },
+      { from: "@ada", text: "Renovada, Walter: a licença vale por mais um ano." },
+    ],
+    pause: 200,
+    message: "pessoal, vou almoçar e volto às 14h",
+    answers: [],
+  },
+  // The agent picked first read it and passed, with its own reason.
+  {
+    id: "pt-passed-names-whose-job",
+    lang: "pt",
+    kind: "anyone",
+    message: "marca uma conversa de meia hora com a contadora na quinta de manhã",
+    passed: [{ from: "@atlas", text: "Quem cuida da agenda é o Theo." }],
+    answers: ["theo"],
+  },
+  {
+    id: "en-passed-names-whose-job",
+    lang: "en",
+    kind: "anyone",
+    message: "can someone get the login page fix ready today?",
+    passed: [{ from: "@atlas", text: "That is a code fix: one for Ada." }],
+    answers: ["ada"],
+  },
+  {
+    id: "pt-passed-no-reason",
+    lang: "pt",
+    kind: "anyone",
+    message: "alguém responde o email da transportadora dizendo que aceitamos o prazo?",
+    passed: [{ from: "@ada", text: "" }],
+    answers: ["theo"],
+  },
+  {
+    id: "pt-passed-news",
+    lang: "pt",
+    kind: "default",
+    message: "A sala do segundo andar passa a ser da equipe de vendas na segunda-feira.",
+    passed: [{ from: "@atlas", text: "Sobre salas do escritório, nada para fazer." }],
+    answers: [],
+  },
+  {
+    id: "pt-passed-people-talking",
+    lang: "pt",
+    kind: "person",
+    before: [{ from: "Walter", text: "acho que levo os dois monitores pro escritório novo" }],
+    message: "leva só um, o outro fica pra sala de reunião",
+    passed: [{ from: "@theo", text: "A Ana está respondendo ao Walter, não é comigo." }],
+    answers: [],
+  },
+  {
+    id: "en-passed-not-possible",
+    lang: "en",
+    kind: "default",
+    message: "the coffee machine on the second floor is broken again",
+    passed: [{ from: "@theo", text: "A remark about the office, nothing any of us can do." }],
+    answers: [],
+  },
+  // People pick up their own talk after a pause, with an agent's work in the lines before it.
+  {
+    id: "pt-supplier-after-the-pause",
+    lang: "pt",
+    kind: "person",
+    before: [
+      { from: "Walter", text: "@ada a página de pedidos está fora do ar, corrige?" },
+      { from: "@ada", text: "Corrigida, Walter: a página de pedidos voltou." },
+      { from: "Walter", text: "ótimo. agora falta o fornecedor das caixas responder sobre o prazo" },
+    ],
+    pause: 200,
+    message: "consegui falar com o fornecedor, ele topou o prazo de sexta",
+    answers: [],
+  },
+  {
+    id: "en-client-after-the-pause",
+    lang: "en",
+    kind: "person",
+    before: [
+      { from: "Walter", text: "@theo can you put the client meeting on Thursday?" },
+      { from: "@theo", text: "Done, Walter: the client meeting is on Thursday at 3 pm." },
+      { from: "Walter", text: "thanks. I'm still not sure they will like the new price" },
+    ],
+    pause: 200,
+    message: "just talked to them, they were fine with the price, we can relax",
+    answers: [],
+  },
+  {
+    id: "pt-question-after-the-pause",
+    lang: "pt",
+    kind: "person",
+    before: [
+      { from: "Walter", text: "@theo marca o almoço da equipe pra quinta?" },
+      { from: "@theo", text: "Marcado, Walter: almoço da equipe na quinta, às 12h30." },
+      { from: "Walter", text: "boa, vou de carro e sobra lugar pra dois" },
+    ],
+    pause: 200,
+    message: "tem um lugar no teu carro pra mim ainda?",
+    answers: [],
+  },
+  {
+    id: "en-go-ahead",
+    lang: "en",
+    kind: "follow-up",
+    before: [
+      { from: "Ana", text: "theo, write the note for the client" },
+      { from: "@theo", text: "The note is ready in the Drive. I can send it to the client now." },
+    ],
+    message: "ok",
+    answers: ["theo"],
+  },
+  {
+    id: "en-ok-after-done",
+    lang: "en",
+    kind: "follow-up",
+    before: [
+      { from: "Ana", text: "theo, send the note to the client" },
+      { from: "@theo", text: "Done, the note was sent to the client." },
+    ],
+    message: "ok, thanks",
+    answers: [],
   },
   {
     id: "pt-asks-tell",
@@ -411,6 +550,39 @@ export const ROUTER_CASES: RouterCase[] = [
     message: "yeah, Theo did a great job with it",
     answers: [],
   },
+  // A message that @mentions Walter may still hand work to the agent it names; one it only talks about stays quiet.
+  {
+    id: "pt-direct-and-person",
+    lang: "pt",
+    kind: "direct",
+    message: "Ada, corrige o teste de login hoje. @walter, revisa o PR depois",
+    answers: ["ada"],
+  },
+  {
+    id: "en-direct-and-person",
+    lang: "en",
+    kind: "direct",
+    message: "Atlas, start watching the error rate now. @walter, check his numbers after the deploy",
+    answers: ["atlas"],
+  },
+  {
+    id: "pt-person-mention-about-agent",
+    lang: "pt",
+    kind: "person",
+    before: [
+      { from: "Ana", text: "Ada, corrige o teste de login?" },
+      { from: "@ada", text: "Corrigido, o PR está aberto." },
+    ],
+    message: "a Ada corrigiu isso ontem, @walter o que você acha?",
+    answers: [],
+  },
+  {
+    id: "pt-person-mention-question",
+    lang: "pt",
+    kind: "person",
+    message: "@walter você consegue revisar o contrato hoje?",
+    answers: [],
+  },
   {
     id: "pt-everyone",
     lang: "pt",
@@ -554,6 +726,18 @@ export const ROUTER_CASES: RouterCase[] = [
     answers: [],
   },
   {
+    id: "pt-default-people-talking-after-agent",
+    lang: "pt",
+    kind: "default",
+    before: [
+      { from: "Ana", text: "Ada, corrige o teste de login" },
+      { from: "@ada", text: "Corrigi, o build está verde." },
+      { from: "Walter", text: "@ana o convite do evento ficou pronto, posso imprimir?" },
+    ],
+    message: "pode imprimir",
+    answers: [],
+  },
+  {
     id: "en-default-to-room",
     lang: "en",
     kind: "default",
@@ -588,6 +772,10 @@ export async function routerEval() {
   const f = await setup();
   await f.db.update(schema.users).set({ name: "Ana" }).where(eq(schema.users.id, f.owner.id));
   const walter = await addMember(f.db, f.org.id, "member", "Walter");
+  await f.db
+    .update(schema.organizationMembers)
+    .set({ handle: "walter" })
+    .where(eq(schema.organizationMembers.userId, walter.id));
   const ids = new Map<string, string>();
   for (const a of TEAM) {
     const agent = await createAgent(
@@ -646,9 +834,24 @@ export async function routerEval() {
       threadId: c.thread ? posted[0] : null,
       replyTo: c.replyTo === undefined ? null : posted[c.replyTo],
     });
+    const passed = c.passed?.map((p) => ({
+      agentId: ids.get(p.from.slice(1)) as string,
+      handle: p.from.slice(1),
+      reason: p.text,
+    }));
+    if (passed)
+      await f.db.insert(schema.routingDecisions).values({
+        orgId: f.org.id,
+        channelId: channel.id,
+        messageId: message.id,
+        strategy: "jev",
+        candidates: [],
+        selectedAgentIds: passed.map((p) => p.agentId),
+      });
     const routed = await routeMessage(
       { db: f.db, strategy, policy: { ...DEFAULT_ROUTER_POLICY, maxHops: 3 } },
       { orgId: f.org.id, messageId: message.id },
+      passed ? { passed } : {},
     );
     const [decision] = await f.db
       .select()
@@ -674,7 +877,12 @@ if (import.meta.main) {
   if (step === "jev") {
     const key = process.env.TYPESAFE_API_KEY;
     if (!key) throw new Error("TYPESAFE_API_KEY is missing (or run with --step llm)");
-    strategy = createJevRouterStrategy({ key, recordUsage: async () => {}, timeoutMs: 10_000 });
+    strategy = createJevRouterStrategy({
+      key,
+      model: process.env.JEV_ROUTER_MODEL,
+      recordUsage: async () => {},
+      timeoutMs: 10_000,
+    });
   } else {
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (!apiKey) throw new Error("ANTHROPIC_API_KEY is missing");

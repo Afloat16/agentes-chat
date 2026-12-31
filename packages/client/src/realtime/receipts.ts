@@ -72,6 +72,8 @@ export interface MessageReceipt {
   decidedBy?: DecidedBy;
   /** Nobody could read it (no Jev, small model, plan or rule): only a mention reaches an agent. */
   mentionNeeded?: true;
+  /** It asks the agents for something, and every one it went to so far passed. */
+  request?: true;
   /** The author's own plan is picking who answers, until the decision. */
   picking?: true;
   /** Agent id → why its run failed, as a run's error is worded (`runErrorText`). */
@@ -284,6 +286,7 @@ export function seedReceipt(state: ReceiptsState, message: Message, fresh = fals
         ...(r.platformCap ? { platformCap: true as const } : {}),
         ...(r.decidedBy ? { decidedBy: r.decidedBy } : {}),
         ...(r.reason === MENTION_NEEDED ? { mentionNeeded: true as const } : {}),
+        ...(r.request ? { request: true as const } : {}),
         server: r,
       },
     });
@@ -362,6 +365,7 @@ export function applyReceiptEvent(
           ...(event.reason === PLATFORM_CAP ? { platformCap: true as const } : {}),
           ...(event.decidedBy ? { decidedBy: event.decidedBy } : {}),
           ...(event.reason === MENTION_NEEDED ? { mentionNeeded: true as const } : {}),
+          ...(event.request ? { request: true as const } : {}),
         },
       };
     }
@@ -446,6 +450,9 @@ export function applyReceiptEvent(
       return setForRun(state, event.question.runId, event.threadId, event.question.agentId, "claimed", true);
     case "message.created": {
       const m = event.message;
+      // An answer its run goes on from (`goesOn`, ADR 0112), or its line changed in place (`changed`): the run still
+      // works on what it was asked, and the server's receipts read so until it ends.
+      if (event.goesOn || event.changed) return state;
       // An agent's sticker after its reply (ADR 0091) answers nobody: a newer message's receipt stays. Neither does its
       // note that it still waits for its computer, or for its plan or budget, or why it didn't answer, nor the line it
       // says before slow work (`meta.sayNow`, ADR 0207): its reply comes after it.
@@ -492,8 +499,11 @@ export interface ReceiptView {
           | "failed";
         agents: string[];
       }
-    /** Every agent it was for ended without answering: "No one replied", and a person can call one. */
-    | { kind: "passed"; agents: string[] }
+    /**
+     * Every agent it was for ended without answering: "No one replied", and a person can call one. `request`: it asks
+     * for something, so the words say that no agent took it.
+     */
+    | { kind: "passed"; agents: string[]; request?: true }
     /** `mentionNeeded`: no step could read it and no rule fit, so only a mention reaches an agent. */
     | { kind: "nobody"; mentionNeeded?: true }
     /** Nobody will answer for want of an AI (`agents`: those that couldn't think; empty: nobody was asked). */
@@ -569,7 +579,10 @@ export function receiptView(receipt: MessageReceipt | undefined): ReceiptView {
   if (canceled.length)
     return { seen, status: { kind: "canceled", agents: canceled }, done: true, referenced, ...decided };
   const passed = with_("passed");
-  if (passed.length) return { seen, status: { kind: "passed", agents: passed }, done: true, referenced, ...decided };
+  if (passed.length) {
+    const request = receipt.request ? { request: true as const } : {};
+    return { seen, status: { kind: "passed", agents: passed, ...request }, done: true, referenced, ...decided };
+  }
   if (receipt.platformCap) return { seen, status: { kind: "platform_cap" }, done: false, referenced };
   // A mention always gets an answer unless the server said that agent can't, or that the message only
   // references it (never "nobody" on a guess).

@@ -1,5 +1,6 @@
 import type { AppNotification, Channel, DirectMessage, Message } from "@agenteschat/client";
 import {
+  useBlockedPeople,
   useChannels,
   useDms,
   useMarkChannelRead,
@@ -9,6 +10,7 @@ import {
 } from "@agenteschat/client";
 import { formatTime } from "@agenteschat/client/lib/format";
 import { previewBody } from "@agenteschat/client/lib/message-body";
+import { isMissedCall } from "@agenteschat/client/lib/notices";
 import { allItems, sortWaiting } from "@agenteschat/client/lib/notifications";
 import { badgeCount, looksUnread } from "@agenteschat/client/lib/unread";
 import {
@@ -177,13 +179,19 @@ export function UnreadsPage() {
 function UnreadConversation({ c, onRead }: { c: Unread; onRead: () => void }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
+  const blocked = useBlockedPeople(org.id);
   const navigate = useNavigate();
   const dir = useDirectory(org.id);
   // A phone keeps both buttons on the name's row: Mark as read as its mark alone.
   const phone = useMatchMedia(PHONE_QUERY);
   const messages = useMessages(org.id, c.channelId).data ?? [];
   const unread = messages.filter(
-    (m) => m.threadId === null && m.author.id !== me.user.id && (c.lastReadAt === null || m.createdAt > c.lastReadAt),
+    (m) =>
+      m.threadId === null &&
+      m.author.id !== me.user.id &&
+      m.meta?.answersAppOf !== me.user.id &&
+      !isMissedCall(m.meta) &&
+      (c.lastReadAt === null || m.createdAt > c.lastReadAt),
   );
   const shown = unread.slice(-SHOWN);
   const more = Math.max(0, c.count - shown.length);
@@ -244,7 +252,11 @@ function UnreadConversation({ c, onRead }: { c: Unread; onRead: () => void }) {
               )}
               <span className="unreads__msg-text">
                 <b>{nameOf(m)}</b> <time dateTime={m.createdAt}>{formatTime(i18n.language, m.createdAt)}</time>
-                <span className="unreads__msg-body">{previewBody(t, m.body, m.meta ?? null)}</span>
+                <span className="unreads__msg-body">
+                  {!c.dm && m.author.type === "person" && blocked.has(m.author.id ?? "")
+                    ? t("moderation.block.foldedLine")
+                    : previewBody(t, m.body, m.meta ?? null)}
+                </span>
               </span>
             </li>
           ))}

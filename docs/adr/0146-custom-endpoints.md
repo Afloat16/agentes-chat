@@ -23,6 +23,8 @@ Before saving, `POST …/credentials/endpoint-models` reads the endpoint's list 
 
 Saving runs one call per model through the Model Gateway (`kind = summary`, so tokens and cost are recorded with `org_id`), asking it to call a `report_status` tool: `ok` when it calls it, `no_tools` when it only answers (agents work through tools, so the admin is told), `failed` with the server's words (masked like every provider error). `PUT …/credentials/{id}/models` changes the models and prices and tests them again; each model keeps its last result.
 
+*Amendment (2026-12-30):* the test goes as an agent's turn does: with the effort Automático sends when nothing says how hard to think (`medium`), and the turn's output cap. A model whose turns fail on the effort no longer passes.
+
 ### 3. Model ids carry their credential
 
 An endpoint's model is `custom:<credentialId>:<model>`. The credential in the id keeps two workspaces' models apart, and a gateway's `claude-sonnet-5-5` from the catalog's (it is never priced at the catalog's prices: the adapter answers with the full id). The gateway takes the key named in the id, whatever the agent's key setting, and decrypts it org-scoped, so another workspace's id finds nothing. The models live in memory per organization (`setCustomModels`), refreshed from the rows read like other credential rows (30 s cache, dropped on any key change), so synchronous lookups (`modelInfo`, context windows, cost) work everywhere; `modelInfoFor` and the pickers ask by organization. `GET /models` adds the models of the signed-in person's workspaces with `endpoint: { credentialId, name }`; the pickers group them under the endpoint's name and show only the current workspace's. They are never picks for routing, the judge or summaries (`structuredOutput: false`), nor Automático's tiers.
@@ -54,8 +56,18 @@ Only an exact id chosen by the administrator can acquire a context window, outpu
 
 The [OpenCode Go model list](https://opencode.ai/inference/go/v1/models) carries nested `limit.context`, `limit.output` and `capabilities.reasoning.effort`. Its public list also supplies limits for the same ids at Go's official Anthropic address and for its coding plan. The apps show the supported efforts. Adapters map a previously saved unsupported level to the nearest supported one. With low, high and max, medium and xhigh both go as high. An unset effort on a custom endpoint stays unset.
 
+*Amendment (2026-12-30):* a model may take no effort at all, which its list doesn't say (Ollama answers 400, `does not support thinking`). `refusesReasoning` recognizes that refusal in either API's words, and the adapter makes the same call once more without the effort. Once that call answers, the process remembers it for the address and model, so later turns go without one from the start. A refusal that names the values the model does take is not this case.
+
 When a Chat Completions endpoint declares `reasoning_content`, the adapter keeps the streamed field on tool calls in an opaque transcript block, as required for [continued tool use](https://api-docs.deepseek.com/guides/thinking_mode/). Only requests with tools for the same credential-qualified model can replay it. It never goes to the chat text or the progress stream.
 
 ### Plain-text summaries (2026-12-15)
 
 The workspace summary model takes priority when it has a usable credential. Otherwise the API agent's selected custom model can summarize its own run and thread, including a request through `get_summary` (ADR 0051). The executor supplies the credential-qualified model id. The tool caller cannot choose an endpoint. These are plain-text calls without tools through the Model Gateway. Structured reflection, routing and judging keep their existing requirements.
+
+### Pictures for models that read them (2026-12-21)
+
+Each chosen model has a "Reads images" switch (`images` on the stored model, JSON options, no migration). The model list prefills it where it says either way: OpenRouter-style `architecture.input_modalities`, Venice-style `model_spec.capabilities.supportsVision`, a flat `supports_vision` or a `capabilities` list with `vision`. The administrator's choice wins over the list. On a Chat Completions endpoint a tool result's pictures then go as `image_url` data parts of a user message right after the tool messages, since a tool message takes text only. PDFs still go as their text. On an Anthropic-compatible endpoint the switch replaces the `claude` name check. A model left off keeps today's note that names the AI and the way out. OpenRouter's catalog rows read the same `input_modalities`.
+
+### Tool caps (2026-12-21)
+
+A request lists at most what the model's API takes (`toolLimitOf`, 150 on Chat Completions for servers we don't know), the rest behind `find_tools`. A provider that refuses a request for its tool count sets a lower cap that the turn retries with once. That cap is kept in the process for six hours per credential and model (an endpoint's model names its credential), so the next runs list within it from their first turn. The run's details say "at most N per request, shown N of M" with a link to the agent's Access, and a refusal that survives the retry fails with its own line (`run.provider_too_many_tools`) and a Choose tools fix.

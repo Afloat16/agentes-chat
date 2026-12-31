@@ -2,8 +2,15 @@
  * Dashboards and widgets (ADR 0135) as the API sends them: the server's views
  * (`packages/engine/src/dashboards/types.ts`) and request bodies. `WidgetSpec` mirrors
  * `@agenteschat/ui/widgets/spec` (where it is checked and its helpers live): the web and the phone pass these
- * straight to the renderers, so the two stay the same shape.
+ * straight to the renderers, so the two stay the same shape. The custom kind and a widget's look (ADR 0324) are the
+ * kit's own types, read from there.
  */
+
+import type { CustomPress, CustomWidgetSpec } from "@agenteschat/ui/widgets/custom";
+import type { WidgetLook, WidgetLookInput } from "@agenteschat/ui/widgets/look";
+import type { HomeTile } from "../lib/home";
+
+export type { CustomPress, CustomWidgetSpec, HomeTile, WidgetLook, WidgetLookInput };
 
 export type WidgetKind =
   | "kpi"
@@ -17,7 +24,8 @@ export type WidgetKind =
   | "days"
   | "status"
   | "funnel"
-  | "share";
+  | "share"
+  | "custom";
 /** What a person asks for: a kind, or `auto` (the agent picks). */
 export type WidgetFormat = "auto" | WidgetKind;
 /** Every 30 min (the floor), every hour, every day at 08:00, every Monday at 08:00, or only when asked. */
@@ -126,20 +134,14 @@ export type WidgetSpec =
   | DaysWidgetSpec
   | StatusWidgetSpec
   | FunnelWidgetSpec
-  | ShareWidgetSpec;
+  | ShareWidgetSpec
+  | CustomWidgetSpec;
 
 export type DashboardKind = "board" | "home";
 /** Every member, whoever holds one of its roles (ADR 0085), or only its owner. */
 export type DashboardAudience = "workspace" | "roles" | "private";
 /** Whoever sees it, only its owner and admins, or (besides them) whoever sees it and holds one of its edit roles. */
 export type DashboardEditPolicy = "viewers" | "owner" | "roles";
-
-export interface HomeTile {
-  key: "waiting" | "working";
-  position: number;
-  w: WidgetWidth;
-  h: WidgetHeight;
-}
 
 export interface DashboardOwner {
   kind: "person" | "agent";
@@ -203,6 +205,21 @@ export interface WidgetFailure {
   detail: string | null;
   /** With `failing` (it stopped after failing in a row): the code of the last of those failures (`detail` is its). */
   cause?: string;
+  /**
+   * What its last update was refused only for want of people's word, for a viewer who may give it ("Allow", ADR 0135):
+   * absent for anyone else. Older servers send none.
+   */
+  allow?: WidgetAllow[];
+}
+
+/** One tool of a connected app a failed widget's agent may use once allowed, as "Always approve" would keep it. */
+export interface WidgetAllow {
+  key: string;
+  app: string;
+  tool: string;
+  /** Only its queries proven read-only (SQL), of `target` (null: of the whole connection). */
+  reads: boolean;
+  target: string | null;
 }
 
 /**
@@ -232,6 +249,8 @@ export interface Widget {
   format: WidgetFormat;
   kind: WidgetKind | null;
   spec: WidgetSpec | null;
+  /** How it is drawn (ADR 0324); null for the standard look. Absent from an older server. */
+  look?: WidgetLook | null;
   sources: string[];
   layout: { position: number; w: WidgetWidth; h: WidgetHeight };
   schedule: WidgetSchedule;
@@ -254,13 +273,24 @@ export interface Widget {
    * calls. Absent from an older server.
    */
   step?: WidgetStep | null;
+  /**
+   * Its routine's latest slot when it hasn't redone the widget since: in line, or passed without a run and why (the
+   * routine ledger's code, `routines.code.*`). Absent from an older server.
+   */
+  lastRun?: WidgetLastRun | null;
   createdAt: string;
   updatedAt: string;
 }
 
+export interface WidgetLastRun {
+  status: "queued" | "skipped" | "superseded" | "missed";
+  code: string | null;
+  at: string;
+}
+
 export interface Dashboard extends DashboardSummary {
   widgets: Widget[];
-  /** Home only. */
+  /** Home only: Início's parts as their person left them (`homeParts`); empty while they never chose. */
   tiles: HomeTile[];
 }
 
@@ -273,7 +303,15 @@ export interface WidgetUpdate {
   failureCode: string | null;
   change: string | null;
   costUsd: number | null;
+  /** A person's press on a custom widget (ADR 0324 §5); null for its agent's update. Absent from an older server. */
+  press?: WidgetPress | null;
 }
+
+/** Who pressed a custom widget's button (its label) or ticked its checklist's item (its text, ticked now or not). */
+export type WidgetPress = { by: { id: string; name: string } | null } & (
+  | { button: string }
+  | { check: string; done: boolean }
+);
 
 /** The tool call a widget's build is in (`widgetStepWords` says it): the live chip's fields, never its input. */
 export interface WidgetStep {
@@ -356,6 +394,7 @@ export interface ShareDashboardInput {
 
 export interface DashboardLayoutInput {
   widgets: { id: string; position: number; w: WidgetWidth; h: WidgetHeight }[];
+  /** Home only: every part of Início, in order. */
   tiles?: HomeTile[];
 }
 
@@ -393,6 +432,8 @@ export interface UpdateWidgetInput {
   schedule?: WidgetSchedule;
   alert?: { enabled: boolean; condition: string };
   size?: WidgetSize;
+  /** Its look (null: the standard one), kept from then on (ADR 0324 §2). */
+  look?: WidgetLookInput | null;
   dashboardId?: string;
 }
 

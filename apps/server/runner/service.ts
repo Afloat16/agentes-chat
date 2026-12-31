@@ -12,6 +12,14 @@ export const SERVICE_NAME = "agentes-runner";
 export const LAUNCHD_LABEL = "chat.agentes.runner";
 export const WINDOWS_TASK = "agentes-runner";
 export const SYSTEM_UNIT_PATH = `/etc/systemd/system/${SERVICE_NAME}.service`;
+/**
+ * Root's links to the coding CLIs the agents run at the runner's own copy (`CliCopies.linkForAgents`), ahead of the
+ * computer's on the PATH of everything an agent's launcher starts. Not on its containers service's, whose command is
+ * hashed (`ensureContainers`). Its name isn't the runner's, whose paths an agent's commands may not name.
+ */
+export const AGENT_CLIS = "/opt/agentes-clis";
+/** Puts the agents' coding CLIs ahead on their login shells' PATH (`CliCopies.forLoginShells`). */
+export const AGENT_CLIS_PROFILE = "/etc/profile.d/agentes-clis.sh";
 /** The root service's PATH: only folders root owns, never the installing shell's. */
 const SYSTEM_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
@@ -32,7 +40,7 @@ export const agentCategorySlice = (uid: number, kind: ScopeKind) => `${AGENT_SLI
  * memory or CPUs of its own, so one busy agent may use all the agents have, and each sees what the others use
  * (`agentes-runner computer`). `each` gives every agent the same CPU weight, which keeps the CPU controller on
  * below `agents.slice` (with no CPU setting systemd turns it off there): busy agents then get an equal share each,
- * however many threads one runs. It also keeps one agent's runaway processes from taking every task. `all` keeps
+ * however many threads one runs, but for one at work for a live call (`CallPriority`). It also keeps one agent's runaway processes from taking every task. `all` keeps
  * the rest of the computer for the system: half its tasks, so it can still start a process when the agents run
  * away, and a share of its RAM, which systemd works out each time it loads the units (every boot and
  * `daemon-reload`), so the file fits any computer. At `MemoryMax` the kernel takes back the agents' cache and swaps
@@ -258,6 +266,9 @@ function runnerService(
     env: [
       ["AGENTES_RUNNER_HOME", launch.home],
       ["AGENTES_RUNNER_SERVICE", o.manager],
+      // The system's certificates too: behind an antivirus or a company proxy that inspects TLS, only they vouch for
+      // what answers. Read by Bun and Node at start, so it is set wherever the runner is started.
+      ["NODE_USE_SYSTEM_CA", "1"],
       ["PATH", o.path],
     ],
     finalExits: [0, 2, 3],
@@ -653,6 +664,8 @@ export function uninstallService(io: ServiceIo & { system?: boolean }): number {
     rmSync(allAgentsLimitsPath(), { force: true });
     rmSync(systemSliceMemoryPath(), { force: true });
     rmSync(agentTmpCleanupPath(), { force: true });
+    rmSync(AGENT_CLIS_PROFILE, { force: true });
+    rmSync(AGENT_CLIS, { recursive: true, force: true });
     run("systemctl", ["daemon-reload"]);
     print(`Removed ${SYSTEM_UNIT_PATH}.`);
     return 0;

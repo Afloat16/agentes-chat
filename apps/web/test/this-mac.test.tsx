@@ -19,6 +19,7 @@ import { renderApp, screen, settle } from "./render";
 const win = () => window as { __agentesDesktop?: unknown; __TAURI_INTERNALS__?: unknown };
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   delete win().__agentesDesktop;
   delete win().__TAURI_INTERNALS__;
   focusManager.setFocused(undefined);
@@ -73,9 +74,10 @@ describe("Configurações → Dispositivos, in the app", () => {
       "WXYZ-1234",
     ]);
 
-    // This Mac is in the organization now: the button opens its Folders and tools.
-    await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Pastas deste Mac" })));
-    expect(asked).toContainEqual({ kind: "settings", section: "folders" });
+    // This Mac is in the organization now: it says so, and connecting never sends the person to pick folders.
+    expect(within(card).getByText("Já conectado")).toBeTruthy();
+    expect(within(card).getByRole("link", { name: "Abrir a página dele" }).getAttribute("href")).toContain("m-this");
+    expect(asked.some((r) => r.kind === "settings")).toBe(false);
   });
 
   test("this Mac's page: allowing folders, turning a tool or the browser on open This Mac's settings", async () => {
@@ -159,9 +161,7 @@ describe("Configurações → Dispositivos, in the app", () => {
     const i18n = createI18n("pt-BR");
     applyDesktopDevice(i18n, "linux");
     expect(i18n.t("machines.thisMac.connect")).toBe("Usar este computador");
-    expect(i18n.t("machines.thisMac.connected")).toBe(
-      "Este computador está conectado. Escolha as pastas que os agentes podem usar.",
-    );
+    expect(i18n.t("machines.thisMac.connected")).toBe("Este computador está conectado.");
     expect(i18n.t("settings.thisDevice.title")).toBe("Este computador");
     expect(i18n.t("settings.thisDevice.section.server")).toBe("Servidor neste computador");
     void i18n.changeLanguage("en");
@@ -181,6 +181,12 @@ describe("Configurações → Dispositivos, in the app", () => {
 describe("Configurações › Este Mac, in the app", () => {
   const group = () => screen().queryByRole("list", { name: "Este Mac" });
   const rows = () => within(group() as HTMLElement).getAllByRole("button");
+  const header = () => screen().getByRole("button", { name: /^Este Mac/ });
+  const press = (el: HTMLElement) => act(async () => fireEvent.click(el));
+  const open = async (path = "settings") => {
+    await renderApp(`/org/${ORG_ID}/${path}`, { api: createFakeApi(seedState({ authConfig: { cloud: false } })) });
+    await settle(8);
+  };
 
   test("the settings list ends with This Mac's sections; each opens that section in the app", async () => {
     const mac = { status: { orgs: [] } as ThisMacStatus, code: null, health: { needs: 0, server: true } };
@@ -188,6 +194,7 @@ describe("Configurações › Este Mac, in the app", () => {
     await renderApp(`/org/${ORG_ID}/settings`, { api: createFakeApi(seedState()) });
     await settle(8);
     expect(screen().getByRole("heading", { name: "Este Mac" })).toBeTruthy();
+    await press(header());
     expect(rows().map((b) => b.textContent)).toEqual([
       "Visão geral",
       "Pastas e ferramentas",
@@ -212,6 +219,7 @@ describe("Configurações › Este Mac, in the app", () => {
     const asked = inTheApp(mac);
     await renderApp(`/org/${ORG_ID}/settings`, { api: createFakeApi(seedState()) });
     await settle(8);
+    await press(header());
     expect(rows().map((b) => b.textContent)).toEqual([
       "Visão geral",
       "Pastas e ferramentas",
@@ -233,6 +241,40 @@ describe("Configurações › Este Mac, in the app", () => {
     // A dot, never a count in a pill.
     expect(dot?.textContent).toBe("");
     expect(dot?.closest("button")?.textContent).toBe("Visão geral");
+  });
+
+  test("Avançado and Este Mac open and close on their own, closed at first, and are found as they were left", async () => {
+    inTheApp({ status: { orgs: [] } as ThisMacStatus, code: null, health: { needs: 1, server: false } });
+    const advanced = () => screen().getByRole("button", { name: "Avançado" });
+    const states = () => [advanced(), header()].map((b) => b.getAttribute("aria-expanded"));
+    await open();
+    expect(screen().getByRole("heading", { name: "Avançado" })).toBeTruthy();
+    expect(states()).toEqual(["false", "false"]);
+    // Closed, the header says what needs the person; open, its row does.
+    expect(within(header()).getByRole("img", { name: "1 coisa precisa de você" })).toBeTruthy();
+    await press(header());
+    expect(states()).toEqual(["false", "true"]);
+    expect(within(header()).queryByRole("img")).toBeNull();
+    await press(advanced());
+    await press(header());
+    expect(states()).toEqual(["true", "false"]);
+    cleanup();
+    await open();
+    expect(states()).toEqual(["true", "false"]);
+    await press(advanced());
+    cleanup();
+    // The page on screen is one of Advanced's: open whatever was left, and no press hides its row.
+    await open("settings/storage");
+    expect(states()).toEqual(["true", "false"]);
+    await press(advanced());
+    expect(screen().getByRole("link", { name: "Armazenamento" }).getAttribute("aria-current")).toBe("page");
+    // Left, it is still open until closed: only a press is remembered.
+    await press(screen().getByRole("link", { name: "Cofre" }));
+    await settle(6);
+    expect(states()).toEqual(["true", "false"]);
+    cleanup();
+    await open();
+    expect(states()).toEqual(["false", "false"]);
   });
 
   test("an app without the layer, or the browser: no This Mac in the list, and nothing asked", async () => {

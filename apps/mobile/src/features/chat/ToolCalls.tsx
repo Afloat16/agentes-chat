@@ -34,6 +34,7 @@ import {
   toolLineHint,
   toolNow,
   toolPhrase,
+  toolsCappedLine,
   toolWhy,
   type Work,
   workApps,
@@ -46,7 +47,7 @@ import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { type QueryClient, QueryObserver, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Pressable, StyleSheet, type TextStyle, View } from "react-native";
+import { StyleSheet, type TextStyle, View } from "react-native";
 import Animated, {
   css,
   cubicBezier,
@@ -68,19 +69,23 @@ import {
   PixelFail,
   PixelOrbit,
   PixelStopped,
+  Pressable,
   ROW_PRESS_DELAY,
   Text,
   TOUCH,
   useReducedMotion,
 } from "@/ui";
+import { openAgentView } from "../agents/view-link";
 import { ConnectorIcon, IconTile } from "../connectors/ConnectorIcon";
+import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useOrgId } from "../shared/hooks";
 import { MONO, tapHaptic } from "../shared/parts";
 import { AccountSwitchLine } from "./AccountRef";
+import { useRowGrows } from "./ClippedMessage";
 import { CodeCard } from "./CodeCard";
 import { keepOpen, keptOpen } from "./kept-sizes";
 import { CHAT_TEXT_MAX_SCALE } from "./logic";
-import { useMessageCardFrame } from "./look";
+import { CUT_CARD, useMessageCardFrame } from "./look";
 import { MessageText } from "./MessageText";
 import { useRowEnv } from "./row-env";
 import { outputTail } from "./turn";
@@ -251,7 +256,7 @@ export interface BlockLine {
   label: string;
   /** The tool's own name or the built-in's label: read aloud, not drawn (no room on a phone). */
   hint: string | null;
-  /** "1,2 s". */
+  /** "1,2 s", or "Stopped" on the call the run was stopped during. */
   time?: string;
   /** "×5": several calls of the same kind in a row. */
   count?: string;
@@ -486,6 +491,7 @@ function Line({
   const c = useColors();
   const reduced = useReducedMotion();
   const [open, setOpen] = useState(() => line.defaultOpen === true || keptOpen(keep));
+  const grows = useRowGrows();
   // Open while it runs (its code), it folds when the call ends; a tap opens it again.
   const running = useRef(line.state === "run");
   useEffect(() => {
@@ -536,6 +542,7 @@ function Line({
         <Pressable
           onPress={() => {
             tapHaptic();
+            grows?.(!open);
             setOpen(!open);
             keepOpen(keep, !open);
             onToggle?.(!open);
@@ -620,7 +627,7 @@ function Plate({ rows }: { rows: { label?: string; text: string; danger?: boolea
               {r.label}
             </Text>
           ) : null}
-          <Text selectable style={[styles.mono, { color: r.danger ? c.danger : c.muted }]}>
+          <Text variant="caption" selectable style={[styles.mono, { color: r.danger ? c.danger : c.muted }]}>
             {r.text}
           </Text>
         </View>
@@ -683,7 +690,7 @@ function blockLine(t: TFunction, locale: string, l: ToolLine, logo: ReactNode): 
     logo,
     label: lineLabel(t, locale, l),
     hint: toolLineHint(t, l),
-    time: l.ms !== null && l.state !== "run" ? formatLineTime(locale, l.ms) : undefined,
+    time: l.stopped ? t("run.canceled") : l.ms !== null && l.state !== "run" ? formatLineTime(locale, l.ms) : undefined,
     count: l.count > 1 ? t("chat.work.times", { count: l.count }) : undefined,
     why: l.state === "fail" ? toolWhy(t, l) : null,
     detail: lineDetail(t, l),
@@ -692,17 +699,49 @@ function blockLine(t: TFunction, locale: string, l: ToolLine, logo: ReactNode): 
 }
 
 /** A turn's items as its block's lines, each with its logo (the caller's `useCallLogo`, read once per block). */
-/** The agent's own MCP servers the run left out, a note each. */
-const leftOutNotes = (t: TFunction, work: Work): BlockItem[] =>
-  work.leftOut.map((l) => ({
-    kind: "note",
-    key: `left-out-${l.name}`,
-    node: (
-      <Text variant="footnote" tone="muted">
-        {leftOutLine(t, l)}
-      </Text>
-    ),
-  }));
+/**
+ * The agent's own MCP servers the run left out, a note each; then its tools cut to what its AI takes in one request,
+ * if they were, with where its tools are chosen (`agentId`).
+ */
+const leftOutNotes = (t: TFunction, work: Work, agentId?: string): BlockItem[] => [
+  ...work.leftOut.map(
+    (l): BlockItem => ({
+      kind: "note",
+      key: `left-out-${l.name}`,
+      node: (
+        <Text variant="footnote" tone="muted">
+          {leftOutLine(t, l)}
+        </Text>
+      ),
+    }),
+  ),
+  ...(work.toolsCapped
+    ? [
+        {
+          kind: "note" as const,
+          key: "tools-capped",
+          node: (
+            <Text variant="footnote" tone="muted">
+              {toolsCappedLine(t, work.toolsCapped)}
+              {agentId ? (
+                <>
+                  {" "}
+                  <Text
+                    variant="footnote"
+                    accessibilityRole="link"
+                    style={styles.link}
+                    onPress={() => openAgentView(agentId, "access")}
+                  >
+                    {t("chat.work.toolsCapped.choose")}
+                  </Text>
+                </>
+              ) : null}
+            </Text>
+          ),
+        },
+      ]
+    : []),
+];
 
 function blockItemsOf(items: ToolItem[], t: TFunction, locale: string, logo: CallLogo): BlockItem[] {
   return items.flatMap((item): BlockItem[] =>
@@ -1040,7 +1079,7 @@ export function SavedTools({
   // It went on with another account, or left out some of its agent's own MCP servers: said here, never in the chat.
   const blockItems: BlockItem[] = [
     ...(switched ? [{ kind: "note" as const, key: "account", node: <AccountSwitchLine move={switched} /> }] : []),
-    ...(work ? leftOutNotes(t, work) : []),
+    ...(work ? leftOutNotes(t, work, runData?.run?.agentId) : []),
     ...blockItemsOf(items, t, language, logo),
   ];
   // Nothing more to show than the message does: no tools (lookups and reactions aren't counted), or only the ones
@@ -1057,9 +1096,11 @@ export function SavedTools({
   const note = (key: string, node: ReactNode): BlockItem => ({ kind: "note", key, node });
   // The steps loading, or not come: said in the block, or in a lone call's open line.
   const pending = runError ? (
-    <Text variant="footnote" tone="muted">
-      {t("chat.work.failed")}
-    </Text>
+    <LoadFailed
+      title={t("chat.work.failed")}
+      error={qc.getQueryState(keys.run(orgId, runId))?.error}
+      onRetry={() => void qc.refetchQueries({ queryKey: keys.run(orgId, runId), exact: true })}
+    />
   ) : !work ? (
     <View style={styles.loading}>
       <PixelOrbit color={color} size={14} />
@@ -1188,9 +1229,7 @@ export function RunSteps({
   const blockItems = work ? [...leftOutNotes(t, work), ...blockItemsOf(items, t, language, logo)] : [];
   if (!work)
     return run.isError ? (
-      <Text variant="footnote" tone="muted">
-        {t("chat.work.failed")}
-      </Text>
+      <LoadFailed title={t("chat.work.failed")} error={run.error} onRetry={() => void refetch()} />
     ) : (
       <View style={styles.loading}>
         <PixelOrbit color={color} size={14} />
@@ -1287,13 +1326,10 @@ const ROW_GAP = 10;
 const PHRASE_AT = ROW_PAD + LOGO + ROW_GAP;
 
 const styles = StyleSheet.create({
+  link: { textDecorationLine: "underline" },
   // Flat: a hairline and the cut corner (the app's "tato com canto"), no shadow.
   block: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderTopLeftRadius: 6,
-    borderTopRightRadius: 14,
-    borderBottomRightRadius: 14,
-    borderBottomLeftRadius: 14,
+    ...CUT_CARD,
     overflow: "hidden",
   },
   // The block opens from here, 44 tall (a finger's target); its logos and words in the rows' columns (the lines'
@@ -1352,7 +1388,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   plateRow: { gap: 2 },
-  mono: { fontFamily: MONO, fontSize: 12, lineHeight: 18 },
+  mono: { fontFamily: MONO },
   // What it said between calls: under the phrases, muted.
   note: { marginTop: 2, marginBottom: 4, marginLeft: PHRASE_AT, marginRight: 8 },
   loading: { flexDirection: "row", alignItems: "center", gap: 8 },

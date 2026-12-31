@@ -6,7 +6,7 @@ setupDom();
 import type { Message, Mission, MissionDelivery } from "@agenteschat/client";
 import { isOpenMission, waitingText } from "@agenteschat/client/lib/missions";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { MissionStatusChip, missionStatusKey, missionSummaryStatusKey } from "@/components/missions/MissionBits";
+import { MissionStatusChip, missionStatusKey } from "@/components/missions/MissionBits";
 import { MissionDeliveryCard } from "@/components/missions/MissionCards";
 import { createI18n } from "@/i18n";
 import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
@@ -88,6 +88,8 @@ const card = () => screen().getByRole("region", { name: "Entrega da missão" });
 describe("the delivery card", () => {
   test("summary, O que conferir checked per person, Concluir missão with Salvar na wiki", async () => {
     const { calls } = await withDelivery();
+    // In the message cards' one frame: their width, corners and face, never the conversation's whole column.
+    expect(card().classList.contains("ac-msgcard")).toBe(true);
     expect(card().textContent).toContain("Fotos: pronto para você conferir");
     expect(card().textContent).toContain("Redimensionei as 40 fotos");
     expect(card().textContent).toContain("Esperando você concluir");
@@ -149,7 +151,6 @@ describe("awaiting_close", () => {
     expect(isOpenMission(m)).toBe(true);
     expect(missionStatusKey(m)).toBe("awaitingClose");
     expect(missionStatusKey({ ...m, canAct: false })).toBe("readyToClose");
-    expect(missionSummaryStatusKey({ status: "awaiting_close", waitingYou: 1 }, false)).toBe("awaitingClose");
     const i18n = createI18n("pt-BR");
     expect(waitingText(i18n.t, m)).toBe("1 entrega para concluir");
     await renderPage(<MissionStatusChip mission={m} />, { api: createFakeApi(seedState()), org: true });

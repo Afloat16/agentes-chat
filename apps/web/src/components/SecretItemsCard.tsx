@@ -14,7 +14,7 @@ import {
   secretValueProblem,
   siteHost,
 } from "@agenteschat/client/lib/secret-requests";
-import { secretEndedAt } from "@agenteschat/client/lib/secret-words";
+import { secretAsksAgain, secretEndedAt } from "@agenteschat/client/lib/secret-words";
 import { Button, Input } from "@agenteschat/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -22,16 +22,31 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useLive, useLiveStore } from "@/realtime/context";
+import { AskAgentButton } from "./ApprovalAsk";
 import { SiteIcon } from "./browser/SiteIcon";
 import { useOrg } from "./org-context";
 import { type RequestAnswer, RequestCard, RequestChoices, useExpired } from "./RequestCard";
+import { SecretInput } from "./SecretInput";
+
+/** On a request that ran out of time: a message to the agent, where it asked, to open it again. */
+export function AskSecretAgain({ request, title }: { request: SecretRequest; title: string }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const agent = useDirectory(org.id).agentById.get(request.agentId);
+  if (!agent) return null;
+  return (
+    <AskAgentButton request={request} icon="repeat" body={t("secret.againBody", { handle: agent.handle, title })}>
+      {t("approvals.again")}
+    </AskAgentButton>
+  );
+}
 
 /**
  * An agent asks for several logins and keys at once (`request_secret` with `items`): one card that walks the person
  * through them, one a step ("2 of 3"), with Back and Skip. Each value is kept in their Vault as they save it, shared
  * with the agent that asked, which never sees it. What the Vault already shared with the agent isn't asked; what the
  * person keeps there but hasn't shared with it is offered first, as on the card for one. Everyone else sees who was
- * asked.
+ * asked. Over, it keeps its size and its steps, each saying what was done with it, never a value.
  */
 export function SecretItemsCard({ request, runId = null }: { request: SecretRequest; runId?: string | null }) {
   const { t, i18n } = useTranslation();
@@ -134,6 +149,7 @@ export function SecretItemsCard({ request, runId = null }: { request: SecretRequ
         refused: current.status === "declined",
         text: secretItemsOutcome(t, current, mine, person, agentName),
         time: ended ? whenAt(t, i18n.language, ended) : undefined,
+        action: secretAsksAgain(current, mine) ? <AskSecretAgain request={current} title={label} /> : undefined,
       };
   const host = item?.kind === "login" && item.site ? siteHost(item.site) : null;
   const itemLabel = item ? secretItemLabel(item) : label;
@@ -148,10 +164,10 @@ export function SecretItemsCard({ request, runId = null }: { request: SecretRequ
       mine={mine}
       waitingFor={t("ask.waitingFor", { name: person })}
       answer={how}
-      lead={pending ? current.purpose : undefined}
-      // While it is asked, the step's item and where it stands ("2 of 3 · site"); closed, what it asked for.
+      lead={current.purpose}
+      // The step's item and where it stands ("2 of 3 · site").
       heading={
-        pending && item
+        item
           ? {
               mark: host ? <SiteIcon host={host} /> : undefined,
               title: itemLabel,
@@ -160,7 +176,7 @@ export function SecretItemsCard({ request, runId = null }: { request: SecretRequ
           : { title: label }
       }
       body={
-        mine && pending && item ? (
+        mine && item ? (
           <>
             <p className="rq__note">
               {item.purpose}
@@ -189,8 +205,10 @@ export function SecretItemsCard({ request, runId = null }: { request: SecretRequ
                 />
               </>
             )}
-            {item.state ? (
-              <p className="rq__note">{t(item.state === "saved" ? "secret.items.saved" : "secret.items.skipped")}</p>
+            {item.state === "saved" ? (
+              <RequestChoices choices={[]} other={{ label: t("secret.items.saved"), picked: true }} readOnly />
+            ) : item.state ? (
+              <p className="rq__note">{t("secret.items.skipped")}</p>
             ) : (
               typing && (
                 <div className="rq__field">
@@ -207,15 +225,12 @@ export function SecretItemsCard({ request, runId = null }: { request: SecretRequ
                       data-1p-ignore
                     />
                   )}
-                  <Input
-                    type="password"
-                    autoComplete="off"
-                    spellCheck={false}
+                  <SecretInput
                     value={value}
                     placeholder={t(item.kind === "login" ? "vault.field.password" : "secret.items.keyPlaceholder")}
                     aria-label={itemLabel}
                     invalid={Boolean(error)}
-                    onChange={(e) => setValue(e.target.value)}
+                    onValue={setValue}
                     data-1p-ignore
                   />
                 </div>
@@ -226,7 +241,9 @@ export function SecretItemsCard({ request, runId = null }: { request: SecretRequ
                 {error}
               </p>
             )}
-            <p className="rq__note">{t("secret.items.where", { agent: agentName })}</p>
+            {(pending || item.state === "saved") && (
+              <p className="rq__note">{t("secret.items.where", { agent: agentName })}</p>
+            )}
           </>
         ) : undefined
       }
@@ -274,11 +291,26 @@ export function SecretItemsCard({ request, runId = null }: { request: SecretRequ
           >
             {t(answered ? "secret.items.stop" : "secret.decline")}
           </Button>
+        ) : mine && steps.length > 1 ? (
+          <>
+            <Button type="button" size="sm" variant="ghost" disabled={step === 0} onClick={() => setStep(step - 1)}>
+              {t("secret.items.back")}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={step === steps.length - 1}
+              onClick={() => setStep(step + 1)}
+            >
+              {t("secret.items.next")}
+            </Button>
+          </>
         ) : undefined
       }
       what={label}
       onSubmit={mine && pending ? save : undefined}
-      locked={busy}
+      locked={busy || !pending}
     />
   );
 }

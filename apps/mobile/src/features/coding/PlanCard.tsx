@@ -2,8 +2,8 @@ import type { CodeSession } from "@agenteschat/client";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { Icon, PlanTrack, Text } from "@/ui";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { Icon, PlanTrack, Pressable, slopOf, Text } from "@/ui";
 import { useMessageCardFrame } from "../chat/look";
 import { trackCells } from "../missions/logic";
 import { PlanSteps } from "../missions/PlanSteps";
@@ -35,6 +35,7 @@ export function CodePlanCard({ session }: { session: CodeSession }) {
         onPress={() => setOpen((o) => !o)}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
+        hitSlop={slopOf(32)}
         style={styles.head}
       >
         <Text variant="body" style={styles.bold}>

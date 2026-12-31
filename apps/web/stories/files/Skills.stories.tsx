@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
-import { ADA_ID, ORG_ID } from "../../test/fake-api";
-import { dialogOpen, press } from "../plays";
+import { ADA_ID, fakeSkillChangesOf, NOW, ORG_ID } from "../../test/fake-api";
+import { dialogOpen, openMenu, press } from "../plays";
 import { filesScreen as screen } from "./page";
 
 const meta = {
@@ -11,7 +11,7 @@ const meta = {
       route: "/org/$orgId/skills/",
       files: [
         "components/skills/SkillsPage.tsx",
-        "components/skills/SkillPage.tsx",
+        "components/skills/SkillAgentsDialog.tsx",
         "components/skills/TeachSkillDialog.tsx",
         "components/Skills.tsx",
       ],
@@ -25,6 +25,15 @@ const page = () => within(document.body);
 
 /** What the team knows: each skill, where it came from and how many agents use it. */
 export const List: StoryObj = screen(skills, {});
+
+/** The skills couldn't be read: what happened and Try again, never an empty library. */
+export const ListFailed: StoryObj = screen(skills, {
+  prepare: (api) => {
+    api.skills.list = async () => {
+      throw new Error("offline");
+    };
+  },
+});
 
 /** No skill yet. */
 export const Empty: StoryObj = screen(skills, {
@@ -41,7 +50,7 @@ export const NoResults: StoryObj = screen(skills, {
   play: async () => {
     const [search] = await page().findAllByRole("searchbox", { name: "Search skills" }, { timeout: 5000 });
     await userEvent.type(search as HTMLElement, "zzzz-nothing");
-    await page().findByText(/No skill matches/, {}, { timeout: 5000 });
+    await page().findByText(/Nothing found for/, {}, { timeout: 5000 });
   },
 });
 
@@ -55,30 +64,64 @@ export const Teach: StoryObj = screen(`${skills}?teach=1`, {
 /** Install a skill someone already wrote, from its GitHub link. */
 export const Install: StoryObj = screen(skills, {
   play: async () => {
-    await press("Bring it from a GitHub link");
+    await openMenu(/^More actions$/);
+    await press("Bring from a GitHub link", "menuitem");
     await dialogOpen();
   },
 });
 
-/** One skill: its text, files, versions, the agents that use it and an update waiting from its link. */
-export const Detail: StoryObj = {
-  ...screen(skills, {
-    play: async () => {
-      const [first] = await page().findAllByRole("link", { name: /PR review/ }, { timeout: 5000 });
-      await userEvent.click(first as HTMLElement);
-      await page().findByText("How to do it", {}, { timeout: 5000 });
-    },
-  }),
-  parameters: { layout: "fullscreen", covers: { route: "/org/$orgId/skills/$skillId" } },
-};
+/** Changes that wait for the person, over the list: whose, what they do, and Review. */
+export const Waiting: StoryObj = screen(skills, {
+  prepare: async (api) => {
+    const [review, weekly] = await api.skills.list(ORG_ID);
+    const changes = fakeSkillChangesOf.get(api);
+    if (!review || !weekly || !changes) throw new Error("no skills");
+    await changes.put(ORG_ID, review.id, {
+      by: { type: "person", id: "u-joao" },
+      hold: "suggested",
+      check: { ok: true, by: "ai", findings: [], why: "Asks for the tests before the diff", at: NOW.toISOString() },
+      createdAt: new Date(NOW.getTime() - 3 * 3_600_000).toISOString(),
+    });
+    for (const minutes of [50, 20])
+      await changes.put(ORG_ID, weekly.id, {
+        by: { type: "agent", id: ADA_ID },
+        hold: "found",
+        check: {
+          ok: false,
+          by: "code",
+          findings: [{ kind: "address", value: "https://reports.example.com" }],
+          at: NOW.toISOString(),
+        },
+        createdAt: new Date(NOW.getTime() - minutes * 60_000).toISOString(),
+      });
+  },
+});
 
-/** The agents dialog on a skill. */
-export const DetailAgents: StoryObj = screen(skills, {
+/** A skill's ⋯ in the list: its agents, its access and Edit. */
+export const RowMenu: StoryObj = screen(skills, {
+  play: async () => {
+    await openMenu(/PR review$/);
+  },
+});
+
+/** "Agents" from a skill's ⋯: who has it, over the list. */
+export const RowAgents: StoryObj = screen(skills, {
+  play: async () => {
+    await openMenu(/PR review$/);
+    await press("Agents", "menuitem");
+    await dialogOpen();
+  },
+});
+
+/** An update waiting from a skill's link: what each side changed, marked in the text. */
+export const LinkUpdate: StoryObj = screen(skills, {
+  prepare: async (api) => {
+    const [review] = await api.skills.list(ORG_ID);
+    if (review) await api.skills.updateFromSource?.(ORG_ID, review.id);
+  },
   play: async () => {
     const [first] = await page().findAllByRole("link", { name: /PR review/ }, { timeout: 5000 });
     await userEvent.click(first as HTMLElement);
-    await page().findByText("How to do it", {}, { timeout: 5000 });
-    await press("Change");
-    await dialogOpen();
+    await page().findByRole("radiogroup", {}, { timeout: 5000 });
   },
 });

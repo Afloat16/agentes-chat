@@ -11,7 +11,6 @@ import {
   terminalPageStays,
   terminalPageUrl,
 } from "../../src/features/coding/terminal-page";
-import { mainLayout } from "../main-stack";
 import { translator } from "./fixtures";
 
 const SERVER = "https://app.example.test";
@@ -69,7 +68,7 @@ describe("a code session's terminal on the phone (ADR 0215)", () => {
     const words = (s: (typeof caps)[number]) => en(TERMINAL_END_WORDS[s], terminalEndParams(s));
     expect(words("sessionFull")).toBe("This session already has 3 terminals open. Close one to open another.");
     expect(words("ownFull")).toBe(
-      "This agent already has 3 terminals open in its own folder. Close one to open another.",
+      "This agent already has 3 terminals open in their own folder. Close one to open another.",
     );
     expect(words("machineFull")).toBe(
       "This computer already has 10 terminals open across all its agents and sessions. Close one to open another.",
@@ -88,15 +87,5 @@ describe("a code session's terminal on the phone (ADR 0215)", () => {
     const open = terminalCall(session, "open");
     expect(open.endsWith("window.agentTerminal?.open();true;")).toBe(true);
     expect(open.length).toBeGreaterThan("window.agentTerminal?.open();true;".length);
-  });
-
-  test("it opens from the session's code screen and its menu, pushed with an opaque bar", () => {
-    expect(src("features/coding/SessionCodeScreen.tsx")).toContain("router.push(sessionTerminalHref(s.id) as never)");
-    expect(src("features/coding/menu.tsx")).toContain("router.push(sessionTerminalHref(session.id) as never)");
-    expect(mainLayout()).toContain('"coding/[sessionId]/terminal": solid,');
-  });
-
-  test("Code's list keeps the screen's side margin", () => {
-    expect(src("features/coding/CodingScreen.tsx")).toContain("paddingHorizontal: SCREEN_X");
   });
 });

@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { eq, schema } from "@agenteschat/db";
+import { eq, schema, sql } from "@agenteschat/db";
 import {
   agentOutputTokens,
   contextWindowOf,
+  createCustomProvider,
   customModelId,
   MODEL_CATALOG,
   ProviderError,
@@ -48,6 +49,7 @@ const selfHost = { allowPrivate: true, resolveHost };
 const addEndpoint = (
   fx: Fixture,
   models: EndpointModel[] = [{ id: "llama-4", prices: endpointPricesFromUsd({ input: 1, output: 2 }) }],
+  style: "openai" | "anthropic" = "openai",
 ) =>
   createCredential(
     fx.db,
@@ -58,7 +60,10 @@ const addEndpoint = (
       provider: "custom",
       label: "OpenGateway",
       apiKey: "gw-key-1234567",
-      endpoint: { style: "openai", baseURL: "https://gw.example/v1/chat/completions/", models },
+      endpoint:
+        style === "openai"
+          ? { style, baseURL: "https://gw.example/v1/chat/completions/", models }
+          : { style, baseURL: "https://gw.example/anthropic", models },
     },
     { net: cloud },
   );
@@ -246,6 +251,99 @@ describe("saved endpoint lists", () => {
     expect(seen).toEqual([["https://gw.example/v1/models", "Bearer gw-key-1234567"]]);
     const [saved] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, agent.id));
     expect(saved?.contextTokens).toBe(120_000);
+  });
+
+  test("Reads images: as the admin set it, else as the endpoint's list says, and the form shows which", async () => {
+    f = await setup();
+    const key = await addEndpoint(f, [{ id: "eyes" }, { id: "blind", images: false }, { id: "quiet" }]);
+    const vision = { model_spec: { capabilities: { supportsVision: true } } };
+    listing(async () =>
+      Response.json({ data: [{ id: "eyes", ...vision }, { id: "blind", ...vision }, { id: "quiet" }] }),
+    );
+    const images = async (id: string) => (await modelInfoFor(f.db, customModelId(key.id, id), f.org.id))?.images;
+    expect(await images("eyes")).toBe(true);
+    expect(await images("blind")).toBe(false);
+    expect(await images("quiet")).toBeUndefined();
+    const [shown] = (await listCredentials(f.db, f.owner.id, f.org.id, [f.keyWrapper])).filter((c) => c.id === key.id);
+    expect(shown?.endpoint?.models.map((m) => [m.id, m.images])).toEqual([
+      ["eyes", true],
+      ["blind", false],
+      ["quiet", undefined],
+    ]);
+  });
+
+  test("Reads images on an Anthropic-compatible endpoint: Claude's are on in the form and get pictures, unless the admin turned them off", async () => {
+    f = await setup();
+    const sonnet = "global.anthropic.claude-sonnet-5-5";
+    const key = await addEndpoint(
+      f,
+      [{ id: sonnet }, { id: "claude-haiku-5-5", images: false }, { id: "moonshotai.kimi-k2.5" }],
+      "anthropic",
+    );
+    // A row saved before the form had the switch: shown on, so saving it again keeps pictures on.
+    const [shown] = (await listCredentials(f.db, f.owner.id, f.org.id, [f.keyWrapper])).filter((c) => c.id === key.id);
+    expect(shown?.endpoint?.models.map((m) => [m.id, m.images])).toEqual([
+      [sonnet, true],
+      ["claude-haiku-5-5", false],
+      ["moonshotai.kimi-k2.5", undefined],
+    ]);
+    const end = [
+      {
+        type: "message_start",
+        message: {
+          id: "m",
+          type: "message",
+          role: "assistant",
+          model: "x",
+          content: [],
+          usage: { input_tokens: 5, output_tokens: 1 },
+        },
+      },
+      { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } },
+      { type: "message_stop" },
+    ];
+    const sent = async (model: string) => {
+      const id = customModelId(key.id, model);
+      await modelInfoFor(f.db, id, f.org.id);
+      let body = "";
+      const http = (async (_url: string, init?: RequestInit) => {
+        body = String(init?.body);
+        return new Response(end.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), {
+          headers: { "content-type": "text/event-stream" },
+        });
+      }) as unknown as typeof fetch;
+      await createCustomProvider({ fetch: http, maxRetries: 0 }).stream(
+        {
+          model: id,
+          system: "s",
+          maxTokens: 100,
+          messages: [
+            { role: "user", content: "what is in the file?" },
+            { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "read_file", input: {} }] },
+            {
+              role: "user",
+              content: [
+                {
+                  type: "tool_result",
+                  toolUseId: "t1",
+                  content: "shot.png",
+                  images: [{ mediaType: "image/png", data: "UE5H" }],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          apiKey: "gw-key-1234567",
+          endpoint: { style: "anthropic", baseURL: "https://gw.example/anthropic" },
+          onDelta() {},
+        },
+      );
+      return body.includes('"type":"image"');
+    };
+    expect(await sent(sonnet)).toBe(true);
+    expect(await sent("claude-haiku-5-5")).toBe(false);
+    expect(await sent("moonshotai.kimi-k2.5")).toBe(false);
   });
 
   test("a failed read is throttled, a changed selection refreshes, and checking the key preserves the list", async () => {
@@ -527,6 +625,30 @@ describe("the test call", () => {
     ]);
     const member = await addMember(f.db, f.org.id, "member");
     await expect(checkEndpoint(f.db, f.gateway, member.id, f.org.id, cred.id)).rejects.toThrow();
+  });
+
+  test("goes as an agent's turn does: a model that fails with an effort is never said to work", async () => {
+    f = await setup({
+      reply: (request) =>
+        request.effort
+          ? new ProviderError("provider rejected the request (400): no effort here", false, 400)
+          : { chunks: [], toolUses: [{ name: "report_status", input: { ok: true } }] },
+    });
+    const cred = await addEndpoint(f, [{ id: "small" }]);
+    // What the endpoint listed of it: the cap is the turn's, within the model's own.
+    await f.db
+      .update(schema.providerCredentials)
+      .set({
+        options: sql`${schema.providerCredentials.options} || ${JSON.stringify({
+          listed: { at: new Date().toISOString(), models: [{ id: "small", contextWindow: 32_000 }] },
+        })}::jsonb`,
+      })
+      .where(eq(schema.providerCredentials.id, cred.id));
+    invalidateDefaults(f.org.id);
+    expect(await checkEndpoint(f.db, f.gateway, f.owner.id, f.org.id, cred.id)).toEqual([
+      { model: "small", check: "failed", error: "provider rejected the request (400): no effort here" },
+    ]);
+    expect(f.provider.calls.at(-1)?.request).toMatchObject({ effort: "medium", maxTokens: 8_000 });
   });
 
   test("a new key for an endpoint clears its models' tests: the old key's answers don't vouch for it", async () => {

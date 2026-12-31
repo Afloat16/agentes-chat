@@ -1,4 +1,7 @@
+import type { Replaced } from "@agenteschat/ui/replaced";
+import type { TFunction } from "i18next";
 import type { WikiAudience, WikiBulkTarget, WikiImportSource, WikiPageSummary } from "../api/types";
+import { dateOnly, formatShortDate } from "./format";
 import { headingId, parseMarkdown, wikiLinksIn } from "./markdown";
 
 /** "Guia de deploy" → "guia-de-deploy" (unique in the org, like the backend; the folder isn't in it). */
@@ -52,6 +55,23 @@ export const outlineOf = (body: string) =>
     .filter((b): b is { type: "heading"; level: number; text: string } => b.type === "heading")
     .map((b) => ({ level: b.level, text: b.text, id: `h-${headingId(b.text)}` }));
 
+/** The parts of a page another one may replace, by their headings: its title said again isn't one. */
+export const partsOf = ({ title, body }: { title: string; body: string }) =>
+  [...new Set(outlineOf(body).map(({ text }) => text.trim()))].filter((text) => text && text !== title);
+
+/** A part named by hand, as the server keeps it. None when it is empty or already among them. */
+export function partToName(typed: string, parts: readonly string[]) {
+  const text = typed.trim().slice(0, 120);
+  return text && !parts.some((part) => part.toLowerCase() === text.toLowerCase()) ? text : undefined;
+}
+
+/** Who confirmed that another page replaces one, and when: "Ana Lima confirmou em 12 out 2026". */
+export function replacedWhen(t: TFunction, locale: string, { on, confirmedBy }: Pick<Replaced, "on" | "confirmedBy">) {
+  const date = on ? formatShortDate(locale, dateOnly(on).toISOString(), true) : "";
+  if (!date) return confirmedBy ?? "";
+  return confirmedBy ? t("wiki.replaced.confirmed", { name: confirmedBy, date }) : t("wiki.replaced.since", { date });
+}
+
 /** Folders as a tree: { name, path, folders, pages }. */
 export interface WikiFolder<T> {
   name: string;
@@ -60,11 +80,15 @@ export interface WikiFolder<T> {
   pages: T[];
 }
 
-export function wikiTree<T extends { folder: string; title: string }>(pages: T[]): WikiFolder<T> {
+/** `folders`: paths that stand with no page in them too. */
+export function wikiTree<T extends { folder: string; title: string }>(
+  pages: T[],
+  folders: readonly string[] = [],
+): WikiFolder<T> {
   const root: WikiFolder<T> = { name: "", path: "", folders: [], pages: [] };
-  for (const p of pages) {
+  const at = (folder: string) => {
     let node = root;
-    for (const part of p.folder.split("/").filter(Boolean)) {
+    for (const part of folder.split("/").filter(Boolean)) {
       const path = node.path ? `${node.path}/${part}` : part;
       let next = node.folders.find((f) => f.name === part);
       if (!next) {
@@ -73,8 +97,10 @@ export function wikiTree<T extends { folder: string; title: string }>(pages: T[]
       }
       node = next;
     }
-    node.pages.push(p);
-  }
+    return node;
+  };
+  for (const p of pages) at(p.folder).pages.push(p);
+  for (const folder of folders) at(folder);
   const sort = (f: WikiFolder<T>) => {
     f.folders.sort((a, b) => a.name.localeCompare(b.name));
     f.pages.sort((a, b) => a.title.localeCompare(b.title));
@@ -120,7 +146,7 @@ export function toggleTask(body: string, line: number): string {
   const lines = body.split("\n");
   const at = lines[line];
   if (at === undefined) return body;
-  const next = at.replace(/^(\s*[-*]\s+\[)([ xX])\]/, (_m, open: string, mark: string) =>
+  const next = at.replace(/^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])\]/, (_m, open: string, mark: string) =>
     mark === " " ? `${open}x]` : `${open} ]`,
   );
   if (next === at) return body;
@@ -418,6 +444,17 @@ export function wikiAccessDraft(a: WikiAccess): WikiAccessDraft {
   };
 }
 
+const sameLevels = (a: Record<string, WikiLevel>, b: Record<string, WikiLevel>) =>
+  [...Object.keys(a), ...Object.keys(b)].every((id) => (a[id] ?? "none") === (b[id] ?? "none"));
+
+/** Whether two drafts give the same access: a row taken back to "none" is as one never added. */
+export const sameWikiAccess = (a: WikiAccessDraft, b: WikiAccessDraft) =>
+  a.people === b.people &&
+  a.agents === b.agents &&
+  sameLevels(a.roles, b.roles) &&
+  sameLevels(a.users, b.users) &&
+  sameLevels(a.agentRows, b.agentRows);
+
 const idsAt = (rows: Record<string, WikiLevel>, levels: WikiLevel[]) =>
   Object.keys(rows).filter((id) => levels.includes(rows[id] ?? "none"));
 
@@ -436,6 +473,15 @@ export function wikiAccessOf(d: WikiAccessDraft): WikiAccess {
     agentEditorIds:
       d.agents === "view" || (d.agents === "none" && idsAt(d.agentRows, ["view"]).length > 0) ? agentEditors : null,
   };
+}
+
+/**
+ * A new level for every agent. Lowered from "edit", the agent that wrote most of the folder's pages (`writerId`) gets a
+ * row that keeps it editing, unless it already has one: a row taken out stays as "none", so it isn't added again.
+ */
+export function withAgentsLevel(d: WikiAccessDraft, level: WikiLevel, writerId?: string | null): WikiAccessDraft {
+  const keeps = writerId && d.agents === "edit" && level !== "edit" && !(writerId in d.agentRows);
+  return { ...d, agents: level, ...(keeps ? { agentRows: { ...d.agentRows, [writerId]: "edit" } } : {}) };
 }
 
 /** Whether a draft limits anything. */

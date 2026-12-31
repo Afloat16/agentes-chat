@@ -15,6 +15,12 @@ export async function openMenu(name: string | RegExp) {
   return within.call(null, await within(document.body).findByRole("menu", {}, { timeout: 5000 }));
 }
 
+/** Opens the ⋯ of a job's open line, the first in `place` that has one, and returns its choice named `name`. */
+export async function cardMenuItem(name: string, place = "body") {
+  await userEvent.click(await onPage(`${place} .task-line[data-open] [aria-haspopup="menu"]`));
+  return within(document.body).findByRole("menuitem", { name }, { timeout: 5000 });
+}
+
 /**
  * Waits for the soft plate on the message a link opened at (`highlightMessage` in ChannelPage.tsx) to go. It goes on a
  * timer of its own, which the catalog's frozen clock does not hold: a picture taken before it ends showed the plate,
@@ -39,10 +45,29 @@ export function onPage(selector: string) {
   );
 }
 
+/**
+ * Presses `item` in a conversation header's ⋯, where a phone keeps what a wide header shows as buttons. The menu lists
+ * only what has loaded, and a page that is still loading draws its header anew: each try starts from the header there is.
+ */
+export async function pressInHead(item: string | RegExp) {
+  for (let tries = 0; tries < 20; tries++) {
+    const head = document.querySelector<HTMLElement>("header.channel__header");
+    const more = head && within(head).queryByRole("button", { name: "More options" });
+    if (more) {
+      await userEvent.click(more);
+      const found = within(document.body).queryByRole("menuitem", { name: item });
+      if (found) return userEvent.click(found);
+      await userEvent.keyboard("{Escape}");
+    }
+    await new Promise((done) => setTimeout(done, 300));
+  }
+  throw new Error(`nothing in the header's menu is named ${item}`);
+}
+
 /** Waits for a dialog (named `name` when given) and checks it shows. */
 export async function dialogOpen(name?: string | RegExp) {
   const dialog = await within(document.body).findByRole("dialog", name ? { name } : {}, { timeout: 5000 });
-  await expect(dialog).toBeVisible();
+  await waitFor(() => expect(dialog).toBeVisible());
   return dialog;
 }
 
@@ -94,6 +119,26 @@ export async function openMenuOnHover(name: string | RegExp, row: string) {
   await userEvent.hover(button.closest(row) ?? button);
   await userEvent.click(button, { pointerEventsCheck: 0 });
   return within(await within(document.body).findByRole("menu", {}, { timeout: 5000 }));
+}
+
+/**
+ * Clicks the setting row titled `title` that opens something (the kit's SettingRow with `onOpen`, a button named by all
+ * its words): the first of `titles` the page has.
+ */
+export async function pressRow(...titles: string[]) {
+  const row = await waitFor(
+    () => {
+      const rows = [...document.querySelectorAll<HTMLElement>("button.ac-setrow")];
+      const found = titles
+        .map((title) => rows.find((r) => r.querySelector(".ac-setrow__title")?.textContent === title))
+        .find(Boolean);
+      if (!found) throw new Error(`No row ${titles.join(" or ")}`);
+      return found;
+    },
+    { timeout: 5000 },
+  );
+  row.scrollIntoView({ block: "center" });
+  await userEvent.click(row);
 }
 
 /** Clicks the button named `name` in the row titled `title`: the nearest such button up from the title. */

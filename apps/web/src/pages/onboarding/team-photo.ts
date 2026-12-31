@@ -1,6 +1,6 @@
 import { initialsOf, personCropFor, recipeOfUrl, renderPerson, teamSky } from "@agenteschat/ui";
 import { accessoryTop, drawAccessory, drawAgent } from "@agenteschat/ui/agent/engine";
-import { ditherIndex, pixelOf } from "@agenteschat/ui/sky/math";
+import { stillSky } from "@agenteschat/ui/sky/math";
 import { fileSaver } from "@/components/artifacts/fileSaver";
 import { confettiBits, type ShellFace } from "./Shell";
 
@@ -39,7 +39,7 @@ const RAISED = "#ffffff";
 const SUNKEN = "#f3f3f0";
 const INK = "#151514";
 const MUTED = "#5c5c58";
-const FAINT = "#6f6f6a";
+const FAINT = "#6a6a65";
 const LINE = "rgba(23, 23, 22, 0.07)";
 /** The wordmark (the `Logo` component's): a brand name, never translated. */
 const WORD = "agentes";
@@ -127,23 +127,12 @@ function baselineOf(g: Ctx, top: number, line: number) {
   return top + (line + cap) / 2;
 }
 
-/**
- * The team's sky in daylight as `PixelSky` draws a still frame of it: the field dithered between its tones, then the
- * clouds painted over. Without the pointer's light and the passing agents: the team's sky has neither.
- */
+/** The team's sky in daylight as `PixelSky` draws a still frame of it: it has no pointer's light and no passing agents. */
 function skyOf(cols: number, rows: number) {
-  const options = teamSky(1, 0);
   const c = canvasOf(cols, rows);
   const g = context(c);
-  const palette = typeof options.palette === "function" ? options.palette(RAISED) : options.palette;
-  const tones = palette.map(pixelOf);
-  const levels = tones.length - 1;
   const img = g.createImageData(cols, rows);
-  const buf = new Uint32Array(img.data.buffer);
-  for (let y = 0; y < rows; y++)
-    for (let x = 0; x < cols; x++)
-      buf[y * cols + x] = tones[ditherIndex(options.base(x / cols, y / rows, 0), levels, x, y)] ?? 0;
-  options.after?.({ buf, w: cols, h: rows, t: 0, tones, still: true });
+  new Uint32Array(img.data.buffer).set(stillSky(teamSky(1), cols, rows, RAISED, 0));
   g.putImageData(img, 0, 0);
   return c;
 }

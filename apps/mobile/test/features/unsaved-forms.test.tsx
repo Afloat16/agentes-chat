@@ -1,0 +1,384 @@
+import { expect, test } from "bun:test";
+import type { Machine, Memory, TeamAgentDraft, VaultItemDetail } from "@agenteschat/client";
+import { type ComponentType, useState } from "react";
+import { notification } from "../../../web/test/fakes/notifications";
+import {
+  ADA_ID,
+  ATLAS_ID,
+  asked,
+  ENG_ID,
+  field,
+  ORG_ID,
+  on,
+  phone,
+  press,
+  pressable,
+  seedState,
+  show,
+  swipeBack,
+  type,
+} from "../render";
+
+const { QuestionScreen } = await import("../../src/features/activity/QuestionScreen");
+const { AgentEditScreen } = await import("../../src/features/agents/AgentEditScreen");
+const { MemoryFix } = await import("../../src/features/agents/MemoryFix");
+const { AgentViewScreen } = await import("../../src/features/agents/views/AgentViewScreen");
+const { NewAgentImportPreviewScreen, NewAgentImportScreen } = await import("../../src/features/agents/NewAgentScreen");
+const { useAgentImport } = await import("../../src/features/agents/useAgentImport");
+const { AgentEditorsScreen } = await import("../../src/features/agents/AgentEditorsScreen");
+const { SetupStepScreen } = await import("../../src/features/agents/setup/SetupStepScreen");
+const { EndpointForm } = await import("../../src/features/ai/EndpointForm");
+const { handKeyToVault } = await import("../../src/features/chat/key-guard");
+const { NewMissionScreen } = await import("../../src/features/chat/NewMissionScreen");
+const { NewCodingScreen } = await import("../../src/features/coding/NewCodingScreen");
+const { RenameConnectionScreen } = await import("../../src/features/connectors/ConnectionScreen");
+const { IssueDescriptionScreen } = await import("../../src/features/issues/IssueDescriptionScreen");
+const { NewIssueForm } = await import("../../src/features/issues/NewIssueForm");
+const { AccountPage } = await import("../../src/features/me/AccountPage");
+const { FeedbackSheet } = await import("../../src/features/me/FeedbackSheet");
+const { SuggestPersonScreen } = await import("../../src/features/members/SuggestPerson");
+const { RoutineForm } = await import("../../src/features/routines/RoutineForm");
+const { RenameMachineScreen } = await import("../../src/features/settings/MachineScreen");
+const { openTeamAdjust, TeamAdjustScreen } = await import("../../src/features/right-hand/TeamAdjustScreen");
+const { StorageScreen } = await import("../../src/features/settings/StorageScreen");
+const { VaultAccessScreen } = await import("../../src/features/vault/VaultAccessScreen");
+const { VaultConnectScreen } = await import("../../src/features/vault/VaultConnectScreen");
+const { VaultEnvScreen } = await import("../../src/features/vault/VaultEnvScreen");
+const { VaultItemScreen } = await import("../../src/features/vault/VaultItemScreen");
+const { VaultNewScreen } = await import("../../src/features/vault/VaultNewScreen");
+const { WikiWriteScreen } = await import("../../src/features/wiki/WikiWrite");
+
+const machine = { id: "m1", name: "Studio", kind: "own", agents: [] };
+const login = {
+  id: "v1",
+  kind: "login",
+  scope: "personal",
+  title: "Billing",
+  description: "",
+  website: "https://example.com",
+  match: "exact",
+  username: "ada",
+  hasSecret: true,
+  connectionId: null,
+  access: { everyone: false, roleIds: [], userIds: [], allAgents: false, agentIds: [] },
+  updatedAt: "2026-01-05T12:00:00.000Z",
+  uses: [],
+  can: { edit: true, delete: true },
+} as unknown as VaultItemDetail;
+
+const reconnected = { id: "c1", kind: "passwords", name: "Passwords", scope: "team", label: "", config: {} };
+
+const passwords = {
+  kind: "passwords",
+  name: "Passwords",
+  kinds: ["login"],
+  steps: [],
+  fields: [{ id: "token", label: "Token", kind: "secret", required: true }],
+};
+const question = notification({
+  id: "q1",
+  kind: "agent_question",
+  waiting: true,
+  source: { questionId: "q1", agentId: ATLAS_ID },
+  latest: { title: "Which color?" },
+});
+
+const draft = {
+  handle: "nina",
+  name: "Nina",
+  role: "Support",
+  line: "",
+  channel: "",
+  instructions: "",
+  firstTask: null,
+};
+const TeamAdjust = () => {
+  useState(() => openTeamAdjust({ channelId: ENG_ID, messageId: "m1", agent: draft as unknown as TeamAgentDraft }));
+  return <TeamAdjustScreen />;
+};
+
+const open = async (Screen: ComponentType) => {
+  const state = seedState();
+  state.notifications = [structuredClone(question)];
+  for (const agent of state.agents) if (agent.id === ATLAS_ID) agent.setup = { role: null, done: [] };
+  return show(<Screen />, {
+    state,
+    server: (api) => {
+      const own = machine as unknown as Machine;
+      api.machines = { ...api.machines, list: async () => [own], rename: async () => own };
+      api.vault = {
+        overview: async () => ({
+          items: [login],
+          connections: [reconnected],
+          sources: [passwords],
+          canManageTeam: true,
+        }),
+        item: async () => login,
+        create: async () => login,
+        update: async () => login,
+        remove: async () => {},
+        connect: async () => ({ id: "c1", scope: "team", access: login.access }),
+        updateConnection: async () => reconnected,
+      } as unknown as NonNullable<typeof api.vault>;
+      api.questions = { ...api.questions, answer: async () => ({ id: "q1" }) } as unknown as typeof api.questions;
+      api.code = {
+        ...api.code,
+        start: async () => ({ agents: [{ agentId: ATLAS_ID, repos: ["acme/shop"], any: false }] }),
+        create: async () => ({ id: "s1", agentId: ATLAS_ID, channelId: "code-1" }),
+      } as unknown as typeof api.code;
+    },
+  });
+};
+
+const pick = async (person: string) => {
+  await press(/Also some people or roles/);
+  await press(person);
+};
+
+const suggest = async () => {
+  await type("Email", "nina@example.com");
+  await type(/^Who they are/, "She runs sales");
+};
+
+const fillLogin = async () => {
+  await type("Website", "example.com");
+  await type("Password", "correct horse");
+};
+
+const PASTE_FIELD = /paste/i;
+
+/** Each form, what a person changes on it, and Save's name when saving leaves it. */
+const FORMS: [string, ComponentType, () => Promise<void>, string?][] = [
+  ["an agent", () => <AgentEditScreen id={ADA_ID} />, () => type("Name", "Grace"), "Save"],
+  ["who edits it", () => <AgentEditorsScreen agentId={ADA_ID} />, () => pick("Walter"), "Save"],
+  ["my account", AccountPage, () => type("Your @", "grace"), "Save"],
+  ["a computer's name", () => <RenameMachineScreen machineId="m1" />, () => type("Computer name", "Grace"), "Save"],
+  ["a connection's name", () => <RenameConnectionScreen id="conn-gh" />, () => type("Name", "Code"), "Save"],
+  ["a new mission", () => <NewMissionScreen channelId={ENG_ID} threadId={null} />, () => type(/get done/, "Ship it")],
+  ["an agent of a team not made yet", TeamAdjust, () => type("Name", "Grace")],
+  ["a new Vault item", () => <VaultNewScreen scope="personal" />, () => fillLogin(), "Save"],
+  ["a Vault item", () => <VaultItemScreen id="v1" />, () => type("Name", "Invoices")],
+  ["who uses a Vault item", () => <VaultAccessScreen itemId="v1" />, () => press(/^All agents/), "Save"],
+  ["a .env pasted for the Vault", () => <VaultEnvScreen scope="personal" />, () => type(/paste/, "API_KEY=made-up")],
+  [
+    "how a new agent works",
+    () => <SetupStepScreen agentId={ATLAS_ID} step="how" />,
+    () => type("Instructions", "Be brief."),
+    "Save",
+  ],
+  [
+    "what a new agent may spend",
+    () => <SetupStepScreen agentId={ATLAS_ID} step="how" />,
+    () => type("Monthly limit", "40"),
+    "Save",
+  ],
+  ["the answer to an agent's question", () => <QuestionScreen id="q1" />, () => type("Reply", "Blue"), "Send"],
+  ["what a coding session starts on", NewCodingScreen, () => type("What to do", "Fix the cart"), "Start"],
+  ["a person suggested", SuggestPersonScreen, suggest, "Send"],
+  ["a suggestion with only who they are", SuggestPersonScreen, () => type(/^Who they are/, "She runs sales")],
+  ["an AI provider of one's own", () => <EndpointForm orgId={ORG_ID} onDone={() => {}} />, () => type("Name", "Lab")],
+  [
+    "a model of one's own not added yet",
+    () => <EndpointForm orgId={ORG_ID} onDone={() => {}} />,
+    () => type("Add a model", "lab-1"),
+  ],
+  ["a password app's token", () => <VaultConnectScreen kind="passwords" />, () => type("Token", "made-up"), "Connect"],
+  ["a new task", NewIssueForm, () => type("Title", "Ship it"), "Create"],
+  ["a task's description", () => <IssueDescriptionScreen number={131} />, () => type("Description", "Ship it"), "Save"],
+  ["a wiki page", () => <WikiWriteScreen slug="deploy" />, () => type(/^Text of/, "Every day."), "Save"],
+  [
+    "a wiki page not made yet",
+    () => <WikiWriteScreen title="Days off" folder="" />,
+    () => type(/^Text of/, "Ask a month ahead."),
+    "Save",
+  ],
+  // Who does it and where it delivers are filled in as the lists load: no change of the person's.
+  ["a new routine", () => <RoutineForm editId={null} />, () => type("What to do", "Count the orders"), "Create"],
+  ["agents pasted to import", NewAgentImportScreen, () => type(PASTE_FIELD, "Nina, sales")],
+  ["the files' own bucket", StorageScreen, () => press("Your own storage").then(() => type("Bucket", "files"))],
+];
+
+test.each(FORMS)(
+  "%s: going back with a change not saved asks, and only Discard drops it",
+  async (_, Screen, change) => {
+    await open(Screen);
+    await change();
+    await swipeBack();
+    expect(phone.back).toBe(0);
+    await press("Cancel");
+    expect(phone.back).toBe(0);
+    await swipeBack();
+    await press("Discard");
+    expect(phone.back).toBe(1);
+  },
+);
+
+test.each(FORMS)("%s: with nothing changed, back asks nothing", async (_, Screen) => {
+  await open(Screen);
+  await swipeBack();
+  expect(phone.back).toBe(1);
+});
+
+test("a key the chat held back, saved in the Vault: back to the conversation, with nothing asked", async () => {
+  handKeyToVault({ name: "DEPLOY_TOKEN", key: "made-up-token", ai: false });
+  await open(() => <VaultNewScreen scope="personal" />);
+  await press("Save");
+  expect(on().queryByRole("alertdialog")).toBeNull();
+  expect(phone.back).toBe(1);
+});
+
+test.each(FORMS.filter((form) => form[3]))("%s: saved, it leaves and asks nothing", async (_, Screen, change, save) => {
+  await open(Screen);
+  await change();
+  await press(save as string);
+  expect(phone.back + phone.opened.length).toBe(1);
+});
+
+test("the files' own bucket: turned on, there is nothing left to discard", async () => {
+  await open(StorageScreen);
+  await press("Your own storage");
+  await type("Endpoint", "https://files.example.com");
+  await type("Region", "auto");
+  await type("Bucket", "files");
+  await type("Access key", "made-up-key");
+  await type("Secret", "made-up-secret");
+  await press("Test connection");
+  await press("Activate");
+  await swipeBack();
+  expect(phone.back).toBe(1);
+});
+
+test("agents pasted and imported: there is nothing left to discard", async () => {
+  const Flow = () => (
+    <>
+      <NewAgentImportScreen />
+      {useAgentImport(ORG_ID).planned ? <NewAgentImportPreviewScreen /> : null}
+    </>
+  );
+  await open(Flow);
+  const nina = { key: "nina", name: "Nina", handle: "nina", role: "Sales", instructions: "Answer the leads." };
+  await type(PASTE_FIELD, JSON.stringify({ format: "agenteschat.bundle", version: 1, agents: [nina] }));
+  await press("Read");
+  await press(/^Import/);
+  await swipeBack();
+  expect(phone.back).toBe(1);
+});
+
+test("a Vault item deleted leaves without asking about the name typed on it", async () => {
+  await open(() => <VaultItemScreen id="v1" />);
+  await type("Name", "Invoices");
+  await press("Delete");
+  await press(/Delete/);
+  expect(phone.back).toBe(1);
+});
+
+test("an AI provider of one's own, saved: its models' tests are on screen, with nothing left to discard", async () => {
+  await open(() => <EndpointForm orgId={ORG_ID} onDone={() => {}} />);
+  await type("Name", "Lab");
+  await type("Address", "https://ai.example.com/v1");
+  await type("Add a model", "lab-1");
+  await press("Add");
+  await press("Save and test");
+  expect(pressable("Done")).not.toBeNull();
+  await swipeBack();
+  expect(phone.back).toBe(1);
+});
+
+test("a password app connected again leaves and asks nothing", async () => {
+  await open(() => <VaultConnectScreen kind="passwords" connectionId="c1" />);
+  await type("Token", "made-up");
+  await press("Save");
+  expect(phone.back).toBe(1);
+});
+
+test("feedback half written is there again for who wrote it when its sheet, flicked away, is opened again, and gone once sent", async () => {
+  const { state } = await open(FeedbackSheet);
+  await type(/./, "The list jumps");
+  const other = seedState();
+  Object.assign(other.me?.user ?? {}, { id: "u-someone-else" });
+  await show(<FeedbackSheet />, { state: other });
+  expect(field(/./).value).toBe("");
+  await show(<FeedbackSheet />, { state });
+  expect(field(/./).value).toBe("The list jumps");
+  await press("Send");
+  await show(<FeedbackSheet />, { state });
+  expect(field(/./).value).toBe("");
+});
+
+test("a personal workspace's sentence about its person is asked about too, and saved leaves", async () => {
+  const state = seedState();
+  Object.assign(state.me?.organizations[0] ?? {}, { mode: "personal" });
+  const lodi = state.agents.find((agent) => agent.id === ATLAS_ID);
+  if (lodi) Object.assign(lodi, { builtin: "right_hand", setup: { role: null, done: [] } });
+  await show(<SetupStepScreen agentId={ATLAS_ID} step="about" />, { state });
+  await type(/about you/i, "I run a bakery");
+  await swipeBack();
+  await press("Cancel");
+  expect(phone.back).toBe(0);
+  await press("Save");
+  expect(phone.back).toBe(1);
+});
+
+const notebookPage = (content: string) => ({ content, updatedAt: null, by: null, fromOutside: false, editable: true });
+const memoryOf = (text: string) => ({ id: "k1", agentId: ADA_ID, text }) as Memory;
+
+/** The sheets over a text the workspace already holds: what opens each on the text it holds, and what its Save sends. */
+const SHEETS = [
+  [
+    "an agent's notebook",
+    "Notebook",
+    async (saved: string, state = seedState()) => {
+      state.notebooks = { [ADA_ID]: { shared: notebookPage(saved), mine: notebookPage("") } } as never;
+      await show(<AgentViewScreen id={ADA_ID} view="memory" />, { state });
+      await press(saved);
+      return state;
+    },
+    "memory.saveNotebook",
+  ],
+  [
+    "an agent's memory",
+    "Ada's memory",
+    async (saved: string, state = seedState()) => {
+      state.memories = [memoryOf(saved)];
+      const props = { agentId: ADA_ID, agentName: "Ada", g: "", source: "", onSee: undefined, title: "Ada's memory" };
+      await show(<MemoryFix {...props} memory={memoryOf(saved)} onDone={() => {}} />, { state });
+      return state;
+    },
+    "memory.patch",
+  ],
+] as const;
+
+test.each(SHEETS)(
+  "%s: what was typed is there again after a flick, until it is discarded, saved, or the saved text changes",
+  async (_, name, openOn, method) => {
+    await openOn("Old text");
+    expect(pressable("Discard")).toBeNull();
+    await type(name, "A long rewritten text");
+    await openOn("Old text");
+    expect(field(name).value).toBe("A long rewritten text");
+    await press("Discard");
+    await openOn("Old text");
+    expect(field(name).value).toBe("Old text");
+    await type(name, "Another try");
+    await openOn("Someone's newer text");
+    expect(field(name).value).toBe("Someone's newer text");
+    await type(name, "The last try");
+    const state = await openOn("Someone's newer text");
+    await press("Save");
+    expect(asked(state, method)).toHaveLength(1);
+    await openOn("Someone's newer text");
+    expect(field(name).value).toBe("Someone's newer text");
+  },
+);
+
+test("a memory's title is edited beside its text, and saving sends both", async () => {
+  const state = seedState();
+  const memory = { ...memoryOf("Old text"), summary: "Old title" };
+  state.memories = [memory];
+  const props = { agentId: ADA_ID, agentName: "Ada", g: "", source: "", onSee: undefined };
+  await show(<MemoryFix {...props} memory={memory} onDone={() => {}} />, { state });
+  expect(field("Title").value).toBe("Old title");
+  await type("Title", "New title");
+  await press("Save");
+  expect(asked(state, "memory.patch").at(-1)?.[2]).toEqual({ text: "Old text", title: "New title" });
+});

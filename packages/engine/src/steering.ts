@@ -16,6 +16,7 @@ import type { Membership } from "./organizations";
 import { enqueue } from "./outbox";
 import { holdsMessages } from "./run-hold";
 import { handOnMessages, markTriage, queueAfterRun, releaseFromRun } from "./run-inbox";
+import { AGENTS_PAUSED_WAIT } from "./run-state";
 import { type AgentRun, addRunStep, computerWaitOf, outageParkedOf, replyThreadOf, runAtWork } from "./runs";
 import { sayNowApplies } from "./say-now";
 import type { Talker } from "./talker";
@@ -128,8 +129,9 @@ export const ROUTE_RELEASED_JOB = "message.route_released";
  *    message may end the wait ("pronto, loguei") or wake the run (the wait
  *    stays open; its result comes later as a notice). Parked waiting for its
  *    computer: look again now. Waiting on something the message can't move
- *    (a secret, a mission's decision, a question for someone else;
- *    `holdsMessages`): the message leaves it for a run of its own; an approval
+ *    (a secret, a mission's decision, its own question, which the message would
+ *    have closed had it answered it; `holdsMessages`): the message leaves it for
+ *    a run of its own; an approval
  *    never takes it at all.
  * 5. The fast reply (`talker.ts`): when the run can't answer soon (waiting, or
  *    deep in a long turn), or the triage says a quick question or a separate request, the agent's conversation layer
@@ -174,8 +176,9 @@ export async function afterSteered(deps: SteeringDeps, input: SteeredInput) {
         ? ((active.transcript as { waitingForBrain?: { waitId?: string; code?: string; source?: string } } | null)
             ?.waitingForBrain ?? null)
         : null;
-    // Long work paused near a limit is no wait a message moves (`holdsMessages`): it isn't woken for it.
-    const brainWait = parked?.code === "usage_pause" ? null : parked;
+    // Long work paused near a limit, or a run paused with every other agent, is no wait a message moves
+    // (`holdsMessages`): it isn't woken for it.
+    const brainWait = parked?.code === "usage_pause" || parked?.code === AGENTS_PAUSED_WAIT ? null : parked;
     // A conversation's catch-up on its plan or budget takes the message and stays in its place in line: a look now
     // would only ask the plan again, early and out of order.
     const usageWait = brainWait?.code === "plan_limit" || brainWait?.code === "budget";
@@ -267,7 +270,7 @@ export async function afterSteered(deps: SteeringDeps, input: SteeredInput) {
       !brainWait &&
       !ownPark &&
       (active.status === "waiting_input" || active.status === "waiting_approval");
-    // Waiting on something the message can't move (a secret, a mission's decision, a question for someone else; an
+    // Waiting on something the message can't move (a secret, a mission's decision, a question it didn't answer; an
     // approval never takes it): the agent doesn't keep it waiting behind that, it answers in a run of its own. Gone from the
     // inbox already (the run handed it on as it paused, or read it first): the run that has it answers, so
     // nothing here speaks for this one either.

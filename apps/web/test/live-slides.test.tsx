@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { pastListEdge } from "@agenteschat/ui/testing";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -14,6 +15,7 @@ import type * as Y from "yjs";
 import type { LiveEditorSearch, LiveSelection } from "@/components/live/editor";
 import { richViewOf } from "@/components/live/rich";
 import { DeckView, Slides, SlideThumb } from "@/components/live/slides";
+import { ChartDialog } from "@/components/live/slides/ChartDialog";
 import { useLiveRoomWeb } from "@/components/live/useLiveRoomWeb";
 import { useOrg } from "@/components/org-context";
 import { createFakeApi, fakeLiveOf, ORG_ID, seedState } from "./fake-api";
@@ -204,6 +206,19 @@ describe("slides", () => {
         { name: "Série 2", values: [0, 0, 0, 0] },
       ],
     });
+  });
+
+  test("a chart's cell that can be two numbers asks which, where the chart would be", async () => {
+    await renderPage(<ChartDialog open chart={null} locale="fr" onClose={() => {}} onSave={() => {}} />, {
+      api: createFakeApi(seedState()),
+    });
+    const dialog = within(await screen().findByRole("dialog", { name: "Novo gráfico" }));
+    const cell = dialog.getByRole("textbox", { name: "Item 2, Série" });
+    await act(async () => fireEvent.change(cell, { target: { value: "1.234" } }));
+    expect(cell.getAttribute("aria-invalid")).toBe("true");
+    expect(dialog.getByText(/^1\s234 ou 1,2340\? Escreva um dos dois\.$/).closest("[aria-hidden=true]")).toBeNull();
+    await act(async () => fireEvent.change(cell, { target: { value: "" } }));
+    expect(dialog.getByText("Preencha todos os valores com números para ver o gráfico")).toBeTruthy();
   });
 
   test("text typed through ProseMirror lands in the slide; formatting and undo", async () => {
@@ -469,5 +484,36 @@ describe("drawn slides", () => {
     expect(screen().getByLabelText("Apresentação com 2 slides")).toBeTruthy();
     expect(screen().getByText("Slide 1")).toBeTruthy();
     expect(screen().getByText("Slide 2 · oculto")).toBeTruthy();
+  });
+
+  test.each([
+    [400, 1],
+    [800, 0],
+  ])("an uploaded deck's slide %i px below what is on screen: %i drawn", async (away, drawn) => {
+    const edge = pastListEdge(away);
+    try {
+      await renderPage(
+        <div style={{ overflowY: "auto" }}>
+          <DeckView
+            deck={{
+              w: 1280,
+              h: 720,
+              slides: [
+                {
+                  elements: [
+                    { type: "text", x: 80, y: 80, w: 800, h: 120, role: "title", text: [{ runs: [{ text: "Acme" }] }] },
+                  ],
+                },
+              ],
+              media: {},
+            }}
+          />
+        </div>,
+        { api: createFakeApi(seedState()), org: true },
+      );
+      expect(screen().queryAllByText("Acme")).toHaveLength(drawn);
+    } finally {
+      edge.undo();
+    }
   });
 });

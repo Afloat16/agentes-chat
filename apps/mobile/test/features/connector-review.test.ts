@@ -91,6 +91,9 @@ describe("what the review shows", () => {
     expect(reviewTarget("s-1", sentry, [s], false).kind).toBe("server");
     const github = def("github");
     expect(reviewTarget("c-github", github, [s], false)).toEqual({ kind: "catalog", def: github });
+    // Made with the server's own app, while the store connects the service another way: its tools come with the entry.
+    const waiting = { ...sentry, tools: [{ name: "list_issues", scope: "sentry:read", sensitive: false }] };
+    expect(reviewTarget("c-sentry", waiting, [s], false)).toEqual({ kind: "catalog", def: waiting });
     // Just connected: the servers' list is still catching up.
     expect(reviewTarget("s-2", null, [s], true).kind).toBe("loading");
     expect(reviewTarget("s-2", sentry, undefined, false).kind).toBe("loading");
@@ -149,12 +152,12 @@ describe("deciding", () => {
     expect(reviewDecisions([close], { close_ticket: "approval" }, new Set(["close_ticket"]))).toEqual([
       { name: "close_ticket", access: "approval", label: close.savedLabel, confirmed: true },
     ]);
-    // Nobody picked it: it stays "Nova" (unconfirmed) at the level it came in with.
+    // Nobody picked them: each stays at its level, and none becomes someone's decision.
     expect(reviewDecisions(tools, {}, new Set()).map((d) => [d.name, d.access, d.confirmed])).toEqual([
-      ["list_tickets", "read", true],
-      ["create_ticket", "write", true],
+      ["list_tickets", "read", false],
+      ["create_ticket", "write", false],
       ["close_ticket", "approval", false],
-      ["delete_customer", "approval", true],
+      ["delete_customer", "approval", false],
     ]);
   });
 });

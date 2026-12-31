@@ -1,16 +1,27 @@
+import { pressCustom } from "@agenteschat/ui/widgets/custom";
+import { widgetLookOf } from "@agenteschat/ui/widgets/look";
 import { sizeToLayout } from "@agenteschat/ui/widgets/spec";
-import { type Query, type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import {
+  type Query,
+  type QueryClient,
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useEffect, useMemo } from "react";
 import { useApi } from "../api/context";
 import { ApiError } from "../api/http";
 import { keys } from "../api/keys";
 import { useAiStatusSince } from "../api/queries";
+import { type HomePlace, homeParts, homeTiles } from "../lib/home";
 import { type CacheEdit, edit, editWhere, optimistic } from "../lib/optimistic";
 import { busyWidgets, widgetAiReady, widgetNeedsAi, widgetStoppedForAi } from "./lib";
 import type {
   ConfirmWidgetInput,
   CreateDashboardInput,
   CreateWidgetInput,
+  CustomPress,
   Dashboard,
   DashboardLayoutInput,
   DashboardList,
@@ -147,7 +158,7 @@ export function useDashboard(orgId: string, dashboardId: string | null | undefin
   });
 }
 
-/** My home board (the Home mural, "My Home"), made on first use. */
+/** My home board ("My Home": the widgets of Home and what else shows there), made on first use. */
 export function useHomeDashboard(orgId: string, enabled = true) {
   const api = useApi();
   return useQuery({
@@ -271,6 +282,8 @@ export function useHomeBoard(orgId: string, enabled = true) {
   const chosenId = list.data?.homeDashboardId ?? null;
   const chosen = useDashboard(orgId, enabled ? chosenId : null);
   const own = useHomeDashboard(orgId, enabled);
+  // It failed since the page opened: a new try starts pending as the first did, and takes back nothing the page shows.
+  const ownFailed = !own.data && own.isFetchedAfterMount;
   return {
     list: list.data,
     chosenId,
@@ -278,6 +291,10 @@ export function useHomeBoard(orgId: string, enabled = true) {
     chosenTitle: list.data?.dashboards.find((d) => d.id === chosenId)?.title ?? null,
     chosen: chosenId ? (chosen.data ?? null) : null,
     own: own.data ?? null,
+    /** My own home board hasn't come, so what I show on Início isn't known yet (`useHomeParts`). */
+    ownPending: own.isPending && !ownFailed,
+    /** It failed while a chosen board shows, whose own `error` says nothing of it. */
+    ownFailed: ownFailed && chosenId ? { retrying: own.isFetching } : null,
     board: !list.data ? null : chosenId ? (chosen.data ?? null) : (own.data ?? null),
     error: (!list.data && list.error) || (chosenId ? !chosen.data && chosen.error : !own.data && own.error),
     loading: list.isPending || (chosenId ? chosen.isPending : own.isPending),
@@ -363,6 +380,8 @@ export function useDeleteDashboard(orgId: string) {
   });
 }
 
+type WidgetsLayout = Pick<DashboardLayoutInput, "widgets"> & { dashboardId: string; home?: boolean };
+
 /**
  * "Organize": the new order and sizes show at once (`optimistic`), the server's answer replaces them, and a failure
  * puts the board back as it was.
@@ -372,26 +391,53 @@ export function useSaveLayout(orgId: string) {
   const qc = useQueryClient();
   return useMutation({
     meta: { silent: true },
-    mutationFn: ({ dashboardId, ...input }: DashboardLayoutInput & { dashboardId: string; home?: boolean }) =>
-      api.dashboards.saveLayout(orgId, dashboardId, { widgets: input.widgets, tiles: input.tiles }),
-    ...optimistic(
-      qc,
-      ({ dashboardId, home, widgets, tiles }: DashboardLayoutInput & { dashboardId: string; home?: boolean }) => {
-        const at = new Map(widgets.map((w) => [w.id, w]));
-        return [
-          edit<Dashboard>(home ? keys.dashboardHome(orgId) : keys.dashboard(orgId, dashboardId), (board) => ({
-            ...board,
-            widgets: board.widgets.map((w) => {
-              const next = at.get(w.id);
-              return next ? { ...w, layout: { position: next.position, w: next.w, h: next.h } } : w;
-            }),
-            tiles: tiles ?? board.tiles,
-          })),
-        ];
-      },
-    ),
+    mutationFn: ({ dashboardId, widgets }: WidgetsLayout) => api.dashboards.saveLayout(orgId, dashboardId, { widgets }),
+    ...optimistic(qc, ({ dashboardId, home, widgets }: WidgetsLayout) => {
+      const at = new Map(widgets.map((w) => [w.id, w]));
+      return [
+        edit<Dashboard>(home ? keys.dashboardHome(orgId) : keys.dashboard(orgId, dashboardId), (board) => ({
+          ...board,
+          widgets: board.widgets.map((w) => {
+            const next = at.get(w.id);
+            return next ? { ...w, layout: { position: next.position, w: next.w, h: next.h } } : w;
+          }),
+        })),
+      ];
+    }),
     onSuccess: (board) => cacheDashboard(qc, orgId, board),
   });
+}
+
+/**
+ * What my Início shows and in what order, kept on my home board (`own`, null until it came), and `save` for a change.
+ * What I asked last shows while it is on its way, whatever the board says meanwhile, and a refusal goes back to what
+ * the server has. One save at a time, so the last one asked is the one that stays.
+ */
+export function useHomeParts(orgId: string, own: Dashboard | null) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const mutationKey = ["home-parts", orgId];
+  const save = useMutation({
+    mutationKey,
+    scope: { id: mutationKey.join(":") },
+    meta: { silent: true },
+    mutationFn: async (parts: HomePlace[]) => {
+      const { id } = own ?? (await api.dashboards.home(orgId));
+      return api.dashboards.saveLayout(orgId, id, { widgets: [], tiles: homeTiles(parts) });
+    },
+    onSuccess: async (board) => {
+      // A read an earlier save's event started would put back what it saw.
+      await qc.cancelQueries({ queryKey: keys.dashboardHome(orgId), exact: true });
+      cacheDashboard(qc, orgId, board);
+    },
+  });
+  const asked = useMutationState({
+    filters: { mutationKey, status: "pending" },
+    select: (m) => m.state.variables as HomePlace[],
+  }).at(-1);
+  const tiles = own?.tiles;
+  const kept = useMemo(() => homeParts(tiles), [tiles]);
+  return { parts: asked ?? kept, save: save.mutate };
 }
 
 /** Publish or Keep only for me, on an agent's request. */
@@ -474,6 +520,7 @@ export function useUpdateWidget(orgId: string) {
         ...(patch.schedule !== undefined ? { schedule: patch.schedule } : {}),
         ...(patch.alert !== undefined ? { alert: patch.alert } : {}),
         ...(patch.size !== undefined ? { layout: { ...w.layout, ...sizeToLayout(patch.size) } } : {}),
+        ...(patch.look !== undefined ? { look: widgetLookOf(patch.look) } : {}),
         ...(patch.dashboardId !== undefined ? { dashboardId: patch.dashboardId } : {}),
       });
       return [
@@ -505,6 +552,20 @@ export function useRefreshWidget(orgId: string) {
     meta: { silent: true },
     mutationFn: (widgetId: string) => api.dashboards.refreshWidget(orgId, widgetId),
     onSuccess: (widget) => cacheWidget(qc, orgId, widget),
+  });
+}
+
+/** "Allow" on a failed widget: what its agent needs (`failure.allow`), then it is redone. */
+export function useAllowWidget(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: ({ widgetId, keys }: { widgetId: string; keys: string[] }) =>
+      api.dashboards.allowWidget(orgId, widgetId, keys),
+    onSuccess: (widget) => cacheWidget(qc, orgId, widget),
+    // What it needs changed since it was read: the widget as it is now.
+    onError: (_e, { widgetId }) => void qc.invalidateQueries({ queryKey: keys.widget(orgId, widgetId) }),
   });
 }
 
@@ -543,6 +604,38 @@ export function useWidgetLacksAi(orgId: string, widget: Widget | null | undefine
   const stopped = Boolean(widget && widgetStoppedForAi(widget));
   const status = useAiStatusSince(orgId, stopped);
   return Boolean(widget && (widgetNeedsAi(widget) || (stopped && !widgetAiReady(widget, status))));
+}
+
+/**
+ * A custom widget's button or tick (ADR 0324 §5). What it changes shows at once by the widget's own rule
+ * (`pressCustom`), but a pick, whose name the server draws; the answer replaces it, a refusal puts it back.
+ */
+export function usePressWidget(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: ({ widgetId, press }: { widgetId: string; press: CustomPress }) =>
+      api.dashboards.pressWidget(orgId, widgetId, press),
+    ...optimistic(qc, ({ widgetId, press }: { widgetId: string; press: CustomPress }) => {
+      const change = (w: Widget): Widget => {
+        if (w.spec?.kind !== "custom") return w;
+        const button = "button" in press ? w.spec.buttons?.[press.button] : undefined;
+        if (button && "pick" in button.action) return w;
+        const out = pressCustom(w.spec, press);
+        return out.ok ? { ...w, spec: out.spec } : w;
+      };
+      return [
+        ...widgetBoardEdits(orgId, widgetId, change),
+        edit<WidgetDetail>(keys.widget(orgId, widgetId), (detail) => ({ ...detail, ...change(detail) })),
+      ];
+    }),
+    onSuccess: (widget) => {
+      cacheWidget(qc, orgId, widget);
+      // Its history now has the press.
+      void qc.invalidateQueries({ queryKey: keys.widget(orgId, widget.id) });
+    },
+  });
 }
 
 /** "Ask for a change" (the widget panel's composer). */

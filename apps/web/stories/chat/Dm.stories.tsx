@@ -1,11 +1,13 @@
 import type { ManagedTask } from "@agenteschat/client";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
-import { fakeAgentBrain, LODI_ID, seedDm, withRightHand } from "../../test/fake-api";
+import { expect, userEvent, waitFor } from "storybook/test";
+import { COMPACT_QUERY } from "@/components/NavDrawer";
+import { type FakeState, fakeAgentBrain, LODI_ID, meWithRole, seedDm, withRightHand } from "../../test/fake-api";
+import { fakeVoiceCalls } from "../../test/fakes/calls";
 import { account, withAccounts } from "../ai-accounts/shared";
 import { ADA_ID, ATLAS_ID, ENG_ID, NOW, ORG_ID, screen } from "../app";
 import { withoutAi } from "../onboarding/setup";
-import { dialogOpen, onPage } from "../plays";
+import { dialogOpen, onPage, pressInHead } from "../plays";
 
 const meta = {
   title: "Web/Chat/Direct messages",
@@ -26,22 +28,54 @@ export const WithAgent: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${ATLAS_ID}`,
   },
 });
 
+const atlasWithoutAi = (s: FakeState) => {
+  seedDm(s, { type: "agent", id: ATLAS_ID }, { ago: 12, body: "The nightly backup finished without errors." });
+  s.aiStatus = {
+    any: true,
+    agents: s.agents.map((a) =>
+      a.id === ATLAS_ID
+        ? { agentId: a.id, state: "no_ai" as const, reason: "no_key" as const }
+        : { agentId: a.id, state: "ready" as const },
+    ),
+  };
+  return s;
+};
+
 /** The agent has no AI yet: the line over the box, Connect under its words on a phone. */
 export const WithAgentNoAi: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${ATLAS_ID}`, {
+  state: atlasWithoutAi,
+  play: async () => {
+    await expect(await onPage(".noai-banner")).toBeVisible();
+  },
+});
+
+/** The same for a member who may not connect one: whom to ask, as words in the line. */
+export const WithAgentNoAiAskOwner: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${ATLAS_ID}`, {
   state: (s) => {
-    seedDm(s, { type: "agent", id: ATLAS_ID }, { ago: 12, body: "The nightly backup finished without errors." });
-    s.aiStatus = {
-      any: true,
-      agents: s.agents.map((a) =>
-        a.id === ATLAS_ID
-          ? { agentId: a.id, state: "no_ai" as const, reason: "no_key" as const }
-          : { agentId: a.id, state: "ready" as const },
-      ),
-    };
-    return s;
+    s.agents = s.agents.map((a) => (a.id === ATLAS_ID ? { ...a, ownerUserId: "u-joao", canManage: false } : a));
+    meWithRole(s, []);
+    return atlasWithoutAi(s);
   },
   play: async () => {
     await expect(await onPage(".noai-banner")).toBeVisible();
+  },
+});
+
+/** "/" typed: the commands, then the skills the agent has on. */
+export const Commands: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, {
+  prepare: async (api) => {
+    const skills = await api.skills.list(ORG_ID);
+    await api.skills.setForAgent(
+      ORG_ID,
+      ADA_ID,
+      skills.map((s) => ({ skillId: s.id, enabled: true })),
+    );
+  },
+  play: async () => {
+    await userEvent.type(await onPage("textarea"), "/");
+    await waitFor(() => expect(document.querySelectorAll(".ac-suggest__item").length).toBeGreaterThan(5), {
+      timeout: 5000,
+    });
   },
 });
 
@@ -63,10 +97,7 @@ export const WithAgentWaitingForPlan: StoryObj = screen(`/org/${ORG_ID}/dm/agent
     return s;
   },
   play: async () => {
-    if (!matchMedia("(min-width: 1100px)").matches) {
-      const [details] = await within(document.body).findAllByRole("button", { name: "Details" }, { timeout: 5000 });
-      await userEvent.click(details as HTMLElement);
-    }
+    if (!matchMedia("(min-width: 1100px)").matches) await pressInHead("Show details");
     await expect(await onPage(".dm-side__head .status-line__icon")).toBeVisible();
   },
 });
@@ -118,10 +149,13 @@ const personalModel = (open: boolean) =>
         });
     },
     play: async () => {
-      const button = await onPage(".channel__header .channel__brain");
-      await waitFor(() => expect(button).toHaveTextContent("Claude Haiku 5.5"), { timeout: 5000 });
+      // A phone keeps the model behind the header's ⋯: named only in the dialog it opens.
+      if (!matchMedia(COMPACT_QUERY).matches) {
+        const button = await onPage(".channel__header .channel__brain");
+        await waitFor(() => expect(button).toHaveTextContent("Claude Haiku 5.5"), { timeout: 5000 });
+        if (open) await userEvent.click(button);
+      } else if (open) await pressInHead("Change Lodi's model");
       if (open) {
-        await userEvent.click(button);
         await dialogOpen();
         await expect(await onPage(".aa-pair")).toBeVisible();
       }
@@ -219,3 +253,44 @@ export const AgentTasksOpen: StoryObj = {
   tags: ["long-text"],
 };
 AgentTasksOpen.name = "Agent's tasks open";
+
+/**
+ * An agent on a Claude plan with a task waiting for you, its header short of room: the AI's button gives way to its
+ * model alone, then to its maker's mark (the whole line in its tip), then the tasks to their counts, so the glyphs keep
+ * the name's row and the line under the name stays whole.
+ */
+export const AgentHeaderShortOfRoom: StoryObj = {
+  ...screen(`/org/${ORG_ID}/dm/agent/${ATLAS_ID}`, {
+    state: (s) => {
+      seedDm(s, { type: "agent", id: ATLAS_ID }, { ago: 12, body: "Version 2.3 is ready for the stores." });
+      const atlas = s.agents.find((a) => a.id === ATLAS_ID);
+      if (atlas) {
+        atlas.role = "App store releases";
+        atlas.brain = { kind: "claude_code", model: "Opus 5.5", computer: "MacBook" };
+      }
+      s.voiceCalls = fakeVoiceCalls();
+      s.taskManager = {
+        tasks: [
+          atlasTask({
+            runId: "r-release",
+            label: "Publish version 2.3 to the stores",
+            status: "waiting_approval",
+            brain: "claude_code",
+          }),
+        ],
+        ended: [],
+        activity: {},
+      };
+      return s;
+    },
+  }),
+  parameters: {
+    layout: "fullscreen",
+    covers: {
+      route: "/org/$orgId/dm/agent/$agentId",
+      files: ["components/ai/ModelPicker.tsx", "components/tasks/AgentTasksPanel.tsx"],
+    },
+  },
+  tags: ["mid-width", "long-text"],
+};
+AgentHeaderShortOfRoom.name = "Agent header short of room";

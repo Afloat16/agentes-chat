@@ -1,11 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
-import { EGRESS_ONLY_PROTOCOL } from "@agenteschat/adapters";
+import { channelTopic, EGRESS_ONLY_PROTOCOL } from "@agenteschat/adapters";
 import { eq, schema, sql } from "@agenteschat/db";
 import {
   agentsReach,
   type Brain,
   type BrainEvent,
   createJobHandlers,
+  deleteMachine,
   drainOutbox,
   localNetworkFailure,
   type MachineStatus,
@@ -17,6 +18,7 @@ import {
 } from "../src";
 import { type Fixture, setup } from "./fixtures";
 import { pairMachine, RUNNER } from "./machine-fixtures";
+import { until } from "./stream-fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -203,6 +205,37 @@ test("a person's computer with no internet: the run waits for it, one line per o
   expect(await pushes()).toHaveLength(pushedBefore);
 });
 
+test("its line ending as a card tells the apps it changed in place: no answer of the run and no end of it", async () => {
+  f = await setup();
+  const laptop = await pair("Ana's laptop");
+  await f.db
+    .update(schema.agents)
+    .set({ machineId: laptop, brain: "claude_code" })
+    .where(eq(schema.agents.id, f.agent.id));
+  const failing = { message: DNS as string | null };
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => cli(failing) },
+    machines: { status: status({}) },
+  });
+  const heard: { code: unknown; changed?: true }[] = [];
+  f.pubsub.subscribe(channelTopic(f.general.id), (e) => {
+    const ev = e as { type: string; message?: { author: { type: string }; meta: { bodyCode?: unknown } } };
+    if (ev.type === "message.created" && ev.message?.author.type === "agent")
+      heard.push({
+        code: ev.message.meta.bodyCode ?? null,
+        ...((e as { changed?: true }).changed ? { changed: true } : {}),
+      });
+  });
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body: "@dev oi" });
+  await drainOutbox(f.db, handlers);
+  failing.message = null;
+  await timePasses();
+  await drainOutbox(f.db, handlers);
+  // The line as it was posted, the same line once the internet is back (the run works on), then the reply.
+  expect(heard).toEqual([{ code: "no_internet" }, { code: "no_internet", changed: true }, { code: null }]);
+});
+
 test("a connection the provider may have dropped waits as the provider's, in neutral words", async () => {
   f = await setup();
   const laptop = await pair("Ana's laptop");
@@ -312,6 +345,34 @@ test('turning "use only" off goes on at once with the runs waiting on that compu
   expect((await f.db.select().from(schema.agentRuns))[0]?.status).toBe("done");
   const line = (await agentLines()).find((l) => l.meta.bodyCode === "no_internet");
   expect((line?.meta.noInternet as { backAt?: string } | undefined)?.backAt).toBeString();
+});
+
+test("removing the computer lent only goes on at once with the runs waiting on its internet", async () => {
+  f = await setup({ machines: true });
+  const laptop = await pair("Ana's laptop");
+  const id = await workspaceComputer();
+  await f.db
+    .update(schema.machines)
+    .set({ egressShare: true, egressOnly: true, online: false })
+    .where(eq(schema.machines.id, laptop));
+  await f.db.update(schema.agents).set({ machineId: id, brain: "claude_code" }).where(eq(schema.agents.id, f.agent.id));
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => cli({ message: null }) },
+    machines: {
+      status: async (mid: string) => ({ ...(await status({ [id]: "managed" })(mid)), online: mid !== laptop }),
+    },
+  });
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body: "@dev oi" });
+  await drainOutbox(f.db, handlers);
+  const run = async () => (await f.db.select().from(schema.agentRuns))[0];
+  expect(await run()).toMatchObject({ status: "waiting_input", waitingMachineId: laptop });
+
+  await deleteMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, laptop);
+  await until(async () => {
+    await drainOutbox(f.db, handlers);
+    return (await run())?.status === "done";
+  }, "the run goes on");
 });
 
 test("a lender that goes from offline to online but sharing nothing is one outage: one line", async () => {

@@ -1,5 +1,5 @@
 import type { BlobStore, BlobStoreResolver, PubSub, SpeechEngine } from "@agenteschat/adapters";
-import { firstWords, typingTopic } from "@agenteschat/adapters";
+import { audioExtensionOf, firstWords, typingTopic } from "@agenteschat/adapters";
 import {
   and,
   asc,
@@ -15,24 +15,30 @@ import {
   lt,
   ne,
   or,
+  type SQL,
   schema,
   sql,
 } from "@agenteschat/db";
+import { requireAiSharing, sharesWithAi, sharingAsked, withSharingAsked } from "./ai-sharing";
+import { type ArtifactActor, requesterSharedChannels } from "./artifacts";
+import { UUID } from "./authority";
 import { requireChannelAccess } from "./channels";
-import { markChannelRead } from "./dms";
+import { threadIsConfidential } from "./confidential";
+import { markChannelRead, requireDmWriter } from "./dms";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishTyping, publishUserEvent } from "./events";
 import type { Judge } from "./judge";
 import { type LiveAskSelection, liveRefFor } from "./live/conversation";
 import { surfaceWordsMeta } from "./message-origin";
-import type { MessageVoice } from "./message-preview";
-import { attachmentRefsFor, MAX_MESSAGE_LENGTH, postPersonMessage } from "./messages";
+import { type MessageVoice, voiceOf } from "./message-preview";
+import { attachmentRefsFor, MAX_MESSAGE_LENGTH, postPersonMessage, type QuoteInput } from "./messages";
 import { can } from "./organizations";
 import { enqueue } from "./outbox";
+import { agentSearchChannels } from "./search";
 import { billingHold } from "./standing";
 import { tellSurfaceVoiceDropped } from "./surfaces/deliveries";
 
-const { voiceClips, agents, channels, organizationMembers, organizationSettings, users } = schema;
+const { voiceClips, agentRuns, agents, channels, messages, organizationMembers, organizationSettings, users } = schema;
 
 /**
  * Voice messages (ADR 0100). To people a voice message is its audio: the app never shows the words. To agents it is
@@ -179,10 +185,14 @@ export async function acceptVoiceClip(
     liveRef?: { artifactId: string; selection?: LiveAskSelection } | null;
     /** Sent from the thread panel ("Responder"), as a typed message's `openThread`. */
     openThread?: boolean;
+    /** The passages quoted in `text`, as a typed message's: checked as the message is posted, never a reason to refuse. */
+    quotes?: QuoteInput[];
   },
 ): Promise<{ clipId: string }> {
   const { membership, channel } = await requireChannelAccess(deps.db, userId, orgId, channelId);
   if (!can(membership, "post")) throw new ForbiddenError();
+  await requireDmWriter(deps.db, orgId, membership, channel);
+  await requireAiSharing(deps.db, userId, channel.kind === "code" ? undefined : { orgId, channelId });
   const clientId = input.clientId.trim().slice(0, 64);
   if (!clientId) throw new ValidationError("clientId is required", "voice.client_id_required");
   const [existing] = await deps.db
@@ -230,6 +240,7 @@ export async function acceptVoiceClip(
     const [row] = await tx
       .insert(voiceClips)
       .values({
+        sharingAsked: sharingAsked(),
         id,
         orgId,
         channelId,
@@ -252,7 +263,10 @@ export async function acceptVoiceClip(
       })
       .onConflictDoNothing()
       .returning({ id: voiceClips.id });
-    if (row) await enqueue(tx, { orgId, kind: VOICE_JOB, payload: { clipId: id }, maxAttempts: VOICE_ATTEMPTS });
+    if (row) {
+      const payload = { clipId: id, ...(input.quotes?.length ? { quotes: input.quotes } : {}) };
+      await enqueue(tx, { orgId, kind: VOICE_JOB, payload, maxAttempts: VOICE_ATTEMPTS });
+    }
     return row ?? null;
   });
   if (written) return { clipId: written.id };
@@ -326,6 +340,7 @@ async function wordsOf(
   deps: VoiceDeps,
   clip: Clip,
   audio: Uint8Array,
+  engines: SpeechEngine[],
 ): Promise<{ engine: SpeechEngine; text: string } | null> {
   const terms = await namesFor(deps.db, clip.orgId);
   const input = {
@@ -336,7 +351,7 @@ async function wordsOf(
     orgId: clip.orgId,
     durationMs: clip.durationMs,
   };
-  return firstWords(deps.engines(), input, (deps.hedgeAfterMs ?? hedgeAfterMs)(clip.durationMs));
+  return firstWords(engines, input, (deps.hedgeAfterMs ?? hedgeAfterMs)(clip.durationMs));
 }
 
 /** The apps' pace for "gravando áudio…", within its 5 s (`TYPING_TTL_MS`). */
@@ -374,8 +389,13 @@ const costOf = (engine: SpeechEngine, durationMs: number) =>
  * Job `voice.transcribe`: the recording's words, then the message, as if the person had sent it, with the text typed
  * beside the take first and its files. Nothing said and nothing typed or attached drops the recording and tells its
  * sender; words nobody can make out after every try still go out, as audio people can hear, and the agent is told so.
+ * `quotes`: where the passages quoted in the typed text are from, which the job carries.
  */
-export async function transcribeVoiceClip(deps: VoiceDeps, clipId: string, options: { finalAttempt: boolean }) {
+export async function transcribeVoiceClip(
+  deps: VoiceDeps,
+  clipId: string,
+  options: { finalAttempt: boolean; quotes?: QuoteInput[] | undefined },
+) {
   const [clip] = await deps.db.select().from(voiceClips).where(eq(voiceClips.id, clipId));
   if (clip?.status !== "pending") return;
   if (!clip.userId) return dropClip(deps, clip, "refused");
@@ -383,12 +403,16 @@ export async function transcribeVoiceClip(deps: VoiceDeps, clipId: string, optio
   const stored = await place.get(clip.blobKey);
   if (!stored) return dropClip(deps, clip, "refused");
   let words: Awaited<ReturnType<typeof wordsOf>> = null;
+  // From a phone, with no yes to AI companies (ADR 0346), only the server's own engine hears it.
+  const all = deps.engines();
+  const heldBack = clip.sharingAsked && all.length > 0 && !(await sharesWithAi(deps.db, clip.userId));
+  const engines = heldBack ? all.filter((e) => e.id === "local") : all;
   // No engine at all: nothing to wait for, the recording goes now as audio.
-  const noEngine = deps.engines().length === 0;
+  const noEngine = engines.length === 0;
   if (!noEngine) {
     const recorded = keepRecording(deps, { channelId: clip.channelId, threadId: clip.threadId, userId: clip.userId });
     try {
-      words = await wordsOf(deps, clip, stored.body);
+      words = await wordsOf(deps, clip, stored.body, engines);
     } catch (error) {
       if (!options.finalAttempt) throw error;
     } finally {
@@ -408,31 +432,35 @@ export async function transcribeVoiceClip(deps: VoiceDeps, clipId: string, optio
   };
   // Typed first, so agents, mentions and search read both: the apps show `meta.voice.text` as text, the rest as words.
   // The typed text may use the whole length a message has: the words then keep what is left of it.
-  const spoken = words ? words.text : noEngine ? VOICE_NO_ENGINE_BODY : VOICE_NO_WORDS_BODY;
+  const spoken = words ? words.text : all.length === 0 ? VOICE_NO_ENGINE_BODY : VOICE_NO_WORDS_BODY;
   const said = typed ? spoken.slice(0, Math.max(0, MAX_MESSAGE_LENGTH - typed.length - 2)) : spoken;
   const { keyHidden, ...via } = clip.via ?? {};
   let message: Awaited<ReturnType<typeof postPersonMessage>>;
   try {
-    message = await postPersonMessage(
-      { db: deps.db, pubsub: deps.pubsub, judge: deps.judge ?? undefined },
-      clip.userId,
-      clip.orgId,
-      clip.channelId,
-      {
-        body: typed && said ? `${typed}\n\n${said}` : typed || said,
-        threadId: clip.threadId,
-        attachments: clip.attachments ?? undefined,
-        clientId: clip.clientId,
-        replyTo: clip.replyTo,
-        liveRef: (clip.liveRef as { artifactId: string; selection?: LiveAskSelection } | null) ?? null,
-        ...(clip.openThread ? { openThread: true } : {}),
-        // Only a surface hands a clip its `via` (ADR 0187): one recorded in our apps has none.
-        origin: clip.via ? "surface" : "app",
-        meta: {
-          voice,
-          ...(clip.via ? { via, ...surfaceWordsMeta(via), ...(keyHidden ? { keyHidden } : {}) } : {}),
+    const sender = clip.userId;
+    message = await withSharingAsked(clip.sharingAsked, () =>
+      postPersonMessage(
+        { db: deps.db, pubsub: deps.pubsub, judge: deps.judge ?? undefined },
+        sender,
+        clip.orgId,
+        clip.channelId,
+        {
+          body: typed && said ? `${typed}\n\n${said}` : typed || said,
+          threadId: clip.threadId,
+          attachments: clip.attachments ?? undefined,
+          clientId: clip.clientId,
+          replyTo: clip.replyTo,
+          liveRef: (clip.liveRef as { artifactId: string; selection?: LiveAskSelection } | null) ?? null,
+          ...(clip.openThread ? { openThread: true } : {}),
+          ...(options.quotes ? { quotes: options.quotes } : {}),
+          // Only a surface hands a clip its `via` (ADR 0187): one recorded in our apps has none.
+          origin: clip.via ? "surface" : "app",
+          meta: {
+            voice,
+            ...(clip.via ? { via, ...surfaceWordsMeta(via), ...(keyHidden ? { keyHidden } : {}) } : {}),
+          },
         },
-      },
+      ),
     );
     await deps.db
       .update(voiceClips)
@@ -478,6 +506,14 @@ export async function voiceClipAudio(
     .where(and(eq(voiceClips.id, clipId), eq(voiceClips.orgId, orgId)));
   if (!clip || clip.status === "dropped") throw new NotFoundError();
   await requireChannelAccess(deps.db, userId, orgId, clip.channelId);
+  // Its message deleted: the recording waits for Undo, and nobody hears it.
+  const [said] = clip.messageId
+    ? await deps.db
+        .select({ deletedAt: messages.deletedAt })
+        .from(messages)
+        .where(and(eq(messages.orgId, orgId), eq(messages.id, clip.messageId)))
+    : [];
+  if (said?.deletedAt) throw new NotFoundError();
   const expiry = expiryOf(clip.createdAt, deps.retentionDays);
   if (clip.audioDeletedAt || (clip.status !== "pending" && expiry && expiry.getTime() <= Date.now())) {
     return { expired: true };
@@ -486,6 +522,87 @@ export async function voiceClipAudio(
   const url = await store.signedUrl(clip.blobKey, { expiresInSeconds: 300, contentType: clip.contentType });
   if (url) return { url };
   return { store, key: clip.blobKey, size: clip.size, contentType: clip.contentType };
+}
+
+/**
+ * A voice message's recording as a file, by its clip id (ADR 0100, addendum 2026-12-15): what the file tools resolve
+ * when an agent hands one the id its context names (`attachedLine`). Null when `id` names no posted voice message, so
+ * the caller goes on to the Drive. An agent reaches a clip where its run reads the conversation: this conversation, a
+ * public channel it is in, or one it shares with the person behind the run when `requester` says so (`shareArtifact`).
+ * A confidential thread's clip only from a model-brain run of that thread. `agent` null: a link this server signed after that check
+ * (`storedFileById`). A recording past its retention, or taken out with its thread, answers that only the words remain.
+ */
+export async function voiceRecording(
+  deps: { db: Database; blobs: BlobStoreResolver },
+  agent: Extract<ArtifactActor, { type: "agent" }> | null,
+  orgId: string,
+  id: string,
+  options: { requester?: string | null } = {},
+) {
+  if (!UUID.test(id) || !UUID.test(orgId)) return null;
+  const [row] = await deps.db
+    .select({ clip: voiceClips, threadId: messages.threadId, meta: messages.meta })
+    .from(voiceClips)
+    .innerJoin(messages, and(eq(messages.orgId, voiceClips.orgId), eq(messages.id, voiceClips.messageId)))
+    .where(
+      and(
+        eq(voiceClips.id, id),
+        eq(voiceClips.orgId, orgId),
+        eq(voiceClips.status, "sent"),
+        isNull(messages.deletedAt),
+      ),
+    );
+  if (!row) return null;
+  const { clip } = row;
+  if (agent) {
+    const reaches =
+      clip.channelId === agent.channelId ||
+      (await agentSearchChannels(deps.db, orgId, agent.agentId, agent.channelId)).includes(clip.channelId) ||
+      (!!options.requester &&
+        (await requesterSharedChannels(deps.db, orgId, agent.agentId, options.requester)).includes(clip.channelId));
+    if (!reaches) {
+      throw new ForbiddenError(
+        `Voice clip ${id} is in a conversation you don't read from here, so its recording can't be used here. Say so: someone in that conversation can send it here.`,
+      );
+    }
+    const root = row.threadId ?? clip.messageId ?? "";
+    if (await threadIsConfidential(deps.db, orgId, root)) {
+      const [run] = agent.runId
+        ? await deps.db
+            .select({ root: agentRuns.threadRootId, brain: agentRuns.brain })
+            .from(agentRuns)
+            .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, agent.runId)))
+        : [];
+      // A program on a computer reads that thread's words as the stub (ADR 0190): the audio would hand them over.
+      if (run?.root !== root || run.brain !== "model") {
+        throw new ForbiddenError(
+          `Voice clip ${id} is in a confidential thread: its recording is used only from that thread.`,
+        );
+      }
+    }
+  }
+  const until = voiceOf(row.meta)?.expiresAt;
+  if (clip.audioDeletedAt || (until && Date.parse(until) <= Date.now())) {
+    throw new NotFoundError(
+      `The recording of voice clip ${id} is no longer kept (recordings leave storage after a while): only its words remain, in its message. Say so: for the voice itself, the person sends the audio again.`,
+    );
+  }
+  const stamp = clip.createdAt.toISOString().slice(0, 16).replace(/[T:]/g, "-");
+  const name = `voice-message-${stamp}.${audioExtensionOf(clip.contentType) ?? "m4a"}`;
+  const read = async () => {
+    const stored = await (await deps.blobs.forConfig(orgId, clip.storageConfigId)).get(clip.blobKey);
+    if (!stored) throw new NotFoundError("The stored recording is missing");
+    return stored.body;
+  };
+  return {
+    name,
+    contentType: clip.contentType,
+    storageConfigId: clip.storageConfigId,
+    blobKey: clip.blobKey,
+    size: clip.size,
+    channelId: clip.channelId,
+    read,
+  };
 }
 
 const SWEEP_PAGE = 200;
@@ -545,14 +662,30 @@ async function dropAudio(deps: Pick<VoiceDeps, "db" | "blobs">, clip: ClipAudio)
   await deps.db.update(voiceClips).set({ audioDeletedAt: new Date() }).where(eq(voiceClips.id, clip.id));
 }
 
+type DropDeps = { db: Database; blobs?: BlobStoreResolver };
+
 /**
  * A thread's voice messages lose the words made out of them, and their recordings leave storage where `blobs` says
  * how (one that can't be deleted now stays for the next call).
  */
-export async function dropThreadVoice(
-  deps: { db: Database; blobs?: BlobStoreResolver },
-  thread: { orgId: string; channelId: string; rootMessageId: string },
-) {
+export const dropThreadVoice = (deps: DropDeps, thread: { orgId: string; channelId: string; rootMessageId: string }) =>
+  dropClips(
+    deps,
+    and(
+      eq(voiceClips.orgId, thread.orgId),
+      eq(voiceClips.channelId, thread.channelId),
+      or(eq(voiceClips.threadId, thread.rootMessageId), eq(voiceClips.messageId, thread.rootMessageId)),
+    ),
+  );
+
+/** `dropThreadVoice` for one message, deleted for good. */
+export const dropMessageVoice = (deps: DropDeps, m: { orgId: string; channelId: string; messageId: string }) =>
+  dropClips(
+    deps,
+    and(eq(voiceClips.orgId, m.orgId), eq(voiceClips.channelId, m.channelId), eq(voiceClips.messageId, m.messageId)),
+  );
+
+async function dropClips(deps: DropDeps, which: SQL | undefined) {
   const clips = await deps.db
     .select({
       id: voiceClips.id,
@@ -562,14 +695,7 @@ export async function dropThreadVoice(
       heard: voiceClips.audioDeletedAt,
     })
     .from(voiceClips)
-    .where(
-      and(
-        eq(voiceClips.orgId, thread.orgId),
-        eq(voiceClips.channelId, thread.channelId),
-        or(eq(voiceClips.threadId, thread.rootMessageId), eq(voiceClips.messageId, thread.rootMessageId)),
-        or(isNotNull(voiceClips.text), isNull(voiceClips.audioDeletedAt)),
-      ),
-    );
+    .where(and(which, or(isNotNull(voiceClips.text), isNull(voiceClips.audioDeletedAt))));
   if (clips.length === 0) return;
   await deps.db
     .update(voiceClips)

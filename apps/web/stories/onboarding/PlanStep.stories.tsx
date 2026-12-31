@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { screen } from "../app";
-import { settingUp } from "./setup";
+import { billingSays, settingUp } from "./setup";
 
 const meta = {
   title: "Web/Onboarding/Plan step",
@@ -27,6 +27,18 @@ export const PlanPersonal: StoryObj = screen("/onboarding", {
     await expect(await page().findByRole("button", { name: /^Subscribe/ }, { timeout: 5000 })).toBeVisible();
   },
 });
+
+/** A yearly plan picked before signing up: the step opens on it, with what the year is billed under its price. */
+export const PlanPicked: StoryObj = {
+  ...screen("/onboarding", {
+    state: () => atPlan(),
+    play: async () => {
+      await expect(await page().findByText("Team, yearly", {}, { timeout: 5000 })).toBeVisible();
+      await expect(page().getByText("$360 billed yearly")).toBeVisible();
+    },
+  }),
+  beforeEach: billingSays({ plan: "team", period: "year", price: "$30", billed: "$360 billed yearly" }),
+};
 
 /** "Not now" asks first: without a plan the agent doesn't start. */
 export const NotNow: StoryObj = screen("/onboarding", {

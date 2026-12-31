@@ -3,7 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { AiStatus, Message, OrgStanding, TeamProposalCard } from "@agenteschat/client";
+import type { AiStatus, ApiClient, Message, OrgStanding, TeamProposalCard } from "@agenteschat/client";
 import { ApiError } from "@agenteschat/client";
 import { setDraftFor } from "@agenteschat/client/lib/drafts";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
@@ -61,8 +61,9 @@ const wall = (agentId = ADA_ID, channelId = ENG_ID): Message => ({
   createdAt: NOW.toISOString(),
 });
 
-async function open(state: State, path = `c/${ENG_ID}`) {
+async function open(state: State, path = `c/${ENG_ID}`, server?: (api: ApiClient) => void) {
   const api = createFakeApi(state);
+  server?.(api);
   fakeMachinesOf.get(api)?.setSetup({ state: null });
   const r = await renderApp(`/org/${ORG_ID}/${path}`, { api });
   await settle(8);
@@ -75,7 +76,7 @@ const click = async (el: Element, rounds = 6) => {
   await act(async () => fireEvent.click(el));
   await settle(rounds);
 };
-const card = () => document.querySelector(":is(.rq--note, .rq-done)") as HTMLElement;
+const card = () => document.querySelector(":is(.rq--note, .rq-done, .rq-open)") as HTMLElement;
 const calls = (state: State, method: string) => state.calls.filter((c) => c.method === method);
 
 describe("the wall", () => {
@@ -95,8 +96,8 @@ describe("the wall", () => {
     );
     const pay = within(card()).getByRole("button", { name: PLANS });
     expect(pay.className).toContain("ac-btn--primary");
-    expect(pay.parentElement?.className).toBe("rq__foot");
-    expect(within(card()).queryByRole("button", { name: "Conectar" })).toBeNull();
+    expect(pay.parentElement?.classList.contains("rq__foot")).toBe(true);
+    expect(within(card()).queryByRole("button", { name: "Conectar uma IA" })).toBeNull();
     expect(document.querySelector(".noai-banner")).toBeNull();
     await click(about, 2);
     expect(screen().getByRole("tooltip").textContent).toContain("O plano traz o computador dos agentes");
@@ -136,10 +137,10 @@ describe("the wall", () => {
     state.agents = state.agents.filter((a) => a.id === LODI_ID);
     state.messages.push(wall(LODI_ID));
     await open(state);
-    // One primary, the other a bare text button after it.
+    // One primary, the other a quieter button.
     expect([...card().querySelectorAll(".rq__foot > .ac-btn")].map((b) => [b.textContent, b.className])).toEqual([
       [PLANS, expect.stringContaining("ac-btn--primary")],
-      ["Ver modelos de time", expect.stringContaining("ac-btn--ghost")],
+      ["Ver modelos de time", expect.not.stringContaining("ac-btn--primary")],
     ]);
   });
 
@@ -158,7 +159,7 @@ describe("the wall", () => {
 });
 
 describe("after the plan", () => {
-  test("hold lifted, no AI: the card says so and Connect is for the whole team", async () => {
+  test("hold lifted, no AI: the card says so, and Connect adds one where nobody of the person's waits", async () => {
     const state = seedState({ aiStatus: noAi(ADA_ID) });
     state.messages.push(wall());
     await open(state);
@@ -166,8 +167,18 @@ describe("after the plan", () => {
       "Plano ativo",
       "Conecte uma IA e Ada responde aqui.",
     ]);
-    await click(within(card()).getByRole("button", { name: "Conectar" }));
-    expect(screen().getByRole("dialog", { name: /Conectar uma IA/ })).toBeTruthy();
+    await click(within(card()).getByRole("button", { name: "Conectar uma IA" }));
+    expect(screen().getByRole("dialog", { name: "Conectar uma IA" })).toBeTruthy();
+  });
+
+  test("while the AI's state can't be read, the kept message says so alone: never a name with nothing under it", async () => {
+    const state = seedState();
+    state.messages.push(wall());
+    await open(state, undefined, (api) => {
+      api.agents.aiStatus = () => Promise.reject(new ApiError(503, "Unavailable", "unavailable"));
+    });
+    expect([...card().querySelectorAll("p")].map((p) => p.textContent)).toEqual([KEPT]);
+    expect(within(card()).queryByRole("button")).toBeNull();
   });
 
   test("an AI connected from anywhere: opening the conversation starts the answer, once, with no click", async () => {
@@ -274,7 +285,7 @@ describe("what stays out of reach on a hold", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((i) => i.textContent),
-    ).toEqual(["Apagar"]);
+    ).toEqual(["Desconectar"]);
     expect(document.body.textContent).toContain("As chaves de API abrem com o plano do agentes.chat");
   });
 
@@ -495,5 +506,5 @@ test("the receipt of a channel message nobody mentioned says it is kept, with th
   const receipt = row.querySelector(".ac-receipt") as HTMLElement;
   expect(receipt.textContent).toContain("Guardada. Os agentes respondem quando o workspace tiver um plano");
   expect(within(receipt).getByRole("button", { name: PLANS })).toBeTruthy();
-  expect(within(receipt).queryByRole("button", { name: "Conectar" })).toBeNull();
+  expect(within(receipt).queryByRole("button", { name: "Conectar uma IA" })).toBeNull();
 });

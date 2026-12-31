@@ -6,6 +6,8 @@ import {
   useAddChannelMember,
   useAgentCallChannel,
   useChannelName,
+  useFormerAgents,
+  useUnarchiveAgents,
   useWidenAudience,
 } from "@agenteschat/client";
 import {
@@ -16,6 +18,7 @@ import {
   opensOthersPlan,
   widenQuestion,
 } from "@agenteschat/client/lib/audience";
+import { errorText } from "@agenteschat/client/lib/errors";
 import { firstName } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { can } from "@agenteschat/client/lib/permissions";
@@ -24,12 +27,13 @@ import { joinsChannels } from "@agenteschat/client/lib/right-hand";
 import { Button, Dialog, DialogFooter, EventPill, EventPillAction, Icon, Tip } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { type SyntheticEvent, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { AgentTalkLine } from "@/chat/AgentTalkLine";
 import { ConsultPairRow, useConsultById } from "@/components/ConsultGroup";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useMyRoleIds } from "@/hooks/useMyRoleIds";
+import { Trans } from "@/i18n/Trans";
 import { useToast } from "@/lib/toast";
 import "@/chat/agent-talk.css";
 
@@ -116,7 +120,7 @@ function ReachRow({
         ) : (
           <AgentTalkLine askers={[authorId]} asked={[e.agentId]} state={null} />
         )}
-        {addButton && <span className="ac-eventpill__actions">{addButton}</span>}
+        {addButton && <span className="ac-eventpill__actions ac-acts">{addButton}</span>}
       </div>
     );
   const allow = agent && e.userId && <AllowTalkButton agent={agent} userId={e.userId} pill />;
@@ -238,6 +242,40 @@ export function NoDmNote({ agent }: { agent: Agent }) {
           }
         >
           {t("audience.goToChannel", { channel: channel.name })}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * In place of the composer, in the DM of an agent no longer in the team: nobody would answer there (`dm.agent_archived`),
+ * and who manages an archived one brings it back. The history above stays readable.
+ */
+export function FormerAgentNote({ agent }: { agent: Agent }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const toast = useToast();
+  const manages = useFormerAgents(org.id).data?.some((a) => a.id === agent.id && a.canManage === true);
+  // Pending until the team's lists are read again, so the field comes back with the agent's name in it.
+  const restore = useUnarchiveAgents(org.id);
+  return (
+    <div className="agent-owner-note" role="note">
+      <span>{t(agent.former === "deleted" ? "profile.former" : "dashboards.errors.agentArchived")}</span>
+      {manages && (
+        <Button
+          size="sm"
+          loading={restore.isPending}
+          onClick={() =>
+            restore.mutate([agent.id], {
+              onSuccess: ({ done, error }) =>
+                done.length > 0
+                  ? toast.show(t("team.restored", agentGrammar(agent.name)))
+                  : toast.show(errorText(t, error), "error"),
+            })
+          }
+        >
+          {t("team.restore")}
         </Button>
       )}
     </div>

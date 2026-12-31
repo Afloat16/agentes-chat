@@ -1,6 +1,6 @@
 # 0029. Missions: long work driven by the executor on the agent's computer
 
-- Status: Proposed. Superseded in part by ADR 0077 (2026-10-28): the `cloud_computer` reason and missions on the agent's cloud computer. Amended 2026-10-31: §8 (the computer is named only where the workspace has more than one)
+- Status: Proposed. Superseded in part by ADR 0077 (2026-10-28): the `cloud_computer` reason and missions on the agent's cloud computer. Amended 2026-10-31: §8 (the computer is named only where the workspace has more than one). Retired 2026-12-29: no mission opens any more (last addendum)
 - Date: 2026-10-16
 - Extends: ADR 0025 (connected computers and the runner), ADR 0015 (tools, approvals, resumable runs), ADR 0008 (agent runs)
 
@@ -186,7 +186,7 @@ A mission has no budget. What runs on a connected machine (Claude Code, Codex) u
 - **Commands** (the web composer calls the API; nothing is posted): `/stop` → `POST …/stop` (cancels the mission's running tasks, pauses), `/pause` and resume (pause refuses the executor's `start_task` with `mission.paused`; running tasks go on), `/summary` → `GET …/summary` (text from the database, no model), `/plan` → `GET …/plan` (latest version and history).
 - **`agentes` MCP tools** (protocol 5, ADR 0025 §5b), bound to the calling task and its mission: `report` (an agent message in the thread, `meta.missionReport`, and the task's last line), `update_plan` (versioned; from the second version on one line per change, `meta.missionPlanChange { added, removed, changed }`), `ask_decision` (card `meta.missionDecision`; blocking: "Recorded. Stop now and wait…"; else provisional with the recommendation), `request_review` (files uploaded to the Drive first; card `meta.missionReview`), `request_approval` (ADR 0015 card `meta.approvalId`; the decision resumes the task's session through the job `mission.approval_decided`), `upload_artifact`, `get_context` (search over what the agent may see), `start_task` (main session only). Every call is audited (`mission.tool_*`). A decision taken, a review answered or an approval decided resumes the asking session: `Decision: <question> → <chosen> (by <name>)`, `Review approved: …`, `Changes requested on "…" (by …): <note>`, `Approval for …: approved by …`.
 - **A mission task's end** wakes no agent run (the executor reports through the tools): a failure or a final interruption posts the task notice; then `.agentes/notes.md` is read back into `mission_files`, an item's end is told to the main session (with its final output) and the inbox is delivered. Interrupted mission tasks resume in their own folder when the mission is open and `resume_tasks` is on.
-- **Files.** Every change (plan, decisions, participants, status) marks the files dirty and schedules `mission.sync_files` (debounced 2 s). It writes `<repo_dir>/.agentes/mission.md` (goal, checklist of the latest plan, rules, people, origin, what waits for people) and `decisions.md` (taken, then provisional) through the runner's `write`; before each write it reads the file there and, if it differs from what we last wrote, records `file_edited_on_machine` (both versions, a small diff) and writes ours again. Offline: written on reconnect.
+- **Files.** Every change (plan, decisions, participants, status, the thread's title or first message) marks the files dirty and schedules `mission.sync_files` (debounced, 2 to 7 s). It writes `<repo_dir>/.agentes/mission.md` (goal, checklist of the latest plan, rules, people, origin, what waits for people) and `decisions.md` (taken, then provisional) through the runner's `write`; before each write it reads the file there and, if it differs from what we last wrote, records `file_edited_on_machine` (both versions without the origin, which quotes the thread, and a small diff) and writes ours again. Offline: written on reconnect.
 - **Context.** A run in a mission's thread gets a compact brief (plan counts, items in progress and waiting, running tasks, pending decisions and reviews, who can ask for work, commands, "pass requests on with `send_to_mission`"). The mission is found by the same read as the thread's range, so threads without a mission pay nothing.
 - **Threads list.** `ThreadInfo.mission` (`{ id, status, planDone, planTotal, waitingYou }`) from one join, and the tab `missions`; `GET …/missions` lists missions with counts for the Missões tab.
 - **Close** cancels running tasks; `saveToWiki` makes the page "<title>: decisions and lessons" from the decisions and the last notes.
@@ -214,7 +214,7 @@ Verified with codex-cli 0.163.0 on a real machine (two turns captured) and again
 - **Command.** First turn: `codex exec --json --skip-git-repo-check -C <cwd> --sandbox workspace-write -c sandbox_workspace_write.network_access=true <MCP -c …> [-c developer_instructions=<rules as a TOML string>] -o <task dir>/last.txt -`, the prompt on stdin. Next turns: the same global options (same `-C`), then `resume <thread_id> -` (options before `resume`; always by id, never `--last`; per-turn context goes in the prompt, `developer_instructions` stay from the first turn). A mission's plan turn uses `--sandbox read-only`. `--full-auto` no longer exists: `exec` forces `approval_policy=never`, so anything outside the sandbox is rejected and workspace-write with network is the unattended setting. We never pass Codex's own `--worktree` (we keep ours) nor `-p` (it is `--profile`).
 - **Session.** Codex picks its thread id (`thread.started`). The runner keeps our session id → that thread in its journal (`codexThreads`) and resumes by it; the server keeps our session ids as for Claude Code. A runner that lost its journal starts a new thread, which reads `.agentes/`.
 - **Events** (`--json`, JSONL): `thread.started { thread_id }`, `turn.started`, `turn.completed { usage }`, `turn.failed { error.message }`, `error { message }`, `item.started|updated|completed { item: { id, type, … } }` with `agent_message { text }` (a human line and, last one wins, the result; only when completed; several per turn), `reasoning` (skipped), `command_execution { command, aggregated_output, exit_code, status }` ("Running: …" with the login-shell wrapper removed, a failure line, a pull request URL from its output), `file_change { changes: [{ path, kind }] }` (files), `mcp_tool_call`, `todo_list`, `error`. `-o last.txt` is the result when the stream had none. Stderr is never a failure by itself (the person's own MCP servers from `~/.codex/config.toml` start too and a failing one only logs there): exit code and `turn.failed`/`error` decide.
-- **MCP.** `-c mcp_servers.agenteschat_agentes.command=…`, `.args=[…, "mcp", "--task", <id>]`, `.env_vars=["AGENTES_MCP_TOKEN","AGENTES_MCP_SOCKET","AGENTES_RUNNER_HOME"]` (names only: the values are in the task's environment), `.default_tools_approval_mode="approve"` (without it, under `approval_policy=never`, every tool without `readOnlyHint` is denied as "requires approval"), `.startup_timeout_sec=60`, `.tool_timeout_sec=300`, `.required=true`. A unique server name, so one of the same name in the person's config isn't merged. `get_context` carries `readOnlyHint`.
+- **MCP.** `-c mcp_servers.agenteschat_agentes.command=…`, `.args=[…, "mcp", "--task", <id>]`, `.env_vars=["AGENTES_MCP_TOKEN","AGENTES_MCP_SOCKET","AGENTES_RUNNER_HOME"]` (names only: the values are in the task's environment), `.default_tools_approval_mode="approve"` (without it, under `approval_policy=never`, every tool without `readOnlyHint` is denied as "requires approval"), `.startup_timeout_sec=60`, `.tool_timeout_sec=4020` (past the longest call, so the CLI never gives up on one before the runner), `.required=true`. A unique server name, so one of the same name in the person's config isn't merged. `get_context` carries `readOnlyHint`.
 - **Version.** `hello.executors.codex.version` (`codex-cli X.Y.Z`) and `path`; missions offer Codex at any version. The UI always labels it experimental.
 - **Auth.** We don't touch keys now: `CODEX_API_KEY` in the runner's environment takes precedence over the person's ChatGPT login in `exec`. *Amended 2026-10-31 (ADR 0041 §5.1):* a task of an agent with its own account signs in with that account's folder alone, as its turns: no key in the runner's environment reaches it.
 - **Risks.** No token streaming in `exec` (only completed messages, so the live line moves per item); network is on for every command when the work needs to push or install; the sandbox is Codex's own, not ours (ADR 0030); untested on Windows (quoting of `-c` values).
@@ -320,3 +320,58 @@ list showed no unread per row, so the number could not be traced to any thread.
 4. **An ask follows its people.** A question or approval card in a thread makes the people it waits on follow that
    thread (`followThread`, from `notifyQuestion` and `notifyApproval`), as ADR 0261 does for the asker, so its replies
    count for them and it shows on their Threads. A choice they already made, following or muted, stays.
+
+## Addendum (2026-12-11): each background task has its own Claude Code or Codex session
+
+This replaces "in the conversation's session" for `start_task` and "`session_id` (the thread id for Claude Code)" in
+"Background tasks as built". Every task of a conversation took the thread's id as its session, so tasks started in
+the same turn, or while another ran, wrote one transcript: each loaded the others' prompts, tool calls and results as
+its own history and could act on their folders (#2091).
+
+1. **A new session per task.** An agent's Claude Code or Codex `start_task` runs in a session of its own, named by the
+   task's id (`StartTaskInput.ownSession`: `machine_tasks.session_id` is the row's `id`, sent as `task.start`'s
+   `session` without `resume`). It sees neither the conversation nor the agent's other tasks, so the tool tells the
+   agent to put everything the task needs in `prompt`. No migration and no runner change: the runner already starts
+   a session it doesn't have with `--session-id`, and keeps a Codex thread per session id.
+2. **Resuming keeps it.** A task resumed after its computer was away keeps the session of the task it resumes, as
+   before: the chain's first task's id, so it continues its own transcript and no other.
+3. **The agent's own task, told apart.** `isAgentTask` (an agent's own task, not a mission item's session) reads
+   such a session too: the row's own id, or, for a resumed task, the id of a task whose session is its own id. Rows
+   from before keep the thread's id and read as before. Mission item sessions keep the mission's ids.
+
+## Addendum (2026-12-29): missions are retired, and Threads is the person's own list
+
+Two decisions. Long work now happens in ordinary conversations: a background task with its own session, a routine, a
+connected coding app. A mission was a second way to ask for the same thing, with its own list, count and vocabulary.
+And the Threads screen listed every thread the person could read, so the ones that were theirs drowned.
+
+**1. No new mission opens. The ones that exist stay readable.** One constant holds it on each side: `MISSIONS_RETIRED`
+in `packages/engine/src/missions-retired.ts` and in `packages/client/src/lib/missions-retired.ts`. No code or data is deleted.
+
+- **The server refuses.** Creating a mission and starting a proposed one answer 409 `mission.retired`, for an app
+  installed before this too. Every read keeps working.
+- **Agents aren't offered one.** `propose_mission` is not listed on any brain and no prompt speaks of missions. The
+  tools of a mission that exists stay, only in its own runs.
+- **The apps don't offer, list or count them.** No Missions tab or section, "Turn into a mission", `/mission`, count in
+  the menu or row on Home, on the web and the phone. `useMissionList` answers with none and asks the server nothing.
+- **An open mission goes on as a thread.** It is in its owner's Threads like any other, and the thread says it waits on
+  them while a decision, a review, a command or the delivery does (`missionWaitsSql`), since no list of missions says
+  so any more. An old link opens it with its plan and its cards, and whoever could pause, resume, stop, conclude or
+  cancel it still can. Work running or queued finishes and reports, and a person's message there still puts the agent
+  to work. What is gone is what it did by itself: it no longer wakes up to keep going (`mission.keep_going` does
+  nothing). A mission still proposed can only be read and canceled.
+- **The permission says what is left of it.** `assign_work` ("Give agents missions") now only decides who deletes a
+  task an agent or an app created, so Roles calls it "Delete agents' tasks". Its key and who holds it stay.
+
+**2. Threads lists the threads that are mine.** Over every channel, `GET …/threads` returns the threads the person
+follows, the ones with a message that mentions them and the ones where something waits on them (`mineSql` in
+`packages/engine/src/threads.ts`), in every tab and in the search. A thread the person chose to stop following leaves
+the list, even one that mentions them, except while something there waits on them. The count beside Threads
+(`countWaitingThreads`, `unread-threads`) follows the same rule, so it never points at a thread the list doesn't show.
+
+- **Installed apps get the rule with the calls they already make.** Without `channelId` the list is always the
+  person's, and `mine=true`, which the phone sends, means the same. With `channelId` it is every thread of that
+  channel, and `mine=true` narrows it: a channel's own list of threads didn't change.
+- The filter "Mine" is gone from the web: it is what the screen is now. This replaces the list of every readable thread
+  in section 11.
+- No migration: mentions are read from the messages of the threads the person can already read.

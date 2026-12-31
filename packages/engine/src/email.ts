@@ -22,11 +22,13 @@ import { nanoUsdToUsd } from "@agenteschat/providers";
 import { z } from "zod";
 import { accountDisplayName, accountNameColumns } from "./ai-accounts/name";
 import type { AccountAudienceMode } from "./ai-accounts/serves";
-import { notifiedIds } from "./approvals";
+import { approvalTitleIn } from "./approval-wording";
+import { listApprovals, notifiedIds } from "./approvals";
 import { agentOwnerIds } from "./audience";
 import { type BrainKind, isComputerBrain, planName } from "./brains/types";
 import { confidentialRoots } from "./confidential";
 import { invitationMailProof } from "./crypto";
+import { osName } from "./device-resolve";
 import { inertSender, inertText } from "./email/inert";
 import {
   ASSISTANT_LOOK,
@@ -34,6 +36,7 @@ import {
   EMAIL_PICTURES,
   type EmailArt,
   type EmailDoc,
+  type EmailHelp,
   type EmailLocale,
   type Inline,
   type Look,
@@ -48,6 +51,7 @@ import type { FirstAgentOption } from "./first-agents";
 import { dayAndTime } from "./format";
 import { adminIds } from "./gateway";
 import { publicHostAddress, type ResolveHost, resolveHostDns } from "./net-guard";
+import { noticeCategoryOn, noticePrefsOf } from "./notice-prefs";
 import type { MemberRole } from "./organizations";
 import { enqueue, type OutboxJob, PermanentJobError } from "./outbox";
 import { billingHold } from "./standing";
@@ -56,7 +60,7 @@ import { withoutTrailingSlashes } from "./url-text";
 import { budgetPercent } from "./usage";
 import { isPersonalWorkspace } from "./workspace-mode";
 
-export { EMAIL_DARK_HEAD, EMAIL_PICTURES, type EmailArt, type EmailLocale } from "./email/layout";
+export { EMAIL_DARK_HEAD, EMAIL_PICTURES, type EmailArt, type EmailHelp, type EmailLocale } from "./email/layout";
 
 const {
   users,
@@ -74,7 +78,7 @@ const {
  * The sender's name when `EMAIL_FROM` is unset: the name on the logo and in the subjects. The self-host setup
  * writes the same into a new server's `.env` (`senderAt` in packages/setup/src/lib.ts).
  */
-const SENDER_NAME = "agentes.chat";
+export const SENDER_NAME = "agentes.chat";
 
 /** The sender when `EMAIL_FROM` is unset, at this server's host (`loadConfig` sets the Cloud's: ping@agentes.chat). */
 export const defaultEmailFrom = (publicUrl: string) => `${SENDER_NAME} <ping@${new URL(publicUrl).hostname}>`;
@@ -95,6 +99,12 @@ export interface PlanWaitingPick {
   /** The second reminder, on the third day: what hasn't started yet. */
   later?: true;
 }
+
+/**
+ * What happened to an account's second step: `ending`, it goes off in some days unless they keep it on; `provider`, one
+ * was linked, which signs in without it.
+ */
+export type TwoStepChange = "on" | "off" | "codes" | "recovery" | "ending" | "provider" | "locked";
 
 /**
  * Transactional emails in pt-BR or English (`locale`, the recipient's; jobs
@@ -143,10 +153,19 @@ export type EmailTemplate =
    * Someone opened an expired email invitation and asked for a new one. `email` is empty only in jobs queued
    * from an invitation link before links asked to join instead.
    */
-  | { kind: "invite_request"; locale?: EmailLocale; orgName: string; email: string; url: string; personal?: true }
+  | {
+      kind: "invite_request";
+      locale?: EmailLocale;
+      orgName: string;
+      email: string;
+      /** It didn't expire: the workspace has no seat left, or the link (no `email`) took all the people it may. */
+      full?: "seats" | "link";
+      url: string;
+      personal?: true;
+    }
   /**
    * Someone asks to join through the workspace's invitation link (ADR 0068), to its owners and admins at most
-   * once an hour. Approve and Deny open the request in the app: a link in an email never acts by itself, because
+   * once an hour. Approve and Refuse open the request in the app: a link in an email never acts by itself, because
    * mail scanners open every link. The note the person typed never goes out.
    */
   | {
@@ -224,6 +243,35 @@ export type EmailTemplate =
    * `deletion_code`'s. Its outbox row goes like `join_code`'s.
    */
   | { kind: "sign_in_code"; locale: EmailLocale; code: string; email: string; support: string | null; url: string }
+  /**
+   * A code to type on the sign-in page, after the password, by who lost their authenticator app and recovery codes: it
+   * starts the days after which two-step sign-in goes off (ADR 0352). With `on`, by a signed-in person with no password,
+   * before they set it up. As `sign_in_code` otherwise.
+   */
+  | {
+      kind: "two_step_code";
+      locale: EmailLocale;
+      code: string;
+      email: string;
+      support: string | null;
+      url: string;
+      on?: true;
+    }
+  /**
+   * Two-step sign-in changed on the account `email`, or wrong codes locked it for a while (`TwoStepChange`): `left`,
+   * the recovery codes left (`recovery`); `offAt` (ISO), when it goes off (`ending`); `provider`, its name
+   * (`provider`). `url`: Your account.
+   */
+  | {
+      kind: "two_step";
+      locale: EmailLocale;
+      change: TwoStepChange;
+      email: string;
+      left?: number;
+      offAt?: string;
+      provider?: string;
+      url: string;
+    }
   /** The link that makes this address the account's own, to the new address (`verify_email`'s words are a sign-up's). */
   | { kind: "email_change_link"; locale: EmailLocale; url: string }
   /**
@@ -233,9 +281,34 @@ export type EmailTemplate =
   | { kind: "email_changed"; locale: EmailLocale; email: string; newEmail: string; url: string }
   /**
    * A GitHub account, `login`, was linked to the account at `at` (ISO), shown in the reader's `timeZone`: `url` is "This
-   * wasn't me", a page whose button unlinks it for 7 days (`GITHUB_UNDO_MS`).
+   * wasn't me", a page whose button unlinks it for 7 days (`GITHUB_UNDO_MS`). Or a Google account, `login` its address,
+   * was connected for the person to be known by in meetings.
    */
-  | { kind: "github_linked"; locale: EmailLocale; login: string; at: string; timeZone: string; url: string }
+  | {
+      kind: "github_linked" | "google_linked";
+      locale: EmailLocale;
+      login: string;
+      at: string;
+      timeZone: string;
+      url: string;
+    }
+  /**
+   * The account was signed in from a program new to it (ADR 0353) at `at` (ISO), shown in the reader's `timeZone`: with
+   * what (`program`, a browser's name, and `os`), from where (`address`, and `country`'s two letters where known).
+   * `url` is Your account's recent sign-ins.
+   */
+  | {
+      kind: "new_sign_in";
+      locale: EmailLocale;
+      at: string;
+      timeZone: string;
+      client: schema.AccessClient;
+      program: string | null;
+      os: string | null;
+      address: string | null;
+      country: string | null;
+      url: string;
+    }
   /**
    * An outside chat surface was linked to the account (ADR 0187): `display` is how the surface shows the sender, `url`
    * the undo page that unlinks it, for 7 days.
@@ -278,7 +351,7 @@ export type EmailTemplate =
    * nothing was linked, and an admin can change it. `url`: the app.
    */
   | ({ kind: "surface_unavailable"; locale: EmailLocale; surface: string; display: string; url: string } & Beside)
-  /** The surface unlinked the account because the sender's identity there changed. `url`: the server, for the pictures. */
+  /** The surface unlinked the account because the sender's identity there changed. `url`: the app's linked accounts. */
   | ({ kind: "surface_unlinked"; locale: EmailLocale; surface: string; display: string; url: string } & Beside)
   /**
    * Double opt-in for the landing page's waiting list, in the language they
@@ -286,6 +359,11 @@ export type EmailTemplate =
    * before it existed).
    */
   | { kind: "waitlist_confirm"; locale: EmailLocale; url: string; email?: string }
+  /**
+   * The receipt of an application to the partner program (`joinPartnerWaitlist`). It carries nothing the person typed:
+   * anyone can type any address into a public form. `url`: the server's own address, for the pictures.
+   */
+  | { kind: "partner_waitlist"; locale: EmailLocale; url: string }
   /**
    * Early access (ADR 0078): `email` may now create an account and workspaces, through `url` (the sign-up page
    * with the address filled in and the link's token), for `days` days.
@@ -644,13 +722,30 @@ function withoutQuery(url: string): string {
   return url;
 }
 
+/** Emails to people who may have no account yet: the app's support chat is behind a sign-in, so an address comes first. */
+const BEFORE_AN_ACCOUNT: ReadonlySet<EmailTemplate["kind"]> = new Set([
+  "partner_waitlist",
+  "waitlist_confirm",
+  "early_access",
+  "invitation",
+]);
+
 /**
  * One email's content: our words in the subject, preheader, headline and buttons; what people typed or
  * agents wrote only in the body, made inert. `sender`: the self-hosted server's host, or null on agentes.chat.
  */
-function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
+function docOf(t: EmailTemplate, sender: string | null, help?: EmailHelp): EmailDoc {
   const lang = emailLocale(t.locale);
   const w = wordsFor(lang);
+  // Not where the body already says whom to write to (`support`), nor on an invite to an event, which may go outside.
+  const inApp = help?.chat ? (help.replies ? w.help.replyOrApp : w.help.app) : null;
+  const write = help?.email ? w.help.write(help.email) : null;
+  const reach =
+    "support" in t || t.kind === "calendar_invite"
+      ? null
+      : BEFORE_AN_ACCOUNT.has(t.kind)
+        ? (write ?? inApp)
+        : (inApp ?? write);
   const doc = (
     subject: string,
     preheader: string,
@@ -666,7 +761,7 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
     scene,
     blocks,
     // The logo says who sent it; a self-hosted server also names itself.
-    footer: sender ? [why, w.sentBy(sender)] : [why],
+    footer: [why, ...(reach ? [reach] : []), ...(sender ? [w.sentBy(sender)] : [])],
   });
   const fallback = (url: string): Block => ({ fallback: w.fallback, url });
   switch (t.kind) {
@@ -746,6 +841,16 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
     case "invite_request": {
       const c = inMode(w.inviteRequest, t.personal);
       const org = inertText(t.orgName);
+      if (t.full) {
+        const f = c.full[t.full];
+        return doc(
+          f.headline,
+          f.next,
+          f.headline,
+          [{ p: f.body(inertText(t.email)) }, { p: f.next }, { button: c.full.button, url: t.url }],
+          c.why(org),
+        );
+      }
       return doc(
         c.subject,
         c.preheader,
@@ -789,6 +894,10 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
         ],
         c.why,
       );
+    }
+    case "partner_waitlist": {
+      const c = w.partnerWaitlist;
+      return doc(c.subject, c.preheader, c.headline, [{ p: c.body }, { p: c.next }], c.why, { crew: ONBOARDING_CREW });
     }
     case "early_access": {
       const c = w.earlyAccess;
@@ -871,7 +980,7 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
       const c = inMode(w.digest, t.personal);
       const org = inertText(t.orgName);
       const n = t.items.length;
-      const shown = t.items.slice(0, 10);
+      const shown = t.items.slice(0, DIGEST_SHOWN);
       return doc(
         c.subject(n),
         c.preheader,
@@ -1000,14 +1109,14 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
         return doc(
           c.subjectReset(t.code),
           c.preheader,
-          c.headline,
+          c.headline.reset,
           [{ p: c.reset(org) }, { code: t.code }, { small: help }],
           c.whyReset(org),
         );
       return doc(
         org === null ? c.subjectAccount(t.code) : c.subjectWorkspace(t.code),
         c.preheader,
-        c.headline,
+        org === null ? c.headline.account : c.headline.workspace,
         [{ p: org === null ? c.account(inertText(t.email)) : c.workspace(org) }, { code: t.code }, { small: help }],
         org === null ? c.whyAccount : c.whyWorkspace(org),
       );
@@ -1040,6 +1149,55 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
         c.why,
       );
     }
+    case "two_step_code": {
+      const c = t.on ? { ...w.twoStep.code, ...w.twoStep.codeOn } : w.twoStep.code;
+      return doc(
+        c.subject(t.code),
+        c.preheader,
+        c.headline,
+        [
+          { p: c.body(inertText(t.email)) },
+          { code: t.code },
+          { small: t.support ? w.signInCode.support(t.support) : w.signInCode.noSupport },
+        ],
+        c.why,
+      );
+    }
+    case "two_step": {
+      const c = w.twoStep;
+      const provider = t.provider ?? "";
+      const subject = t.change === "provider" ? c.provider.subject(provider) : c[t.change].subject;
+      const email = inertText(t.email);
+      const body =
+        t.change === "provider"
+          ? c.provider.body(email, provider)
+          : t.change === "recovery"
+            ? c.recovery.body(email, t.left ?? 0)
+            : t.change === "ending"
+              ? c.ending.body(email, dayAndTime(new Date(t.offAt ?? Date.now()), "UTC", lang).day)
+              : c[t.change].body(email);
+      return doc(
+        subject,
+        c.preheader,
+        subject,
+        [
+          { p: body },
+          {
+            note:
+              t.change === "ending"
+                ? c.ending.keep
+                : t.change === "provider"
+                  ? c.provider.notYou(provider)
+                  : t.change === "locked"
+                    ? c.locked.notYou
+                    : c.notYou,
+          },
+          { button: c.button, url: t.url },
+          fallback(t.url),
+        ],
+        t.change === "locked" ? c.locked.why : c.why,
+      );
+    }
     case "email_change_link": {
       const c = w.emailChange.link;
       return doc(
@@ -1065,8 +1223,9 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
         c.why,
       );
     }
-    case "github_linked": {
-      const c = w.githubLinked;
+    case "github_linked":
+    case "google_linked": {
+      const c = { ...w.githubLinked, ...(t.kind === "google_linked" ? w.googleLinked : {}) };
       const { day, time } = dayAndTime(new Date(t.at), t.timeZone, lang);
       return doc(
         c.subject,
@@ -1074,6 +1233,38 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
         c.headline,
         [
           { p: c.body(inertText(t.login), day, time) },
+          { note: c.notYou },
+          { button: c.button, url: t.url },
+          fallback(t.url),
+        ],
+        c.why,
+      );
+    }
+    case "new_sign_in": {
+      const c = w.newSignIn;
+      const { day, time } = dayAndTime(new Date(t.at), t.timeZone, lang);
+      const name =
+        t.client === "phone"
+          ? c.phoneApp
+          : t.client === "desktop"
+            ? c.desktopApp
+            : t.program && t.program.charAt(0).toUpperCase() + t.program.slice(1);
+      const using = [name, t.os && osName(t.os)].filter(Boolean).join(" · ");
+      const country = t.country && new Intl.DisplayNames([lang], { type: "region" }).of(t.country);
+      const place = [country, t.address].filter(Boolean).join(" · ");
+      return doc(
+        c.subject,
+        c.preheader,
+        c.headline,
+        [
+          { p: c.body },
+          {
+            facts: [
+              [c.facts.when, `${day}, ${time}`],
+              ...(using ? [[c.facts.using, using] as [string, string]] : []),
+              ...(place ? [[c.facts.place, inertText(place)] as [string, string]] : []),
+            ],
+          },
           { note: c.notYou },
           { button: c.button, url: t.url },
           fallback(t.url),
@@ -1135,7 +1326,7 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
       return doc(
         w.joinCode.subject(t.code),
         c.preheader,
-        w.joinCode.headline,
+        c.headline,
         [{ p: c.body(t.surface, inertSender(t.display)) }, { code: t.code }, { small: c.small }],
         c.why(t.surface),
       );
@@ -1163,7 +1354,12 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
         c.subject(t.surface),
         c.preheader,
         c.headline(t.surface),
-        [{ p: c.body(t.surface, inertSender(t.display)) }, { small: c.small }],
+        [
+          { p: c.body(t.surface, inertSender(t.display)) },
+          { p: c.next },
+          { button: c.button, url: t.url },
+          fallback(t.url),
+        ],
         c.why(t.surface),
         { crew: surfaceCrew(t.assistant), phone: { alt: c.picture, on: false } },
       );
@@ -1198,10 +1394,11 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
             ]
           : [];
       const noise = t.noise.find((m) => m.metric === "noiseRuns")?.today ?? 0;
+      const day = new Date(t.day).toLocaleDateString(lang, { dateStyle: "long", timeZone: "UTC" });
       return doc(
-        c.subject(t.day, num(t.totalStalls), num(noise)),
+        c.subject(day, num(t.totalStalls), num(noise)),
         c.preheader,
-        c.headline(t.day),
+        c.headline(day),
         [
           { p: c.body },
           { h2: c.stalls },
@@ -1432,7 +1629,7 @@ export function renderEmail(
   art: EmailArt = emailArtAt(t.url && URL.canParse(t.url) ? new URL(t.url).origin : ""),
 ) {
   const sender = URL.canParse(art.home) && !isAgentesCloud(art.home) ? new URL(art.home).host : null;
-  const doc = docOf(t, sender);
+  const doc = docOf(t, sender, art.help);
   return { subject: doc.subject, preheader: doc.preheader, ...renderDoc(doc, art) };
 }
 
@@ -1503,8 +1700,10 @@ export async function queueEmail(
 }
 
 export const PLAN_WAITING_JOB = "plan.waiting";
-/** An hour after the first team or kept message, then on the third day: two, then silence. */
+/** An hour after the first team or kept message (or `queuePlanEmailNow`), then on the third day: two, then silence. */
 const PLAN_WAITING_AFTER_MS = [3600_000, 3 * 24 * 3600_000];
+
+const planWaitingKey = (orgId: string, step: number) => `${PLAN_WAITING_JOB}:${orgId}:${step}`;
 
 /** Queues both reminders, in the caller's transaction: only the first team or kept message of a workspace counts. */
 export async function queuePlanWaiting(db: Executor, orgId: string) {
@@ -1513,10 +1712,28 @@ export async function queuePlanWaiting(db: Executor, orgId: string) {
       orgId,
       kind: PLAN_WAITING_JOB,
       payload: { step },
-      dedupeKey: `${PLAN_WAITING_JOB}:${orgId}:${step}`,
+      dedupeKey: planWaitingKey(orgId, step),
       runAt: new Date(Date.now() + after),
     });
   }
+}
+
+/**
+ * The first reminder now, asked for by an app that can't say where the plan is chosen as its owner ends the setup
+ * there (the iPhone's, App Store 3.1.3): the two queued as ever, the hour's one due at once unless it already went.
+ * An owner whose address isn't confirmed yet keeps the hour, or it would go to nobody.
+ */
+export async function queuePlanEmailNow(db: Database, userId: string, orgId: string) {
+  if ((await billingHold(db, orgId)) !== "payment") return;
+  const [owner] = await db.select({ verified: users.emailVerified }).from(users).where(eq(users.id, userId));
+  await db.transaction(async (tx) => {
+    await queuePlanWaiting(tx, orgId);
+    if (!owner?.verified) return;
+    await tx
+      .update(schema.outbox)
+      .set({ nextAttemptAt: new Date() })
+      .where(and(eq(schema.outbox.dedupeKey, planWaitingKey(orgId, 0)), eq(schema.outbox.status, "pending")));
+  });
 }
 
 /** The AI a first agent's proposal came from, by its app's verified mark: the assistants people ask, not an editor. */
@@ -1999,10 +2216,13 @@ export async function queueAccountOpenedEmail(
   });
 }
 
+/** The requests an approvals email lists; it counts the rest. */
+const DIGEST_SHOWN = 10;
+
 /**
  * Worker: approvals pending longer than `afterHours` get one digest email per
  * person told about them (`notifiedIds`: the agent's owner, else the admins), and are marked so nobody is
- * emailed twice about the same request.
+ * emailed twice about the same request. Who turned that email off in this workspace (`waitingEmail`) gets none.
  */
 export async function queueApprovalDigests(db: Database, publicUrl: string, afterHours: number, now = new Date()) {
   const due = await db
@@ -2034,41 +2254,56 @@ export async function queueApprovalDigests(db: Database, publicUrl: string, afte
     const people = new Map(
       (byUser.size
         ? await db
-            .select({ id: users.id, email: users.email, locale: users.locale })
+            .select({
+              id: users.id,
+              email: users.email,
+              locale: users.locale,
+              prefs: schema.organizationMembers.noticePrefs,
+            })
             .from(users)
+            .innerJoin(
+              schema.organizationMembers,
+              and(eq(schema.organizationMembers.orgId, orgId), eq(schema.organizationMembers.userId, users.id)),
+            )
             .where(inArray(users.id, [...byUser.keys()]))
         : []
       ).map((u) => [u.id, u]),
     );
+    const mails: Parameters<typeof queueEmail>[1][] = [];
+    for (const [userId, items] of byUser) {
+      const person = people.get(userId);
+      if (!person || !noticeCategoryOn(noticePrefsOf(person.prefs), "waitingEmail")) continue;
+      const locale = emailLocale(person.locale);
+      // Each request as its card says it to this person; one that can't be read as them keeps its stored title.
+      const ids = items.slice(0, DIGEST_SHOWN).map((i) => i.id);
+      const views = await listApprovals(db, userId, orgId, { ids }).catch(() => []);
+      const asked = new Map(views.map((a) => [a.id, approvalTitleIn(locale, a)]));
+      mails.push({
+        orgId,
+        key: `approval-digest:${userId}:${items
+          .map((i) => i.id)
+          .sort()
+          .join(",")
+          .slice(0, 200)}`,
+        to: [person.email],
+        template: {
+          kind: "approval_digest",
+          locale,
+          orgName: org?.name ?? "",
+          items: items.map((i) => ({
+            agentName: agentOf.get(i.agentId)?.name ?? "",
+            agentColor: agentOf.get(i.agentId)?.appearance?.color,
+            title: sealed.has(i.threadRootId) ? "" : (asked.get(i.id) ?? i.title),
+            ageHours: (now.getTime() - i.createdAt.getTime()) / 3600_000,
+          })),
+          // One request: the button opens it.
+          url: `${publicUrl.replace(/\/$/, "")}/org/${orgId}/approvals${items.length === 1 ? `?open=${items[0]?.id}` : ""}`,
+          ...mode,
+        },
+      });
+    }
     await db.transaction(async (tx) => {
-      for (const [userId, items] of byUser) {
-        const person = people.get(userId);
-        if (!person) continue;
-        await queueEmail(tx, {
-          orgId,
-          key: `approval-digest:${userId}:${items
-            .map((i) => i.id)
-            .sort()
-            .join(",")
-            .slice(0, 200)}`,
-          to: [person.email],
-          template: {
-            kind: "approval_digest",
-            locale: emailLocale(person.locale),
-            orgName: org?.name ?? "",
-            items: items.map((i) => ({
-              agentName: agentOf.get(i.agentId)?.name ?? "",
-              agentColor: agentOf.get(i.agentId)?.appearance?.color,
-              title: sealed.has(i.threadRootId) ? "" : i.title,
-              ageHours: (now.getTime() - i.createdAt.getTime()) / 3600_000,
-            })),
-            // One request: the button opens it.
-            url: `${publicUrl.replace(/\/$/, "")}/org/${orgId}/approvals${items.length === 1 ? `?open=${items[0]?.id}` : ""}`,
-            ...mode,
-          },
-        });
-        queued++;
-      }
+      for (const mail of mails) await queueEmail(tx, mail);
       await tx
         .update(approvals)
         .set({ remindedAt: now })
@@ -2079,6 +2314,7 @@ export async function queueApprovalDigests(db: Database, publicUrl: string, afte
           ),
         );
     });
+    queued += mails.length;
   }
   return queued;
 }

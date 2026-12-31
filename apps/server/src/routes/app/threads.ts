@@ -48,6 +48,9 @@ const Thread = z
     channelKind: z.enum(["channel", "dm", "task", "file", "code"]),
     title: z.string().nullable().openapi({ description: "Null: show `rootText`." }),
     rootText: z.string(),
+    rootDeleted: z.literal(true).optional().openapi({
+      description: "Its first message was deleted and the thread goes on: `rootText` only says so, in English.",
+    }),
     rootAuthor: Actor,
     state: State,
     createdBy: z.string().nullable(),
@@ -107,7 +110,7 @@ const Thread = z
     }),
     unread: z.number().int().openapi({
       description:
-        "Replies you haven't read in a thread you follow (0 otherwise), at most 100: not yours, not moved in from the channel, after your read of the thread (`POST …/read`, or your joining its channel). Left out of `thread.updated` events.",
+        "Replies you haven't read in a thread you follow, else those that mention you, at most 100: not yours, not moved in from the channel, after your read of the thread (`POST …/read`, or your joining its channel). Left out of `thread.updated` events.",
     }),
     mission: z
       .object({
@@ -133,7 +136,10 @@ const ListQuery = z.object({
   tab: Tab.optional(),
   agentId: z.uuid().optional(),
   needsYou: z.stringbool().optional(),
-  mine: z.stringbool().optional(),
+  mine: z.stringbool().optional().openapi({
+    description:
+      "Over every conversation the list is always mine: the threads I follow, am mentioned in, or where something waits on me. Within a channel, every thread of it unless this narrows it the same way.",
+  }),
   q: z.string().max(200).optional(),
   cursor: z.string().max(400).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
@@ -352,8 +358,9 @@ export function threadRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/unread-threads/read",
       tags,
       security,
-      summary: 'Mark every thread you follow read up to now ("Marcar tudo como lido")',
-      description: "The threads the unread-threads count counts. Your devices hear `thread.read` for each one.",
+      summary: 'Mark every thread you follow and every task\'s conversation read up to now ("Marcar tudo como lido")',
+      description:
+        "The threads the unread-threads count counts and the tasks unread-tasks lists. Your devices hear `thread.read` for each one.",
       request: { params: OrgParams, body: body(z.object({})) },
       responses: { 200: json(z.object({ count: z.number().int() })), ...errors },
     }),
@@ -364,7 +371,13 @@ export function threadRoutes(deps: AppDeps) {
   );
 
   const UnreadTask = z
-    .object({ issueId: z.uuid(), unread: z.number().int(), mentions: z.number().int() })
+    .object({
+      issueId: z.uuid(),
+      number: z.number().int(),
+      title: z.string(),
+      unread: z.number().int(),
+      mentions: z.number().int(),
+    })
     .openapi("UnreadTask");
   app.openapi(
     createRoute({

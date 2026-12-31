@@ -1,3 +1,4 @@
+import { markOnDark } from "@agenteschat/tokens/mark-surface";
 import { CONNECTOR_MARK, OWN_MARK } from "./connected";
 
 /**
@@ -24,6 +25,9 @@ const BRAND_COLORS: Record<string, string[]> = {
   linear: ["#5E6AD2", "#8B93FF"],
   slack: ["#4A154B", "#36C5F0", "#2EB67D", "#ECB22E", "#E01E5A"],
   github: ["#8957E5", "#2DA44E", "#0969DA"],
+  t3: ["#9454BD", "#D35C94", "#7140A8"],
+  orca: ["#196D99", "#269B9B", "#365CB2"],
+  maestri: ["#4E298E", "#7842E1", "#3299D9"],
   hubspot: ["#FF7A59", "#FF5C35", "#00BDA5"],
   googledrive: ["#4285F4", "#0F9D58", "#F4B400"],
   stripe: ["#635BFF", "#00D4FF", "#0A2540"],
@@ -34,6 +38,8 @@ const BRAND_COLORS: Record<string, string[]> = {
 
 /** Our own sky's blues, for a service with no brand color. */
 const SKY = ["#2B74E6", "#78B4FF", "#0F56C4"];
+
+const HEX = /^#[0-9a-fA-F]{6}$/;
 
 const toHex = (rgb: number[]) => `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
 function shade(color: string, toward: number[], k: number) {
@@ -46,10 +52,10 @@ function shade(color: string, toward: number[], k: number) {
 export function brandLook(iconUrl: string | null | undefined, brandColor: string | null | undefined): BrandLook {
   const own = !!iconUrl && OWN_MARK.test(iconUrl);
   const mark = iconUrl && (own || CONNECTOR_MARK.test(iconUrl)) ? iconUrl : null;
-  const file = mark?.replace(/^.*\/([a-z0-9-]+)\.svg$/, "$1");
+  const file = mark?.replace(/^.*\/([a-z0-9-]+)\.(?:svg|png)$/, "$1");
   const known = file ? BRAND_COLORS[file] : undefined;
   if (known) return { mark, own, colors: known };
-  if (brandColor && /^#[0-9a-fA-F]{6}$/.test(brandColor)) {
+  if (brandColor && HEX.test(brandColor)) {
     return {
       mark,
       own,
@@ -66,4 +72,9 @@ export function brandRandom(seed: string) {
     s = (s * 1664525 + 1013904223) >>> 0;
     return s / 2 ** 32;
   };
+}
+
+/** A one-color mark's color on each theme: the brand's own, on dark lifted when it sinks there. Null takes the ink. */
+export function markTones(brandColor: string | null | undefined): { light: string; dark: string } | null {
+  return brandColor && HEX.test(brandColor) ? { light: brandColor, dark: markOnDark(brandColor) } : null;
 }

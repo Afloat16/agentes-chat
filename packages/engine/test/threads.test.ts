@@ -4,22 +4,27 @@ import { systemText } from "@agenteschat/providers";
 import {
   addChannelMember,
   archiveThread,
+  blockPerson,
   buildRunContext,
   cleanAssessedTitle,
   closeThread,
+  countWaitingThreads,
   createChannel,
   createThreadFromRange,
   deleteThread,
   drainOutbox,
   getThread,
   insertMessage,
+  listMembers,
   listMessages,
   listThreads,
   moveContextIntoThread,
+  notifyBrowserHandoff,
   openDm,
   postPersonMessage,
   reopenThread,
   returnContextToChannel,
+  setThreadFollow,
   THREAD_ASSESS_DELAY_MS,
   unarchiveThread,
   updateThread,
@@ -287,7 +292,9 @@ test("the list shows threads of the channels you read: private channel members a
 
   const all = [priv.id, pub.id, direct.id].sort();
   expect((await listed(f.owner.id)).sort()).toEqual(all);
-  expect((await listed(bia.id)).sort()).toEqual(all);
+  // Hers are the two she wrote in; the public one is in its channel's own list.
+  expect((await listed(bia.id)).sort()).toEqual([priv.id, direct.id].sort());
+  expect(await listed(bia.id, { channelId: f.general.id })).toEqual([pub.id]);
   expect(await listed(caio.id)).toEqual([pub.id]);
   await expect(listThreads(f.db, caio.id, { orgId: f.org.id, channelId: core.id })).rejects.toMatchObject({
     code: "forbidden",
@@ -324,6 +331,60 @@ test("opening a thread under a channel request leaves the agent's work in the ch
   expect(await listed(f.owner.id, { agentId: f.agent.id })).toEqual([]);
 });
 
+test("the threads over every channel are the ones I follow, am mentioned in or that wait on me, in every tab", async () => {
+  const [bia, caio] = [
+    await addMember(f.db, f.org.id, "member", "bia"),
+    await addMember(f.db, f.org.id, "member", "caio"),
+  ];
+  await listMembers(f.db, f.org.id); // assigns handles: "@bia" resolves
+  for (const m of [bia, caio]) await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: m.id });
+  const thread = async (body: string, reply = "a reply") => {
+    const root = await post(f.owner.id, f.general.id, body);
+    await post(f.owner.id, f.general.id, reply, root.id);
+    return root.id;
+  };
+  const [others, inReply, inRoot, followed, asks] = [
+    await thread("nothing of bia's"),
+    await thread("release", "@bia can you check?"),
+    await thread("@bia the plan"),
+    await thread("budget"),
+    await thread("deploy"),
+  ];
+  await setThreadFollow(deps(), bia.id, f.org.id, followed, true);
+  // An agent's question to her there.
+  const ask = await post(f.owner.id, f.general.id, "@dev go on", asks);
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, ask.id));
+  if (!run) throw new Error("no run");
+  await f.db.insert(schema.agentQuestions).values({
+    orgId: f.org.id,
+    agentId: f.agent.id,
+    runId: run.id,
+    channelId: f.general.id,
+    threadId: asks,
+    toolUseId: "toolu_bia",
+    requestedForUserId: bia.id,
+    text: "Which plan?",
+    expiresAt: new Date(Date.now() + 60_000),
+  });
+  expect((await listed(bia.id)).sort()).toEqual([inReply, inRoot, followed, asks].sort());
+  expect(await listed(caio.id)).toEqual([]);
+  // A closed and an archived one follow the same rule.
+  for (const id of [others, inReply]) await closeThread(deps(), f.owner.id, f.org.id, id);
+  expect(await listed(bia.id, { tab: "closed" })).toEqual([inReply]);
+  for (const id of [others, inRoot]) await archiveThread(deps(), f.owner.id, f.org.id, id);
+  expect(await listed(bia.id, { tab: "archived" })).toEqual([inRoot]);
+  // Unfollowed on purpose it goes, and its mention leaves the menu's count; what waits on her stays.
+  expect(await countWaitingThreads(f.db, bia.id, f.org.id)).toBe(2);
+  for (const id of [inReply, asks]) await setThreadFollow(deps(), bia.id, f.org.id, id, false);
+  expect((await listed(bia.id)).sort()).toEqual([followed, asks].sort());
+  expect(await countWaitingThreads(f.db, bia.id, f.org.id)).toBe(1);
+  // Somebody she blocked can't bring a thread in.
+  await blockPerson(f.db, f.org.id, bia.id, caio.id);
+  const caios = await post(caio.id, f.general.id, "@bia look");
+  await post(caio.id, f.general.id, "@bia please", caios.id);
+  expect(await listed(bia.id)).not.toContain(caios.id);
+});
+
 test("filters: working, agent, mine, words, needs you; pages by cursor", async () => {
   const bia = await addMember(f.db, f.org.id, "member", "bia");
   await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bia.id });
@@ -334,9 +395,15 @@ test("filters: working, agent, mine, words, needs you; pages by cursor", async (
 
   expect(await listed(f.owner.id, { tab: "working" })).toEqual([alpha.id]);
   expect(await listed(f.owner.id, { agentId: f.agent.id })).toEqual([alpha.id]);
-  expect(await listed(f.owner.id, { mine: true })).toEqual([alpha.id]);
-  expect(await listed(bia.id, { mine: true })).toEqual([beta.id]);
-  expect(await listed(f.owner.id, { q: "BETA" })).toEqual([beta.id]);
+  // One channel's list has every thread of it; `mine` asks for the person's own there.
+  const channelId = f.general.id;
+  expect(await listed(f.owner.id, { channelId })).toEqual([beta.id, alpha.id]);
+  expect(await listed(f.owner.id, { channelId, mine: true })).toEqual([alpha.id]);
+  expect(await listed(bia.id, { channelId, mine: true })).toEqual([beta.id]);
+  // Over every channel the words look among the person's own threads.
+  expect(await listed(f.owner.id, { q: "BETA" })).toEqual([]);
+  expect(await listed(bia.id, { q: "BETA" })).toEqual([beta.id]);
+  await setThreadFollow(deps(), f.owner.id, f.org.id, beta.id, true);
 
   const first = await listThreads(f.db, f.owner.id, { orgId: f.org.id, limit: 1 });
   expect(ids(first.threads)).toEqual([beta.id]);
@@ -364,6 +431,50 @@ test("filters: working, agent, mine, words, needs you; pages by cursor", async (
   const done = await getThread(f.db, f.owner.id, f.org.id, alpha.id);
   expect(done.working).toBe(false);
   expect(done.participants).toContainEqual({ type: "agent", id: f.agent.id });
+});
+
+test("an agent's request for help on its screen, its card in the thread, needs whom it asked until someone takes it", async () => {
+  const bia = await addMember(f.db, f.org.id, "member", "bia");
+  await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bia.id });
+  const root = await post(f.owner.id, f.general.id, "@dev renew the domain");
+  await post(bia.id, f.general.id, "following along", root.id);
+  const card = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    threadId: root.id,
+    author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+    body: "Needs your help in its browser: sign in to the registrar",
+  });
+  const [machine] = await f.db.insert(schema.machines).values({ orgId: f.org.id, name: "Mac" }).returning();
+  if (!machine) throw new Error("no machine");
+  // Nobody in particular asked (several may drive the screen): it goes to whom its inbox item went, never to every
+  // participant.
+  const [handoff] = await f.db
+    .insert(schema.browserHandoffs)
+    .values({
+      id: card.id,
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      machineId: machine.id,
+      kind: "ask",
+      instructions: "sign in to the registrar",
+      requestedForUserId: null,
+      expiresAt: new Date(Date.now() + 3_600_000),
+    })
+    .returning();
+  if (!handoff) throw new Error("no handoff");
+  expect(await listed(f.owner.id, { needsYou: true })).toEqual([]);
+  await notifyBrowserHandoff(f, handoff, { channelId: f.general.id, threadId: root.id }, [f.owner.id]);
+  expect(await listed(f.owner.id, { needsYou: true })).toEqual([root.id]);
+  expect((await getThread(f.db, f.owner.id, f.org.id, root.id)).needsYou).toBe(true);
+  expect(await listed(bia.id, { needsYou: true })).toEqual([]);
+
+  // A person took control: it is no longer waiting.
+  await f.db
+    .update(schema.browserHandoffs)
+    .set({ status: "active", controllerUserId: f.owner.id })
+    .where(eq(schema.browserHandoffs.id, card.id));
+  expect(await listed(f.owner.id, { needsYou: true })).toEqual([]);
 });
 
 test("the run's context reads the thread's range (minus exclusions), not the channel before the root", async () => {

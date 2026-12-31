@@ -1,6 +1,20 @@
 import { isIP } from "node:net";
 import { z } from "zod";
-import { parseFirebaseServiceAccount, parsePemKey } from "./pem";
+import { parsePemKey, parseServiceAccount } from "./pem";
+
+/** The JSON key of a Google service account: its contents, or base64 of the file. */
+const ServiceAccountKey = z
+  .string()
+  .optional()
+  .transform((value, ctx) => {
+    if (value === undefined) return value;
+    try {
+      return parseServiceAccount(value);
+    } catch (error) {
+      ctx.addIssue({ code: "custom", message: (error as Error).message });
+      return z.NEVER;
+    }
+  });
 
 /**
  * Every environment variable agentes.chat reads is declared here, exactly once.
@@ -41,6 +55,8 @@ export interface EnvVarDefinition {
   example?: string;
   /** Secret values are never logged and are masked in diagnostics. */
   secret?: boolean;
+  /** `NAME=` turns it off instead of giving it its default: the schema takes an empty string. */
+  offWhenEmpty?: boolean;
 }
 
 /** A Sentry DSN: `https://<public key>@<host>/<project id>`. */
@@ -64,6 +80,11 @@ function isOrigin(value: string): boolean {
 
 /** Claude model ids accepted as defaults. Prices live in `@agenteschat/providers` (`MODEL_CATALOG`). */
 const modelId = z.string().regex(/^[a-z0-9][a-z0-9.-]*$/, "must be a model id such as claude-sonnet-5-5");
+/** A Jev release such as `jev-1.16.0`; unset, the engine's pinned `DEFAULT_JEV_MODEL` (`jev-key.ts`). */
+const jevModel = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9._-]{0,63}$/)
+  .optional();
 
 /** A comma-separated list, trimmed and normalized, empty entries dropped; each entry checked by `ok`. */
 const commaList = (ok: (entry: string) => boolean, message: string, normalize = (entry: string) => entry) =>
@@ -77,6 +98,25 @@ const commaList = (ok: (entry: string) => boolean, message: string, normalize = 
         .filter(Boolean),
     )
     .refine((entries) => entries.every(ok), message);
+
+/** The ids of some workspaces, or `*` for every one. */
+const workspacesOrAll = commaList(
+  (entry) => entry === "*" || z.uuid().safeParse(entry).success,
+  "must be workspace ids separated by commas, or *",
+  (entry) => entry.toLowerCase(),
+);
+
+/** What a model costs: `input,output` or `input,output,cache read,cache write`, in US dollars per million tokens. */
+const tokenPrices = z
+  .string()
+  .regex(
+    /^\s*\d+(\.\d+)?\s*,\s*\d+(\.\d+)?\s*(,\s*\d+(\.\d+)?\s*,\s*\d+(\.\d+)?\s*)?$/,
+    "must be two prices in US dollars per million tokens, input then output, such as 0.1,0.4, or four with a cache read and a cache write after them, such as 0.1,0.4,0.01,0.125",
+  )
+  .transform((value) => {
+    const [input = 0, output = 0, cacheRead, cacheWrite] = value.split(",").map(Number);
+    return { input, output, ...(cacheRead === undefined ? {} : { cacheRead, cacheWrite }) };
+  });
 
 const HOST_LABELS = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 /**
@@ -125,9 +165,16 @@ export const envVars = {
       .refine(isOrigin, "must be an http or https origin such as https://files.example.com, with no path")
       .optional(),
     description:
-      "Optional origin for anonymous Drive links, including direct file URLs for agents. Point this host at the same server's /api/public-drive/, /s/ and /assets/ without a sign-in gate. It grants no app access. Unset: use the workspace's registered host or PUBLIC_URL.",
+      "Optional origin for anonymous Drive links, including direct file URLs for agents: a separate domain, so what people and agents publish never answers from the app's. Point it at the same server without a sign-in gate. There the server answers those links, the page that opens them and the report form alone, and the app's own addresses send older links to it. An address the app itself is opened at (PUBLIC_URL, EXTRA_TRUSTED_ORIGINS) only names the links. Unset: use the workspace's registered host or PUBLIC_URL.",
     section: "Server",
     example: "https://files.example.com",
+  },
+  CONTENT_REPORT_EMAIL: {
+    schema: z.email().optional(),
+    description:
+      "Where reports of public Drive links go. Set, with email on (MILLIONSEND_API_KEY or SMTP_URL), every public link offers Report, a short form anyone can send without an account: one email per report, with the link and the ids of its workspace, file and author. Unset (default): no Report.",
+    section: "Server",
+    example: "abuse@example.com",
   },
   EXTRA_TRUSTED_ORIGINS: {
     schema: z
@@ -196,6 +243,20 @@ export const envVars = {
       "On SIGTERM, how long the server keeps serving while `/api/health` answers 503, before it stops taking requests. Behind a reverse proxy with an active health check (and a retry window), set it above the check's interval so the proxy stops sending requests here first and holds them for the next instance instead of failing them (2000 for a check every second). 0 (default): stop taking requests at once.",
     section: "Server",
   },
+  SHUTDOWN_HANDOVER_MS: {
+    // At most 15 s: it is spent inside the runs' own time to finish, so the stop fits docker-compose's 40 s as before.
+    schema: z.coerce.number().int().min(0).max(15_000).default(0),
+    description:
+      "On SIGTERM, over how long this process closes its connected computers' links, one by one, so each dials again within a second and lands on another process; the apps' connections go one by one too, over `SHUTDOWN_RUN_DRAIN_MS`, each opening its next connection before it leaves this one, so it misses nothing (an app from before that reads what it shows again). Only for several app processes behind a reverse proxy that sends new connections to one its health check (`/api/health`, every second) finds healthy: with it on, a live view opened on a process that doesn't hold its computer's link also asks for that link, at most once a minute for one computer. At most 15000; 5000 is enough for a few hundred computers. How a whole stop adds up: `SHUTDOWN_DELAY_MS` (2 seconds at least with this on, 5 at most), then `SHUTDOWN_RUN_DRAIN_MS` (20 seconds at most, both times counted in it), then up to 9 seconds to store what is left: 34 seconds at most, inside docker-compose's 40-second stop grace. 0 (default), for a single process: links close together at the stop, and the computers come back spread over 30 seconds.",
+    section: "Server",
+  },
+  SHUTDOWN_RUN_DRAIN_MS: {
+    // At most 20 s: with the 5 s checkpoint grace after it the stop fits the desktop app's 25 s kill timeout, and with SHUTDOWN_DELAY_MS (5 s at most) too, docker-compose's 40 s stop grace.
+    schema: z.coerce.number().int().min(0).max(20_000).optional(),
+    description:
+      "On SIGTERM, how long agents' runs in progress get to finish before they are checkpointed and handed back (they resume from there when the server is up again, here or on another instance). At most 20000. Unset: 20000, or 2000 when `INSTALL_MODE` is `desktop`, where nothing serves meanwhile and the person waits for the app to open again.",
+    section: "Server",
+  },
   LOAD_SHED_EVENT_LOOP_MS: {
     schema: z.coerce.number().int().min(0).default(500),
     description:
@@ -217,7 +278,7 @@ export const envVars = {
   MACHINE_HELLOS_AT_ONCE: {
     schema: z.coerce.number().int().min(0).default(16),
     description:
-      "How many connected computers' hellos (the first message after each reconnect: a dozen database reads and writes) one process works on at once. One more is turned away and its computer tries again 2 to 10 seconds later, a moment of its own, so a restart that drops every computer at once doesn't take the whole database pool when they come back. One computer has at most one hello in the count; keep it under `DATABASE_POOL_MAX`. The process's vitals count the ones turned away. 0: no cap.",
+      "How many connected computers' hellos (the first message after each reconnect: a dozen database reads and writes) one process works on at once. The next ones wait in line, holding no database connection, so a restart that drops every computer at once doesn't take the whole pool when they come back. One that waited 20 seconds is turned away and its computer tries again 2 to 10 seconds later. One computer has at most one hello in the count; keep it under `DATABASE_POOL_MAX`. The process's vitals count the ones turned away. 0: no cap.",
     section: "Server",
   },
   OUTBOX_MAX_IN_FLIGHT: {
@@ -241,7 +302,7 @@ export const envVars = {
   OUTBOX_MAX_PER_WORKSPACE: {
     schema: z.coerce.number().int().min(1).optional(),
     description:
-      "At most this many jobs of one workspace at once in each lane (quick jobs, agents' runs, routines), across every process, while another workspace has jobs waiting or running in that lane: one workspace's burst can't take every slot before the others' jobs come in. A workspace alone in a lane takes every slot. Unset (default): a quarter of the lane's slots in each process, at least 2, growing with the slots.",
+      "At most this many jobs of one workspace at once in each lane (quick jobs, agents' runs, routines), across every process, while another workspace has jobs waiting or running in that lane: one workspace's burst can't take every slot before the others' jobs come in. A workspace alone in a lane takes every slot. Unset (default): a quarter of the lane's slots in each process, at least 2, growing with the slots; agents' runs may go past it into free slots, as long as each process keeps a quarter of them free for the other workspaces.",
     section: "Server",
   },
   SERVER_ROLE: {
@@ -258,7 +319,18 @@ export const envVars = {
         "must be a postgres:// or postgresql:// URL, or pglite:/// and an absolute folder",
       ),
     description:
-      "PostgreSQL connection string (PostgreSQL 15 or newer with the `vector` extension available). Add `?sslmode=require` for managed databases that require TLS. Native mode (`agentes-server`, no Docker) sets it to `pglite:///<folder>`: the database built into the server, in that folder, for one process.",
+      "PostgreSQL connection string (PostgreSQL 15 or newer with the `vector` extension available). Add `?sslmode=require` for managed databases that require TLS. Native mode (`agentes-server`, no Docker) sets it to `pglite:///<folder>`: the database built into the server, in that folder, for one process. Through a pooler that hands a connection to someone else between statements and can't follow prepared ones (PgBouncer before 1.21 in transaction mode), add `?prepare=false`. When using a transaction-mode pooler, also set `DATABASE_DIRECT_URL` so `LISTEN` and migrations bypass the pooler. PgBouncer refuses the settings the server's connections start with until its `ignore_startup_parameters` lists `jit,statement_timeout,lock_timeout,idle_in_transaction_session_timeout`, and then drops them. Set them in the database's `connect_query` there: `SET jit = off; SET statement_timeout = 60000; SET lock_timeout = 10000; SET idle_in_transaction_session_timeout = 60000` (the defaults of `DATABASE_STATEMENT_TIMEOUT_MS`, `DATABASE_LOCK_TIMEOUT_MS` and `DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS`). Not on the database role: its limits would also stop a long migration.",
+    section: "Database",
+    example: "postgres://agenteschat:password@db.example.com:5432/agenteschat?sslmode=require",
+    secret: true,
+  },
+  DATABASE_DIRECT_URL: {
+    schema: z
+      .string()
+      .regex(/^postgres(ql)?:\/\//, "must be a postgres:// or postgresql:// URL")
+      .optional(),
+    description:
+      "Direct PostgreSQL connection string for the `LISTEN` connection and migrations when `DATABASE_URL` goes through a pooler in transaction mode (which does not support `LISTEN` or session-level advisory locks). It has to reach the same database as `DATABASE_URL`. Unset (default): uses `DATABASE_URL`.",
     section: "Database",
     example: "postgres://agenteschat:password@db.example.com:5432/agenteschat?sslmode=require",
     secret: true,
@@ -267,6 +339,12 @@ export const envVars = {
     schema: z.coerce.number().int().min(1).default(20),
     description:
       "Maximum number of open connections per agentes.chat process, shared by its HTTP requests and its jobs (`OUTBOX_MAX_IN_FLIGHT`). Give it at least one per 4 job slots (12 for the default 48): below that the server warns as it starts. Keep it, times the number of processes, under the database's `max_connections`.",
+    section: "Database",
+  },
+  DATABASE_IDLE_TIMEOUT_MS: {
+    schema: z.coerce.number().int().min(0).default(0),
+    description:
+      "Longest a connection in the server's pool may sit idle before closing it, in milliseconds (rounded up to whole seconds for postgres.js), so quiet instances do not keep idle Postgres backends and their memory open indefinitely. The `LISTEN` and migration connections are never closed for idleness. 0 (default): no limit (the driver's own setting).",
     section: "Database",
   },
   DATABASE_STATEMENT_TIMEOUT_MS: {
@@ -311,6 +389,12 @@ export const envVars = {
     schema: z.coerce.number().int().min(0).max(400).optional(),
     description:
       "Days a sign-in lasts without use (at most 400, the longest a browser keeps a cookie); each day it is used starts the count again. 0 = as long as a browser allows: only 400 days with no use at all end it (signing out, a new password, a block or deleting the account still end it at once). Unset: 0 on a self-hosted server, 90 on agentes.chat Cloud.",
+    section: "Sign-in",
+  },
+  ACCESS_RECORDS_DAYS: {
+    schema: z.coerce.number().int().min(0).max(3650).default(180),
+    description:
+      "Days this server keeps from which address and program each account was used, and its sign-ins (ADR 0353): the person sees their own sign-ins under Your account, and is told of one from a program new to their account. Kept after signing out and after the account is deleted, since some laws ask for it. Brazil's asks a company for 6 months, which can be 184 days: under it, set at least that. 0 = keep none.",
     section: "Sign-in",
   },
   OWNER_CLAIM_SHA256: {
@@ -359,6 +443,12 @@ export const envVars = {
       "Comma-separated IPs/CIDRs of public proxies in front of agentes.chat (a load balancer, Cloudflare…). Every rate limit reads the client's address from X-Forwarded-For only when the connection comes from loopback, a private network or one of these; from anyone else, the connection's own address counts. CF-Connecting-IP is never read. Leave empty behind the bundled Caddy or Tailscale, a proxy on the same machine or private network, or with nothing in front.",
     section: "Sign-in",
     example: "10.0.0.0/8,172.16.0.0/12",
+  },
+  COUNTRY_FROM_CLOUDFLARE: {
+    schema: z.stringbool().default(false),
+    description:
+      "Set to `true` only when every request reaches this server through Cloudflare, with its IP geolocation on: each sign-in is then kept with the country of its address, as Cloudflare says it (`CF-IPCountry`), and Recent sign-ins shows its flag. Off (default), no country is kept, since anyone could write that header. Nothing is asked of an outside service either way.",
+    section: "Sign-in",
   },
   TURNSTILE_SITE_KEY: {
     schema: z.string().optional(),
@@ -462,6 +552,18 @@ export const envVars = {
       "Ask the models that keep their notes between tool calls apart from the reply (Claude's progress updates, OpenAI's reasoning summaries) to send them, so the conversation shows what an agent is doing while it works. Their reasoning stays hidden either way. Off = only the words a model writes as text.",
     section: "Agents",
   },
+  ASKED_MEANS_APPROVED: {
+    schema: z.stringbool().default(false),
+    description:
+      "At the level that asks only for what is risky, a social post a person already asked for in their own typed words goes out, now or at the time they set, without a card asking them again. So does a public link to a Drive file, at the level that never asks too. Whether they asked is read by Jev, and for a post by the workspace's small model without it; with nothing to read it, or in any doubt, the card opens. Instagram then also takes a Drive file by its id. Off = every such post and link asks as any other action.",
+    section: "Agents",
+  },
+  ASKED_MEASURE: {
+    schema: z.stringbool().default(false),
+    description:
+      "For whoever tunes when agents ask. When a card opens for a connected app's action on a person's request, at the level that asks only for what is risky, Jev is also asked whether their own words had already asked for it: at most 5 cards a minute per workspace, never in a confidential thread. The card opens as always and waits for nothing. Only the answers, as numbers, and the rule that would have kept the card are stored, beside the card in the audit log. Jev reads the person's words and the action, on this server's key (`TYPESAFE_API_KEY`): without one, only the rule is kept. What it costs is this server's: no part of the workspace's usage nor of its platform AI for the month. `bun run report:asked` counts them by kind of action.",
+    section: "Agents",
+  },
   ROUTER_ENABLED: {
     schema: z.stringbool().default(true),
     description:
@@ -493,13 +595,28 @@ export const envVars = {
       "Timeout for each Jev call: picking who answers and its judgments (memory, stops, hand-offs, the tools a turn loads). Screen judgments wait at least 6 s. After it, the next step decides, as without Jev.",
     section: "Agents",
   },
-  JEV_VISION_MODEL: {
-    schema: z
-      .string()
-      .regex(/^[a-z0-9][a-z0-9._-]{0,63}$/)
-      .default("jev-preview"),
+  JEV_MODEL: {
+    schema: jevModel,
     description:
-      "Jev model for judgments over images (an agent finding a target on a screenshot of its browser or desktop). Needs a release that takes images.",
+      "Jev release for its judgments (stops, hand-offs, what a message asks, catching up), except picking who answers (JEV_ROUTER_MODEL) and memory (JEV_MEMORY_MODEL). Pinned so a new release never changes them unannounced; set it to roll back to another release without a new version. Default: jev-1.16.0.",
+    section: "Agents",
+  },
+  JEV_ROUTER_MODEL: {
+    schema: jevModel,
+    description:
+      "Jev release for picking who answers a message nobody @mentioned. Pinned apart from JEV_MODEL: it moves only after the router eval scores a release at least as well. Default: jev-1.14.0.",
+    section: "Agents",
+  },
+  JEV_MEMORY_MODEL: {
+    schema: jevModel,
+    description:
+      "Jev release for how a new memory relates to the ones already saved (same, updates, contradicts...). Pinned apart from JEV_MODEL: it moves only after the memory eval scores a release at least as well. Default: jev-1.14.0.",
+    section: "Agents",
+  },
+  JEV_VISION_MODEL: {
+    schema: jevModel,
+    description:
+      "Jev release for judgments over images (an agent finding a target on a screenshot of its browser or desktop). Needs a release that takes images and Box questions (1.14 or later). Default: jev-1.16.0.",
     section: "Agents",
   },
   OPENAI_CHEAP_MODEL: {
@@ -531,12 +648,6 @@ export const envVars = {
       "An optional cap on how many agent runs one Claude plan sign-in (a subscription, never an API key) works on at once. Past it, the next run waits in line like any other and starts as soon as one ends. Unset or 0: no cap.",
     section: "Agents",
   },
-  AGENT_MAX_TOOL_TURNS: {
-    schema: z.coerce.number().int().min(1).max(200).default(200),
-    description:
-      "Maximum model calls in one agent run (each tool round trip is one, browser and desktop steps included). A backstop for runaway runs: a run that goes in circles stops long before it. Near it a run whose last steps still bring something new goes on by itself with a fresh count, up to twice; otherwise the agent wraps up, and a conversation run ends with Continuar.",
-    section: "Agents",
-  },
   AGENT_WORK_MAX_PER_ORG: {
     schema: z.coerce.number().int().min(1).max(1000).default(10),
     description:
@@ -551,7 +662,7 @@ export const envVars = {
   AGENT_MAX_HOPS: {
     schema: z.coerce.number().int().min(1).max(500).default(100),
     description:
-      "Depth backstop: the most agent replies in a row along one chain without a person. The per-stretch limit (50 runs agents start on their own since a person last acted) stops them long before; reaching this means some path lost its stretch.",
+      "Depth backstop: the most agent replies in a row along one chain without a person. Past it the chain stops silently (the operator hears of it); a person's next message starts a fresh chain.",
     section: "Agents",
   },
   PLATFORM_ANTHROPIC_API_KEY: {
@@ -588,6 +699,15 @@ export const envVars = {
     section: "Agents",
     secret: true,
   },
+  MODEL_FEEDS: {
+    schema: z
+      .stringbool()
+      .transform((on) => (on ? "on" : "off") as "on" | "off")
+      .default("on"),
+    description:
+      "Reads two public model price lists hourly (models.dev and LiteLLM's, beside OpenRouter's), with no key: a model released after this version runs on the platform keys as soon as two of the lists give it exactly the same prices, kept in the database for every replica. Its usage is recorded at those prices. `off`: only the models this version knows run on the platform keys.",
+    section: "Agents",
+  },
   MODEL_ENDPOINTS_PRIVATE: {
     schema: z.stringbool().optional(),
     description:
@@ -616,6 +736,12 @@ export const envVars = {
     schema: z.coerce.number().int().min(0).default(1200),
     description:
       "Calls a minute one workspace's incoming webhooks (its Telegram bots) may take, counted once the call's workspace is known, so one busy workspace can't take the whole server's share. 0 = no limit.",
+    section: "Security",
+  },
+  APPS_MCP_CALLS_PER_10_MIN: {
+    schema: z.coerce.number().int().min(1).default(1000),
+    description:
+      "Calls one connection of an AI app (Claude, ChatGPT…) may make to `/mcp` in 10 minutes, on top of 120 a minute; past it the call gets 429 with `Retry-After`. A workspace's own limit, set through the operator API (`mcpCallsPer10Min`), takes its place.",
     section: "Security",
   },
   SUMMARY_MODEL: {
@@ -708,6 +834,24 @@ export const envVars = {
     schema: z.coerce.number().int().min(100).max(60_000).default(1500),
     description:
       "How long a search waits for its query's vector before it goes on with words alone, in milliseconds. An agent's run searches its memory before it starts, so a run may start this much later. A model on a small CPU may need more.",
+    section: "Search",
+  },
+  EMBEDDINGS_FALLBACK_URL: {
+    schema: z.url().optional(),
+    description:
+      "With `EMBEDDINGS_PROVIDER=openai`, a second server of the same model, optional: a search's query goes to it when the first server fails or hasn't answered within half a second. Documents always get their vectors from the first. Cloudflare Workers AI: `https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1`. Check with `scripts/embeddings-compare.ts` that both give the same vectors before setting it.",
+    section: "Search",
+  },
+  EMBEDDINGS_FALLBACK_API_KEY: {
+    schema: z.string().optional(),
+    description: "The key the server at `EMBEDDINGS_FALLBACK_URL` asks for, sent as `Authorization: Bearer`.",
+    section: "Search",
+    secret: true,
+  },
+  EMBEDDINGS_FALLBACK_MODEL: {
+    schema: z.string().optional(),
+    description:
+      "What the server at `EMBEDDINGS_FALLBACK_URL` calls `EMBEDDING_MODEL`, when its name differs: `@cf/qwen/qwen3-embedding-0.6b` on Cloudflare Workers AI. Another model is refused at start, and search goes on with the first server alone.",
     section: "Search",
   },
   BRAVE_SEARCH_API_KEY: {
@@ -979,6 +1123,18 @@ export const envVars = {
       "Configuration ID of the app's Facebook Login for Business configuration (a system-user token that doesn't expire; ad accounts and Pages).",
     section: "Connectors",
   },
+  CONNECTOR_META_ADS_APPROVED: {
+    schema: z.stringbool().default(false),
+    description:
+      "On the agentes.chat Cloud, until Meta approves the app, Meta Ads connects through Composio (`COMPOSIO_API_KEY`), or is listed as coming soon without it. Set to true once it is approved.",
+    section: "Connectors",
+  },
+  CONNECTOR_REVIEW_USER_IDS: {
+    schema: commaList((entry) => /^[\w-]{1,128}$/.test(entry), "must be user ids separated by commas"),
+    description:
+      "Who may connect a connector whose own app its vendor is still reviewing (Meta Ads until `CONNECTOR_META_ADS_APPROVED`) with this server's app, to test it and show it to the vendor: user ids, separated by commas. Everyone else still connects it through Composio, or sees it as coming soon. Unset (default): nobody.",
+    section: "Connectors",
+  },
   CONNECTOR_TIKTOK_CLIENT_KEY: {
     schema: z.string().optional(),
     description:
@@ -1048,10 +1204,80 @@ export const envVars = {
       "Where emails get their pictures. `auto`: from this server's `/email/` when its address is public, else attached to each message. `attach`: always attached, for a server that people outside can't open.",
     section: "Email",
   },
+  NINETILE_API_KEY: {
+    schema: z.string().optional(),
+    description:
+      "Optional hCaptcha recovery provider. Only this server's worker sends the public site key and page URL to Ninetile; the runner and model never receive this credential. Without a provider, browser verification keeps its manual handoff.",
+    section: "Agents",
+    secret: true,
+  },
+  CAPMONSTER_API_KEY: {
+    schema: z.string().optional(),
+    description:
+      "Optional reCAPTCHA/Turnstile recovery provider. The workspace still needs its own provider policy, explicit sites, agent grant and spending allowance.",
+    section: "Agents",
+    secret: true,
+  },
+  IMAGETYPERZ_API_KEY: {
+    schema: z.string().optional(),
+    description:
+      "Optional fallback CAPTCHA recovery provider, used after the configured first provider when the workspace policy enables that fallback.",
+    section: "Agents",
+    secret: true,
+  },
+  CAPTCHA_SOLVER_URL: {
+    schema: z.url().optional(),
+    description:
+      "Optional HTTPS base URL of a custom or managed CAPTCHA solver implementing the public submit/poll/cancel contract under `/v1/captcha`. An alternative to the direct provider adapters; never called by the browser or runner.",
+    section: "Agents",
+    example: "https://solver.example.com",
+  },
+  CAPTCHA_SOLVER_API_KEY: {
+    schema: z.string().optional(),
+    description: "Bearer credential for `CAPTCHA_SOLVER_URL`, kept only on this server.",
+    section: "Agents",
+    secret: true,
+  },
+  CAPTCHA_BLOCKED_DOMAINS: {
+    schema: z
+      .preprocess(
+        (value) =>
+          typeof value === "string"
+            ? value
+                .split(",")
+                .map((entry) => entry.trim())
+                .filter(Boolean)
+            : value,
+        z.array(z.string()),
+      )
+      .default([]),
+    description:
+      "Operator-only comma-separated domains (`example.com` includes subdomains) or HTTPS URL prefixes where automatic CAPTCHA recovery is disabled. Empty by default; never exposed to workspace users or agents.",
+    section: "Agents",
+    example: "accounts.example.com,https://checkout.example.com/sensitive",
+  },
+  CAPTCHA_SOLVER_MAX_CHARGE_NANO_USD: {
+    schema: z.coerce.number().int().min(1).max(2_000_000_000).default(2_000_000),
+    description:
+      "Most one custom solver attempt may charge, in nano-USD. Reserved before submission; the monthly workspace allowance is separate and never raised by this setting.",
+    section: "Agents",
+  },
+  CLI_RELEASES: {
+    schema: z.stringbool().default(true),
+    description:
+      "Whether connected computers follow each coding CLI's vendor releases (ADR 0327): an hourly job reads them from each vendor's download site and sends a new one to every computer once its hashes are confirmed. A failure on the way, or a rise in failed turns after, is an error report (`SENTRY_DSN`). A computer is never sent a version older than this server's own pins. On a computer whose setup installed the CLIs (the runner as a system service), its agents run that copy until their CLI is named, then each new release by itself: without `OPERATOR_API_TOKEN` every CLI counts as named; with it, a person names each one once, by sending a release of it to every computer. Holding a release (operator API) takes those agents back at once to the release before, or to their computer's own copy; turning this off takes them to their computer's own copy. Where such a computer has no copy of its own, or one too old to run turns, its agents run every release sent, and neither moves them back unless the earlier version is still on its disk. A computer that installs its own CLIs keeps the version it runs: for it, both only stop a release it doesn't have yet. Off: no vendor is read, and computers are sent the pins this server was built with.",
+    section: "Agents",
+  },
+  CLI_CHANNEL: {
+    schema: z.enum(["stable", "latest"]).default("stable"),
+    description:
+      "Which of Claude Code's release channels `CLI_RELEASES` follows: `stable`, what its installer gives by default, or `latest`, its newest build, often days ahead (a new model that needs the newest Claude Code reaches computers when `stable` has it). The other CLIs have one channel.",
+    section: "Agents",
+  },
   COMPOSIO_API_KEY: {
     schema: z.string().optional(),
     description:
-      "Composio project API key: Gmail and Outlook mailboxes for agents (ADR 0038) and the connectors that go through Composio, Google Drive, Slack and more (ADR 0107). Without it, Gmail and Outlook don't appear among the email connectors and those services are unavailable; IMAP mailboxes still work.",
+      "Composio project API key: Gmail and Outlook mailboxes for agents (ADR 0038) and the connectors that go through Composio, Google Drive, Slack and more (ADR 0107). Without it, those OAuth connections don't appear; Gmail can still be connected with an app password, from its own Gmail entry in the app list, on a server with IMAP (ADR 0038 addendum of 2026-11-20).",
     section: "Composio",
     secret: true,
   },
@@ -1094,13 +1320,84 @@ export const envVars = {
   },
   MAIL_IMAP_ENABLED: {
     schema: z.stringbool().default(true),
-    description: "IMAP/SMTP mailboxes for agents (iCloud, hosting providers, any server). `false` hides them.",
+    description:
+      "IMAP/SMTP mailboxes for agents (Gmail with an app password when Composio is absent, iCloud, hosting providers, any server). `false` hides them.",
     section: "Email for agents",
   },
   MAIL_POLL_SECONDS: {
     schema: z.coerce.number().int().min(60).max(3600).default(300),
     description: "How often IMAP folders watched by routines are checked for new mail.",
     section: "Email for agents",
+  },
+  AGENT_MAIL_API_KEY: {
+    schema: z.string().optional(),
+    description:
+      "Gives every agent an email address of its own, through MillionSend (its cloud, or a server of yours): a full access API key, not limited to a domain or an inbox. It goes with `AGENT_MAIL_API_URL`, `AGENT_MAIL_WEBHOOK_SECRET` and `AGENT_MAIL_DOMAIN`: set all four or none.",
+    section: "Email for agents",
+    secret: true,
+  },
+  AGENT_MAIL_API_URL: {
+    schema: z.url({ protocol: /^https?$/ }).optional(),
+    description:
+      "Address of that MillionSend's API, the same as its own `PUBLIC_API_URL`: emails' files are only downloaded from there, so an internal address brings the emails and none of their files.",
+    section: "Email for agents",
+    example: "https://api.millionsend.com",
+  },
+  AGENT_MAIL_WEBHOOK_SECRET: {
+    schema: z.string().optional(),
+    description:
+      "Signing secret of the MillionSend webhook that tells this server about agents' email. Point it at `{PUBLIC_URL}/api/webhooks/agent-mail`, for the events `inbox.email.received`, `inbox.email.quarantined`, `email.delivered`, `email.bounced` and `email.complained`.",
+    section: "Email for agents",
+    secret: true,
+  },
+  AGENT_MAIL_DOMAIN: {
+    schema: z
+      .string()
+      .regex(new RegExp(`^${HOST_NAME}$`), "must be a lower-case domain name such as agents.example.com")
+      .optional(),
+    description:
+      "Domain the agents' addresses are under, each workspace on a name of its own (`ada@acme.agents.example.com`): verified in that MillionSend, with receiving on and inboxes allowed on its subdomains. It needs an MX record for `*.agents.example.com`, not only for `agents.example.com`. Use one that has no other mailboxes.",
+    section: "Email for agents",
+    example: "agents.example.com",
+  },
+  AGENT_MAIL_ONLY_ORGS: {
+    schema: z
+      .string()
+      .optional()
+      .transform((value) =>
+        value
+          ?.split(",")
+          .map((entry) => entry.trim().toLowerCase())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.uuid()).optional()),
+    description:
+      "While you try it out: only the workspaces with these ids (separated by commas) have email addresses for agents. Unset (default): every workspace.",
+    section: "Email for agents",
+    example: "7eeb9517-aed7-40d7-ad65-500be42ed147",
+  },
+  AGENT_MAIL_NEW_ADDRESSES: {
+    schema: z
+      .stringbool()
+      .transform((on) => (on ? "on" : "off") as "on" | "off")
+      .default("on"),
+    description:
+      "Every agent gets an email address by itself. `off`: no agent does, new or old, until this is on again. Addresses there are keep working, and an agent whose email a person turns on still gets one. A copy of an agent made meanwhile has its email off until a person turns it on.",
+    section: "Email for agents",
+  },
+  AGENT_MAIL_OWN_DOMAIN_ORGS: {
+    schema: workspacesOrAll,
+    description:
+      "Which workspaces may put their agents' addresses on a domain of their own (`ada@example.com`): their ids, separated by commas, or `*` for every one. Unset (default): none. Each such domain is added to the MillionSend team of `AGENT_MAIL_API_KEY`, and counts toward what that team may have.",
+    section: "Email for agents",
+    example: "*",
+  },
+  AGENT_MAIL_SIGNATURE_ORGS: {
+    schema: workspacesOrAll,
+    description:
+      "Which workspaces' agents sign their emails with a picture drawn of them, or with one or a text of the workspace's own: their ids, separated by commas, or `*` for every one. Unset (default): none, and an email ends with the agent's name and the workspace's. What a person writes or uploads is checked before it is saved, by Jev where this server has it.",
+    section: "Email for agents",
+    example: "*",
   },
   EMAIL_REPLY_TO: {
     schema: z.string().optional(),
@@ -1113,18 +1410,7 @@ export const envVars = {
     section: "Email",
   },
   FIREBASE_SERVICE_ACCOUNT: {
-    schema: z
-      .string()
-      .optional()
-      .transform((value, ctx) => {
-        if (value === undefined) return value;
-        try {
-          return parseFirebaseServiceAccount(value);
-        } catch (error) {
-          ctx.addIssue({ code: "custom", message: (error as Error).message });
-          return z.NEVER;
-        }
-      }),
+    schema: ServiceAccountKey,
     description:
       "Android pushes straight to Firebase Cloud Messaging: the JSON key of a service account of the Firebase project the Android app is built with (Firebase console › Project settings › Service accounts), as the file's contents or base64 of the file. Only for a server that sends with its own Firebase project (`PUSH_SENDER`) or runs the push relay (`PUSH_RELAY_SERVE`); the app from the stores is reached through the relay.",
     section: "Push",
@@ -1250,6 +1536,13 @@ export const envVars = {
     section: "Storage",
     example: "/data/files",
   },
+  MAX_FILE_MB: {
+    schema: z.coerce.number().int().min(1).max(102_400).optional(),
+    description:
+      "The largest file people and agents may add, in MB. Files over 8 MB go up in parts, straight to the bucket where browsers reach it, so this server never holds one whole. Unset: 10240 (10 GB) with a bucket or `FILES_DIR`, 1024 when files are stored in Postgres.",
+    section: "Storage",
+    example: "10240",
+  },
   S3_ENDPOINT: {
     schema: z.url().optional(),
     description:
@@ -1287,7 +1580,7 @@ export const envVars = {
   S3_PRESIGNED_URLS: {
     schema: z.stringbool().default(true),
     description:
-      "Browsers and the apps download files of the platform bucket straight from it, by short-lived presigned links the server hands out after its own checks (videos and downloads; previews still come through the server). Only for an `https` `S3_ENDPOINT`: an `http` one is never linked to. Set to `false` when browsers can't reach `S3_ENDPOINT` (a bucket on a private network): the server then sends every file itself.",
+      "Browsers and the apps download files of the platform bucket straight from it, by short-lived presigned links the server hands out after its own checks (videos and downloads; previews still come through the server), and send it big files in parts the same way (the bucket's CORS must allow `PUT` from this server's address, else the parts come through the server). Only for an `https` `S3_ENDPOINT`: an `http` one is never linked to. Set to `false` when browsers can't reach `S3_ENDPOINT` (a bucket on a private network): the server then sends every file itself.",
     section: "Storage",
   },
   HOST_COMPUTER_TOKEN: {
@@ -1396,10 +1689,19 @@ export const envVars = {
     example: "<output of openssl rand -base64 48>",
     secret: true,
   },
+  CALLS_SERVICE_URL: {
+    schema: z
+      .union([z.literal(""), z.url().refine((u) => u.startsWith("https://"), "must be an https URL")])
+      .default("https://calls.agentes.chat"),
+    description:
+      "agentes.chat's voice service (ADR 0298), where a server it has turned calls on for makes them with no voice service of its own. Nothing is sent there until the server's owner copies the Server ID in Settings › About: the server then asks for up to 7 days whether it has calls, with that ID, the secret that proves it, its version and the number of the protocol it speaks, nothing else. Set it empty (`CALLS_SERVICE_URL=`) to turn this off: no Server ID, and nothing asked. Unused with `VOICE_SERVICE_URL`.",
+    section: "Chat",
+    offWhenEmpty: true,
+  },
   VOICE_REPLY_URL: {
     schema: z.url().optional(),
     description:
-      "The calls' reply model (ADR 0298): the base address of an endpoint speaking `VOICE_REPLY_STYLE`'s API that agents' spoken answers in calls and the calls' recaps use, ahead of the workspace's own models, so a workspace with no API key of its own can still talk in a call. Only calls use it: never routing, agents' runs or anything else, and workspaces are never offered it. Each call goes through the Model Gateway and is recorded with the workspace and the agent at `VOICE_REPLY_PRICES`. On agentes.chat Cloud it must be a public https address, like workspaces' own endpoints. Needs `VOICE_REPLY_API_KEY`, `VOICE_REPLY_MODEL` and `VOICE_REPLY_PRICES`. Unset (default): calls use the workspace's own models.",
+      "The calls' reply model (ADR 0298): the base address of an endpoint speaking `VOICE_REPLY_STYLE`'s API that agents' spoken answers in calls, the choice of who answers each turn (`VOICE_WHO_MODEL`) and the calls' recaps use, ahead of the workspace's own models, so a workspace with no API key of its own can still talk in a call. Only calls use it: never the chat's routing, agents' runs or anything else, and workspaces are never offered it. Each call goes through the Model Gateway and is recorded with the workspace and the agent at `VOICE_REPLY_PRICES`. On agentes.chat Cloud it must be a public https address, like workspaces' own endpoints. Needs `VOICE_REPLY_API_KEY`, `VOICE_REPLY_MODEL` and `VOICE_REPLY_PRICES`. Unset (default): calls use the workspace's own models.",
     section: "Chat",
     example: "https://api.example.com/v1",
   },
@@ -1423,21 +1725,65 @@ export const envVars = {
     section: "Chat",
   },
   VOICE_REPLY_PRICES: {
-    schema: z
-      .string()
-      .regex(
-        /^\s*\d+(\.\d+)?\s*,\s*\d+(\.\d+)?\s*(,\s*\d+(\.\d+)?\s*,\s*\d+(\.\d+)?\s*)?$/,
-        "must be two prices in US dollars per million tokens, input then output, such as 0.1,0.4, or four with a cache read and a cache write after them, such as 0.1,0.4,0.01,0.125",
-      )
-      .transform((value) => {
-        const [input = 0, output = 0, cacheRead, cacheWrite] = value.split(",").map(Number);
-        return { input, output, ...(cacheRead === undefined ? {} : { cacheRead, cacheWrite }) };
-      })
-      .optional(),
+    schema: tokenPrices.optional(),
     description:
       "What the calls' reply model costs, in US dollars per million tokens: input, then output, then optionally a cache read and a cache write, comma-separated. Its calls' usage is recorded at these prices. Without the cache prices, the `anthropic` style records a cache read at a tenth of the input price and a cache write at 1.25 times it (that API's 5-minute cache), and the `openai` style both at the input price. Only with `VOICE_REPLY_URL`.",
     section: "Chat",
     example: "0.1,0.4",
+  },
+  VOICE_TALK_MODEL: {
+    schema: z.string().trim().min(1).max(200).optional(),
+    description:
+      "A stronger model for agents' spoken answers in calls alone (ADR 0298), by the id sent to the calls' reply model endpoint: same address, API and key (`VOICE_REPLY_*`). Who answers each turn and the recaps stay on `VOICE_REPLY_MODEL`. It may think before it speaks, so its answers get a higher output cap. Set together with `VOICE_TALK_PRICES`; needs `VOICE_REPLY_URL`. Unset (default): spoken answers use `VOICE_REPLY_MODEL`.",
+    section: "Chat",
+  },
+  VOICE_TALK_PRICES: {
+    schema: tokenPrices.optional(),
+    description:
+      "What `VOICE_TALK_MODEL` costs, as `VOICE_REPLY_PRICES`: its answers' usage is recorded at these prices and told to the voice service, which counts them in the workspace's voice time. Give all four when its cache prices aren't the ones `VOICE_REPLY_PRICES` assumes. Only with `VOICE_TALK_MODEL`.",
+    section: "Chat",
+    example: "2,8,0.2,2.5",
+  },
+  VOICE_WHO_MODEL: {
+    schema: z.enum(["reply", "router"]).optional(),
+    description:
+      "Which model decides who answers each person's turn in a call (ADR 0298), in the workspaces the voice service's `ownAiOrgs` leaves out: in the others the agents' own AI decides, never the server's. `reply`, the calls' reply model (`VOICE_REPLY_*`, else the workspace's small model), or `router`, the router's fast judge. Each decision goes through the Model Gateway, recorded as router usage with the workspace and the agent. No answer in time means no agent answers that turn. Default: `reply`. `router` needs a calibrated router judge.",
+    section: "Chat",
+    example: "reply",
+  },
+  MEETING_CALENDAR_ADDRESS: {
+    schema: z
+      .email()
+      .transform((e) => e.toLowerCase())
+      .optional(),
+    description:
+      "The Google account people invite to a calendar event to have the assistant come to that meeting (ADR 0298). Whoever organizes the event, when that address is their confirmed one here, or else whoever here accepted it, is asked in their own chat before it goes. The server reads that account's calendar every minute. Only on agentes.chat Cloud, the one that sends the assistant to outside meetings. Set together with `MEETING_CALENDAR_KEY`; needs `VOICE_SERVICE_URL`. Unset (default): invitations do nothing.",
+    section: "Chat",
+    example: "assistant@example.com",
+  },
+  MEETING_CALENDAR_KEY: {
+    schema: ServiceAccountKey,
+    description:
+      "The JSON key of a Google service account that may act as `MEETING_CALENDAR_ADDRESS` (domain-wide delegation, scope `https://www.googleapis.com/auth/calendar.events`), as the file's contents or base64 of the file. Only with `MEETING_CALENDAR_ADDRESS`.",
+    section: "Chat",
+    secret: true,
+  },
+  MEETING_GOOGLE_ADDRESS: {
+    schema: z
+      .email()
+      .transform((e) => e.toLowerCase())
+      .optional(),
+    description:
+      "The Google account the assistant is in Google Meet with (ADR 0298): as it, this server asks Google which Google account is behind each person of a meeting the assistant is in, and so recognises the members of the workspace there. Only on agentes.chat Cloud, the one that sends the assistant to outside meetings. Set together with `MEETING_GOOGLE_KEY`; needs `VOICE_SERVICE_URL`, and does nothing without `GOOGLE_CLIENT_ID`. Unset (default): nobody is recognised in a meeting.",
+    section: "Chat",
+    example: "assistant@example.com",
+  },
+  MEETING_GOOGLE_KEY: {
+    schema: ServiceAccountKey,
+    description:
+      "The JSON key of a Google service account that may act as `MEETING_GOOGLE_ADDRESS` (domain-wide delegation, scope `https://www.googleapis.com/auth/meetings.space.readonly`), as the file's contents or base64 of the file. Only with `MEETING_GOOGLE_ADDRESS`.",
+    section: "Chat",
+    secret: true,
   },
   SURFACE_NAME: {
     schema: z.string().trim().min(1).max(32).optional(),
@@ -1471,6 +1817,47 @@ export const envVars = {
       "While you try the surface out: only the accounts with these emails (separated by commas) may link it; nobody else sees its row. Only with `SURFACE_BRIDGE_TOKEN`. Unset (default): everyone may.",
     section: "Chat surfaces",
     example: "you@example.com",
+  },
+  SURFACES: {
+    schema: z
+      .string()
+      .optional()
+      .transform((value, ctx) => {
+        if (value === undefined || !value.trim()) return undefined;
+        try {
+          return JSON.parse(value) as unknown;
+        } catch {
+          ctx.addIssue({ code: "custom", message: "must be a JSON array" });
+          return z.NEVER;
+        }
+      })
+      .pipe(
+        z
+          .array(
+            z
+              .object({
+                token: z.string().min(32, "each token must be at least 32 characters"),
+                id: z
+                  .string()
+                  .regex(/^[a-z0-9][a-z0-9_-]{0,31}$/, "lower-case letters, digits, - and _, at most 32")
+                  .optional(),
+                name: z.string().trim().min(1).max(32),
+                openUrl: z
+                  .url({ protocol: /^https$/ })
+                  .refine((url) => url.split("{text}").length === 2, "must hold {text} once"),
+                only: z.array(z.email().transform((e) => e.toLowerCase())).optional(),
+                reply: z.enum(["chat", "app"]).optional(),
+              })
+              .strict(),
+          )
+          .optional(),
+      ),
+    description:
+      'More chat surfaces beside the one of `SURFACE_*` (ADR 0322), as a JSON array of `{ "token", "id"?, "name", "openUrl", "only"?, "reply"? }`: each one\'s own bridge token (at least 32 characters, different from every other token), name, open address and list of who may link it, as `SURFACE_BRIDGE_TOKEN`, `SURFACE_NAME`, `SURFACE_OPEN_URL` and `SURFACE_ONLY` set them for the first one. The token a call to `/api/surface/v1` carries says which surface it speaks for. `reply` says where the assistant\'s answers are read: `chat` (default) on the surface, as for `SURFACE_*`; `app` in the apps alone, for a public place such as a social network: nothing is ever sent there, and its service only links people, posts their messages and ends links. A server bridges at most one `chat` surface, `SURFACE_*` counted. `id` is what stored links are keyed by: lower-case letters, digits, `-` and `_`, the lower-cased name when absent (required when the name is not plain ASCII), so a name a person reads differently from its key (a symbol, capitals) keeps the links when it changes. A surface already in use that adds `id` sets it to its lower-cased name of before, or its links, codes and messages\' `meta.via` stay behind. Ids differ from each other and from the lower-cased `SURFACE_NAME`. Unset (default): only `SURFACE_*`, if set.',
+    section: "Chat surfaces",
+    example:
+      '[{"token":"<output of openssl rand -base64 48>","id":"social","name":"Example Social","openUrl":"https://bridge.example.com/link?code={text}","reply":"app"}]',
+    secret: true,
   },
   SUPPORT_EMAIL: {
     schema: z.email().optional(),
@@ -1506,7 +1893,7 @@ export const envVars = {
   SUPPORT_CHAT_URL: {
     schema: z.url().optional(),
     description:
-      "A Chatwoot-compatible support chat (optional): the address of its server. With `SUPPORT_CHAT_WEBSITE_TOKEN` and `SUPPORT_CHAT_HMAC_TOKEN`, the apps show Chat with us, which opens that server's chat page (`/widget`) in a panel, signed in as the person (their id, name and email, the workspace's id, their role and the app's version). Any of the three unset (default): no chat, and no page loads anything from it.",
+      "A Chatwoot-compatible support chat (optional): the address of its server. With `SUPPORT_CHAT_WEBSITE_TOKEN` and `SUPPORT_CHAT_HMAC_TOKEN`, the apps show Contact us, which opens that server's chat page (`/widget`) in a panel, signed in as the person (their id, name and email, the workspace's id, their role and the app's version). Any of the three unset (default): no chat, and no page loads anything from it.",
     section: "Operator",
     example: "https://chat.example.com",
   },
@@ -1560,7 +1947,7 @@ export const envVars = {
   REFERRALS_URL: {
     schema: z.url({ protocol: /^https$/ }).optional(),
     description:
-      "Your referral service's address (ADR 0192). Signed-in people get Affiliates in their menu, and `/refer`, which open it signed in as them. Needs `REFERRALS_LINK_SECRET`, or `BILLING_LINK_SECRET` when this server also has a billing service, to seal the link. Unset (default): no referrals anywhere.",
+      "Your referral service's address (ADR 0192). Signed-in people get Affiliates in their menu, and `/refer`, which open it signed in as them. Needs `REFERRALS_LINK_SECRET`, or `BILLING_LINK_SECRET` when this server also has a billing service, to seal the link. Unset (default): no signed link, and on a self-hosted server Affiliates opens agentes.chat Cloud's own program, for owners and admins.",
     section: "Operator",
     example: "https://refer.example.com",
   },
@@ -1596,7 +1983,7 @@ export const envVars = {
   WAKE_AT_RUN_START: {
     schema: z.stringbool().default(false),
     description:
-      "Asks a workspace's computer in standby to wake as soon as a person's message, an integration's post or the router's pick starts a run of an agent that thinks on it (a command-line brain), instead of once the run's job is picked up and its context built, so the wake overlaps them. Not for an agent that thinks with the API, one on hold, or a workspace that can't work. Off (default): the run asks when it lines up for the computer. Only matters with `MACHINE_PROVISIONING=external`.",
+      "Asks a workspace's computer in standby to wake as soon as a person's message, an integration's post or the router's pick starts a run of an agent that thinks on it (a command-line brain), and any other run as soon as its job is picked up, instead of once its context is built, so the wake overlaps them. Not for an agent that thinks with the API, one on hold, or a workspace that can't work. Off (default): the run asks when it lines up for the computer. Only matters with `MACHINE_PROVISIONING=external`.",
     section: "Operator",
   },
   TELEMETRY: {

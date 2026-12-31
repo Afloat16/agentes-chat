@@ -17,6 +17,7 @@ import {
   pluginRecipe,
   pluginTokenUrl,
   whatsappEvents,
+  whatsappSignInError,
   xCallbackUrl,
   xSignInPage,
 } from "../src";
@@ -95,6 +96,16 @@ function executable(path: string, text: string) {
   writeFileSync(path, text);
   chmodSync(path, 0o755);
 }
+
+/** Whether a process is still running. */
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const sha256 = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 const modeOf = (path: string) => statSync(path).mode & 0o777;
@@ -180,6 +191,14 @@ describe("the marker lines", () => {
         true,
       ]);
     }
+  });
+
+  test("a WhatsApp sync we ask for ends by itself, and never shows the person as available", () => {
+    const asked = `${whatsappKeepScript()}\n${JSON.stringify(pluginRecipe("whatsapp"))}`;
+    const syncs = [...asked.matchAll(/wacli"? (sync [^`>]*)/g)].map((m) => m[1] ?? "");
+    const ours = syncs.filter((s) => !s.includes("--follow"));
+    expect(ours).toHaveLength(2);
+    for (const sync of ours) expect(sync).toMatch(/^sync --once --presence-mode quiet /);
   });
 
   test("a shell word for any text: quotes and expansions stay as written", async () => {
@@ -372,15 +391,6 @@ describe("HeyGen", () => {
   }
 
   /** Whether a process is still there. */
-  const alive = (pid: number) => {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
   test.skipIf(!hasCurl)(
     "its launcher: its own settings folder, JSON, no usage reports, the sign-in's registered resource, and none of the variables that would send its session elsewhere",
     async () => {
@@ -560,11 +570,43 @@ describe("sign-ins in the background", () => {
     expect(whatsappEvents(status.out)).toMatchObject({ linked: true, phase: "syncing" });
     // By the phone's number: digits only.
     expect(readFileSync(join(h, "wacli-args"), "utf8").trim()).toBe(
-      "--events auth --qr-format text --idle-exit 30s --phone 5511999990000",
+      "--lock-wait 15s --events auth --qr-format text --idle-exit 30s --phone 5511999990000",
     );
     // Stopping it takes its folder; the status then says there is none.
     expect(markerOf((await run(stopLoginScript("whatsapp"), h)).stdout)?.word).toBe("stopped");
     expect(loginStatusOf((await run(loginStatusScript("whatsapp", 0, 0), h)).stdout).none).toBe(true);
+  });
+
+  test("WhatsApp: a new code, or stopping, ends the wacli that waited on the one before", async () => {
+    const h = home();
+    // wacli holds its store while it waits for the phone: a second one beside it is refused.
+    executable(
+      join(h, PLUGIN_BIN, "wacli"),
+      ["#!/bin/sh", 'echo "$$" >> "$HOME/wacli-pids"', "while :; do sleep 0.1; done"].join("\n"),
+    );
+    const pids = () =>
+      existsSync(join(h, "wacli-pids"))
+        ? readFileSync(join(h, "wacli-pids"), "utf8").trim().split("\n").map(Number)
+        : [];
+    const until = async (done: () => boolean) => {
+      const end = Date.now() + 5_000;
+      while (!done() && Date.now() < end) await Bun.sleep(50);
+      expect(done()).toBe(true);
+    };
+    try {
+      await run(whatsappLoginScript(null), h);
+      await until(() => pids().length === 1);
+      // Another code (the first ran out, or by the phone's number instead).
+      await run(whatsappLoginScript("+55 11 99999-0000"), h);
+      await until(() => pids().length === 2);
+      const [first, second] = pids() as [number, number];
+      await until(() => !alive(first));
+      expect(alive(second)).toBe(true);
+      expect(markerOf((await run(stopLoginScript("whatsapp"), h)).stdout)?.word).toBe("stopped");
+      await until(() => !alive(second));
+    } finally {
+      for (const pid of pids()) if (alive(pid)) process.kill(pid, "SIGKILL");
+    }
   });
 
   test("the status waits for new output, up to the seconds it is given", async () => {
@@ -745,6 +787,18 @@ describe("what the server reads back", () => {
     expect(linked.qr).toBeUndefined();
     // A sync before the link says nothing.
     expect(whatsappEvents('{"event":"history_sync","data":{}}')).toEqual({});
+  });
+
+  test("a WhatsApp sign-in that never reached WhatsApp Web says whether a proxy stood in the way", () => {
+    const dial = "failed to dial whatsapp web websocket: handshake";
+    expect(whatsappSignInError(`${dial}: Gateway Timeout`)).toBe("whatsapp_proxy");
+    expect(
+      whatsappSignInError(`${dial}: proxyconnect tcp: dial tcp 127.0.0.1:41000: connect: connection refused`),
+    ).toBe("whatsapp_proxy");
+    expect(whatsappSignInError(`${dial}: dial tcp: lookup web.whatsapp.com: no such host`)).toBe(
+      "whatsapp_unreachable",
+    );
+    expect(whatsappSignInError("pairing was cancelled")).toBe("signin_failed");
   });
 
   test("X's sign-in page and its state; nothing when the program printed none", () => {

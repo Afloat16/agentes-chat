@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
 import { type FakeState, withChatPrefs } from "../../test/fake-api";
+import { SIGN_INS, WORST_SIGN_INS } from "../../test/sign-ins";
 import { ORG_ID } from "../app";
 import { dialogOpen, press, pressInRow } from "../plays";
 import { settingsScreen } from "./page";
@@ -14,12 +15,15 @@ const meta = {
         "components/AccountSettings.tsx",
         "components/AddPassword.tsx",
         "components/AppIconPicker.tsx",
+        "components/moderation/BlockedPeople.tsx",
         "components/DeleteAccount.tsx",
         "components/DeleteWorkspace.tsx",
         "components/ApprovalsLevelDialog.tsx",
         "components/OpenOnPhone.tsx",
+        "components/RecentSignIns.tsx",
         "components/WallpaperDialog.tsx",
         "components/StorageSettings.tsx",
+        "components/TwoStep.tsx",
       ],
     },
   },
@@ -35,7 +39,7 @@ const STORAGE = `/org/${ORG_ID}/settings/storage`;
 /** A settings row that opens its dialog, by the words its name starts with. */
 const openRow = (title: string) => press(new RegExp(`^${title}`));
 
-/** A fold of a danger card ("Delete account", "Reset or delete") opened by its title: its contents. */
+/** The fold of the danger card ("Reset or delete") opened by its title: its contents. */
 const openFold = async (title: string) => {
   const [summary] = await within(document.body).findAllByText(title, { selector: "summary *" }, { timeout: 5000 });
   await userEvent.click(summary as HTMLElement);
@@ -52,7 +56,7 @@ const rowDialog = (title: string, state?: (s: FakeState) => FakeState, path = AC
   });
 
 /** Profile: name, handle, time zone and photo. */
-export const Profile: StoryObj = rowDialog("Profile");
+export const Profile: StoryObj = rowDialog("Walter");
 
 /** Email: the new address, then the code sent to the current one. */
 export const ChangeEmail: StoryObj = rowDialog("Email");
@@ -66,14 +70,78 @@ export const AddPassword: StoryObj = rowDialog("Add a password", (s) => {
   return s;
 });
 
+const twoStep =
+  (on: boolean, offAt: string | null = null) =>
+  (s: FakeState) => {
+    if (s.me) s.me.user = { ...s.me.user, twoStep: on };
+    s.twoStep = { on, codesLeft: on ? 8 : 0, offAt };
+    return s;
+  };
+
+/** Two-step sign-in off: the code to scan and the app's first 6 digits. */
+export const TwoStepSetUp: StoryObj = rowDialog("Two-step sign-in", twoStep(false));
+
+/** An hour after signing in, the password proves it's them first. */
+export const TwoStepAsksPassword: StoryObj = rowDialog("Two-step sign-in", (s) => {
+  s.twoStepAsks = "reauth.password";
+  return twoStep(false)(s);
+});
+
+/** Just turned on: the recovery codes, this once. */
+export const TwoStepRecoveryCodes: StoryObj = settingsScreen(ACCOUNT, {
+  state: twoStep(false),
+  play: async () => {
+    await openRow("Two-step sign-in");
+    await dialogOpen();
+    await userEvent.type(await within(document.body).findByLabelText("Code from the app"), "123456{Enter}");
+    await dialogOpen("Save your recovery codes");
+  },
+});
+
+export const TwoStepOn: StoryObj = rowDialog("Two-step sign-in", twoStep(true));
+
+/** Somebody signing in said the app and the codes are lost: the day it turns off, and the way to keep it. */
+export const TwoStepTurningOff: StoryObj = rowDialog("Two-step sign-in", twoStep(true, "2026-10-21T18:00:00.000Z"));
+
+/** Turning it off takes a code. */
+export const TwoStepTurnOff: StoryObj = settingsScreen(ACCOUNT, {
+  state: twoStep(true),
+  play: async () => {
+    await openRow("Two-step sign-in");
+    await dialogOpen();
+    await press(/^Turn off/);
+  },
+});
+
+/** Recent sign-ins: a browser, the phone app and another device's hand-over, one with its country known. */
+export const RecentSignIns: StoryObj = rowDialog("Recent sign-ins", (s) => ({ ...s, recentSignIns: SIGN_INS }));
+
+/** The same at its widest: the longest addresses, a device that said nothing, and tries refused. */
+export const RecentSignInsWorst: StoryObj = rowDialog("Recent sign-ins", (s) => ({
+  ...s,
+  recentSignIns: WORST_SIGN_INS,
+  refusedSignIns: 1284,
+}));
+
+const blocking = (userIds: string[]) => (s: FakeState) => {
+  if (s.me) s.me.user = { ...s.me.user, aiSharing: true };
+  s.personBlocks = userIds;
+  return s;
+};
+
+/** Blocked people: each with the way back. */
+export const BlockedPeople: StoryObj = rowDialog("Blocked people", blocking(["u-joao"]));
+
+/** Nobody blocked: how it is done, under it. */
+export const BlockedNobody: StoryObj = rowDialog("Blocked people", blocking([]));
+
 /** Appearance › This device's app icon: the icons, then the workspace's agents drawn as one. */
 export const AppIcon: StoryObj = rowDialog("App icon", undefined, APPEARANCE);
 
-/** Delete account, from its fold at the end of Your account. */
+/** Delete account, from its row at the end of Your account. */
 export const DeleteAccount: StoryObj = settingsScreen(ACCOUNT, {
   play: async () => {
-    const fold = await openFold("Delete account");
-    await userEvent.click(await fold.findByRole("button", { name: "Delete account" }, { timeout: 5000 }));
+    await openRow("Delete account");
     await dialogOpen("Delete your whole account?");
   },
 });

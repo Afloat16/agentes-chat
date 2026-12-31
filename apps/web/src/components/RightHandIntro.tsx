@@ -21,7 +21,7 @@ import {
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { AgentSticker, Button, Message, MessageText, WAVE_SECONDS } from "@agenteschat/ui";
 import { useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { MESSAGE_STICKER } from "@/chat/ChatMedia";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { usePlanHold } from "@/components/ai/plan-hold";
@@ -29,9 +29,8 @@ import { useChannelActions } from "@/components/channel-actions";
 import { useConnectAi } from "@/components/connect-ai-context";
 import { FirstRunCard, useFirstRun } from "@/components/FirstRun";
 import { useOrg } from "@/components/org-context";
-import { AuthorStatus } from "@/components/Presence";
 import { ProfileTrigger } from "@/components/ProfileCard";
-import { AnswerWords, RequestCard, RequestChoices, RequestNote } from "@/components/RequestCard";
+import { RequestCard, RequestChoices, RequestNote } from "@/components/RequestCard";
 import { TextAction } from "@/components/UsagePauseCard";
 import { useDirectory } from "@/hooks/useDirectory";
 import { lookOf } from "@/lib/look";
@@ -91,12 +90,9 @@ export function RightHandIntro({ agent, channelId }: { agent: Agent; channelId: 
         </ProfileTrigger>
       }
       author={
-        <>
-          <ProfileTrigger {...profile} className="profile-trigger--name">
-            {agent.name}
-          </ProfileTrigger>
-          <AuthorStatus actor={profile.actor} />
-        </>
+        <ProfileTrigger {...profile} className="profile-trigger--name">
+          {agent.name}
+        </ProfileTrigger>
       }
       time={<time dateTime={agent.createdAt}>{formatTime(i18n.language, agent.createdAt)}</time>}
     >
@@ -106,6 +102,7 @@ export function RightHandIntro({ agent, channelId }: { agent: Agent; channelId: 
           <p>
             <b>{t(modeKey(org, "rightHand.intro.greeting"), agentGrammar(agent.name))}</b>
           </p>
+          <p>{t("rightHand.intro.who")}</p>
           {lead && <p>{t(modeKey(org, lead))}</p>}
         </div>
       </MessageText>
@@ -120,7 +117,6 @@ export function RightHandIntro({ agent, channelId }: { agent: Agent; channelId: 
       )}
       {cards.includes("connect") && connect && (
         <RequestNote
-          agent={agent}
           title={t(modeKey(org, "rightHand.intro.connect.title"))}
           hint={t(modeKey(org, "rightHand.intro.connect.hint"))}
           actions={
@@ -158,7 +154,7 @@ const STYLES = ["simple", "technical"] as const satisfies readonly AgentStyle[];
 
 /**
  * "Como prefere que eu fale com você?": two answers, saved for every agent here. Once the person picks (`picked`), the
- * same card says what they answered where the answers were.
+ * same card marks it.
  */
 function StyleCard({
   agent,
@@ -174,7 +170,6 @@ function StyleCard({
   const toast = useToast();
   const save = useSetAgentStyle(org.id);
   const question = t("rightHand.intro.style.question");
-  const answer = picked ? t(`rightHand.intro.style.${picked}`) : "";
   const pick = (style: AgentStyle) =>
     save.mutate(style, {
       onSuccess: () => onPicked(style),
@@ -190,37 +185,24 @@ function StyleCard({
       lead={question}
       what={question}
       locked={save.isPending}
-      answer={
-        picked
-          ? {
-              done: true,
-              text: (
-                <Trans
-                  i18nKey="question.answeredByYou"
-                  values={{ answer }}
-                  components={{ b: <AnswerWords text={answer} /> }}
-                />
-              ),
-            }
-          : undefined
-      }
+      ended={picked !== null}
       body={
-        !picked && (
-          <>
-            <p>{t("rightHand.intro.style.text")}</p>
-            <RequestChoices
-              choices={STYLES.map((style) => ({
-                label: t(`rightHand.intro.style.${style}`),
-                busy: save.isPending && save.variables === style,
-              }))}
-              onPick={(i) => {
-                const style = STYLES[i];
-                if (style) pick(style);
-              }}
-              disabled={save.isPending}
-            />
-          </>
-        )
+        <>
+          <p>{t("rightHand.intro.style.text")}</p>
+          <RequestChoices
+            choices={STYLES.map((style) => ({
+              label: t(`rightHand.intro.style.${style}`),
+              busy: save.isPending && save.variables === style,
+              picked: picked ? picked === style : undefined,
+            }))}
+            onPick={(i) => {
+              const style = STYLES[i];
+              if (style) pick(style);
+            }}
+            disabled={save.isPending}
+            readOnly={picked !== null}
+          />
+        </>
       }
     />
   );

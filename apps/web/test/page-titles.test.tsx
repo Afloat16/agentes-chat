@@ -52,6 +52,7 @@ type Elsewhere = { elsewhere: string };
 const PAGES: Record<string, Titled | Keeps | Elsewhere> = {
   "/org/$orgId/home": { path: at("home"), title: "Início · Acme" },
   "/org/$orgId/c/$channelId": { path: at(`c/${ENG_ID}`), title: "#eng · Acme" },
+  "/org/$orgId/call/$channelId": { path: at(`call/${ENG_ID}`), title: "#eng · Acme" },
   "/org/$orgId/dm/agent/$agentId": { path: at(`dm/agent/${ADA_ID}`), title: "Ada · Acme" },
   "/org/$orgId/dm/person/$userId": { path: at("dm/person/u-joao"), title: "João · Acme" },
   "/org/$orgId/notifications": { path: at("notifications"), title: "Caixa de entrada · Acme" },
@@ -71,7 +72,7 @@ const PAGES: Record<string, Titled | Keeps | Elsewhere> = {
     title: "#126 Organizar o roadmap do trimestre · Tarefas · Acme",
   },
   "/org/$orgId/wiki": { path: at("wiki"), title: "Wiki · Acme" },
-  "/org/$orgId/wiki_/$slug": { path: at("wiki/onboarding"), title: "Onboarding · Wiki · Acme" },
+  "/org/$orgId/wiki/$slug": { path: at("wiki/onboarding"), title: "Onboarding · Wiki · Acme" },
   "/org/$orgId/drive": { path: at("drive"), title: "Drive · Acme" },
   // Its editors are stand-ins there, mocked for the whole file.
   "/org/$orgId/drive_/$fileId": { elsewhere: "live-page.test.tsx" },
@@ -116,6 +117,10 @@ const PAGES: Record<string, Titled | Keeps | Elsewhere> = {
     path: at("settings/devices/android-setup"),
     title: "Dispositivos · Configurações · Acme",
   },
+  "/org/$orgId/settings_/devices/browser-setup": {
+    path: at("settings/devices/browser-setup"),
+    title: "Dispositivos · Configurações · Acme",
+  },
   "/org/$orgId/settings_/devices/iphone-setup": {
     path: at("settings/devices/iphone-setup"),
     title: "Dispositivos · Configurações · Acme",
@@ -143,6 +148,7 @@ const PAGES: Record<string, Titled | Keeps | Elsewhere> = {
   "/welcome/$orgId": { keeps: "a new member's flow: its rail names each step" },
   "/autorizar": { keeps: "an AI app's sign-in, open for a moment" },
   "/conectar": { keeps: "pairing a computer, open for a moment" },
+  "/connect/browser": { keeps: "connecting this browser for someone signed in to the desktop app" },
   "/conectando": { keeps: "a provider's sign-in tab while the computer starts it" },
   "/conectado": { keeps: "a provider's sign-in tab, done" },
   "/email-undo": { keeps: "an email's undo link, open for a moment" },

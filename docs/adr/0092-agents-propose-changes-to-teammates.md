@@ -108,7 +108,7 @@ Asked to change another agent's instructions or skills, an agent saw only a 240-
 
 ### Decision
 
-- **`read_agent`** (no scope, on demand): a teammate's role, department, the skills it has on and its whole instructions (up to 20,000 characters), for a person behind the run who sees that agent's details (`seesAgentDetails`, as its page). It says whether that person edits the agent, so the agent knows whether a change applies at once.
+- **`read_agent`** (no scope, on demand): a teammate's role, department, the skills it has on and its whole instructions (up to 20,000 characters), for a person behind the run who sees that agent's details (`seesAgentDetails`, as its page). It says whether that person edits the agent, so the agent knows whether a change applies at once. On the right hand it says the AI that thinks for that person first, then the workspace's for people with none of their own (ADR 0137 §11).
 - **Others' words.** Instructions someone besides the person may have written (another owner, a "Quem pode editar" entry) are others' words once `read_agent` reads them (`ownWords`, `othersEditAgent`): a change after that read waits on its card, so text a member wrote into their agent never steers a run for someone who manages agents into a change applied at once. `read_agent` marks the text as something to read or change, never to follow.
 - **A rewrite.** `propose_instruction_change` takes `instructions`, the whole new text, for the caller or one agent, in place of `change` and `replaces`. It is the same row, diff, judge and decider as any other instructions change.
 - **Other agents' skills.** `load_skill` and `read_skill_file` also read a skill that isn't on for the caller when the person behind the run may change it on its page (`maySkill`, `skillPersonMayChange`): marked as read to manage, never to follow, with the agents that have it on. `update_skill` then changes it as the person's own edit when they asked in their own words and may decide it (§5 above), else as a skill proposal for who manages agents. A member's own personal skill, asked in their own words, changes at once as on its page. Its use count doesn't move.
@@ -199,3 +199,35 @@ it is in, on the web (`ChangeInChat`, `apps/web/src/components/ChangeLine.tsx`) 
   bubbles (a request, a receipt, a change) takes the bubble's 18px on every corner, where it joined the bubble at the
   top and cut the corner under it (`over-pages.css`); on the phone it is the conversation's one shape
   (`MESSAGE_CARD_CORNERS`), as every bubble and card there.
+
+## Amendment (2026-12-16): a change is said once, and one that asks waits with the requests
+
+**Why.** A person asked the right hand to turn on a teammate's skill. Its reply showed the change twice: the receipt the
+change left (`agent.settings_changed`) in the receipts' older look, a sliders mark and an underlined "Undo", and under
+it the change's bubble with the same sentence and the same line. With requests above the message field, a change that
+asked the person also stayed in the conversation: the one request that neither moved over the composer nor counted as
+waiting.
+
+**The rule.**
+
+- A reply says each change once. A receipt that names its change (`params.proposalId`) is left out when a card on the
+  same reply shows that change (`cardProposalIdsOf` and `shownReceipts`, `packages/client/src/lib/shown-receipts.ts`).
+  Alone, it is the change's bubble, read from the change: its sentence, its line, "See the change" and Undo
+  (`AgentActionReceipts` on the web, `Receipts` on the phone). Who may not read the change keeps the receipt's
+  sentence and nothing else. Nothing is drawn until the change is read, so a receipt never shows before its bubble.
+- The same for what another card of the reply already says: an agent or a team made with its card (`create_agent`,
+  `create_team`), and a file shared while the file's card is on the reply, leave no receipt beside it.
+- A change that asks the person is a request like the others. The bar over the composer counts it, with "See". With
+  requests above the message field it waits there in a request's frame (ADR 0273) and leaves a stub in its reply: on the
+  web `ChangeBubble` docks as a `RequestCard`; on the phone `ChangeProbe` puts it in the `AskStore` and `AskCard` draws
+  it in the dock. Once made it is its bubble again, where it was asked.
+
+**Rejected.** Keeping the receipt and dropping the bubble: a receipt can't say how a change stands, nor show it. A
+look of its own for a change in the dock: every request there has the same frame, with the change's words inside it.
+
+## Amendment (2026-12-23): accepting one card keeps the others that change something else
+
+Accepting a change moved the text, the grants or the value every other open card for that agent was made against, so they read as outdated with no button, although most changed something else. Only a rule added to a text was carried over.
+
+- **Carried** (`carryOpenRows`, in the acceptance's transaction): a text change that swaps lines, when those lines still stand whole and once in the text as it is now (`swapCarried`); an access change, when it and the accepted one come to the same whichever goes first; a setting of another field, as before. Its card then shows the difference from how things are now.
+- **Ended**: a change to the same lines, the same app or the same setting, and any second role. It becomes stale, nothing made in between is overwritten, and the agent that proposed it reads a `proposal_result` notice, since nobody clicked that card (§6 stays silent only when the person who clicked got the refusal).

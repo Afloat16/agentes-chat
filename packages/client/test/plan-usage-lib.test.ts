@@ -434,14 +434,12 @@ describe("the viewer's own logins of one account are one row (IA e uso › Conta
           usage: week("2026-11-02T10:00:00.000Z", 40, "ada"),
           agents: [{ agentId: "ada", name: "Ada", tokens: 1000, now: true }],
           monthTokens: 1000,
-          equivalentUsd: 2,
         }),
         row("other", { mine: false, ownerName: "Caio" }),
         row("b", {
           usage: week("2026-11-02T11:00:00.000Z", 62, "theo"),
           agents: [{ agentId: "theo", name: "Theo", tokens: 500, now: false }],
           monthTokens: 500,
-          equivalentUsd: 1,
           signedOut: true,
         }),
       ],
@@ -456,7 +454,7 @@ describe("the viewer's own logins of one account are one row (IA e uso › Conta
       ["ada", 1000],
       ["theo", 500],
     ]);
-    expect([glm?.monthTokens, glm?.equivalentUsd]).toEqual([1500, 3]);
+    expect(glm?.monthTokens).toBe(1500);
     // Out only when every login is.
     expect(glm?.signedOut).toBe(false);
   });
@@ -505,7 +503,6 @@ describe("the quota per model of a plan whose models have limits of their own", 
   const LATER = "2026-11-14T18:00:00.000Z";
   const words: Record<string, string> = {
     "aiAccounts.usage.notShared": "{{maker}} doesn't share usage here.",
-    "aiAccounts.usage.geminiNotShared": "Google doesn't share usage here. See it in the Antigravity app.",
     "usageViews.noWindows": "No limits read yet.",
     "usageViews.models.exhausted": "No quota left · resets {{when}}",
     "usageViews.models.exhaustedUnknown": "No quota left",
@@ -580,11 +577,10 @@ describe("the quota per model of a plan whose models have limits of their own", 
     );
   });
 
-  test("a Gemini account, personal or an Enterprise seat, says Google doesn't share its usage and where to see it", () => {
-    const said = "Google doesn't share usage here. See it in the Antigravity app.";
+  test("a Gemini account, personal or an Enterprise seat, is read like Claude's: not read yet, it waits for its use", () => {
     for (const provider of [null, "enterprise"]) {
-      expect(notSharedText(t, { kind: "antigravity", provider })).toBe(said);
-      expect(noWindowsText(t, { kind: "antigravity", provider, agents: [] })).toBe(said);
+      expect(notSharedText(t, { kind: "antigravity", provider })).toBeNull();
+      expect(noWindowsText(t, { kind: "antigravity", provider, agents: [{} as never] })).toBe("No limits read yet.");
     }
     expect(noWindowsText(t, { kind: "claude_code", provider: null, agents: [{} as never] })).toBe(
       "No limits read yet.",

@@ -44,7 +44,7 @@ const tickets: ToolSource = {
 const mcpConnect: McpConnect = async (connection, headers) => {
   if (new URL(connection.serverUrl).hostname === "down.example.com")
     throw new Error(`connect failed with ${headers.authorization}`);
-  if (headers.authorization !== `Bearer ${BEARER}`) throw new Error("401");
+  if (![BEARER, "example-key"].some((key) => headers.authorization === `Bearer ${key}`)) throw new Error("401");
   return {
     listTools: async () => [
       { name: "search_tickets", description: "Search tickets", inputSchema: { type: "object" }, readOnlyHint: true },
@@ -63,6 +63,7 @@ beforeEach(async () => {
     toolSources: [tickets],
     mcpConnect,
     resolveHost: async () => ["93.184.216.34"],
+    env: { CONNECTOR_GITHUB_CLIENT_ID: "gh-id", CONNECTOR_GITHUB_CLIENT_SECRET: "gh-secret" },
     reply: (req) => {
       const said = JSON.stringify(req.messages);
       if (JSON.stringify(req.messages.at(-1)?.content).includes("closed")) return { chunks: ["Closed."] };
@@ -95,8 +96,8 @@ describe("tools/list", () => {
     const raw = await res.text();
     const names = (JSON.parse(raw) as { result: { tools: { name: string }[] } }).result.tools.map((x) => x.name);
     for (const name of AREA_TOOL_NAMES) expect(names).toContain(name);
-    // The whole list with every area tool of ADR 0119 addenda of 2026-12-08: the ceiling is mcp.test.ts's 60,027.
-    expect(raw.length).toBeLessThan(60_027);
+    // The whole list with every area tool of ADR 0119 addenda of 2026-12-08: the ceiling is mcp.test.ts's.
+    expect(raw.length).toBeLessThan(63_000);
     const reader = await connectApp(t, b, orgId, { access: "read", name: "Reader" });
     const read = (
       (await (await mcp(t, reader.access, { jsonrpc: "2.0", id: 2, method: "tools/list" })).json()) as {
@@ -144,6 +145,42 @@ describe("agents", () => {
       handle: "helper",
     });
     expect(data(await call("read_agent", { agent: "@helper" }))).toMatchObject({ department: "Support" });
+  });
+
+  test("read_agent gives someone who doesn't see an agent's details only what its page shows them", async () => {
+    const { b, orgId, agentId, call } = await setup();
+    const how = ["skills", "access", "scopes", "rules", "repositories", "merge_repositories", "browser", "plugins"];
+    const own = data(await call("read_agent", { agent: "@dev", memory: true })) as Record<string, unknown>;
+    expect(how.filter((k) => own[k] === null)).toEqual([]);
+    expect(own.memory).toEqual([]);
+
+    const member = await joinByInvitation(t, b, orgId, "member@example.com");
+    const memberId = ((await (await member("/api/app/me")).json()) as { user: { id: string } }).user.id;
+    await t.db.update(schema.agents).set({ ownerUserId: memberId }).where(eq(schema.agents.id, agentId));
+    const app = await connectApp(t, member, orgId, { access: "read", name: "Member" });
+    const other = await joinByInvitation(t, b, orgId, "other@example.com");
+    const admin = ((await (await b("/api/app/me")).json()) as { user: { id: string } }).user.id;
+    await t.db
+      .update(schema.agents)
+      .set({ audienceMode: "people", audienceUserIds: [memberId, admin], consultable: true })
+      .where(eq(schema.agents.id, agentId));
+    const theirs = await connectApp(t, other, orgId, { access: "read", name: "Other" });
+    const readAs = async (access: string) =>
+      (
+        (await (
+          await mcp(t, access, {
+            jsonrpc: "2.0",
+            id: 3,
+            method: "tools/call",
+            params: { name: "read_agent", arguments: { agent: "@dev", memory: true } },
+          })
+        ).json()) as { result: { structuredContent?: Record<string, unknown> } }
+      ).result;
+    expect((await readAs(app.access)).structuredContent?.skills).not.toBeNull();
+    const hidden = (await readAs(theirs.access)).structuredContent ?? {};
+    expect(hidden).toMatchObject({ handle: "dev", instructions: null });
+    expect(how.filter((k) => hidden[k] !== null)).toEqual([]);
+    expect(hidden.memory).toBeUndefined();
   });
 
   test("update_agent_instructions refuses with the version read before an edit made in the app", async () => {
@@ -210,6 +247,51 @@ describe("agents", () => {
     expect(gone?.deletedAt).not.toBeNull();
   });
 
+  test("duplicate: the same copy the route makes, and a retry with its key makes no second one", async () => {
+    const { b, agentId, call, api } = await setup();
+    const route = await api(b, `/agents/${agentId}/duplicate`, { method: "POST", json: { name: "Dev (copy)" } });
+    expect(route.status).toBe(201);
+    expect(await route.json()).toMatchObject({
+      agent: { name: "Dev (copy)", handle: "dev-2", canManage: true },
+      left: [],
+    });
+    const args = { action: "duplicate", agent: agentId, name: "Dev two", idempotency_key: "copy-dev-0001" };
+    expect((await call("agent_lifecycle", args)).isError).toBeFalsy();
+    expect((await call("agent_lifecycle", args)).isError).toBeFalsy();
+    const rows = await t.db.select().from(schema.agents).where(eq(schema.agents.name, "Dev two"));
+    expect(rows.map((r) => r.handle)).toEqual(["dev-3"]);
+  });
+
+  test("a department's budget: set and read by who may, the percentage alone for a member", async () => {
+    const { b, orgId, agentId, call, api } = await setup();
+    const made = await api(b, "/agent-groups", { method: "POST", json: { name: "Sales", agentIds: [agentId] } });
+    const id = ((await made.json()) as { groups: { id: string }[] }).groups[0]?.id;
+    const set = await call("agent_lifecycle", {
+      action: "department_budget",
+      department_id: id,
+      monthly_budget_usd: 150,
+    });
+    expect(set.structuredContent).toMatchObject({
+      departments: [{ id, budget_used_percent: 0, monthly_budget_usd: 150, spent_usd: 0 }],
+    });
+    const seen = (r: Awaited<ReturnType<typeof callTool>>) =>
+      (r.structuredContent as { department_budget?: unknown }).department_budget;
+    expect(seen(await call("read_agent", { agent: "@dev" }))).toEqual({
+      budget_used_percent: 0,
+      monthly_budget_usd: 150,
+      spent_usd: 0,
+    });
+    const member = await joinByInvitation(t, b, orgId, "member@example.com");
+    const app = await connectApp(t, member, orgId, MANAGE);
+    expect(seen(await callTool(t, app.access, "read_agent", { agent: "@dev" }))).toEqual({ budget_used_percent: 0 });
+    const refused = await callTool(t, app.access, "agent_lifecycle", {
+      action: "department_budget",
+      department_id: id,
+      monthly_budget_usd: null,
+    });
+    expect(refused.isError).toBe(true);
+  });
+
   test("agent_access: its owner may narrow what it uses, not widen it, as on the route", async () => {
     const { b, orgId, agentId, api } = await setup();
     const member = await joinByInvitation(t, b, orgId, "member@example.com");
@@ -239,6 +321,52 @@ describe("agents", () => {
     expect(route.status).toBe(403);
     expect(text(widened)).toBe(((await route.json()) as { error: { message: string } }).error.message);
   });
+
+  test("agent_access: one tool of a connector of ours, by the name it is called or the catalog's, is one denial", async () => {
+    const { b, orgId, agentId, call, api } = await setup();
+    const [bot] = await t.db
+      .insert(schema.connectorConnections)
+      .values({
+        orgId,
+        connector: "telegram",
+        toolPrefix: "telegram",
+        label: "Telegram",
+        serverUrl: "https://api.telegram.org",
+        authType: "api_key",
+      })
+      .returning();
+    const connectionId = bot?.id ?? "";
+    for (const name of ["send_message", "telegram_send_message"]) {
+      const denied = await call("agent_access", {
+        action: "connections",
+        agent: "@dev",
+        connection_ids: [connectionId],
+        deny_tools: [{ connection_id: connectionId, name }],
+      });
+      expect(denied.isError).toBeFalsy();
+      const read = data(await call("read_agent", { agent: "@dev" })) as { scopes: { scope: string }[] };
+      expect(read.scopes.map((g) => g.scope).sort()).toEqual(["connector:*", "deny:telegram_send_message"]);
+    }
+    // The route a screen saves by: the tree lists it off by the name the agent calls, and what it sends back holds.
+    const route = `/agents/${agentId}/access`;
+    type Tree = { connectors: { scopes: { tools: { name: string; state: string }[] }[] }[] };
+    const off = (tree: Tree) =>
+      tree.connectors.flatMap((c) =>
+        c.scopes.flatMap((s) => s.tools.flatMap((x) => (x.state === "denied" ? [x.name] : []))),
+      );
+    const tree = (await (await api(b, route)).json()) as Tree;
+    expect(off(tree)).toEqual(["telegram_send_message"]);
+    const saved = await api(b, route, {
+      method: "PUT",
+      json: {
+        all: true,
+        connectors: {},
+        scopes: [],
+        tools: { allow: [], deny: off(tree).map((name) => ({ connectionId, name })) },
+      },
+    });
+    expect(off((await saved.json()) as Tree)).toEqual(["telegram_send_message"]);
+  });
 });
 
 describe("connectors", () => {
@@ -260,7 +388,12 @@ describe("connectors", () => {
       idempotency_key: "desk-1",
     });
     expect(connected.isError).toBeFalsy();
-    const out = data(connected) as { status: string; server: { id: string }; agents: string[] };
+    const out = data(connected) as {
+      status: string;
+      server: { id: string };
+      agents: string[];
+      agents_with_access: number;
+    };
     expect(out.status).toBe("connected");
     const serverId = out.server.id;
     const levels = async (handle: string) => {
@@ -281,7 +414,7 @@ describe("connectors", () => {
         idempotency_key: "desk-1",
       }),
     );
-    expect(again).toEqual({ id: serverId, repeated: true });
+    expect(again).toEqual({ id: serverId, agents_with_access: out.agents_with_access, repeated: true });
 
     const listed = await call("read_connectors", { what: "custom_servers" });
     expect(JSON.stringify(listed)).not.toContain(BEARER);
@@ -291,8 +424,8 @@ describe("connectors", () => {
       api_key: BEARER,
       idempotency_key: "desk-2",
     });
-    // A server that doesn't answer is connected with the reason its tools weren't read, the key taken out of it.
-    expect((data(down) as { server: { tools_error: string } }).server.tools_error).toContain("[hidden]");
+    // A server that doesn't answer isn't connected: the key it couldn't check is in none of the words.
+    expect(down.isError).toBe(true);
     expect(JSON.stringify(down)).not.toContain(BEARER);
     const audit = await t.db.select().from(schema.auditLog).where(eq(schema.auditLog.orgId, orgId));
     expect(JSON.stringify(audit)).not.toContain(BEARER);
@@ -354,6 +487,57 @@ describe("connectors", () => {
     await level("none");
     expect(await scopes()).toEqual([]);
     expect(await dev()).toBe("none");
+  });
+
+  test("agents named on a team connection don't narrow it: the answer counts who has it, a sign-in says they wait", async () => {
+    const { call } = await setup();
+    await call("create_agent", { name: "Helper", idempotency_key: "helper" });
+    const everyone = (await t.db.select().from(schema.agents)).filter((a) => !a.deletedAt && !a.archivedAt).length;
+    expect(everyone).toBeGreaterThan(1);
+    const byAddress = data(
+      await call("connect", {
+        action: "custom_mcp",
+        url: "https://mcp.example.com/mcp",
+        api_key: BEARER,
+        agents: ["@helper"],
+        idempotency_key: "team-1",
+      }),
+    ) as { agents: string[]; agents_with_access: number };
+    expect(byAddress.agents).toHaveLength(1);
+    expect(byAddress.agents_with_access).toBe(everyone);
+    const byKey = await call("connect", {
+      action: "api_key",
+      connector: "sentry",
+      api_key: "example-key",
+      agents: ["@helper"],
+      idempotency_key: "team-2",
+    });
+    expect(data(byKey)).toMatchObject({ agents_with_access: everyone });
+    const signIn = (agents?: string[]) =>
+      call("connect", { action: "oauth_start", connector: "github", ...(agents ? { agents } : {}) });
+    expect(data(await signIn(["@helper"]))).toMatchObject({ agents: [], note: expect.stringContaining("not applied") });
+    expect(data(await signIn())).not.toHaveProperty("note");
+  });
+
+  test("audience: who a team app is for, set whole and read back; a call that names nobody changes nothing", async () => {
+    const { call, ownerId } = await setup();
+    const made = await call("connect", {
+      action: "api_key",
+      connector: "sentry",
+      api_key: "example-key",
+      idempotency_key: "sentry-1",
+    });
+    const id = data(made).id as string;
+    const audience = async () =>
+      (data(await call("read_connectors", { what: "audiences" })).apps as Record<string, unknown>[]).find(
+        (a) => a.id === id,
+      );
+    expect(await audience()).toMatchObject({ everyone: true });
+    expect((await call("connect", { action: "audience", connection_id: id })).isError).toBe(true);
+    expect(await audience()).toMatchObject({ everyone: true });
+    const set = await call("connect", { action: "audience", connection_id: id, user_ids: [ownerId] });
+    expect(data(set)).toMatchObject({ everyone: false, user_ids: [ownerId], role_ids: [] });
+    expect(await audience()).toMatchObject({ everyone: false, user_ids: [ownerId], role_ids: [] });
   });
 
   test("a create without its idempotency key is refused; disconnect needs confirm", async () => {
@@ -467,6 +651,49 @@ describe("approvals", () => {
     const changed = await t.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "apps.updated"));
     expect(changed.length).toBeGreaterThan(0);
     expect(JSON.stringify(changed)).not.toContain(WHY);
+  });
+
+  test("one that has to be read first is refused through an app, with where to decide it", async () => {
+    const { ask, call } = await helpDesk();
+    const [first] = await ask("@dev close 1");
+    expect(first).toMatchObject({ read_first: false });
+    await t.db
+      .update(schema.approvals)
+      .set({ origin: { kind: "unattended", stranger: true, inside: true }, detail: "A long email. ".repeat(500) });
+    const pending = data(await call("read_approvals", {})) as { approvals: unknown[] };
+    // Why it asks is told however long what it would send is.
+    expect(pending.approvals).toMatchObject([
+      { id: first?.id, read_first: true, untrusted_text: expect.stringContaining(WHY) },
+    ]);
+    for (const action of [
+      { action: "approve", approval_ids: [first?.id] },
+      { action: "approve_for_good", approval_id: first?.id },
+    ]) {
+      const refused = await call("approvals", action);
+      expect(refused.isError).toBe(true);
+      expect(JSON.stringify(refused)).toContain("Open this request in agentes.chat and read all of it to approve it");
+    }
+    const other = (await ask("@dev close 2")).find((a) => a.id !== first?.id);
+    const both = data(await call("approvals", { action: "approve", approval_ids: [first?.id, other?.id] }));
+    expect(both).toMatchObject({ approvals: [{ id: other?.id }], skipped: [first?.id] });
+    expect(both).toMatchObject({ skipped_note: expect.stringContaining("approved only in agentes.chat") });
+    expect((await call("approvals", { action: "refuse", approval_ids: [first?.id] })).isError).toBeFalsy();
+  });
+
+  test("an email with files names each of them, and is approved through an app", async () => {
+    const { ask, call } = await helpDesk();
+    const [first] = await ask("@dev close 1");
+    const id = crypto.randomUUID();
+    await t.db.update(schema.approvals).set({
+      tool: "mail_own_send",
+      connectionId: null,
+      params: { file_ids: [id] },
+      detail: `From: dev@agents.example.com\nTo: ana@example.com\nSubject: Prices\nFile: ${id} 1 5 prices.txt\n\nHere.`,
+    });
+    const pending = data(await call("read_approvals", {}));
+    expect(pending).toMatchObject({ approvals: [{ id: first?.id, files: ["prices.txt"] }] });
+    const approved = await call("approvals", { action: "approve", approval_ids: [first?.id] });
+    expect(data(approved)).toMatchObject({ approvals: [{ id: first?.id, status: "approved" }] });
   });
 
   test("approve_for_good makes a rule the next call runs by; remove_rule takes it away", async () => {

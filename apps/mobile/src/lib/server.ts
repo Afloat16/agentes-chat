@@ -12,6 +12,7 @@ import {
   perServerName,
   placeFor,
   prefixesFrom,
+  pushPlace,
   savedServer,
   serverListFrom,
   serverOf,
@@ -72,10 +73,7 @@ let came: string | null = null;
  * its session waits under its own prefix.
  */
 export async function setServer(next: string) {
-  if (next !== place) {
-    came = place;
-    homeWidgets?.activate(null);
-  }
+  if (next !== place) came = place;
   place = next;
   await writeValue(SERVER, savedServer(next, API_URL));
   for (const listener of listeners) listener();
@@ -150,6 +148,7 @@ export async function followServerMove(check: ServerCheck | null): Promise<boole
   writeValueSync(PREFIXES, JSON.stringify(prefixes));
   saveAccounts(next.accounts);
   saveSignedIn(next.signedIn);
+  homeWidgets?.moved(old, check.server);
   await setServer(next.place);
   return true;
 }
@@ -213,6 +212,12 @@ export const newAccountPlace = (server: string) =>
 
 /** Where `userId` is already signed in on the server of `target`, when that is another place (`twinPlace`). */
 export const accountTwin = (target: string, userId: string) => twinPlace(target, userId, signedIn, accounts);
+
+/** The place a push is for (its server, and whose it is there); null when this phone is no longer signed in there. */
+export function placeOfPush(push: { server?: string | undefined; user?: string | undefined }): string | null {
+  const to = pushPlace(push.server, place, signedIn, { user: push.user, accounts });
+  return to.kind === "here" ? place : to.kind === "switch" ? to.server : null;
+}
 
 /** The other accounts signed in on the server of `target`, by id: they share this phone's push token there. */
 export const accountsSharing = (target: string) => sharedAccounts(target, signedIn, accounts);

@@ -12,7 +12,7 @@ import {
   useLiveRoom,
 } from "@agenteschat/client";
 import type { FakeLiveServer } from "@agenteschat/client/live/testing";
-import { addShape, canvasPreview, initLiveDoc, readShapes, type ShapeView } from "@agenteschat/live";
+import { addShape, canvasPreview, initLiveDoc, readShapeById, readShapes, type ShapeView } from "@agenteschat/live";
 import type { Peer, PeerUser } from "@agenteschat/live/awareness";
 import { PHONE_QUERY } from "@agenteschat/ui";
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
@@ -222,6 +222,29 @@ describe("the canvas editor", () => {
     expect(only(await onServer(), "note").id).toBe(note.id);
   });
 
+  test("a note grows for words it has no room for once the typing ends, and keeps its size for any others", async () => {
+    const { plane, room } = await open();
+    const dock = screen().getByRole("toolbar", { name: "Ferramentas" });
+    /** A note with words that come out this tall. */
+    const typed = async (at: { x: number; y: number }, tall: number) => {
+      const before = new Set(readShapes(room().doc).map(({ id }) => id));
+      await act(async () => void fireEvent.click(within(dock).getByRole("button", { name: "Nota" })));
+      await click(plane, screenOf(at));
+      const { id } = readShapes(room().doc).find((shape) => !before.has(shape.id)) as ShapeView;
+      const box = await waitFor(() => {
+        const field = document.querySelector(`[data-shape="${id}"] [role="textbox"]`);
+        expect(field).toBeTruthy();
+        return field as HTMLElement;
+      });
+      Object.defineProperty(box.closest(".cnv-note__text"), "scrollHeight", { value: tall });
+      await key(box, "Escape");
+      await settle();
+      return readShapeById(room().doc, id)?.h;
+    };
+    expect(await typed({ x: 0, y: 0 }, 168)).toBe(200);
+    expect(await typed({ x: 300, y: 0 }, 240)).toBe(272);
+  });
+
   test("a drag moves a note, its corner resizes it, Delete removes it and ⌘Z brings each step back", async () => {
     const { plane, room, onServer } = await open({
       init: (doc) => void addShape(doc, { type: "note", x: 0, y: 0, w: 200, h: 200, text: "Olá" }, null),
@@ -331,16 +354,6 @@ describe("the canvas editor", () => {
     await settle();
     expect(state.calls.some((c) => c.method === "live.retryImages" && c.args[2] === request.id)).toBe(true);
     await waitFor(() => expect(screen().getByText("Na fila…")).toBeTruthy());
-  });
-
-  test("the dock has no prompt bar of its own: pictures are asked for in the file's conversation", async () => {
-    const { plane } = await open();
-    const dock = screen().getByRole("toolbar", { name: "Ferramentas" });
-    expect(within(dock).queryByRole("button", { name: /Gerar imagem/ })).toBeNull();
-    // G no longer opens a bar.
-    await key(plane, "g");
-    await settle();
-    expect(screen().queryByRole("group", { name: "Gerar imagem" })).toBeNull();
   });
 
   test("a blank canvas on a phone offers to send a picture, which its dock keeps past the edge; wide, only words", async () => {

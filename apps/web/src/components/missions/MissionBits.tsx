@@ -1,13 +1,8 @@
-import type {
-  CommandApproval,
-  Mission,
-  MissionExecutor,
-  MissionFileName,
-  ThreadMissionSummary,
-} from "@agenteschat/client";
+import type { CommandApproval, Mission, MissionExecutor, MissionFileName } from "@agenteschat/client";
+import { autonomyName } from "@agenteschat/client/lib/agent-setup";
 import { engineOfExecutor } from "@agenteschat/client/lib/brain";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { executorOnText, type PlanCell, tickFor } from "@agenteschat/client/lib/missions";
+import { executorOnText, type PlanCell } from "@agenteschat/client/lib/missions";
 import { Chip, Icon, type IconName, PlanStrip, ProviderLogo, Select, useNow as useClock } from "@agenteschat/ui";
 import type { TFunction } from "i18next";
 import { createContext, type ReactNode, useContext, useState } from "react";
@@ -89,7 +84,7 @@ export const COMMAND_APPROVALS: readonly CommandApproval[] = ["always", "low_ris
 export function commandApprovalOptions(t: TFunction) {
   return COMMAND_APPROVALS.map((v) => ({
     value: v,
-    label: t(`missions.commandApproval.${v}` as const),
+    label: autonomyName(t, v),
     description: t(`missions.commandApproval.${v}Text` as const),
   }));
 }
@@ -121,12 +116,6 @@ export function CommandApprovalSelect({
 
 /** Re-renders every `ms` while `active` (live durations); still while the page is hidden. */
 export const useNow = (active: boolean, ms = 1000) => useClock(active ? ms : false);
-
-/** A clock for "há 58 s": every second at first, coarser as the time grows (`tickFor`). */
-export function useElapsedNow(since: string | null | undefined, active: boolean) {
-  const start = since ? Date.parse(since) : Number.NaN;
-  return useClock(active ? (now) => tickFor(Number.isFinite(start) ? (now - start) / 1000 : 0) : false);
-}
 
 /** "4 de 12 itens" as pixels, in the mission agent's own tones; `titles` (the items') give each cell a tooltip. */
 export function MissionStrip({
@@ -189,16 +178,6 @@ export function missionStatusKey(m: Pick<Mission, "status" | "runningTasks" | "p
   const waiting = m.canAct && m.pending.decisions + m.pending.reviews + m.pending.provisional + m.pending.commands > 0;
   if (waiting) return "needsYou";
   return m.runningTasks > 0 ? "working" : "active";
-}
-
-/** The same state from a thread row's summary (`working`: an agent run in the thread). */
-export function missionSummaryStatusKey(m: Pick<ThreadMissionSummary, "status" | "waitingYou">, working: boolean) {
-  if (m.status === "done" || m.status === "canceled" || m.status === "proposed" || m.status === "paused") {
-    return m.status;
-  }
-  if (m.status === "awaiting_close") return m.waitingYou > 0 ? "awaitingClose" : "readyToClose";
-  if (m.waitingYou > 0) return "needsYou";
-  return working ? "working" : "active";
 }
 
 /** At work, no icon: the face of the mission's agent beside the chip wears its aura (ADR 0084 §26). */

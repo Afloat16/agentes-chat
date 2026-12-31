@@ -28,7 +28,7 @@ import {
 } from "../src/lib/agent-work";
 import { consultPair, pairItemOf } from "../src/lib/consult-group";
 import { formatTime } from "../src/lib/format";
-import { agentFaceWord, agentPresenceShown } from "../src/lib/presence";
+import { agentFaceOf, agentFaceWord, agentPresenceShown } from "../src/lib/presence";
 import { applyConsultEvent, type ConsultsState } from "../src/realtime/consults";
 
 const NOW = Date.parse("2026-10-14T13:44:00Z");
@@ -68,9 +68,9 @@ describe("an agent's list line (ADR 0084 addendum)", () => {
       short: "trabalhando",
       time: "22 min",
       tone: "working",
-      place: "ajudando a Ada",
+      place: "a pedido da Ada",
     });
-    expect(line(work({ forAgentId: "theo" }))?.place).toBe("ajudando o Theo");
+    expect(line(work({ forAgentId: "theo" }))?.place).toBe("a pedido do Theo");
     expect(line(work())?.place).toBe("#vendas");
     expect(line(work(), "c-vendas")?.place).toBe("aqui");
     // Nothing more known than that it works: no place at all.
@@ -95,7 +95,7 @@ describe("an agent's list line (ADR 0084 addendum)", () => {
     expect(line(work({ state: "queued" }))).toMatchObject({ text: "na fila", short: "na fila", tone: "neutral" });
     expect(workLine(en, "en", work({ forAgentId: "ada" }), names, NOW)).toMatchObject({
       text: "working",
-      place: "helping Ada",
+      place: "asked by Ada",
     });
     expect(workLine(t, "pt-BR", null, names, NOW)).toBeNull();
   });
@@ -108,7 +108,7 @@ describe("an agent's list line (ADR 0084 addendum)", () => {
   });
 
   test("the profile card's detail: whom it helps, what waits on you", () => {
-    expect(workDetail(t, work({ forAgentId: "ada" }), names)).toBe("ajudando a Ada");
+    expect(workDetail(t, work({ forAgentId: "ada" }), names)).toBe("a pedido da Ada");
     expect(workDetail(t, work({ state: "you", ask: "approval" }), names)).toBe("sua aprovação");
     expect(workDetail(t, work({ state: "you", ask: "answer" }), names)).toBe("sua resposta");
     expect(workDetail(t, work({ channelKind: "dm", channelName: null }), names)).toBeNull();
@@ -161,6 +161,17 @@ describe("an agent's face", () => {
     expect(agentFaceWord(t, "working")).toBe("Trabalhando");
     expect(agentFaceWord(t, "waiting")).toBe("Esperando você");
     expect(agentFaceWord(en, "online")).toBe("Available");
+  });
+
+  test("in a call it is there: never offline for want of this person's AI, out or idle; held still reads offline", () => {
+    expect(agentFaceOf(status({ presence: "away" }), "no_ai")).toEqual({ presence: "offline", noAi: true });
+    expect(agentFaceOf(status({ presence: "away" }), "no_ai", false, true)).toEqual({
+      presence: "online",
+      noAi: false,
+    });
+    expect(agentFaceOf(status({ presence: "out" }), "ready", false, true).presence).toBe("online");
+    expect(agentFaceOf(status({ presence: "busy", working: true }), "ready", false, true).presence).toBe("working");
+    expect(agentFaceOf(status({ presence: "offline" }), "ready", false, true).presence).toBe("offline");
   });
 });
 
@@ -335,8 +346,8 @@ describe("the bar's hand-off (ADR 0095 addendum)", () => {
 
   test("the other agent's step, its wait, or what waits on you, with the lists' clock", () => {
     expect(sentence({ step: "lendo o Drive" })).toBe("Atlas lendo o Drive…");
-    // At work and nothing more said: in the words of the reply that comes after it.
-    expect(sentence({})).toBe("Atlas ajudando a Ada…");
+    // At work and nothing more said: whom it is for.
+    expect(sentence({})).toBe("Atlas para Ada…");
     expect(sentence({ yours: "approval" })).toBe("Atlas espera sua aprovação…");
     expect(sentence({ wait: "approval" })).toBe("O Atlas espera uma aprovação…");
     expect(sentence({ wait: "queued" })).toBe("Atlas está na fila…");
@@ -362,8 +373,9 @@ describe("the bar's hand-off (ADR 0095 addendum)", () => {
       );
     expect(lines({ id: "q1" })).toEqual({
       worker: { id: "atlas", name: "Atlas" },
+      other: { id: "ada", name: "Ada" },
       time: "22 min",
-      step: "Ajudando a Ada",
+      step: "Trabalhando a pedido da Ada",
       tone: "muted",
       atWork: true,
       id: "q1",
@@ -391,6 +403,7 @@ describe("the bar's hand-off (ADR 0095 addendum)", () => {
     // It came back: whoever asked writes, under its own name.
     expect(lines({ kind: "question", status: "answered" })).toMatchObject({
       worker: { id: "ada", name: "Ada" },
+      other: { id: "atlas", name: "Atlas" },
       time: null,
       step: "Escrevendo, o Atlas respondeu",
       atWork: true,

@@ -14,7 +14,7 @@
 
 export const MAX_KEPT = 3000;
 
-/** A height or a width, a table's columns by index, or a part the person opened (`keepOpen`). */
+/** A height or a width (or how far a list was opened), a table's columns by index, or a part opened (`keepOpen`). */
 type Kept = number | Readonly<Record<number, number>> | true;
 
 const kept = new Map<string, Kept>();
@@ -63,6 +63,14 @@ export function keepOpen(key: string | undefined, open: boolean) {
 
 /** The keys of messages' words' heights (`ClippedMessage`): the only sizes kept across launches. */
 export const WORDS_KEY = "words:";
+
+/**
+ * Where a message's words keep their height, by what of them shows: a `part` of a message drawn in several (a routine's
+ * report and what it added), and `whole` or only its lead (an agent's long message to another, whole on its thread's
+ * screen). `layout`: what the height depends on besides the words (`useLayoutKey`).
+ */
+export const wordsKey = (id: string, part: string | undefined, whole: boolean, layout: string) =>
+  `${WORDS_KEY}${part === undefined ? id : `${id}:${part}`}:${whole ? "whole" : "lead"}:${layout}`;
 
 /**
  * The latest `max` heights of messages' words, the oldest first, for the next launch (`ClippedMessage`): a message's

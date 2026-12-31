@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { BarButton, drawsBarButton } from "./BarButton";
 import { BAR_BUTTON, barGlassTint } from "./bar-button";
 import { Glass, liquidHere } from "./Glass";
 import { Icon, type IconName } from "./Icon";
+import { Pressable } from "./Pressable";
 import { PressScale } from "./PressScale";
 import { TOOL_H, TOUCH } from "./rhythm";
 import { useTheme } from "./theme";
@@ -26,14 +27,24 @@ export interface IconButtonProps {
    */
   plate?: boolean;
   /**
-   * The close or back of a sheet's own bar (`SheetBar`): the system's bar button on iOS (`BarButton`: the glass circle
+   * The close or back of a bar of our own over a screen: the system's bar button on iOS (`BarButton`: the glass circle
    * on iOS 26, the symbol alone before it, as a native bar draws its buttons); a plain icon button on Android.
    */
   bar?: boolean;
   /** In a row or a list's heading: the toolbar's 32, its target still a finger's (`TOUCH`). */
   small?: boolean;
+  /**
+   * The round button of a sheet's head (its ×, its ‹) and of a card (its ⋯): one 34 circle in the quiet fill on both
+   * systems (ADR 0339), its target a finger's.
+   */
+  soft?: boolean;
   disabled?: boolean;
 }
+
+/** A soft button's circle. */
+export const SOFT_BUTTON = 34;
+/** Its glyph, and what its target reaches past it. */
+const SOFT = { glyph: ANDROID ? 20 : 16, slop: (TOUCH - SOFT_BUTTON) / 2 };
 
 /** The round button's circle: 40, Material 3's icon button container on Android too (32 `small`, its extra small). */
 const CIRCLE = 40;
@@ -47,7 +58,7 @@ export const ICON_BUTTON_SIZE = ANDROID ? TOUCH : CIRCLE;
  * A 40-point icon button (32 in a row, `small`): transparent, a floating circle (`plate`) or a sheet bar's button
  * (`bar`). On iOS a plate and a bar's button are the system's own bar button (`BarButton`), drawn by the system: the
  * same 44 glass circle, symbol, tint and press as a native bar's on iOS 26, so a sheet's × or a plate over the sky is
- * the one a section sheet's bar shows (a small plate keeps the toolbar's 32 in that glass); before iOS 26 a bar's
+ * the one a native bar shows (a small plate keeps the toolbar's 32 in that glass); before iOS 26 a bar's
  * button is the symbol alone, as a native bar draws it, and a plate the blur circle. Otherwise one press on every
  * system: the kit's scale on iOS. On Android it is Material 3's standard icon button: laid out in its 48 target (no slop
  * for a clipping parent to cut), a 24 glyph (20 `small`) in Material's icon color, the press a ripple circle as wide as
@@ -61,10 +72,29 @@ export function IconButton({
   plate = false,
   bar = false,
   small = false,
+  soft = false,
   disabled = false,
 }: IconButtonProps) {
   const { colors, scheme } = useTheme();
   const side = small ? TOOL_H : CIRCLE;
+  if (soft) {
+    const glyph = mark ?? <Icon name={icon} size={SOFT.glyph} color={colors.ink} weight="semibold" />;
+    return (
+      <PressScale
+        to={0.9}
+        onPress={onPress}
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled }}
+        hitSlop={SOFT.slop}
+        style={[styles.soft, { backgroundColor: colors.tonal }]}
+        contentStyle={styles.middle}
+      >
+        {disabled ? <View style={styles.off}>{glyph}</View> : glyph}
+      </PressScale>
+    );
+  }
   if (ANDROID) {
     // Material's icon color (OnSurfaceVariant), the theme's nearest: `muted` in light, `ink2` in dark.
     const glyph = mark ?? (
@@ -152,6 +182,7 @@ export function IconButton({
 const styles = StyleSheet.create({
   target: { width: TOUCH, height: TOUCH },
   middle: { alignItems: "center", justifyContent: "center" },
+  soft: { width: SOFT_BUTTON, height: SOFT_BUTTON, borderRadius: SOFT_BUTTON / 2 },
   small: { width: TOOL_H, height: TOOL_H },
   smallGlass: { flexGrow: 1, borderRadius: TOOL_H / 2, alignItems: "center", justifyContent: "center" },
   // Disabled: faded, as the system fades a disabled bar button.

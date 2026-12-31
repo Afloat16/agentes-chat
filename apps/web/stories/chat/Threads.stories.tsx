@@ -1,9 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, fireEvent, userEvent, within } from "storybook/test";
 import { PHONE_QUERY } from "@/components/NavDrawer";
 import { type FakeState, seedDm } from "../../test/fake-api";
-import { ADA_ID, ATLAS_ID, ENG_ID, NOW, ORG_ID, screen } from "../app";
-import { plateGone } from "../plays";
+import { ADA_ID, ATLAS_ID, ENG_ID, NOW, ORG_ID, screen, storyI18n } from "../app";
+import { cardMenuItem, onPage, plateGone } from "../plays";
+import { workConversation, workInThread } from "./background-work";
+import { openLine } from "./open-line";
 import { said } from "./said";
 import { listStill } from "./still";
 
@@ -38,6 +40,35 @@ const replied = (s: FakeState) => {
 
 /** The threads page of a workspace with none. */
 export const ListEmpty: StoryObj = screen(`/org/${ORG_ID}/threads`);
+
+/**
+ * The threads I follow or was mentioned in, one waiting on me. A mission still open there is a thread like the others
+ * (ADR 0029).
+ */
+export const List: StoryObj = screen(`/org/${ORG_ID}/threads`, {
+  prepare: async (api) => {
+    const ada = { type: "agent", id: ADA_ID } as const;
+    const range = { firstMessageId: "m-1", lastMessageId: "m-1", channelId: ENG_ID };
+    const mission = { id: "ms-1", agentId: ADA_ID, status: "active", planDone: 2, planTotal: 5, waitingYou: 1 };
+    const lines = {
+      "Which weekday do we deploy on?": "Thursday, after the backup.",
+      "Fix the login refresh": "The refresh works on the test server. Should it reach everyone today?",
+      "Weekly report": "Sent to the team this morning.",
+    };
+    for (const title of Object.keys(lines)) await api.threads.create(ORG_ID, { ...range, title });
+    const list = api.threads.list;
+    api.threads.list = async (orgId, filters) => {
+      const page = await list(orgId, filters);
+      const threads = page.threads.map((thread) => {
+        const excerpt = lines[thread.title as keyof typeof lines];
+        const lastMessage = { author: ada, excerpt, meta: null, createdAt: thread.lastActivityAt };
+        const row = { ...thread, following: true, replyCount: 2, lastMessage };
+        return thread.title === "Fix the login refresh" ? { ...row, needsYou: true, mission } : row;
+      });
+      return { ...page, threads: threads as typeof page.threads };
+    };
+  },
+});
 
 /** Ada works in #eng, outside the three threads she started. Atlas will return here, so its DM keeps its last message. */
 export const WorkingInChannel: StoryObj = {
@@ -112,6 +143,24 @@ export const ThreadPanel: StoryObj = screen(`/org/${ORG_ID}/c/${ENG_ID}?thread=m
   },
 });
 
+/** Replies in the thread that are for me: its line under the message wears the red count. */
+export const ThreadUnread: StoryObj = {
+  ...screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
+    prepare: async (api) => {
+      await api.chat.post(ORG_ID, ENG_ID, { threadId: "m-1", body: "Checking now.", openThread: true });
+      const inChannel = api.threads.inChannel.bind(api.threads);
+      api.threads.inChannel = async (...args) => {
+        const page = await inChannel(...args);
+        return { ...page, threads: page.threads.map((t) => ({ ...t, unread: 2 })) };
+      };
+    },
+    play: async () => {
+      await expect(await page().findByRole("img", { name: "2 for you" }, { timeout: 5000 })).toBeVisible();
+    },
+  }),
+  tags: ["narrow"],
+};
+
 const threadLink = {
   layout: "fullscreen",
   covers: { route: "/org/$orgId/threads/$threadId" },
@@ -129,6 +178,46 @@ export const ThreadLink: StoryObj = {
     },
   }),
   parameters: threadLink,
+};
+
+/** One actionable question in the selected thread. Whoever asked can have the job post in the chat again. */
+export const WorkInThread: StoryObj = {
+  ...screen(`/org/${ORG_ID}/threads/schedule`, {
+    state: workInThread,
+    play: async (context) => {
+      const { t } = storyI18n(context);
+      await openLine('aside [data-message-id="schedule"]');
+      const panel = (await onPage("aside .task-line")).closest("aside") as HTMLElement;
+      await expect(await within(panel).findByText("Who should get the announcement?")).toBeVisible();
+      await expect(document.querySelectorAll('[data-message-id="recipients"]')).toHaveLength(1);
+      await plateGone();
+      const item = await cardMenuItem(t("work.postInMain"), "aside");
+      await expect(item).toBeVisible();
+      await expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth + 1);
+    },
+  }),
+  parameters: threadLink,
+  tags: ["long-text", "phone-widths", "mid-width"],
+};
+
+/** Reading the earlier discussion is on the card. Having the job post there is in the card's menu. */
+export const WorkWithHistory: StoryObj = {
+  ...screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
+    state: workConversation,
+    prepare: async (api) => {
+      await api.chat.post(ORG_ID, ENG_ID, { threadId: "schedule", body: "Send it tomorrow.", openThread: true });
+    },
+    play: async (context) => {
+      const { t } = storyI18n(context);
+      await openLine('[data-message-id="schedule"]');
+      await expect(await page().findByText("Who should get the announcement?", {}, { timeout: 5000 })).toBeVisible();
+      await plateGone();
+      const item = await cardMenuItem(t("work.postInThread"));
+      await expect(item).toBeVisible();
+      await expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth + 1);
+    },
+  }),
+  tags: ["long-text", "phone-widths", "mid-width"],
 };
 
 /** A mission's thread keeps its own page, with the mission on top. */
@@ -212,5 +301,20 @@ export const ChannelThreadsPopover: StoryObj = screen(`/org/${ORG_ID}/c/${ENG_ID
     );
     await userEvent.click(threads as HTMLElement);
     await expect(await page().findByRole("dialog", { name: "Threads in #eng" }, { timeout: 5000 })).toBeVisible();
+  },
+});
+
+export const SideThreadMenu: StoryObj = screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
+  prepare: async (api) => {
+    await api.chat.post(ORG_ID, ENG_ID, { threadId: "m-1", body: "Checking now.", openThread: true });
+    await api.threads.update(ORG_ID, "m-1", { title: "Login after deployment" });
+  },
+  play: async () => {
+    if (window.matchMedia(PHONE_QUERY).matches) return;
+    const section = await page().findByRole("region", { name: "Threads" }, { timeout: 5000 });
+    const row = await within(section).findByRole("button", { name: /Login after deployment/ });
+    const bounds = row.getBoundingClientRect();
+    fireEvent.contextMenu(row, { clientX: bounds.left + 60, clientY: bounds.bottom });
+    await expect(await page().findByRole("menuitem", { name: "Close" })).toBeVisible();
   },
 });

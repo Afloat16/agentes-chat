@@ -3,10 +3,11 @@ import type { TFunction } from "i18next";
 import type { Memory, MemoryUpdate, OrgSummary, Proposal, ProposalAccessLine, ProposalSettingLine } from "../api/types";
 import { levelWord } from "./access-levels";
 import { effortLevel } from "./brain-advanced";
-import { formatTime, formatUsd, joinNames } from "./format";
+import { formatTime, formatUsd, joinNames, upperFirst } from "./format";
 import { agentGrammar } from "./grammar";
 import { isAuto } from "./providers";
 import { scopeText } from "./scopes";
+import { partsOf, toolName } from "./tool-review";
 import { modeKey } from "./workspace-mode";
 
 /**
@@ -111,15 +112,21 @@ export function proposalSections(rows: Proposal[]): ProposalSection[] {
   ];
 }
 
-/**
- * An app on an access row in the person's language: a built-in scope translated, a connection by its name and, turned
- * on at a level, that level ("Stripe · Ler").
- */
 const AREA_LINE = "area:";
 
+/** An access row's lines as the card shows them: a connection's tools turned on or off one by one, a line each. */
+export const accessLines = (access: readonly ProposalAccessLine[] | null | undefined): ProposalAccessLine[] =>
+  (access ?? []).flatMap((l) =>
+    l.tools?.length ? l.tools.map((tool) => ({ ...l, id: `${l.id}:${tool.name}`, on: tool.on, tools: [tool] })) : [l],
+  );
+
+/**
+ * An app on an access line (`accessLines`) in the person's language: a built-in scope translated, a connection by its
+ * name with the tool ("Stripe · Create refund") or, turned on at a level, that level ("Stripe · Ler").
+ */
 export const appLabel = (t: TFunction, line: ProposalAccessLine) => {
   const level = line.tools?.length
-    ? ` · ${t("access.level.custom")}`
+    ? ` · ${line.tools.map((tool) => toolName(t, partsOf(tool.name), tool.name)).join(", ")}`
     : line.on && line.level
       ? ` · ${t(`access.level.${levelWord(line.id.slice(AREA_LINE.length), line.level)}`)}`
       : "";
@@ -194,6 +201,8 @@ export function proposalWhy(t: TFunction, p: Pick<Proposal, "why" | "whyCode">):
       return t("proposals.whyCode.seen");
     case "skill":
       return t("proposals.whyCode.skill");
+    case "outside":
+      return t("proposals.whyCode.outside");
     case "asked":
       return t("proposals.whyCode.asked");
     case "budget":
@@ -228,6 +237,7 @@ export const namesInternals = (text: string) => INTERNAL.some((re) => re.test(te
  * (packages/engine/src/context/proposal-review.ts, `reviewLine` now): said in the reader's language instead.
  */
 const OLD_SERVER_LINES: Record<string, string> = {
+  "It couldn't be reviewed now, so it wasn't applied.": "proposals.reviewLine.noReviewLegacy",
   "The review gave no answer.": "proposals.reviewLine.noAnswer",
   "Left out after review.": "proposals.reviewLine.leftOut",
   "The rule it made was refused by the content checks.": "proposals.reviewLine.ruleRefused",
@@ -347,6 +357,22 @@ export function changeSentence(
   if (mode === "ask" && removalOf([...rows]) === "delete") return tt("proposals.line.askDelete", values);
   if (mode === "made") return tt(CHANGED_KEY[first.target.type], values);
   return tt(`proposals.line.${mode}${KIND_WORD[first.target.type]}`, values);
+}
+
+/**
+ * What a change waiting for the viewer is about, as the line over the composer and a docked request's stub say it: what
+ * it changes ("Role of Ada", "Skill reports"), or, deleting agents, its whole question.
+ */
+export function changeAskWhat(
+  t: TFunction,
+  locale: string,
+  rows: Proposal[],
+  agentName: (id: string) => string,
+  orgName: ProposalWorkspace,
+): string {
+  if (removalOf(rows) === "delete") return changeSentence(t, locale, rows, agentName, "ask").replace(/<\/?b>/g, "");
+  const targets = [...new Set(rows.map((p) => proposalTarget(t, p, agentName, orgName)))];
+  return upperFirst(joinNames(targets, t), locale);
 }
 
 /**

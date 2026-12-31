@@ -51,7 +51,10 @@ export interface PluginCatalog {
 
 export type PluginStatus = "installing" | "waiting" | "ready" | "broken" | "failed";
 
-/** What a step shows: nothing secret. */
+/**
+ * What a step shows. The code, the page, the phone, the address to invite and the program's words come only to who
+ * started the install (`resumesPlugin`); anyone else gets how far it is.
+ */
 export interface PluginDetail {
   /** A code to scan with the phone (WhatsApp). */
   qr?: string;
@@ -102,7 +105,25 @@ export interface PluginInstallInput {
   /** By field id; a key file's text as it is. */
   values?: Record<string, string>;
   phone?: string;
+  /**
+   * Lodi's card of an installed .agentes package that asked for this plugin on this agent (its message): installed by
+   * its sender, a plugin with a program also turns Run code on for the agent (ADR 0301, addendum of 2026-12-15).
+   */
+  fromPackage?: string;
 }
 
 /** Whether the server is still at it or a person has something to do. */
 export const pluginBusy = (p: Pick<PluginInstall, "status">) => p.status === "installing" || p.status === "waiting";
+
+/** Whether this person goes on with an install under way: only who started it gets its code or page (`PluginDetail`). */
+export const resumesPlugin = (p: Pick<PluginInstall, "status" | "installedByUserId">, userId: string) =>
+  pluginBusy(p) && p.installedByUserId === userId;
+
+/**
+ * Whether it goes on for this person only installed again from the start: it stopped, or it is someone else's whose
+ * code or page ran out (a new one is theirs alone, and the server takes a new install in its place).
+ */
+export const pluginStopped = (p: Pick<PluginInstall, "status" | "detail" | "installedByUserId">, userId: string) =>
+  p.status === "failed" ||
+  p.status === "broken" ||
+  (p.status === "waiting" && p.detail.expired === true && p.installedByUserId !== userId);

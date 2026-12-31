@@ -42,7 +42,7 @@ Migration 0030 maps existing rows: domains present means `allowlist`, otherwise 
 
 **Tools.** The `sandbox:run` scope covers `run_code`, `write_file`, `read_file`, `list_files`, `export_file`, `upload_file` (any file or folder as is, ADR 0025), `import_file` and `run_skill_script`. It is not in the default scopes, and the `*` ("all tools") grant does not cover it (`NOT_IN_ALL` in `tools/scopes.ts`).
 - An organization can make `run_code` and `run_skill_script` sensitive, so every call waits for an approval.
-- `export_file` maps `.md`/`.txt`, `.csv`, `.html` and `.mmd` to Drive kinds, as a new file or a new version.
+- `export_file` maps `.md`, `.csv`, `.html` and `.mmd` to Drive kinds and keeps a `.txt` as a file, byte for byte, as a new file or a new version.
 - `import_file` writes a Drive file's text form into the workspace.
 
 **Cost.** Each call records a `usage_records` row of kind `sandbox` (with `org_id`, `agent_id`, `run_id` and the cost from `SANDBOX_PRICE_*`), and the same cost goes into the agent's monthly counter. The sandbox's totals and the org's day (`sandbox_usage_days`) are updated too.
@@ -60,3 +60,14 @@ Migration 0030 maps existing rows: domains present means `allowlist`, otherwise 
 - The idle-tail estimate can miss the last idle period before an agent stops using its computer. That error makes us under-bill, never over-bill.
 - A shared computer means conversations of the same agent can see each other's files; that is intended (the workspace is trusted) and is narrowed by the agent's audience.
 - Self-host needs another `SandboxProvider` (or keeps it off).
+
+## Addendum (2026-12-27) — Image processing in Python skills
+
+A finishing script can require OpenCV, NumPy and Pillow together. `run_skill_script` accepts `python_images` to
+use those libraries on the agent's computer. Managed computers select this option by default for Python scripts
+that import all three. Passing false keeps the original interpreter. Other computers need an explicit opt-in.
+
+The launcher tries the installed libraries first. If missing, it builds an agent-local virtual environment with
+fixed binary packages, verifies the imports and reuses it for that Python version. The first setup needs venv
+and access to the package index. The usual command approval, timeout and computer restrictions apply. No package
+list comes from the skill and the server installs nothing.

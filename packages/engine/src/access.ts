@@ -1,5 +1,6 @@
-import { and, asc, type Database, type Executor, eq, inArray, isNull, or, schema } from "@agenteschat/db";
+import { and, asc, type Database, type Executor, eq, inArray, isNotNull, isNull, schema } from "@agenteschat/db";
 import { getAgent } from "./agents";
+import { decidesAgentApprovals, keepAgentRule, removedRule } from "./approval-rules";
 import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
 import {
@@ -11,24 +12,31 @@ import {
   PERSONAL_BROWSER,
 } from "./browser/types";
 import { caches } from "./cache";
-import { CONNECTOR_CATALOG } from "./connectors/catalog";
-import { connectorGrantValidator, toolPrefixOfConnection } from "./connectors/connections";
-import { classifiedTools, customScope, isCustom, type ToolAccess } from "./connectors/custom";
+import { isFor, isForSql, knowsOf, knowsOfSql } from "./connectors/audience";
+import { CONNECTOR_CATALOG, catalogToolName, fullToolScope, rememberedVerb } from "./connectors/catalog";
+import { connectorGrantProblem, toolPrefixOfConnection } from "./connectors/connections";
+import { COMPOSIO_EXECUTOR, classifiedTools, customScope, isCustom, type ToolAccess } from "./connectors/custom";
 import { exposedToolName } from "./connectors/mcp";
-import { othersLabel, othersPersonal, seesOthersOnAgent } from "./connectors/personal";
+import { auditLabel, othersLabel, othersPersonal, seesOthersOnAgent, teamOrOwn } from "./connectors/personal";
+import { activeService } from "./connectors/transport";
 import { sha256 } from "./crypto";
 import { APPS_TOOLS } from "./desktop/person-apps";
-import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { requirePermission } from "./organizations";
+import { place } from "./places";
 import { isRightHand, isRightHandId, RIGHT_HAND_COMPUTER_GRANTS, RIGHT_HAND_GRANTS } from "./right-hand";
 import { isSensitive } from "./tools/gateway";
 import {
+  ACCESS_AREAS,
   type AccessState,
   ALL_TOOLS,
+  areaOf,
   BUILTIN_SCOPES,
   CONNECTOR_ALL,
   freshGrantedKeys,
+  grantedScopeKeys,
   grantKey,
+  grantRows,
   holdsConnection,
   impliedByWrite,
   isAllowed,
@@ -41,6 +49,7 @@ import {
   toolAllowScope,
   toolDenyScope,
 } from "./tools/scopes";
+import type { UnlistedWhy } from "./tools/types";
 
 const { agentScopes, connectorConnections, agents } = schema;
 
@@ -103,13 +112,14 @@ export const BUILTIN_TOOLS: Record<string, string[]> = {
   ],
   "issues:read": ["list_issues", "list_issue_columns"],
   "issues:write": ["create_issue", "update_issue", "comment_issue"],
-  "calendar:read": ["list_events", "find_free_time"],
+  "calendar:read": ["list_events", "get_event", "find_free_time"],
   "calendar:write": ["propose_event"],
   "skills:read": [
     "load_skill",
     "read_skill_file",
     "update_skill",
     "create_skill",
+    "change_skill_scope",
     "offer_install_skill",
     "update_skill_from_source",
   ],
@@ -125,7 +135,7 @@ export const BUILTIN_TOOLS: Record<string, string[]> = {
   "wiki:read": ["list_wiki_pages", "search_wiki", "read_wiki_page"],
   "wiki:write": ["create_wiki_page", "update_wiki_page", "link_to_wiki"],
   "vault:read": ["vault_list"],
-  "vault:write": ["vault_save", "vault_delete"],
+  "vault:write": ["vault_save", "vault_delete", "vault_make_server_key"],
   "setup:write": [
     "offer_connect_ai",
     "create_channel",
@@ -205,6 +215,11 @@ export interface AccessTool {
   sensitive: boolean;
   /** Only reads (built-in `:read` scopes, MCP `readOnlyHint` or classified as read, catalog read scopes). */
   readOnly: boolean;
+  /**
+   * The name an "Aprovar sempre" rule keeps this tool by, as the gateway reads it (`rememberKinds`). Absent: it never
+   * asks, or it runs other actions and is kept by each of them, so there is nothing to approve ahead of its card.
+   */
+  rule?: string;
   state: AccessState;
 }
 
@@ -227,37 +242,37 @@ export const BUILTIN_TOOL_INFO: Record<string, { label: string; description: str
   forget: { label: "Forget", description: "Archives a note when someone asks." },
   save_how_to: {
     label: "Save how-to",
-    description: "Saves how it did something that took figuring out, to reuse next time.",
+    description: "Saves how the agent did something that took figuring out, to reuse next time.",
   },
-  notebook_read: { label: "Read notebook", description: "Reads its notebook as it is now." },
+  notebook_read: { label: "Read notebook", description: "Reads the agent's notebook as it is now." },
   product_help: {
     label: "Read the help pages",
     description: "Looks up how agentes.chat works in its help pages, to answer questions about the app.",
   },
   notebook_write: {
     label: "Write notebook",
-    description: "Keeps its notebook current: what it is working on and what comes next.",
+    description: "Keeps the agent's notebook current: what they are working on and what comes next.",
   },
   propose_instruction_change: {
     label: "Propose an instruction change",
     description:
-      "Suggests changing its own instructions, other agents' instructions, roles and apps, or the org context. A person decides.",
+      "Suggests changing the agent's own instructions, other agents' instructions, roles and apps, or the org context. A person decides.",
   },
   read_artifact: { label: "Read file", description: "Reads a Drive file." },
-  list_artifacts: { label: "List files", description: "Lists the Drive files it can see." },
+  list_artifacts: { label: "List files", description: "Lists the Drive files the agent can see." },
   share_artifact: {
     label: "Share file",
     description:
-      "Brings into the conversation a file it made in another one (such as a DM), if the person asking has access.",
+      "Brings into the conversation a file the agent made in another one (such as a DM), if the person asking has access.",
   },
   send_file_to_url: {
     label: "Send a file to an app",
-    description: "Sends a Drive file to an upload address an app connected here gave it, or a person wrote.",
+    description: "Sends a Drive file to an upload address an app connected here gave the agent, or a person wrote.",
   },
   create_artifact: { label: "Create file", description: "Creates a document, table, diff, diagram or page." },
   request_public_link: {
     label: "Request a public link",
-    description: "Asks for confirmation before publishing a read-only link to one Drive file.",
+    description: "Publishes a read-only link to one Drive file.",
   },
   update_artifact: { label: "Update file", description: "Saves a new version of a file, or renames it." },
   move_files: { label: "Move files", description: "Puts Drive files in a folder, without posting them." },
@@ -292,12 +307,12 @@ export const BUILTIN_TOOL_INFO: Record<string, { label: string; description: str
   generate_image: {
     label: "Generate images",
     description:
-      "Makes images with the workspace's image AI, in the conversation or on a canvas. Paid from its budget.",
+      "Makes images with the workspace's image AI, in the conversation or on a canvas. Paid from the agent's budget.",
   },
   generate_video: {
     label: "Generate videos",
     description:
-      "Makes short video clips with the workspace's video AI, posted in the conversation. Paid from its budget.",
+      "Makes short video clips with the workspace's video AI, posted in the conversation. Paid from the agent's budget.",
   },
   list_issues: { label: "View issues", description: "Lists and opens issues." },
   list_issue_columns: { label: "View board columns", description: "Lists the board columns and their stages." },
@@ -305,14 +320,22 @@ export const BUILTIN_TOOL_INFO: Record<string, { label: string; description: str
   update_issue: { label: "Update issue", description: "Changes status or priority, or links a PR." },
   comment_issue: { label: "Comment on issue", description: "Comments on progress in an issue." },
   list_events: { label: "View calendar", description: "Lists events." },
+  get_event: { label: "View event", description: "Reads an event's place or meeting link and description." },
   find_free_time: { label: "Find free time", description: "Looks for free slots in common." },
   propose_event: { label: "Propose event", description: "Suggests an event. The person who asked confirms." },
   load_skill: { label: "Load skill", description: "Loads a skill's instructions." },
   read_skill_file: { label: "Read skill file", description: "Reads a reference file of a skill." },
-  update_skill: { label: "Fix skill", description: "Fixes a skill it loaded. A person's skill becomes a proposal." },
+  update_skill: {
+    label: "Fix skill",
+    description: "Fixes a skill the agent loaded. A person's skill becomes a proposal.",
+  },
   create_skill: {
     label: "Create skill",
-    description: "Turns what it did into a skill of its own when a person asks. Shows in Skills, with Undo.",
+    description: "Creates a skill for the person who asked or for the whole team.",
+  },
+  change_skill_scope: {
+    label: "Change skill visibility",
+    description: "Moves a skill between personal and team at its author's request.",
   },
   offer_install_skill: {
     label: "Offer to install a skill",
@@ -352,7 +375,7 @@ export const BUILTIN_TOOL_INFO: Record<string, { label: string; description: str
   link_to_wiki: { label: "Link wiki pages", description: "Links a page to others when someone asks." },
   vault_list: {
     label: "Look in the Vault",
-    description: "Lists the logins, keys and contacts shared with the agent, never a password or a key.",
+    description: "Lists the logins, keys, certificates and contacts shared with the agent, never a password or a key.",
   },
   vault_save: {
     label: "Save to the Vault",
@@ -360,7 +383,12 @@ export const BUILTIN_TOOL_INFO: Record<string, { label: string; description: str
   },
   vault_delete: {
     label: "Delete from the Vault",
-    description: "Deletes an item it saved.",
+    description: "Deletes an item the agent saved.",
+  },
+  vault_make_server_key: {
+    label: "Make a server key",
+    description:
+      "Makes the agent's own key for a person's server and keeps it in the Vault, never seeing the private half.",
   },
   offer_connect_ai: {
     label: "Offer to connect an AI",
@@ -442,7 +470,7 @@ export const BUILTIN_TOOL_INFO: Record<string, { label: string; description: str
   },
   vault_make_password: {
     label: "Make a password",
-    description: "Makes a strong password on its computer and keeps it in the Vault as a key, never seeing it.",
+    description: "Makes a strong password on the agent's computer and keeps it in the Vault as a key, never seeing it.",
   },
   [PERSONAL_BROWSER]: {
     label: "Use shared tabs",
@@ -457,7 +485,7 @@ const humanize = (name: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-type CatalogTool = { name: string; label: string; description: string; sensitive: boolean; readOnly: boolean };
+type CatalogTool = Pick<AccessTool, "name" | "label" | "description" | "sensitive" | "readOnly" | "rule">;
 
 export interface AccessScope {
   scope: string;
@@ -484,7 +512,8 @@ export interface AccessTree {
 /**
  * Every tool the org offers, from the catalogs (no network): built-ins, catalog connectors, classified custom tools.
  * Without `viewer`, the team's connections alone. With it, also the viewer's own personal ones, and everyone else's
- * with no scopes or tools (only their name and person: an agent's page shows that it holds one).
+ * with no scopes or tools (only their name and person: an agent's page shows that it holds one). A team connection for
+ * some people only (ADR 0350) is there for them and for who manages connectors.
  */
 export async function orgToolCatalog(db: Database, orgId: string, options: { viewer?: string } = {}) {
   const connections = await db
@@ -492,9 +521,8 @@ export async function orgToolCatalog(db: Database, orgId: string, options: { vie
     .from(connectorConnections)
     .where(
       and(
-        eq(connectorConnections.orgId, orgId),
-        isNull(connectorConnections.revokedAt),
-        options.viewer === undefined ? isNull(connectorConnections.ownerUserId) : undefined,
+        activeService(orgId),
+        options.viewer === undefined ? isNull(connectorConnections.ownerUserId) : knowsOfSql(options.viewer),
       ),
     )
     .orderBy(asc(connectorConnections.createdAt));
@@ -530,6 +558,7 @@ export async function orgToolCatalog(db: Database, orgId: string, options: { vie
           description: t.description,
           sensitive: t.access === "approval",
           readOnly: t.access === "read" || t.readOnlyHint === true,
+          ...(t.access === "approval" && t.name !== COMPOSIO_EXECUTOR ? { rule: t.name } : {}),
         });
         byScope.set(scope, list);
       }
@@ -561,13 +590,15 @@ export async function orgToolCatalog(db: Database, orgId: string, options: { vie
         tools: Object.entries(def.tools)
           .filter(([, t]) => t.scope === id)
           .map(([name, t]) => {
-            const exposed = t.ours ? name : exposedToolName(toolPrefixOfConnection(c), name);
+            const exposed = catalogToolName(c, name);
+            const sensitive = isSensitive({ name: exposed, scope: "", sensitive: t.sensitive });
             return {
               name: exposed,
               label: humanize(name),
               description: s.description,
-              sensitive: isSensitive({ name: exposed, scope: "", sensitive: t.sensitive }),
+              sensitive,
               readOnly: id.endsWith(".read"),
+              ...(sensitive ? { rule: rememberedVerb(def, name) ?? exposed } : {}),
             };
           }),
       })),
@@ -586,6 +617,16 @@ function widens(current: Set<string>, next: Map<string, ScopeGrant>) {
     if (key.slice(key.indexOf("|") + 1).startsWith(deny) && !next.has(key)) return true;
   }
   return false;
+}
+
+/** Whether `next`, the grants asked on one connection, lets the agent do more there than `current` does. */
+function givesMore(current: Set<string>, connectionId: string, next: Map<string, ScopeGrant>) {
+  const deny = toolDenyScope("");
+  const grants = [...next.values()].filter((g) => !g.scope.startsWith(deny));
+  if (grants.length === 0) return false;
+  const whole = current.has(grantKey(null, ALL_TOOLS)) || current.has(grantKey(connectionId, CONNECTOR_ALL));
+  if (!whole && grants.some((g) => !current.has(grantKey(connectionId, g.scope)))) return true;
+  return [...current].some((key) => key.startsWith(grantKey(connectionId, deny)) && !next.has(key));
 }
 
 function scopeState(granted: Set<string>, connectionId: string | null, scope: string): AccessState {
@@ -675,12 +716,109 @@ async function treeAs(
   orgId: string,
   agent: { id: string; builtin?: string | null },
   others: boolean,
+  all?: Awaited<ReturnType<typeof orgToolCatalog>>,
 ) {
   const granted = await freshGrantedKeys(db, orgId, agent.id);
-  const catalog = (await orgToolCatalog(db, orgId, { viewer: actorId })).filter(
+  const catalog = (all ?? (await orgToolCatalog(db, orgId, { viewer: actorId }))).filter(
     (c) => !othersPersonal(c, actorId) || (others && holdsConnection(granted, c.connectionId)),
   );
   return treeFor(granted, catalog, isRightHand(agent));
+}
+
+/** What a save reads the same for every agent: read once when it saves many (`setConnectionLevels`). */
+async function accessReads(db: Database, actorId: string, orgId: string) {
+  const membership = await requirePermission(db, actorId, orgId, "read");
+  const live = await db
+    .select({
+      id: connectorConnections.id,
+      ownerUserId: connectorConnections.ownerUserId,
+      connector: connectorConnections.connector,
+      toolPrefix: connectorConnections.toolPrefix,
+      audienceEveryone: connectorConnections.audienceEveryone,
+      audienceRoleIds: connectorConnections.audienceRoleIds,
+      audienceUserIds: connectorConnections.audienceUserIds,
+    })
+    .from(connectorConnections)
+    .where(activeService(orgId));
+  return { membership, live, catalog: await orgToolCatalog(db, orgId, { viewer: actorId }) };
+}
+type AccessReads = Awaited<ReturnType<typeof accessReads>>;
+
+/**
+ * "Aprovar sempre" for one tool of a connected app before it ever asks (`POST …/agents/{id}/approval-rules`): the rule
+ * its approval card would keep, for who decides the agent's approvals; on a personal connection, for its person alone,
+ * as on its card. Only at "Só o arriscado", the level that reads rules. Requests already waiting stay.
+ */
+export async function addAgentRule(
+  db: Database,
+  actorId: string,
+  orgId: string,
+  agentId: string,
+  input: { connectionId: string; tool: string },
+) {
+  await requirePermission(db, actorId, orgId, "read");
+  const connection = (await orgToolCatalog(db, orgId, { viewer: actorId })).find(
+    (c) => c.connectionId === input.connectionId,
+  );
+  if (!connection) throw new NotFoundError("Connection not found");
+  const known = connection.scopes.some((s) => s.tools.some((tool) => tool.rule === input.tool));
+  await db.transaction(async (tx) => {
+    const agent = await lockToKeep(tx, actorId, orgId, agentId, connection);
+    if (agent.approvalsLevel !== "risky" || !known)
+      throw new ConflictError("This action can't be approved for good", "approval.always_unavailable");
+    await keepAgentRule(tx, actorId, { orgId, agentId, connectionId: input.connectionId }, input.tool);
+  });
+}
+
+/**
+ * The agent, for who may keep a rule on it: who decides its approvals, or on a personal connection its person. Its
+ * owner and level stay as checked until the rule is in: a handover running now waits for it and drops it
+ * (`dropAgentRules`).
+ */
+async function lockToKeep(
+  tx: Executor,
+  actorId: string,
+  orgId: string,
+  agentId: string,
+  connection: { ownerUserId?: string | null } | null,
+) {
+  const [agent] = await tx
+    .select({
+      ownerUserId: agents.ownerUserId,
+      ownerRoleId: agents.ownerRoleId,
+      approvalsLevel: agents.approvalsLevel,
+    })
+    .from(agents)
+    .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)))
+    .for("share");
+  if (!agent) throw new NotFoundError("Agent not found");
+  const may = connection?.ownerUserId
+    ? connection.ownerUserId === actorId
+    : await decidesAgentApprovals(tx, orgId, actorId, agent);
+  if (!may) throw new ForbiddenError("Only the agent's owner or an admin can change this");
+  return agent;
+}
+
+/**
+ * Undo of a rule this person took off (`PUT …/agents/{id}/approval-rules/{ruleId}`): the same rule again, whatever it
+ * covered (an action, a branch, a command's kind), for who may keep one now. At any level: taking it off was too.
+ */
+export async function restoreAgentRule(db: Database, actorId: string, orgId: string, agentId: string, ruleId: string) {
+  await requirePermission(db, actorId, orgId, "read");
+  await db.transaction(async (tx) => {
+    const rule = await removedRule(tx, actorId, orgId, agentId, ruleId);
+    if (!rule) throw new NotFoundError("Rule not found");
+    const { connectionId, tool, action } = rule;
+    const [connection] = connectionId
+      ? await tx
+          .select({ ownerUserId: connectorConnections.ownerUserId })
+          .from(connectorConnections)
+          .where(and(eq(connectorConnections.id, connectionId), activeService(orgId)))
+      : [];
+    if (connectionId && !connection) throw new NotFoundError("Connection not found");
+    await lockToKeep(tx, actorId, orgId, agentId, connection ?? null);
+    await keepAgentRule(tx, actorId, { orgId, agentId, connectionId }, tool, action);
+  });
 }
 
 /** `GET …/agents/{id}/access`: the effective access as a tree. */
@@ -699,11 +837,12 @@ export async function getAgentAccess(
 }
 
 /** The agent's grants on active connections and built-ins as a `setAgentAccess` body that keeps them all. */
-async function heldInput(db: Database, orgId: string, agentId: string): Promise<AccessInput> {
-  const live = await db
-    .select({ id: connectorConnections.id })
-    .from(connectorConnections)
-    .where(and(eq(connectorConnections.orgId, orgId), isNull(connectorConnections.revokedAt)));
+async function heldInput(
+  db: Database,
+  orgId: string,
+  agentId: string,
+  live: readonly { id: string }[],
+): Promise<AccessInput> {
   const active = new Set(live.map((r) => r.id));
   const input: AccessInput = { all: false, connectors: {}, scopes: [], tools: { allow: [], deny: [] } };
   for (const key of await freshGrantedKeys(db, orgId, agentId)) {
@@ -732,9 +871,10 @@ export async function giveConnection(
   agentId: string,
   connectionId: string,
 ): Promise<AccessTree> {
-  const input = await heldInput(db, orgId, agentId);
+  const reads = await accessReads(db, actorId, orgId);
+  const input = await heldInput(db, orgId, agentId, reads.live);
   input.connectors[connectionId] = true;
-  return setAgentAccess(db, actorId, orgId, agentId, input);
+  return setAgentAccess(db, actorId, orgId, agentId, input, { reads });
 }
 
 export type ConnectionLevel = "none" | "read" | "write";
@@ -771,6 +911,19 @@ export function connectionLevel(c: ConnectorBranch): ConnectionLevel | "custom" 
   return "custom";
 }
 
+/** What "every tool" covers now, spelled out: the team's connections but `except`, and the built-ins. */
+export const everyToolBut = (
+  tree: Pick<AccessTree, "connectors" | "builtins">,
+  except: readonly string[],
+): ScopeGrant[] => [
+  ...tree.connectors
+    .filter((c) => !c.ownerUserId && !except.includes(c.connectionId))
+    .map((c) => ({ connectionId: c.connectionId, scope: CONNECTOR_ALL })),
+  ...tree.builtins
+    .filter((s) => s.scope && !NOT_IN_ALL.has(s.scope))
+    .map((s) => ({ connectionId: null, scope: s.scope })),
+];
+
 /**
  * The agent page's level picker for one connection: its grants replaced by the level's, every other grant kept.
  * "Every tool" is spelled out first (the team's connections and the built-ins it covers), so lowering one leaves
@@ -783,20 +936,23 @@ export async function setConnectionLevel(
   agentId: string,
   connectionId: string,
   level: ConnectionLevel,
+  options: { reads?: AccessReads } = {},
 ): Promise<AccessTree> {
-  const tree = await getAgentAccess(db, actorId, orgId, agentId, { others: true });
+  const reads = options.reads ?? (await accessReads(db, actorId, orgId));
+  const agent = await getAgent(db, orgId, agentId);
+  if (!agent) throw new NotFoundError("Agent not found");
+  const others = seesOthersOnAgent(reads.membership, agent, actorId);
+  const tree = await treeAs(db, actorId, orgId, agent, others, reads.catalog);
   const c = tree.connectors.find((x) => x.connectionId === connectionId);
   if (!c) throw new NotFoundError("No active connection with this id");
   if (!connectionLevels(c).includes(level))
     throw new ValidationError(`${c.label} has no read-only tools: its levels are none and write.`);
-  const input = await heldInput(db, orgId, agentId);
+  const input = await heldInput(db, orgId, agentId, reads.live);
   if (input.all && level !== "write") {
     input.all = false;
-    for (const other of tree.connectors)
-      if (!other.ownerUserId && other.connectionId !== connectionId) input.connectors[other.connectionId] = true;
-    for (const s of tree.builtins)
-      if (s.scope && !NOT_IN_ALL.has(s.scope) && !input.scopes.some((g) => !g.connectionId && g.scope === s.scope))
-        input.scopes.push({ connectionId: null, scope: s.scope });
+    for (const grant of everyToolBut(tree, [connectionId]))
+      if (grant.connectionId) input.connectors[grant.connectionId] = true;
+      else if (!input.scopes.some((g) => !g.connectionId && g.scope === grant.scope)) input.scopes.push(grant);
   }
   delete input.connectors[connectionId];
   input.scopes = input.scopes.filter((g) => g.connectionId !== connectionId);
@@ -804,8 +960,53 @@ export async function setConnectionLevel(
   input.tools.deny = input.tools.deny.filter((t) => t.connectionId !== connectionId);
   if (level === "read") for (const scope of readScopesOf(c)) input.scopes.push({ connectionId, scope });
   if (level === "write") input.connectors[connectionId] = true;
-  return setAgentAccess(db, actorId, orgId, agentId, input, { others: true });
+  return setAgentAccess(db, actorId, orgId, agentId, input, { others: true, reads });
 }
+
+/** One agent after `setConnectionLevels`: what the connection is on it now, null when its tree no longer has it. */
+export interface ConnectionLevelSaved {
+  agentId: string;
+  /** Its access tree's `all`: lowering one connection spells "every tool" out. */
+  all: boolean;
+  connection: ConnectorBranch | null;
+}
+
+/**
+ * One connection's level on many agents in one call ("Selecionar todos" on "Quem usa"), each by `setConnectionLevel` and
+ * so by its rules, in a transaction of its own. An agent it is refused on is in `failed` and the others keep theirs;
+ * refused on every one, it throws the first refusal.
+ */
+export async function setConnectionLevels(
+  db: Database,
+  actorId: string,
+  orgId: string,
+  connectionId: string,
+  changes: readonly { agentId: string; level: ConnectionLevel }[],
+) {
+  const reads = await accessReads(db, actorId, orgId);
+  const agents: ConnectionLevelSaved[] = [];
+  const refused: { agentId: string; error: ForbiddenError | NotFoundError | ValidationError }[] = [];
+  for (const { agentId, level } of changes) {
+    try {
+      const tree = await setConnectionLevel(db, actorId, orgId, agentId, connectionId, level, { reads });
+      const connection = tree.connectors.find((c) => c.connectionId === connectionId) ?? null;
+      agents.push({ agentId, all: tree.all, connection });
+    } catch (error) {
+      if (!(error instanceof ForbiddenError || error instanceof NotFoundError || error instanceof ValidationError))
+        throw error;
+      refused.push({ agentId, error });
+    }
+  }
+  const [first] = refused;
+  if (first && agents.length === 0) throw first.error;
+  return {
+    agents,
+    failed: refused.map(({ agentId, error }) => ({ agentId, code: error.code, message: error.message })),
+  };
+}
+
+/** Refusing to give an agent an app that isn't for the person who gives it (ADR 0350). */
+const NOT_FOR_YOU = "Only the people an app is for can give it to an agent";
 
 /**
  * `PUT …/agents/{id}/access`: replaces the agent's grants. Who manages the agent (`managesAgent`, ADR 0085 addendum
@@ -819,20 +1020,17 @@ export async function setAgentAccess(
   orgId: string,
   agentId: string,
   input: AccessInput,
-  options: { others?: boolean } = {},
+  options: { others?: boolean; reads?: AccessReads } = {},
 ): Promise<AccessTree> {
-  const membership = await requirePermission(db, actorId, orgId, "read");
+  const { membership, live, catalog } = options.reads ?? (await accessReads(db, actorId, orgId));
   const agent = await getAgent(db, orgId, agentId);
   if (!agent) throw new NotFoundError("Agent not found");
   const admin = managesAgent(agent, actorId, membership);
   if (!admin && !ownsAgent(agent, actorId, membership.roleIds)) {
-    throw new ForbiddenError("Only an admin or the agent's owner can change its access");
+    throw new ForbiddenError("Only an admin or the agent's owner can change the agent's access");
   }
-  const live = await db
-    .select({ id: connectorConnections.id, ownerUserId: connectorConnections.ownerUserId })
-    .from(connectorConnections)
-    .where(and(eq(connectorConnections.orgId, orgId), isNull(connectorConnections.revokedAt)));
-  const active = new Set(live.map((r) => r.id));
+  const active = new Map(live.map((r) => [r.id, r]));
+  const current = await freshGrantedKeys(db, orgId, agentId);
   const rows: ScopeGrant[] = [];
   if (input.all) rows.push({ connectionId: null, scope: ALL_TOOLS });
   for (const [connectionId, on] of Object.entries(input.connectors ?? {})) {
@@ -842,9 +1040,11 @@ export async function setAgentAccess(
   }
   for (const grant of input.scopes ?? []) {
     if (grant.connectionId) {
-      const problem = await connectorGrantValidator(db, orgId, grant);
+      const problem = connectorGrantProblem(active.get(grant.connectionId), grant.scope);
       if (problem) throw new ValidationError(problem);
-    } else if (!isBuiltinScope(grant.scope)) {
+    } else if (!isBuiltinScope(grant.scope) && !current.has(grantKey(null, grant.scope))) {
+      // A row the catalog has since dropped (`captcha:solve`) rides along when a caller saves back what the agent
+      // holds; only giving a new one is refused.
       throw new ValidationError(`Unknown scope ${grant.scope}`);
     }
     rows.push(grant);
@@ -855,7 +1055,12 @@ export async function setAgentAccess(
     if (ref.connectionId && !active.has(ref.connectionId)) {
       throw new ValidationError(`${ref.connectionId} is not an active connection`);
     }
-    return { connectionId: ref.connectionId ?? null, scope: deny ? toolDenyScope(name) : toolAllowScope(name) };
+    // Stored under the name the agent calls, whichever an app opened before or a kept proposal says.
+    const scope = fullToolScope(
+      ref.connectionId ? active.get(ref.connectionId) : null,
+      deny ? toolDenyScope(name) : toolAllowScope(name),
+    );
+    return { connectionId: ref.connectionId ?? null, scope };
   };
   for (const ref of input.tools?.allow ?? []) rows.push(toolRow(ref, false));
   for (const ref of input.tools?.deny ?? []) rows.push(toolRow(ref, true));
@@ -868,16 +1073,27 @@ export async function setAgentAccess(
         if (toolAccess(wanted, { name, scope }) === "off")
           rows.push({ connectionId: null, scope: toolDenyScope(name) });
   }
-  const current = await freshGrantedKeys(db, orgId, agentId);
   const unique = new Map(rows.map((r) => [grantKey(r.connectionId, r.scope), r]));
   // Someone else's personal connection: only its person gives it to an agent. What a save says of one (its page shows
-  // no tools of it) keeps what the agent holds, unless it turns the connection off (`connectors[id]: false`).
-  const theirs = new Set(live.filter((c) => othersPersonal(c, actorId)).map((c) => c.id));
+  // no tools of it) keeps what the agent holds, unless it turns the connection off (`connectors[id]: false`). A team
+  // one for others only (ADR 0350) that they don't know of is kept the same way.
+  const theirs = new Set(
+    live.filter((c) => othersPersonal(c, actorId) || !knowsOf(c, actorId, membership)).map((c) => c.id),
+  );
   for (const [key, grant] of unique) {
     if (!grant.connectionId || !theirs.has(grant.connectionId)) continue;
     if (!holdsConnection(current, grant.connectionId))
-      throw new ForbiddenError("Only its person gives a personal connection to an agent");
+      throw active.get(grant.connectionId)?.ownerUserId
+        ? new ForbiddenError("Only its person gives a personal connection to an agent")
+        : new ForbiddenError(NOT_FOR_YOU, "connector.not_for_you");
     unique.delete(key);
+  }
+  // Who manages connectors sees one that isn't for them, and may take it off an agent or narrow it there, not give it.
+  const actor = { userId: actorId, roleIds: membership.roleIds };
+  for (const c of live) {
+    if (theirs.has(c.id) || isFor(c, actor)) continue;
+    const asked = new Map([...unique].filter(([, g]) => g.connectionId === c.id));
+    if (givesMore(current, c.id, asked)) throw new ForbiddenError(NOT_FOR_YOU, "connector.not_for_you");
   }
   for (const key of current) {
     const connectionId = key.slice(0, key.indexOf("|"));
@@ -889,7 +1105,9 @@ export async function setAgentAccess(
   const mine = new Set(live.filter((c) => c.ownerUserId === actorId).map((c) => c.id));
   const widening = new Map([...unique].filter(([, g]) => !g.connectionId || !mine.has(g.connectionId)));
   if (!admin && widens(current, widening)) {
-    throw new ForbiddenError("Only an admin can give an agent new access. Its owner can only take access away.");
+    throw new ForbiddenError(
+      "Only an admin can give an agent new access. The agent's owner can only take access away.",
+    );
   }
   // The audit line: what the save says of the team's connections and built-ins, and of the actor's own connections
   // apart (`own`), which only they read (`listAudit`). What it says of someone else's own changes nothing: left out.
@@ -939,7 +1157,8 @@ export async function setAgentAccess(
     });
   });
   caches.scopes.deletePrefix(`${orgId}:${agentId}`);
-  return treeAs(db, actorId, orgId, agent, options.others === true && seesOthersOnAgent(membership, agent, actorId));
+  const others = options.others === true && seesOthersOnAgent(membership, agent, actorId);
+  return treeAs(db, actorId, orgId, agent, others, catalog);
 }
 
 /**
@@ -947,11 +1166,9 @@ export async function setAgentAccess(
  * for the right hand the scopes it holds in code too, so a save made from this list turns none of them off.
  */
 export async function replaceableGrants(db: Executor, orgId: string, agentId: string): Promise<ScopeGrant[]> {
-  const rows = await db
-    .select({ connectionId: agentScopes.connectionId, scope: agentScopes.scope })
-    .from(agentScopes)
-    .where(and(eq(agentScopes.orgId, orgId), eq(agentScopes.agentId, agentId), notMailGrant(orgId)))
-    .orderBy(asc(agentScopes.createdAt), asc(agentScopes.scope));
+  const rows = (
+    await grantRows(db, and(eq(agentScopes.orgId, orgId), eq(agentScopes.agentId, agentId), notMailGrant(orgId)))
+  ).map(({ connectionId, scope }) => ({ connectionId, scope }));
   if (!(await isRightHandId(db, orgId, agentId))) return rows;
   const held = new Set(rows.map((r) => grantKey(r.connectionId, r.scope)));
   return [
@@ -1026,15 +1243,6 @@ export function hasApp(grants: ScopeGrant[], id: string, any = false): boolean {
 
 const AREA_LINE = "area:";
 const lineArea = (id: string) => (id.startsWith(AREA_LINE) ? id.slice(AREA_LINE.length) : null);
-
-/** A built-in scope's area, as the Access tab groups them (client `builtinArea` in `lib/access-levels.ts`). */
-const areaOf = (scope: string) => {
-  const prefix = scope.split(":")[0] ?? "";
-  return prefix === "memory" ? "context" : prefix === "artifacts" ? "drive" : prefix;
-};
-
-/** The built-in areas an agent's Access tab shows a level for ("drive", "issues", "sandbox"…). */
-export const ACCESS_AREAS = [...new Set(Object.keys(BUILTIN_SCOPES).map(areaOf))];
 
 const areaScopes = (area: string) => Object.keys(BUILTIN_SCOPES).filter((s) => areaOf(s) === area);
 
@@ -1255,8 +1463,11 @@ export async function accessLinesAt(db: Database, orgId: string, wanted: WantedA
       return { id: app.id, label: app.label, on, level, scopes: readScopes() };
     }
     const listed = (c?.scopes ?? []).flatMap((s) => s.tools);
+    const labeled = (words: string) => listed.find((x) => x.label.toLowerCase() === words.toLowerCase());
     const named = tools.map((t) => ({
-      tool: listed.find((x) => x.name === t.name) ?? listed.find((x) => x.label.toLowerCase() === t.name.toLowerCase()),
+      // A catalog tool's label is its bare name in words: "send_message" finds it too.
+      tool:
+        listed.find((x) => x.name === t.name) ?? labeled(t.name) ?? (c?.custom ? undefined : labeled(humanize(t.name))),
       ...t,
     }));
     const unknown = named.filter((t) => !t.tool).map((t) => t.name);
@@ -1314,11 +1525,8 @@ export async function resolveApps(db: Executor, orgId: string, names: string[], 
     .from(connectorConnections)
     .where(
       and(
-        eq(connectorConnections.orgId, orgId),
-        isNull(connectorConnections.revokedAt),
-        personId
-          ? or(isNull(connectorConnections.ownerUserId), eq(connectorConnections.ownerUserId, personId))
-          : isNull(connectorConnections.ownerUserId),
+        activeService(orgId),
+        personId ? and(teamOrOwn(personId), isForSql(personId)) : isNull(connectorConnections.ownerUserId),
       ),
     )
     .orderBy(asc(connectorConnections.createdAt));
@@ -1398,15 +1606,13 @@ export async function accessMatrix(db: Database, actorId: string, orgId: string)
     .filter((a) => managesAgent(a, actorId, membership))
     .map((a) => ({ id: a.id, name: a.name, handle: a.handle }));
   const grants = agentRows.length
-    ? await db
-        .select({ agentId: agentScopes.agentId, connectionId: agentScopes.connectionId, scope: agentScopes.scope })
-        .from(agentScopes)
-        .where(
-          inArray(
-            agentScopes.agentId,
-            agentRows.map((a) => a.id),
-          ),
-        )
+    ? await grantRows(
+        db,
+        inArray(
+          agentScopes.agentId,
+          agentRows.map((a) => a.id),
+        ),
+      )
     : [];
   const cells: Record<string, Record<string, AccessState>> = {};
   for (const a of agentRows) {
@@ -1421,43 +1627,82 @@ export interface PendingConnector {
   reason: string;
 }
 
+const ASK_ADMIN = "ask an admin to check it in Connectors";
+
+/** What keeps a granted connection's tools out of a run (`UnlistedWhy`), in words the agent passes on. */
+const UNLISTED_REASONS: Record<UnlistedWhy, string> = {
+  sign_in: "connected and enabled for you, but its sign-in stopped working; ask an admin to reconnect it in Connectors",
+  github_app:
+    "connected and enabled for you, but the workspace's GitHub App has no working installation (removed or suspended on GitHub, or the App isn't set up on this server); ask an admin to install the GitHub App again from Connectors",
+  unreachable: `connected and enabled for you, but its server didn't answer or refused the sign-in when listing its tools; ${ASK_ADMIN}`,
+  audience:
+    "only for some people of this workspace, and whoever this work is for, or someone who wrote into it, isn't one of them; say so, and that who manages connectors can change who it is for",
+};
+
+/** The same for the own connection of the person behind the run, whom the agent asks instead of an admin. */
+const UNLISTED_OWN_REASONS: Record<UnlistedWhy, string> = {
+  sign_in: `the connection of the person you work for here, enabled for you, but its sign-in stopped working; ask them to reconnect it in ${place("connectors")}`,
+  github_app: `the connection of the person you work for here, enabled for you, but none of its tools reached this run; ask them to check it in ${place("connectors")}`,
+  unreachable: `the connection of the person you work for here, enabled for you, but its server didn't answer or refused the sign-in when listing its tools; ask them to check it in ${place("connectors")}`,
+  audience:
+    "only for some people of this workspace, and whoever this work is for, or someone who wrote into it, isn't one of them; say so, and that who manages connectors can change who it is for",
+};
+
 /**
- * Connectors the org has that this agent can't use yet, and why: no permission,
- * or (custom MCP) a server with no tool on (tools come in working, ADR 0016
- * addendum of 2026-12-09, so only when a person turned them all off or a row
- * from before that wasn't listed since). The prompt lists them so the
- * agent says what's missing and who can fix it, instead of "I don't have it".
+ * Connectors the org has that this agent can't use in this run, and why, by the same grants (`grantedScopeKeys`,
+ * `toolAccess`) the tool gateway and the Access tab read: no permission; or granted, with the switch that held its
+ * tools back (the source's `unlisted` reason, or the run's policy in `heldBack`). A custom MCP server with no tool on
+ * (tools come in working, ADR 0016 addendum of 2026-12-09) says so. The prompt lists them so the agent says what's
+ * missing and who can fix it, instead of "I don't have it", and never "not enabled" while its page shows it on.
+ * A person's own connection is named only when this run may use it (the source asked it for tools, `unlisted`).
  */
 export async function pendingConnectors(
   db: Database,
   orgId: string,
   offeredToolNames: Set<string>,
+  held: { agentId: string; heldBack?: string[]; unlisted?: ReadonlyMap<string, UnlistedWhy> },
 ): Promise<PendingConnector[]> {
   const [any] = await db
     .select({ id: connectorConnections.id })
     .from(connectorConnections)
-    .where(
-      and(
-        eq(connectorConnections.orgId, orgId),
-        isNull(connectorConnections.revokedAt),
-        isNull(connectorConnections.ownerUserId),
-      ),
-    )
+    .where(and(activeService(orgId), isNull(connectorConnections.ownerUserId)))
     .limit(1);
-  if (!any) return [];
-  const out: PendingConnector[] = [];
-  for (const c of await orgToolCatalog(db, orgId)) {
-    const tools = c.scopes.flatMap((s) => s.tools);
+  const own = held.unlisted?.size
+    ? await db
+        .select()
+        .from(connectorConnections)
+        .where(
+          and(
+            activeService(orgId),
+            isNotNull(connectorConnections.ownerUserId),
+            inArray(connectorConnections.id, [...held.unlisted.keys()]),
+          ),
+        )
+    : [];
+  const out: PendingConnector[] = own.flatMap((c) => {
+    const why = held.unlisted?.get(c.id);
+    return why ? [{ label: auditLabel(c), reason: UNLISTED_OWN_REASONS[why] }] : [];
+  });
+  if (!any) return out;
+  const [catalog, keys] = await Promise.all([orgToolCatalog(db, orgId), grantedScopeKeys(db, orgId, held.agentId)]);
+  const heldBack = new Set(held.heldBack);
+  for (const c of catalog) {
+    const tools = c.scopes.flatMap((s) => s.tools.map((t) => ({ ...t, scope: s.scope, connectionId: c.connectionId })));
     if (tools.length === 0) {
       // A server's tools come in working (ADR 0016, 2026-12-09): none here means it lists none, or all are off.
       out.push({ label: c.label, reason: "connected, no tools available" });
-    } else if (!tools.some((t) => offeredToolNames.has(t.name))) {
-      out.push({
-        label: c.label,
-        reason:
-          "connected, but the tools were not enabled for you; ask an admin to enable them in Agents and access or on the agent's page",
-      });
+      continue;
     }
+    if (tools.some((t) => offeredToolNames.has(t.name))) continue;
+    const why = held.unlisted?.get(c.connectionId);
+    const reason = !tools.some((t) => isAllowed(toolAccess(keys, t)))
+      ? "connected, but the tools were not enabled for you; ask an admin to enable them in Agents and access or on the agent's page"
+      : why
+        ? UNLISTED_REASONS[why]
+        : tools.some((t) => heldBack.has(t.name))
+          ? "enabled for you, but this run may not use them: a routine, a widget's refresh or a message from outside the team started it"
+          : `connected and enabled for you, but none of its tools reached this run; ${ASK_ADMIN}`;
+    out.push({ label: c.label, reason });
   }
   return out;
 }

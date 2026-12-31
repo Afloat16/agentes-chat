@@ -33,7 +33,10 @@ const SKIPPED_IN_MARKERS =
   // biome-ignore lint/suspicious/noMisleadingCharacterClass: tested on one code point at a time, never on a sequence
   /[\u00AD\u034F\u115F\u1160\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u3164\uFE00-\uFE0F\uFEFF]|[\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/u;
 
-/** Look-alikes NFKC leaves alone, for the characters of envelope markers (Cyrillic, Greek, angle brackets, slashes). */
+/**
+ * Look-alikes NFKC leaves alone, for the characters of envelope markers (Cyrillic, Greek, angle brackets, slashes), and
+ * the full-width and small angle brackets it does fold: every marker has two, and a lookup costs far less.
+ */
 const CONFUSABLES: Record<string, string> = {
   а: "a",
   с: "c",
@@ -72,10 +75,14 @@ const CONFUSABLES: Record<string, string> = {
   "〈": "<",
   "⟨": "<",
   "˂": "<",
+  "＜": "<",
+  "﹤": "<",
   "›": ">",
   "〉": ">",
   "⟩": ">",
   "˃": ">",
+  "＞": ">",
+  "﹥": ">",
   "∕": "/",
   "⁄": "/",
   "⧸": "/",
@@ -84,22 +91,34 @@ const CONFUSABLES: Record<string, string> = {
 /**
  * `text` with every match of `pattern` (global) replaced, matching on a folded copy (invisible characters
  * skipped, NFKC and look-alike letters folded) so a disguised marker is found, while the rest of the text stays as
- * written. The replaced span covers the disguise.
+ * written. The replaced span covers the disguise. `pattern` starts with `<`, needs more than a `>` after it, and
+ * matches nothing after the first `>`: only that much of the text is read, and folded only where it holds a character
+ * folding may change.
  */
-export function replaceDisguised(text: string, pattern: RegExp, replacement: string): string {
+export const replaceDisguised = (text: string, pattern: RegExp, replacement: string): string =>
+  text.replace(MARKER_ROOM, (room) =>
+    MAY_FOLD.test(room) ? replaceFolded(room, pattern, replacement) : room.replace(pattern, () => replacement),
+  );
+
+/** From a `<`, or a character that folds to it, up to the first `>` or one that folds to that, with something between. */
+const MARKER_ROOM =
+  /[<\u02C2\u2039\u27E8\u3008\uFE64\uFF1C][^>\u02C3\u203A\u27E9\u3009\uFE65\uFF1E]+[>\u02C3\u203A\u27E9\u3009\uFE65\uFF1E]?/g;
+/** Any character but ASCII and the accented letters À to ÿ, which fold to themselves. */
+const MAY_FOLD = /[^\0-\x7F\u00C0-\u00FF]/;
+
+/** `replaceDisguised`, for any pattern, reading every character of the text. */
+export function replaceFolded(text: string, pattern: RegExp, replacement: string): string {
   let folded = "";
   const from: number[] = [];
   const to: number[] = [];
   let i = 0;
   for (const ch of text) {
     const end = i + ch.length;
-    if (!SKIPPED_IN_MARKERS.test(ch)) {
-      const f = CONFUSABLES[ch] ?? ch.normalize("NFKC");
-      folded += f;
-      for (let k = 0; k < f.length; k++) {
-        from.push(i);
-        to.push(end);
-      }
+    const f = !MAY_FOLD.test(ch) ? ch : (CONFUSABLES[ch] ?? (SKIPPED_IN_MARKERS.test(ch) ? "" : ch.normalize("NFKC")));
+    folded += f;
+    for (let k = 0; k < f.length; k++) {
+      from.push(i);
+      to.push(end);
     }
     i = end;
   }
@@ -534,26 +553,31 @@ function withoutDoctypes(html: string): string {
 export function htmlToText(html: string): string {
   let text = withoutDoctypes(withoutUnreadElements(withoutComments(html)));
   text = dropHidden(text);
-  text = text.replace(/<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi, (_match, attrs: string, inner: string) => {
-    const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
-    const url = decodeEntities((href?.[1] ?? href?.[2] ?? href?.[3] ?? "").trim());
-    const label = withoutTags(inner).replace(/\s+/g, " ").trim();
-    const labelText = decodeEntities(label);
-    if (!url || /^(javascript|data):/i.test(url) || url.startsWith("#")) return label;
-    const shownUrl = url.replace(/^mailto:/i, "");
-    if (!labelText || labelText === url || labelText === shownUrl) return shownUrl;
-    return `${label} (${shownUrl})`;
-  });
-  text = text.replace(/<img\b[^>]*?\balt\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>/gi, (_m, a?: string, b?: string) => {
+  // A tag's attributes stop at the next `<`, and a link's text at the next `<a`: an open one read to the end of the
+  // page from each of many `<a`/`<img` is quadratic.
+  text = text.replace(
+    /<a\b([^<>]*)>([^<]*(?:<(?!a\b|\/a\s*>)[^<]*)*)<\/a\s*>/gi,
+    (_match, attrs: string, inner: string) => {
+      const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
+      const url = decodeEntities((href?.[1] ?? href?.[2] ?? href?.[3] ?? "").trim());
+      const label = withoutTags(inner).replace(/\s+/g, " ").trim();
+      const labelText = decodeEntities(label);
+      if (!url || /^(javascript|data):/i.test(url) || url.startsWith("#")) return label;
+      const shownUrl = url.replace(/^mailto:/i, "");
+      if (!labelText || labelText === url || labelText === shownUrl) return shownUrl;
+      return `${label} (${shownUrl})`;
+    },
+  );
+  text = text.replace(/<img\b[^<>]*?\balt\s*=\s*(?:"([^"]*)"|'([^']*)')[^<>]*>/gi, (_m, a?: string, b?: string) => {
     const alt = (a ?? b ?? "").trim();
     return alt ? `[${alt}]` : "";
   });
   text = withoutTags(
     text
       .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<li\b[^>]*>/gi, "\n- ")
+      .replace(/<li\b[^<>]*>/gi, "\n- ")
       .replace(/<\/(td|th)\s*>/gi, "\t")
-      .replace(new RegExp(`</?(${BLOCK_TAGS})\\b[^>]*>`, "gi"), "\n")
+      .replace(new RegExp(`</?(${BLOCK_TAGS})\\b[^<>]*>`, "gi"), "\n")
       .replace(/<\/li\s*>/gi, ""),
   );
   text = decodeEntities(text).replace(/ /g, " ");

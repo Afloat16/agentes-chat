@@ -1,5 +1,6 @@
 import { type BlockChange, useBlockReply, useBlockValues } from "@agenteschat/client";
 import type { ChartSpec } from "@agenteschat/client/lib/chart";
+import { useTypedNumber } from "@agenteschat/client/lib/use-typed-number";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import {
   type BlockViewPart,
@@ -13,7 +14,7 @@ import { randomUUID } from "expo-crypto";
 import { LinearGradient } from "expo-linear-gradient";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type LayoutChangeEvent, Pressable, StyleSheet, View } from "react-native";
+import { type LayoutChangeEvent, StyleSheet, View } from "react-native";
 import { GestureDetector, useExclusiveGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
@@ -21,6 +22,7 @@ import {
   Button,
   haptics,
   motion,
+  Pressable,
   PressScale,
   RADIUS,
   SCREEN_X,
@@ -32,6 +34,7 @@ import {
   useToast,
 } from "@/ui";
 import { ChartView } from "../chat/ChartCard";
+import { useRowGrows } from "../chat/ClippedMessage";
 import { keepSize, keptHeightAfter, keptSize, PAST_RULE } from "../chat/kept-sizes";
 import { useCardWell, useLayoutKey } from "../chat/look";
 import { Table } from "../chat/MessageSpans";
@@ -90,6 +93,7 @@ export function SpecBlock({
       return null;
     }
   }, [raw]);
+  const grows = useRowGrows();
   const values = useBlockValues(orgId, id, version);
   const reply = useBlockReply(orgId, id);
   const thousand = t("mobile.blocks.thousand");
@@ -128,6 +132,7 @@ export function SpecBlock({
   // long text read short cut, showed whole, read tall and was cut again, on every layout. Opened, it has no cap at all.
   const capped = !screen && !open && (tall || height === 0);
   const openWhole = () => {
+    grows?.(true);
     keptOf(blockKey).open = true;
     setOpen(true);
   };
@@ -276,7 +281,7 @@ function Part({ part: p, values, accent }: { part: BlockViewPart; values: Values
         </View>
       );
     case "field":
-      return <Field part={p} onChange={set} />;
+      return p.input === "number" ? <NumberField part={p} onChange={set} /> : <Field part={p} onChange={set} />;
     case "switch":
       return (
         <Pressable
@@ -563,13 +568,34 @@ function Slider({
   );
 }
 
-function Field({
-  part,
-  onChange,
-}: {
-  part: Extract<BlockViewPart, { kind: "field" }>;
-  onChange: (value: string) => void;
-}) {
+type FieldPart = Extract<BlockViewPart, { kind: "field" }>;
+
+function NumberField({ part, onChange }: { part: FieldPart; onChange: (value: string) => void }) {
+  const { t, i18n } = useTranslation();
+  const number = useTypedNumber(t, i18n.language, part.value, onChange);
+  return (
+    <View>
+      <Label text={part.label} />
+      <TextArea
+        value={number.text}
+        onChangeText={number.type}
+        onBlur={number.leave}
+        placeholder={part.placeholder}
+        multiline={false}
+        minHeight={44}
+        keyboardType="decimal-pad"
+        accessibilityLabel={part.label}
+      />
+      {number.question ? (
+        <Text variant="footnote" tone="danger" accessibilityLiveRegion="polite">
+          {number.question}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function Field({ part, onChange }: { part: FieldPart; onChange: (value: string) => void }) {
   const big = part.input === "textarea";
   // The app's text field: one line, or a few for a long answer.
   return (
@@ -581,7 +607,6 @@ function Field({
         placeholder={part.placeholder}
         multiline={big}
         minHeight={big ? 88 : 44}
-        keyboardType={part.input === "number" ? "decimal-pad" : "default"}
         accessibilityLabel={part.label}
       />
     </View>
@@ -601,6 +626,7 @@ function More({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const grows = useRowGrows();
   return (
     <View>
       {/* Its chevron says which way it goes; the text lines up with the block's (a button's own inset taken back). */}
@@ -610,7 +636,10 @@ function More({
           size="sm"
           icon={open ? "chev" : "right"}
           label={label || t("mobile.blocks.more")}
-          onPress={() => setOpen((o) => !o)}
+          onPress={() => {
+            grows?.(!open);
+            setOpen(!open);
+          }}
         />
       </View>
       {open ? (
@@ -721,7 +750,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     boxShadow: "0px 2px 5px 0px rgba(23, 23, 22, 0.2)",
   },
-  switch: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 36 },
+  switch: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: TOUCH },
   stats: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   // The parts inside a block are its card's wells: 10 round, no line (ADR 0259, addendum of 2026-12-14).
   stat: {

@@ -1,4 +1,6 @@
+import { DEFAULT_DARK_TONE, switchDarkTone } from "@agenteschat/ui";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { userEvent, within } from "storybook/test";
 import { setSoundGroupOn, setSoundVolume } from "@/lib/sounds";
 import { withChatPrefs } from "../../test/fake-api";
 import { ORG_ID } from "../app";
@@ -22,6 +24,19 @@ export default meta;
  */
 export const Appearance: StoryObj = settingsScreen(`/org/${ORG_ID}/settings/appearance`);
 
+/** The dark theme in black, picked here: the light theme's own picture of this screen has the row held. */
+export const BlackDarkTheme: StoryObj = {
+  ...settingsScreen(`/org/${ORG_ID}/settings/appearance`, {
+    play: async () => {
+      await press("Dark", "radio");
+      await press("Black", "radio");
+    },
+  }),
+  tags: ["one-theme"],
+  beforeEach: () => () => switchDarkTone(DEFAULT_DARK_TONE),
+};
+BlackDarkTheme.name = "Dark theme in black";
+
 /** Bubbles in both kinds, Strong in the DMs and the biggest text: each kind's tone row under its style, nested. */
 export const BubblesEverywhere: StoryObj = settingsScreen(`/org/${ORG_ID}/settings/appearance`, {
   state: (s) => withChatPrefs(s, { channelStyle: "bubbles", dmStyle: "bubbles", dmTone: "strong", textSize: "xl" }),
@@ -40,6 +55,9 @@ export const SoundsChosen: StoryObj = {
   ...settingsScreen(`/org/${ORG_ID}/settings/appearance`, {
     play: async () => {
       await press("Loud", "radio");
+      await userEvent.click(
+        await within(document.body).findByText("Which sounds", { selector: "summary *" }, { timeout: 5000 }),
+      );
       await press("Mute and unmute", "switch");
     },
   }),

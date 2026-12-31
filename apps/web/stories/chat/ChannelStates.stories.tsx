@@ -1,6 +1,7 @@
 import type { Message } from "@agenteschat/client";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
+import type { FakeState } from "../../test/fake-api";
 import { ADA_ID, ATLAS_ID, ENG_ID, GENERAL_ID, ORG_ID, screen } from "../app";
 import { onPage } from "../plays";
 import { said } from "./said";
@@ -18,6 +19,7 @@ const meta = {
         "components/ChatCards.tsx",
         "components/MessageMore.tsx",
         "components/ConversationMenu.tsx",
+        "components/TalkAsks.tsx",
       ],
     },
   },
@@ -266,3 +268,116 @@ export const StoppedReplies: StoryObj = screen(ENG, {
     await listStill();
   },
 });
+
+/** Two small questions under messages: letting João talk to Ada, and a report Ada wrote about the app. */
+export const TalkRequestAndReport: StoryObj = screen(ENG, {
+  state: (s) => {
+    s.messages.push(
+      said("msg-talk", { type: "person", id: "u-joao" }, "@ada can you look at the draft?", 4, {
+        mentionedAgentIds: [ADA_ID],
+      }),
+      said("msg-report", { type: "agent", id: ADA_ID }, "The search didn't answer me twice today.", 2, {
+        meta: {
+          feedbackOffer: {
+            id: "report-1",
+            forUserId: "u-walter",
+            summary: "Search timed out",
+            text: "Two searches in a row ended with no answer.",
+            state: "offered",
+          },
+        },
+      } as never),
+    );
+    s.talkAsks = [
+      {
+        id: "ask-1",
+        agentId: ADA_ID,
+        channelId: ENG_ID,
+        messageId: "msg-talk",
+        requesterUserId: "u-joao",
+        status: "pending",
+        decidedByUserId: null,
+        sentTo: [],
+        canDecide: true,
+        createdAt: new Date().toISOString(),
+      },
+    ];
+    return s;
+  },
+  play: async () => {
+    await expect(await page().findByRole("group", { name: /João/ }, { timeout: 5000 })).toBeVisible();
+  },
+});
+
+/** Every agent answers only João, and my message names nobody. */
+const silent = (s: FakeState) => {
+  for (const a of s.agents) {
+    a.audience = { mode: "owner", userIds: [] };
+    a.ownerUserId = "u-joao";
+    a.canTalk = false;
+  }
+  s.messages.push(said("msg-silent", { type: "person", id: "u-walter" }, "Has anyone seen the report?", 1));
+  return s;
+};
+
+/** A channel whose agents don't answer me: my last message says whom they answer, and asks him. */
+export const NobodyAnswers: StoryObj = screen(ENG, {
+  state: silent,
+  play: async () => {
+    await expect(await page().findByRole("button", { name: "Ask João" }, { timeout: 5000 })).toBeVisible();
+  },
+});
+
+/** The same once asked. */
+export const NobodyAnswersAsked: StoryObj = screen(ENG, {
+  state: silent,
+  play: async () => {
+    await userEvent.click(await page().findByRole("button", { name: "Ask João" }, { timeout: 5000 }));
+    await expect(await page().findByText(/^Asked/)).toBeVisible();
+  },
+});
+
+/** Its agents answer different people, one of them nobody I see: no name to give, so the button only asks. */
+export const NobodyAnswersSomePeople: StoryObj = screen(ENG, {
+  state: (s) => {
+    silent(s);
+    for (const [i, a] of s.agents.entries()) a.ownerUserId = i === 0 ? null : "u-joao";
+    return s;
+  },
+  play: async () => {
+    await expect(
+      await page().findByText("The agents here answer only some people for now.", undefined, { timeout: 5000 }),
+    ).toBeVisible();
+  },
+});
+
+/** Writes a question, then picks an agent that isn't in #general from the "@" list (typed after it, words replace the pick). */
+const askOutsider = async () => {
+  const box = await page().findByRole("combobox", { name: "Message #general" }, { timeout: 5000 });
+  await userEvent.type(box, "Why does this page load slowly on phones, @atl");
+  await userEvent.click(await page().findByRole("option", { name: /Atlas/ }));
+};
+
+/** An agent named from outside the channel: over the field, ask it this once or add it. */
+export const OutsideAgent: StoryObj = screen(`/org/${ORG_ID}/c/${GENERAL_ID}`, {
+  play: async () => {
+    await askOutsider();
+    await expect(await page().findByRole("button", { name: "Ask once" })).toBeVisible();
+  },
+});
+
+/** The same with a long name, once "Ask once" is pressed. */
+export const OutsideAgentAskedOnce: StoryObj = {
+  ...screen(`/org/${ORG_ID}/c/${GENERAL_ID}`, {
+    state: (s) => {
+      for (const a of s.agents) if (a.id === ATLAS_ID) a.name = "Atlas the performance and accessibility reviewer";
+      return s;
+    },
+    play: async () => {
+      await askOutsider();
+      await userEvent.click(await page().findByRole("button", { name: "Ask once" }));
+      await expect(await page().findByText(/will answer this message only/)).toBeVisible();
+    },
+  }),
+  tags: ["long-text"],
+};

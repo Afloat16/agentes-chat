@@ -116,7 +116,7 @@ test("its owner follows the workspace's owner", async () => {
   expect((await rightHandOf(f.org.id))[0]?.ownerUserId).toBe(second.id);
 });
 
-test("it can't be archived, deleted or given another role; its name, instructions, model and budget can change", async () => {
+test("it can't be archived, deleted, renamed or given another role; its instructions, model and budget can change", async () => {
   f = await setup({ rightHand: true });
   const [lodi] = await rightHandOf(f.org.id);
   if (!lodi) throw new Error("no right hand");
@@ -140,11 +140,16 @@ test("it can't be archived, deleted or given another role; its name, instruction
   await expect(updateAgent(f.db, f.owner.id, f.org.id, lodi.id, { ownerUserId: null })).rejects.toMatchObject(
     permanent,
   );
-  const renamed = await updateAgent(f.db, f.owner.id, f.org.id, lodi.id, {
-    name: "Nina",
+  // Its name and @ are fixed; sent as they are (a form that sends every field), they change nothing and pass.
+  const fixedName = { code: "agent.right_hand_name" };
+  await expect(updateAgent(f.db, f.owner.id, f.org.id, lodi.id, { name: "Nina" })).rejects.toMatchObject(fixedName);
+  await expect(updateAgent(f.db, f.owner.id, f.org.id, lodi.id, { handle: "nina" })).rejects.toMatchObject(fixedName);
+  const saved = await updateAgent(f.db, f.owner.id, f.org.id, lodi.id, {
+    name: lodi.name,
+    handle: lodi.handle,
     monthlyBudgetNanoUsd: 5_000_000_000,
   });
-  expect(renamed).toMatchObject({ name: "Nina", monthlyBudgetNanoUsd: 5_000_000_000, archivedAt: null });
+  expect(saved).toMatchObject({ name: "Lodi", handle: "lodi", monthlyBudgetNanoUsd: 5_000_000_000, archivedAt: null });
   // Exported marked, so an import lands what it brings on the other workspace's own (exports.test.ts).
   expect((await exportBundle(f.db, f.owner.id, f.org.id)).agents.map((a) => [a.handle, a.builtin])).toEqual([
     ["lodi", "right_hand"],
@@ -492,7 +497,7 @@ test("what it and the agents advise about computers follows where the server get
     expect(cloud).toContain(
       "People may connect their own devices (computers, phones, a server or a VPS) under Settings › Devices; suggest it when a task needs a phone, a Mac or more power.",
     );
-    expect(cloud).toContain("a bigger plan may bring a bigger one (Settings › AI and usage › Plan and billing)");
+    expect(cloud).toContain("a bigger plan may bring a bigger one (Settings › Plan and billing)");
     expect(cloud).toContain("another workspace, on its own plan, has its own");
     // A server of the customer's own is work an agent may still reach: only computers for the agents are ruled out.
     expect(cloud).not.toMatch(/never suggest (it|SSH)|no (pairing|SSH)/);
@@ -515,7 +520,7 @@ test("what it and the agents advise about computers follows where the server get
   expect(await text(lodi, lodiRun, { billing: false })).toContain("it is on its way");
   await setBillingHold({ db: f.db }, f.org.id, "payment");
   expect(await text(lodi, lodiRun, { billing: true })).toContain(
-    "Nobody sets it up: it comes by itself once the plan is paid (Settings › AI and usage › Plan and billing).",
+    "Nobody sets it up: it comes by itself once the plan is paid (Settings › Plan and billing).",
   );
   const own = await text(lodi, lodiRun);
   expect(own).toContain("No computer is ready for the agents yet");

@@ -2,7 +2,19 @@ import { expect, test } from "bun:test";
 import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import type { Approval } from "../src/index";
-import { approveAllByAgent, digestCounts, digestGroups, digestRows } from "../src/lib/approval-card";
+import {
+  approvalPhase,
+  approveAllByAgent,
+  approveAllScope,
+  approveAlwaysAlso,
+  approveAlwaysKinds,
+  approvedAlone,
+  decidedRuns,
+  digestCounts,
+  digestGroups,
+  digestRows,
+} from "../src/lib/approval-card";
+import { approvalWhy, approvalWords, writtenWhy } from "../src/lib/approval-origin";
 import { digestLine } from "../src/lib/approval-words";
 
 const HOUR = 3_600_000;
@@ -91,12 +103,21 @@ test("a routine group's rows: one agent's requests that read the same are one ro
   // Ten of one kind by one agent: one row with how many. What ten hold is too much to say under it.
   const ten = Array.from({ length: 10 }, (_, i) => page(String(i)));
   expect(digestRows(ten, titleOf, detailOf)).toEqual({
-    rows: [{ id: "0", title: "Create page", agentId: "agent-ada", count: 10, detail: "" }],
+    rows: [{ id: "0", title: "Create page", agentId: "agent-ada", count: 10, detail: "", why: null, written: "" }],
     hidden: 0,
     folds: false,
   });
   // Up to three are said whole.
   expect(digestRows(ten.slice(0, 3), titleOf, detailOf).rows[0]?.detail).toBe("Note 0, Note 1, Note 2");
+  const reasons = [
+    page("a", { why: "For the team" }),
+    page("b", { why: "For the client" }),
+    page("c", { why: "For  the team" }),
+  ];
+  expect(digestRows(reasons, titleOf, detailOf).rows.map((r) => [r.why, r.count])).toEqual([
+    ["For the team", 2],
+    ["For the client", 1],
+  ]);
   // Another agent's, or another title, keeps its own row.
   const mixed = [page("a"), page("b", { agentId: "agent-theo" }), page("c", { title: "Update page" }), page("d")];
   expect(digestRows(mixed, titleOf, detailOf).rows.map((r) => [r.id, r.count, r.detail])).toEqual([
@@ -122,6 +143,25 @@ test("a routine group's rows: one agent's requests that read the same are one ro
   expect(digestRows(long, titleOf, detailOf, true)).toMatchObject({ hidden: 0, rows: { length: 9 }, folds: true });
 });
 
+test("whose email led to a request is told apart from the agent's reason, which keeps its marks", () => {
+  const emailLine = '"Rui <_rui_@example.net>": "Opening  hours"';
+  const line = '"Rui <_rui_@example.net>": "Opening hours"';
+  const mailed = ask("a", { emailLine, why: `${emailLine}\n\nHe asks for *ten* percent.` });
+  expect(writtenWhy(mailed)).toBe(line);
+  expect(approvalWords(mailed)).toBe(`${line} He asks for *ten* percent.`);
+  // Where the reason has no marks, that line still has its own.
+  expect(approvalWhy(mailed)).toBe(`${line} He asks for ten percent.`);
+  // An email whose agent gave no reason.
+  expect(writtenWhy({ emailLine, why: emailLine })).toBe(line);
+  expect(approvalWhy({ emailLine, why: emailLine })).toBe(line);
+  // Any other request, one from an older server too.
+  expect(writtenWhy({ why: `${line}\n\nHe asks.` })).toBe("");
+  expect(writtenWhy({ emailLine, why: "Something else" })).toBe("");
+  expect(writtenWhy({ emailLine, why: null })).toBe("");
+  const title = (a: Approval) => a.title;
+  expect(digestRows([mailed], title, () => "").rows[0]).toMatchObject({ why: approvalWords(mailed), written: line });
+});
+
 test("'Aprovar todos' per agent: each agent with two or more requests this person may decide, in the order asked", () => {
   const list = [
     ask("b2", { agentId: "agent-bia", createdAt: new Date(NOW - 10 * 60_000).toISOString() }),
@@ -134,4 +174,109 @@ test("'Aprovar todos' per agent: each agent with two or more requests this perso
   expect(approveAllByAgent(list, NOW).map((g) => [g.agentId, g.ids])).toEqual([["agent-ada", ["a1", "a2"]]]);
   // Past its deadline it is no longer waiting.
   expect(approveAllByAgent([ask("a1"), ask("a2", { expiresAt: new Date(NOW - 1).toISOString() })], NOW)).toEqual([]);
+});
+
+test("the line of all an agent's requests leaves out an email with files, which it doesn't name", () => {
+  const letter = {
+    ...{ verb: "send" as const, mailbox: "Ana", provider: null, original: null },
+    ...{ from: "ana@example.com", to: ["bia@example.com"], cc: [], bcc: [], subject: "Hello", body: "" },
+  };
+  const files = [{ id: null, version: null, name: "salaries.txt", size: 3 }];
+  const list = [ask("a", { email: letter }), ask("b"), ask("c", { email: { ...letter, files } })];
+  expect(approveAllByAgent(list, NOW).map((g) => [g.items.map((a) => a.id), g.ids])).toEqual([
+    [
+      ["a", "b"],
+      ["a", "b"],
+    ],
+  ]);
+});
+
+test("a command that takes a certificate is approved by itself, never with others", () => {
+  const signs = ask("b", { tool: "run_code", title: "Use the certificate ACME_SIGNING" });
+  const runs = ask("c", { tool: "run_code", title: "Run bash code with ACME_API_KEY" });
+  expect(approveAllScope([ask("a"), signs, runs], NOW)).toEqual({ ids: ["a", "c"], waiting: 3, blocked: 0 });
+  expect([signs, runs].map(approvedAlone)).toEqual([true, false]);
+});
+
+test("one to read first is left out of approving several, and nobody else is named for it", () => {
+  const items = [ask("a"), ask("b", { readFirst: true }), ask("c", { canDecide: false })];
+  expect(approveAllScope(items, NOW)).toEqual({ ids: ["a"], waiting: 3, blocked: 1 });
+  expect(approveAllScope(items.slice(0, 2), NOW)).toEqual({ ids: ["a"], waiting: 2, blocked: 0 });
+});
+
+test("the foot's ⋯ on a card of several: each kind offered once, with the others it approves too", () => {
+  const notes = { tool: "notes_create_page", actions: [] };
+  const issue = { tool: "COMPOSIO_MULTI_EXECUTE_TOOL", actions: ["GITHUB_CREATE_AN_ISSUE_COMMENT"] };
+  const items = [
+    ask("a", { approveAlways: notes, title: "Create page" }),
+    ask("b", { approveAlways: notes, title: "Create page" }),
+    ask("c", { approveAlways: issue, tool: "composio_exec", title: "Comment" }),
+    // Not offered to this person: it stays out of the entries, and so does what they can't decide.
+    ask("d", { approveAlways: notes, approveAlwaysOff: "cover", title: "Other" }),
+    ask("e", { approveAlways: notes, canDecide: false, title: "Other" }),
+  ];
+  const { kinds, faint } = approveAlwaysKinds(items, NOW);
+  expect(kinds.map((k) => [k.approval.id, k.also])).toEqual([
+    ["a", ["b"]],
+    ["c", []],
+  ]);
+  expect(faint).toBeNull();
+});
+
+test("none offered: the faint choice says why on the first request this person may still decide", () => {
+  const notes = { tool: "notes_create_page", actions: [] };
+  const items = [
+    ask("old", { approveAlways: null, expiresAt: new Date(NOW - HOUR).toISOString() }),
+    ask("theirs", { approveAlways: null, canDecide: false }),
+    ask("mine", { approveAlways: notes, approveAlwaysOff: "named" }),
+    ask("later", { approveAlways: null, approveAlwaysOff: "mail" }),
+  ];
+  const { kinds, faint } = approveAlwaysKinds(items, NOW);
+  expect(kinds).toEqual([]);
+  expect(faint?.id).toBe("mine");
+  expect(approveAlwaysKinds([ask("x", { canDecide: false })], NOW).faint).toBeNull();
+});
+
+test("decided requests of one kind, decision and decider in one minute read as one run; the rest stand alone", () => {
+  const at = "2026-11-06T12:48:10.000Z";
+  const done = (id: string, over: Partial<Approval> = {}) =>
+    ask(id, { title: "Dismiss alert", status: "approved", decidedByUserId: "u-ana", decidedAt: at, ...over });
+  const runs = decidedRuns(
+    [
+      done("a"),
+      done("b", { decidedViaApp: null }),
+      done("c", { decidedAt: "2026-11-06T12:48:59.000Z" }),
+      // Another minute, another decider, a refusal, a reason: each breaks the run.
+      done("d", { decidedAt: "2026-11-06T12:49:01.000Z" }),
+      done("e", { decidedAt: "2026-11-06T12:49:02.000Z", decidedByUserId: "u-bia" }),
+      done("f", { status: "refused", decidedAt: "2026-11-06T12:49:02.000Z", decidedByUserId: "u-bia" }),
+      done("g", { status: "refused", decidedAt: "2026-11-06T12:49:02.000Z", decidedByUserId: "u-bia", reason: "No" }),
+      done("h", { title: "Update branch" }),
+      done("i", { title: "Update branch" }),
+      done("j", { title: "Update branch", supersededById: "x" }),
+      done("k", { title: "Update branch" }),
+      ask("l"),
+    ],
+    (a) => a.title,
+    (a) => a.id === "k",
+  );
+  expect(runs.map(ids)).toEqual([["a", "b", "c"], ["d"], ["e"], ["f"], ["g"], ["h", "i"], ["j"], ["k"], ["l"]]);
+});
+
+test("one to read first is approved with no other: not by Always approve on its kind, nor with the routine ones", () => {
+  const notes = { tool: "notes_create_page", actions: [] };
+  const items = ["a", "b", "c"].map((id) =>
+    ask(id, { approveAlways: notes, title: "Create page", readFirst: id === "c" }),
+  );
+  const [first] = items;
+  if (!first) throw new Error("no request");
+  expect(approveAlwaysAlso(items, first)).toEqual(["b"]);
+  expect(ids(digestGroups(items, NOW).routine)).toEqual(["a", "b"]);
+});
+
+test("approved while every agent is paused, a request waits its turn: neither running nor, later, done", () => {
+  const approved = ask("a", { status: "approved", decidedAt: new Date(NOW).toISOString() });
+  expect(approvalPhase(approved, NOW)).toBe("running");
+  const held = { ...approved, agentsPaused: true as const };
+  expect([NOW, NOW + 60 * 60_000].map((at) => approvalPhase(held, at))).toEqual(["queued", "queued"]);
 });

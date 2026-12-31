@@ -17,6 +17,7 @@ export const strings: Partial<PushStrings> = {
   callIncomingBody: "탭해서 받기",
   callMissedTitle: (a) => `${a}님의 부재중 전화`,
   callMissedBody: "탭해서 다시 걸기",
+  callUrgent: (reason) => `긴급: ${reason}`,
   missionStoppedTitle: "미션이 멈췄어요",
   routineFailedTitle: "루틴이 끝나지 못했어요",
   runFailedTitle: (a) => `${a} 님이 작업을 끝내지 못했어요`,
@@ -29,6 +30,9 @@ export const strings: Partial<PushStrings> = {
   agentUnreachedBody: "에이전트와 함께 일하는 사람만 말을 걸 수 있어요. 탭해서 허용하세요.",
   routineStalledTitle: "루틴이 컴퓨터를 기다리고 있어요",
   routineStalledBody: (c) => `컴퓨터 ${c}에 다시 연결되면 실행돼요.`,
+  routinesStalledTitle: (n) => `루틴 ${n}개가 컴퓨터를 기다리고 있어요`,
+  routinesStalledBody: (c) => `컴퓨터 ${c}에 다시 연결되면 실행돼요.`,
+  routinesWaitingPlanTitle: (n) => `루틴 ${n}개가 요금제 한도 초기화를 기다리고 있어요`,
   routineWaitingPlanTitle: "루틴이 요금제 한도 초기화를 기다리고 있어요",
   routineWaitingPlanBody: "한도가 초기화되면 실행돼요.",
   planResetUnknownTitle: (p) => `${p}: 한도 초기화 시점을 알 수 없어요`,
@@ -106,13 +110,15 @@ export const strings: Partial<PushStrings> = {
     f ? `${a}님이 회원님의 ${d}에서 ${f}을(를) 요청합니다` : `${a}님이 회원님의 ${d}에서 폴더를 요청합니다`,
   deviceFolderBody: "그 컴퓨터의 앱에서 허용하세요.",
   adminAskTitle: (a, what, l) =>
-    what === "voice"
-      ? `${a} 님이 음성 메시지를 켜 달라고 요청합니다`
-      : what === "channel_agent"
-        ? `${a} 님이 #${l}에 에이전트를 추가해 달라고 요청합니다`
-        : what === "create_agents"
-          ? `${a} 님이 에이전트를 만들 수 있게 해 달라고 요청합니다`
-          : `${a} 님이 루틴용 ${l} 웹훅을 설정해 달라고 요청합니다`,
+    what === "agent_ai"
+      ? `${a}님이 지금 답할 수 없는 ${l}에게 쓸 AI를 요청했어요`
+      : what === "voice"
+        ? `${a} 님이 음성 메시지를 켜 달라고 요청합니다`
+        : what === "channel_agent"
+          ? `${a} 님이 #${l}에 에이전트를 추가해 달라고 요청합니다`
+          : what === "create_agents"
+            ? `${a} 님이 에이전트를 만들 수 있게 해 달라고 요청합니다`
+            : `${a} 님이 루틴용 ${l} 웹훅을 설정해 달라고 요청합니다`,
   deviceWaitingTitle: (p, d) => `${p} 님의 에이전트가 내 ${d}을(를) 기다리고 있어요`,
   deviceWaitingBody: "돌아오면 시작해요.",
   teamWeekReady: "팀의 한 주 정리가 준비됐어요",

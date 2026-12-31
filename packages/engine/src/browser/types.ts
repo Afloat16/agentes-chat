@@ -31,6 +31,7 @@ export const BROWSER_TOOLS = [
   "browser_wait",
   "browser_screenshot",
   "browser_ask_person",
+  "browser_solve",
   "browser_close",
   "browser_profile",
 ] as const;
@@ -72,6 +73,10 @@ export const BROWSER_TOOL_INFO: Record<BrowserToolName, { label: string; descrip
     label: "Ask for help in the browser",
     description: "Asks a person to do something on the page (like signing in) and waits until they're done.",
   },
+  browser_solve: {
+    label: "Verify automatically",
+    description: "Asks the workspace's configured provider to verify the current challenge, then reads the page again.",
+  },
   browser_close: { label: "Close the browser", description: "Closes the agent's browser; logins stay saved." },
   browser_profile: {
     label: "Switch browser profile",
@@ -107,6 +112,8 @@ export const DESKTOP_TOOL_INFO = {
 /** How a handoff ended, as the agent reads it when it resumes (ADR 0040 §6). */
 export interface BrowserHandoffResult {
   result: "done" | "failed" | "expired" | "cancelled" | "withdrawn";
+  /** It expired after a person had taken control: they left without handing it back. */
+  left?: boolean;
   /** The person's note, in their own words ("it asked for Ana's phone code", "signed in with the shop's account"). */
   note?: string;
 }

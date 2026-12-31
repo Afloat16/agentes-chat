@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import { and, eq, schema } from "@agenteschat/db";
-import { AREA_READ_TOOL_NAMES, routineTriggerOf } from "@agenteschat/engine";
+import {
+  AREA_READ_TOOL_NAMES,
+  createConversationArtifact,
+  isTrustedMessage,
+  messageRoot,
+  routineTriggerOf,
+} from "@agenteschat/engine";
 import { callTool, connectApp, mcp } from "./ai-apps";
 import { type Browser, browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
@@ -334,6 +340,11 @@ describe("channels", () => {
     const memberId = ((await (await member("/api/app/me")).json()) as { user: { id: string } }).user.id;
     const people = await ok<{ people: { id: string }[]; roles: { id: string; name: string }[] }>("list_people", {});
     expect(people.people.map((p) => p.id)).toContain(memberId);
+    // Found by their whole email, never by a part of it.
+    const found = async (query: string) =>
+      (await ok<{ people: { id: string }[] }>("list_people", { query })).people.map((p) => p.id);
+    expect(await found("Member@example.com")).toEqual([memberId]);
+    expect(await found("@example.com")).toEqual([]);
     const role = people.roles[0] as { id: string };
     const made = await ok<{ id: string }>("create_channel", {
       name: "Billing Questions",
@@ -440,6 +451,51 @@ describe("conversations", () => {
     expect(rows).toEqual([
       ["mcp", true, undefined],
       ["mcp", undefined, true],
+    ]);
+  });
+
+  test("a card or a block answered through a connection says so, and counts as a message sent through it does", async () => {
+    const { b, ok, orgId, deskId, helperId } = await setup();
+    const writer = tools((await connectApp(t, b, orgId, { access: "write", scope: "read write" })).access);
+    const helper = { type: "agent" as const, agentId: helperId, channelId: deskId, threadId: null };
+    const questions = [{ question: "Refund the order?", options: [{ label: "Yes" }, { label: "No" }] }];
+    const rows = [];
+    for (const [send, key] of [
+      [ok, "manage"],
+      [writer.ok, "write"],
+    ] as const) {
+      const card = await createConversationArtifact(t.engine.artifacts, helper, orgId, {
+        title: `Refund ${key}`,
+        content: { kind: "choices", questions },
+      });
+      const block = await createConversationArtifact(t.engine.artifacts, helper, orgId, {
+        title: `Seats ${key}`,
+        content: { kind: "block", html: "<p>3 seats</p>" },
+      });
+      for (const args of [
+        { action: "answer", block_id: card.id, option_ids: [0] },
+        { action: "reply_block", block_id: block.id, text: "3 seats" },
+      ]) {
+        const { message_id } = await send<{ message_id: string }>("chat_actions", {
+          ...args,
+          idempotency_key: `${key}-${args.action}`,
+        });
+        const [row] = await t.db.select().from(schema.messages).where(eq(schema.messages.id, message_id));
+        const via = row?.meta.via as { kind?: string } | undefined;
+        const root = await messageRoot(t.db, orgId, message_id);
+        rows.push([
+          row?.origin,
+          via?.kind,
+          row && isTrustedMessage(row),
+          root?.kind === "person" && root.relayed === true,
+        ]);
+      }
+    }
+    expect(rows).toEqual([
+      ["mcp", "app", true, false],
+      ["mcp", "app", true, false],
+      ["mcp", "app", false, true],
+      ["mcp", "app", false, true],
     ]);
   });
 

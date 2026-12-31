@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { createFakeMillionSend, createFakeVoiceService } from "@agenteschat/adapters";
 import { and, eq, isNull, schema } from "@agenteschat/db";
 import {
   type ActionServices,
+  AGENT_MAIL_DOMAIN_JOB,
   actionsFor,
   addChannelMember,
   createCalendarEvent,
@@ -9,17 +11,21 @@ import {
   createFileArtifact,
   createInviteLink,
   createIssue,
+  createRole,
   createRoutine,
   createSetupToolSource,
   createToolGateway,
   createWikiPage,
   decideWorkspaceAction,
+  drainOutbox,
+  forgetVoiceConfig,
   insertMessage,
   linkRunActions,
   openPersonAgentDm,
   postPersonMessage,
   RIGHT_HAND,
   saveSkill,
+  setAgentMailServer,
   type ToolContext,
   undoAgentAction,
   undoMessageActions,
@@ -141,6 +147,87 @@ describe("departments", () => {
     const posted = await lastCard(f);
     await decideWorkspaceAction({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, posted?.id ?? "", "apply");
     expect(await departments(f)).toEqual([]);
+  });
+
+  test("a department's monthly budget is set, read and undone, with the person's own rights", async () => {
+    f = await setup({ rightHand: true });
+    const ctx = await lodiRun(f, f.owner.id, "cria o setor Vendas com orçamento de 150 dólares por mês");
+    const NANO = 1_000_000_000;
+    await act(f, ctx, { action: "department", input: { op: "create", name: "Vendas", monthly_budget_usd: 150 } });
+    expect(await departments(f)).toMatchObject([{ name: "Vendas", monthlyBudgetNanoUsd: 150 * NANO }]);
+    const read = await act(f, ctx, { action: "department", input: { op: "budget", department: "vendas" } });
+    expect(read.content).toContain("Vendas used 0% of its monthly budget (US$0.00 of US$150.00).");
+    await act(f, ctx, {
+      action: "department",
+      input: { op: "update", department: "Vendas", monthly_budget_usd: 0 },
+    });
+    expect(await departments(f)).toMatchObject([{ monthlyBudgetNanoUsd: null }]);
+    const none = await act(f, ctx, { action: "department", input: { op: "budget", department: "Vendas" } });
+    expect(none.content).toBe("Vendas has no monthly budget.");
+    await undoAll(f, ctx);
+    expect(await departments(f)).toEqual([]);
+  });
+
+  test("a department's budget is asked of nobody who may not set it, and its card goes where they alone read", async () => {
+    f = await setup({ rightHand: true });
+    const owner = await lodiRun(f, f.owner.id, "cria o setor Vendas");
+    await act(f, owner, { action: "department", input: { op: "create", name: "Vendas" } });
+    const input = { op: "update", department: "Vendas", monthly_budget_usd: 777 };
+    const cards = async (channelId: string) =>
+      (await f.db.select().from(schema.messages).where(eq(schema.messages.channelId, channelId))).filter(
+        (m) => m.meta.actionCard,
+      );
+
+    // Manages agents and sees no amounts: no card, so nobody else in the channel gets one either.
+    const keeper = await addMember(f.db, f.org.id, "member", "Kai");
+    const role = await createRole(f.db, f.owner.id, f.org.id, { name: "Keeper", permissions: ["manage_agents"] });
+    await f.db.insert(schema.organizationMemberRoles).values({ orgId: f.org.id, userId: keeper.id, roleId: role.id });
+    const theirs = { ...(await lodiRun(f, keeper.id, "Vendas com 777 por mês")), channelId: f.general.id };
+    const refused = await act(f, theirs, { action: "department", input });
+    expect(refused).toMatchObject({ isError: true, content: expect.stringContaining("Nothing changed") });
+    expect(await cards(f.general.id)).toEqual([]);
+    expect(await cards((await openPersonAgentDm(f.db, f.org.id, keeper.id, owner.agentId)).id)).toEqual([]);
+
+    // Not surely asked for, by who may, in a channel others read.
+    await f.db
+      .update(schema.messages)
+      .set({ meta: { readOutside: true } })
+      .where(eq(schema.messages.id, owner.triggerMessageId));
+    const mine = { ...owner, channelId: f.general.id };
+    const offered = await act(f, mine, { action: "department", input });
+    expect(offered.content).toContain("in their own conversation with you");
+    expect(await cards(f.general.id)).toEqual([]);
+    const [card] = await cards(owner.channelId);
+    expect(card?.meta.actionCard).toMatchObject({ params: { input: { monthlyBudgetNanoUsd: 777_000_000_000 } } });
+    expect(await departments(f)).toMatchObject([{ monthlyBudgetNanoUsd: null }]);
+    await decideWorkspaceAction({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, card?.id ?? "", "apply");
+    expect(await departments(f)).toMatchObject([{ monthlyBudgetNanoUsd: 777_000_000_000 }]);
+  });
+
+  test("a name already taken is reused, not made again; two of one name merge on a card", async () => {
+    f = await setup({ rightHand: true });
+    const ctx = await lodiRun(f, f.owner.id, "cria o setor Financeiro");
+    await act(f, ctx, { action: "department", input: { op: "create", name: "Financeiro" } });
+    const again = await act(f, ctx, { action: "department", input: { op: "create", name: " financeiro" } });
+    expect(again.content).toContain("There is already a department called Financeiro: use it.");
+    expect(await departments(f)).toHaveLength(1);
+    // Two of one name, as workspaces made before names were unique have them.
+    await f.db.insert(schema.agentGroups).values({ orgId: f.org.id, name: "Financeiro", position: 1 });
+    await f.db
+      .update(schema.channels)
+      .set({ groupId: (await departments(f)).find((g) => g.position === 1)?.id })
+      .where(eq(schema.channels.id, f.general.id));
+    const [first] = (await departments(f)).sort((a, b) => a.position - b.position);
+    const card = await act(f, ctx, {
+      action: "department",
+      input: { op: "merge", department: "Financeiro", into: "financeiro" },
+    });
+    expect(card.content).toContain("Posted a card");
+    const posted = await lastCard(f);
+    await decideWorkspaceAction({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, posted?.id ?? "", "apply");
+    expect((await departments(f)).map((g) => g.id)).toEqual([first?.id ?? ""]);
+    const [general] = await f.db.select().from(schema.channels).where(eq(schema.channels.id, f.general.id));
+    expect(general?.groupId).toBe(first?.id ?? "");
   });
 
   test("a member without manage_agents gets a card; text from outside waits on the card too", async () => {
@@ -341,6 +428,45 @@ describe("the workspace", () => {
     expect((await org())?.accent).toBeNull();
   });
 
+  test("the agents' own email domain: asked for, used and stopped at once with Undo; removing it is a card", async () => {
+    f = await setup({ rightHand: true });
+    const ctx = await lodiRun(f, f.owner.id, "usa example.org para o e-mail dos agentes");
+    const mail = (input: Record<string, unknown>) => act(f, ctx, { action: "set_email_domain", input });
+    expect((await mail({ op: "add", domain: "example.org" })).content).toContain("no email domain of its own");
+    const ms = createFakeMillionSend();
+    setAgentMailServer(ms.mail, null, { orgs: null, appHost: "chat.example.net", dns: ms.resolver });
+    try {
+      expect((await mail({ op: "show" })).content).toContain("no domain of its own");
+      expect((await mail({ op: "use" })).isError).toBe(true);
+      // Refused before the change is tried, with the name to use instead.
+      ms.dns.mx.set("example.edu", [{ host: "mx.mail.example.info", priority: 1 }]);
+      expect((await mail({ op: "add", domain: "example.edu" })).content).toContain("agents.example.edu");
+      expect((await mail({ op: "add", domain: "example.org" })).content).toContain("Done at once");
+      // The provider is asked by a job: the change could still be rolled back with its receipt.
+      expect(ms.calls.some((c) => c.method === "POST")).toBe(false);
+      await drainOutbox(f.db, { [AGENT_MAIL_DOMAIN_JOB]: f.handlers[AGENT_MAIL_DOMAIN_JOB] as never });
+      const { records } = JSON.parse((await mail({ op: "show" })).content);
+      ms.publish(records);
+      expect((await mail({ op: "use" })).content).toContain("not all there");
+      await f.db.update(schema.agentMailDomains).set({ checkedAt: null });
+      expect(JSON.parse((await mail({ op: "check" })).content).state).toBe("ready");
+      expect((await mail({ op: "use" })).content).toContain("Done at once");
+      const now = async () => (await f.db.select().from(schema.agentMailDomains))[0];
+      expect((await now())?.inUse).toBe(true);
+      expect((await mail({ op: "remove" })).content).toContain("Posted a card");
+      expect(await now()).toBeDefined();
+      const posted = await lastCard(f);
+      await undoAll(f, ctx);
+      expect(await now()).toBeUndefined();
+      // Its domain went meanwhile: the card's click changes nothing.
+      await expect(
+        decideWorkspaceAction({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, posted?.id ?? "", "apply"),
+      ).rejects.toThrow();
+    } finally {
+      setAgentMailServer(null);
+    }
+  });
+
   test("their own cover and handle at once; a card of theirs is applied by them alone", async () => {
     f = await setup({ rightHand: true });
     const lia = await addMember(f.db, f.org.id, "member", "Lia Teste");
@@ -461,6 +587,39 @@ describe("knowledge", () => {
     expect(del.content).toContain("Posted a card");
   });
 
+  test("an event becomes a call with an agent, named on its receipt, and Undo takes the call and the guest back", async () => {
+    f = await setup({ rightHand: true });
+    forgetVoiceConfig();
+    const services: ActionServices = { calls: { voice: createFakeVoiceService() } };
+    const made = await createCalendarEvent({ db: f.db }, f.owner.id, f.org.id, {
+      title: "Planning",
+      start: "2030-01-07T13:00:00Z",
+      end: "2030-01-07T14:00:00Z",
+      participants: [],
+    });
+    const ctx = await lodiRun(f, f.owner.id, "faz o planning numa chamada no geral com o dev");
+    const input = { op: "update", event: made.id, call: `#${f.general.name}`, participants: [`@${f.agent.handle}`] };
+    const held = await act(f, ctx, { action: "calendar_event", input }, services);
+    expect(held.content).toContain("Done at once, with Undo");
+    const [receipt] = await f.db.select().from(schema.agentActions).where(eq(schema.agentActions.runId, ctx.runId));
+    expect(JSON.stringify(receipt)).toContain(`Planning (@${f.agent.handle})`);
+    const live = async () => {
+      const [e] = await f.db.select().from(schema.calendarEvents).where(eq(schema.calendarEvents.id, made.id));
+      const guests = await f.db
+        .select({ id: schema.calendarAttendees.attendeeId })
+        .from(schema.calendarAttendees)
+        .where(eq(schema.calendarAttendees.eventId, made.id));
+      return { call: e?.call, channelId: e?.channelId, guests: guests.map((g) => g.id).sort() };
+    };
+    expect(await live()).toEqual({
+      call: true,
+      channelId: f.general.id,
+      guests: [f.owner.id, f.agent.id].sort(),
+    });
+    await undoAll(f, ctx, services);
+    expect(await live()).toEqual({ call: false, channelId: null, guests: [f.owner.id] });
+  });
+
   test("someone else's limited task or event is never named on a card; what nothing undoes is a card", async () => {
     f = await setup({ rightHand: true });
     const nina = await addMember(f.db, f.org.id, "member", "Nina Teste");
@@ -490,5 +649,114 @@ describe("knowledge", () => {
     const { link } = await createInviteLink(f.db, "test-secret-not-real", f.owner.id, f.org.id, { maxUses: 1 });
     const renewed = await act(f, ctx, { action: "invite_link", input: { op: "renew", link: link.id } });
     expect(renewed.content).toContain("Posted a card");
+  });
+});
+
+describe("dashboard widgets on the person's Home board", () => {
+  /** A board and its one widget; `owner`'s Home when it has no title. */
+  const boardWith = async (
+    owner: string,
+    widget: string,
+    over: Partial<typeof schema.dashboards.$inferInsert> = {},
+  ) => {
+    const [board] = await f.db
+      .insert(schema.dashboards)
+      .values({ orgId: f.org.id, kind: over.title ? "board" : "home", title: "", ownerUserId: owner, ...over })
+      .returning();
+    if (!board) throw new Error("no board");
+    const [made] = await f.db
+      .insert(schema.dashboardWidgets)
+      .values({ orgId: f.org.id, dashboardId: board.id, agentId: f.agent.id, title: widget })
+      .returning();
+    if (!made) throw new Error("no widget");
+    return { id: board.id, widgetId: made.id };
+  };
+  const dashboard = (ctx: ToolContext, op: "delete" | "remove_widget", name: string, widget?: string) =>
+    act(f, ctx, { action: "dashboard", input: { dashboard: name, op, ...(widget && { widget }) } });
+  /** What the Home answers to, for someone called Bia whose app is in Portuguese (`addMember`'s language). */
+  const NAMES = ["home", "Bia's Home", "bia's home", "Início", "Meu Início", "My Home", "(its id)"];
+
+  test.each(["", ...NAMES])(
+    "remove_widget resolves %j to the person's Home board, always with a card",
+    async (name) => {
+      f = await setup({ rightHand: true });
+      const bia = await addMember(f.db, f.org.id, "member", "Bia");
+      const ctx = await lodiRun(f, bia.id, "tira o widget Despesas do meu Início");
+      const home = await boardWith(bia.id, "Despesas");
+      // Someone else's Home, with a widget of the same name, is never the one found.
+      await boardWith(f.owner.id, "Despesas");
+      const out = await dashboard(ctx, "remove_widget", name === "(its id)" ? home.id : name, "Despesas");
+      expect(out.content).toContain("Posted a card");
+      const posted = await lastCard(f);
+      expect(posted?.card.params.input).toEqual({
+        dashboardId: home.id,
+        widgetId: home.widgetId,
+        op: "remove_widget",
+      });
+      const words = { name: "Home", board: "home", widget: "Despesas", variant: "remove_widget" };
+      expect(posted?.card.params.words).toEqual(words);
+      const left = () =>
+        f.db.select().from(schema.dashboardWidgets).where(eq(schema.dashboardWidgets.id, home.widgetId));
+      expect(await left()).toHaveLength(1);
+      await decideWorkspaceAction({ db: f.db, pubsub: f.pubsub }, bia.id, f.org.id, posted?.id ?? "", "apply");
+      expect(await left()).toEqual([]);
+      // Applied, the card and its receipt still say which board it came off.
+      const applied = await lastCard(f);
+      expect(applied?.card).toMatchObject({ state: "applied", params: { words } });
+      const [receipt] = await f.db.select().from(schema.agentActions).where(eq(schema.agentActions.runId, ctx.runId));
+      expect(receipt).toMatchObject({
+        target: { title: "Home" },
+        params: { action: "dashboard", name: "Home", board: "home" },
+      });
+    },
+  );
+
+  test.each(NAMES)("deleting the whole Home as %j is refused, with no card", async (name) => {
+    f = await setup({ rightHand: true });
+    const bia = await addMember(f.db, f.org.id, "member", "Bia");
+    const ctx = await lodiRun(f, bia.id, "apaga o meu Início");
+    const home = await boardWith(bia.id, "Despesas");
+    const out = await dashboard(ctx, "delete", name === "(its id)" ? home.id : name);
+    expect(out).toMatchObject({ isError: true, content: expect.stringContaining("never deleted") });
+    expect(await lastCard(f)).toBeNull();
+  });
+
+  test("a board called as the Home is asked about; by its id it is that board, in the card's words too", async () => {
+    f = await setup({ rightHand: true });
+    const bia = await addMember(f.db, f.org.id, "member", "Bia");
+    const ctx = await lodiRun(f, bia.id, "tira o widget Despesas do Início");
+    await boardWith(bia.id, "Despesas");
+    const team = await boardWith(bia.id, "Despesas", { title: "Início", audience: "workspace" });
+    const which = await dashboard(ctx, "remove_widget", "Início", "Despesas");
+    expect(which).toMatchObject({ isError: true, content: expect.stringContaining("Ask which one") });
+    expect(await lastCard(f)).toBeNull();
+    await dashboard(ctx, "remove_widget", team.id, "Despesas");
+    expect((await lastCard(f))?.card.params).toMatchObject({
+      input: { dashboardId: team.id, widgetId: team.widgetId },
+      words: { name: "Início", widget: "Despesas", variant: "remove_widget" },
+    });
+    expect((await lastCard(f))?.card.params.words.board).toBeUndefined();
+    // A board may be called that and be deleted: it isn't anyone's Home.
+    await dashboard(ctx, "delete", "início");
+    expect((await lastCard(f))?.card.params).toMatchObject({ input: { dashboardId: team.id, op: "delete" } });
+  });
+
+  test("a board the person doesn't see, and a widget still being tried, are never named", async () => {
+    f = await setup({ rightHand: true });
+    const bia = await addMember(f.db, f.org.id, "member", "Bia");
+    const ctx = await lodiRun(f, bia.id, "apaga o painel Salários");
+    const hidden = await boardWith(f.owner.id, "Folha", { title: "Salários", audience: "private" });
+    const home = await boardWith(bia.id, "Despesas");
+    await f.db
+      .insert(schema.dashboardWidgets)
+      .values({ orgId: f.org.id, dashboardId: home.id, agentId: f.agent.id, title: "Rascunho", draft: true });
+    for (const name of [hidden.id, "Outro"]) {
+      const out = await dashboard(ctx, "delete", name);
+      expect(out.isError).toBe(true);
+      expect(out.content).not.toContain("Salários");
+    }
+    const out = await dashboard(ctx, "remove_widget", "home", "Outro");
+    expect(out.content).toContain("Here: Despesas.");
+    expect(await lastCard(f)).toBeNull();
   });
 });

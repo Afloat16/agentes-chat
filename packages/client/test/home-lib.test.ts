@@ -4,13 +4,18 @@ import type { AppNotification } from "../src/api/types";
 import { upcomingAt } from "../src/lib/format";
 import {
   DONE_MS,
+  HOME_PARTS,
   homeDone,
-  homeMentions,
+  homeParts,
+  homeTiles,
   homeWaiting,
   homeWidgetFailures,
+  isUsualHome,
+  showsPart,
   startPlace,
   stepPermissions,
   upcomingRoutines,
+  withPartShown,
 } from "../src/lib/home";
 
 const NOW = new Date(2026, 9, 31, 14, 0).getTime();
@@ -52,6 +57,48 @@ describe("what opens when the app starts", () => {
   });
 });
 
+describe("what Início shows (ADR 0135, addendum of 2026-12-30)", () => {
+  const keys = (parts: ReturnType<typeof homeParts>) => parts.map((p) => p.key);
+
+  test("who never chose has every part in the usual order", () => {
+    expect(keys(homeParts([]))).toEqual([...HOME_PARTS]);
+    expect(isUsualHome(homeParts(undefined))).toBe(true);
+  });
+
+  test("a part put away keeps its place, and coming back it is as before", () => {
+    const parts = homeParts([]);
+    const without = withPartShown(parts, "waiting", false);
+    expect(keys(without)).toEqual(keys(parts));
+    expect([showsPart(without, "waiting"), showsPart(without, "recents"), isUsualHome(without)]).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    expect(isUsualHome(withPartShown(without, "waiting", true))).toBe(true);
+  });
+
+  test("another order is a choice too, and what is saved reads back the same", () => {
+    const parts = homeParts(homeTiles([...homeParts([])].reverse()));
+    expect(keys(parts)).toEqual([...HOME_PARTS].reverse());
+    expect(isUsualHome(parts)).toBe(false);
+  });
+
+  test("a part the board doesn't name goes after the one that usually comes before it", () => {
+    const parts = homeParts([
+      { key: "widgets", position: 0 },
+      { key: "waiting", position: 1, hidden: true },
+      { key: "recents", position: 2 },
+    ]);
+    expect(keys(parts)).toEqual(["widgets", "done", "routines", "waiting", "working", "recents"]);
+    expect(showsPart(parts, "waiting")).toBe(false);
+  });
+
+  test("a part of a newer version is left out", () => {
+    const newer = { key: "weather" as "recents", position: 0 };
+    expect(keys(homeParts([newer]))).toEqual([...HOME_PARTS]);
+  });
+});
+
 describe("Início's sections", () => {
   test("waiting: what still waits on me, in the inbox's order; snoozed and done ones wait elsewhere", () => {
     const items = [
@@ -62,15 +109,6 @@ describe("Início's sections", () => {
       n({ id: "reply", kind: "agent_reply" }),
     ];
     expect(homeWaiting(items, NOW).map((x) => x.id)).toEqual(["question", "approval"]);
-  });
-
-  test("mentions: only the unread ones", () => {
-    const items = [
-      n({ id: "new", kind: "mention", actors: [{ type: "user", id: "joao" }] }),
-      n({ id: "read", kind: "mention", readAt: at(1) }),
-      n({ id: "dm", kind: "dm" }),
-    ];
-    expect(homeMentions(items, NOW).map((x) => x.id)).toEqual(["new"]);
   });
 
   test("done since my last visit: what agents finished that I haven't read, from the last 7 days, newest first", () => {

@@ -23,6 +23,7 @@ import {
   Dialog,
   DialogBody,
   DialogFooter,
+  GroupHeading,
   Icon,
   type IconName,
   Segmented,
@@ -40,7 +41,11 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { useDirectory } from "@/hooks/useDirectory";
+import { useSidebarFavorites } from "@/hooks/useSidebarPins";
 import { moveStep } from "@/lib/keys";
+import { AgentAvatar } from "./AgentAvatar";
+import { ErrorState } from "./Loading";
 import { useOrg } from "./org-context";
 import { sectionName, useSectionOrder } from "./SidebarOrder";
 
@@ -68,7 +73,7 @@ export const SIDEBAR_TOOLS = {
  * inside it.
  */
 function useToolOrder(orgId: string, personal = false) {
-  const order = useSidebarToolOrder(orgId, personal);
+  const { order, read } = useSidebarToolOrder(orgId, personal);
   const save = useSetSidebarToolOrder(orgId, personal);
   const focused = useRef<HTMLElement | null>(null);
   const key = order.join();
@@ -82,11 +87,11 @@ function useToolOrder(orgId: string, personal = false) {
     )?.focus();
   }, [key]);
   const put = (next: SidebarItem[], from?: Element) => {
-    if (sameOrder(next, order)) return;
+    if (!read.data || sameOrder(next, order)) return;
     if (from instanceof HTMLElement) focused.current = from;
     save.mutate(sameOrder(next, sidebarItemOrder(personal)) ? null : next);
   };
-  return { order, put };
+  return { order, put, read };
 }
 
 const TOOL_DRAG = "application/x-agentes-tool";
@@ -180,17 +185,20 @@ export function SidebarSetupDialog({ open, onClose }: { open: boolean; onClose: 
   const shown = offeredTools(tools.order, useOverview(org.id).data?.code, items).filter(
     (id) => personal || id !== "waiting",
   );
+  const { hidden, show } = useSidebarFavorites();
+  const hiddenAgents = [...useDirectory(org.id).agentById.values()].filter((a) => hidden.has(a.id));
   // What another device changed since this one loaded shows as the dialog opens.
   useEffect(() => {
     if (open) void refetch();
   }, [open, refetch]);
   const options = (id: SidebarItem): SegmentedOption<SidebarPlace>[] => [
     { value: "always", label: t("shell.sidebarSetup.always") },
-    { value: "more", label: id === "routines" ? t("calendar.title") : t("shell.sidebarSetup.more") },
+    { value: "more", label: t(id === "routines" ? "shell.sidebarSetup.inCalendar" : "shell.sidebarSetup.more") },
     ...(SIDEBAR_COUNTED.includes(id)
       ? [{ value: "auto" as const, label: t("shell.sidebarSetup.auto"), title: t("shell.sidebarSetup.autoHint") }]
       : []),
   ];
+  const lost = [tools.read, ...(personal ? [sections.read] : [])].filter((q) => q.isError && !q.data);
   return (
     <Dialog
       open={open}
@@ -199,6 +207,14 @@ export function SidebarSetupDialog({ open, onClose }: { open: boolean; onClose: 
       closeLabel={t("common.close")}
     >
       <DialogBody>
+        {lost.length > 0 && (
+          <ErrorState
+            error={lost[0]?.error}
+            onRetry={() => {
+              for (const q of lost) void q.refetch();
+            }}
+          />
+        )}
         <ul className="sidebar-setup">
           {shown.map((id, i) => (
             <li key={id} className="sidebar-setup__row">
@@ -222,7 +238,7 @@ export function SidebarSetupDialog({ open, onClose }: { open: boolean; onClose: 
                   icon="chevronUp"
                   aria-label={`${t("contextMenu.moveUp")}: ${t(`shell.${id}`)}`}
                   data-move
-                  disabled={i === 0}
+                  disabled={!tools.read.data || i === 0}
                   onClick={(e) => tools.put(moveShownTool(tools.order, shown, id, -1), e.currentTarget)}
                 />
                 <Button
@@ -232,7 +248,7 @@ export function SidebarSetupDialog({ open, onClose }: { open: boolean; onClose: 
                   icon="chevronDown"
                   aria-label={`${t("contextMenu.moveDown")}: ${t(`shell.${id}`)}`}
                   data-move
-                  disabled={i === shown.length - 1}
+                  disabled={!tools.read.data || i === shown.length - 1}
                   onClick={(e) => tools.put(moveShownTool(tools.order, shown, id, 1), e.currentTarget)}
                 />
               </span>
@@ -268,7 +284,7 @@ export function SidebarSetupDialog({ open, onClose }: { open: boolean; onClose: 
                       iconOnly
                       icon="chevronUp"
                       aria-label={`${t("contextMenu.moveUp")}: ${sectionName(t, id, personal)}`}
-                      disabled={i === 0}
+                      disabled={!sections.read.data || i === 0}
                       onClick={() => sections.put(moveSection(sections.order, id, -1))}
                     />
                     <Button
@@ -277,7 +293,7 @@ export function SidebarSetupDialog({ open, onClose }: { open: boolean; onClose: 
                       iconOnly
                       icon="chevronDown"
                       aria-label={`${t("contextMenu.moveDown")}: ${sectionName(t, id, personal)}`}
-                      disabled={i === sections.order.length - 1}
+                      disabled={!sections.read.data || i === sections.order.length - 1}
                       onClick={() => sections.put(moveSection(sections.order, id, 1))}
                     />
                   </span>
@@ -285,6 +301,29 @@ export function SidebarSetupDialog({ open, onClose }: { open: boolean; onClose: 
               ))}
             </ol>
           </>
+        )}
+        {hiddenAgents.length > 0 && (
+          <section>
+            <GroupHeading level={3} title={t("shell.sidebarSetup.hiddenAgents")} />
+            <ul className="sidebar-setup sidebar-setup--order">
+              {hiddenAgents.map((a) => (
+                <li key={a.id} className="sidebar-setup__row">
+                  <span className="sidebar-setup__who ac-iconline">
+                    <AgentAvatar agentId={a.id} name={a.name} size="sm" />
+                    <span className="sidebar-setup__name">{a.name}</span>
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`${t("contextMenu.showInList")}: ${a.name}`}
+                    onClick={() => show(a.id)}
+                  >
+                    {t("shell.sidebarSetup.showAgent")}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
       </DialogBody>
       <DialogFooter>

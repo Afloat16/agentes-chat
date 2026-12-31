@@ -59,6 +59,8 @@ export interface PlanMeterText {
   window(w: PlanMeterWindow): string;
   /** The compact line's name: "5h", "semana", or the window's `label`. */
   short(w: PlanMeterWindow): string;
+  /** "84% usado": the number never stands alone, or it reads as what is left. */
+  used(percent: number): string;
   /** "renova às 15:40", "renova sex às 10:00". */
   resets(iso: string): string;
   /** "Quase no limite". */
@@ -118,6 +120,10 @@ const NOT_A_MODEL = new Set([EXTRA_USAGE_LABEL, "OAuth apps"]);
 
 /** A model's own quota: an `other` window named for a model or a group of them (Claude's `model_scoped`, Antigravity's groups). */
 const modelOwn = (w: { kind: string; label?: string }) => w.kind === "other" && !!w.label && !NOT_A_MODEL.has(w.label);
+
+/** A window that limits the plan or some of its models: never its paid extra usage nor its OAuth apps' count. */
+export const limitWindow = (w: { kind: string; label?: string }) =>
+  !(w.kind === "other" && w.label !== undefined && NOT_A_MODEL.has(w.label));
 
 /**
  * A model group's own quota as the runner names it (`<group> · 5h|7d`, the Antigravity CLI's groups): the group
@@ -191,8 +197,8 @@ export function planWindows<W extends PlanMeterWindow>(
 export const windowAmount = (
   usage: { at?: string },
   w: PlanMeterWindow & { used: number; stale: boolean },
-  text: Pick<PlanMeterText, "ago">,
-) => (w.stale ? text.ago(windowReadAt(usage, w) ?? "") : `${w.used}%`);
+  text: Pick<PlanMeterText, "ago" | "used">,
+) => (w.stale ? text.ago(windowReadAt(usage, w) ?? "") : text.used(w.used));
 
 /**
  * A window of the whole plan: not an `other` one (a single model's week, extra usage, another model group's quota),
@@ -279,7 +285,7 @@ export const planAgeShown = (usage: PlanMeterUsage, now = Date.now()) =>
   now - Date.parse(planCheckedAt(usage) ?? usage.at) >= PLAN_AGE_SHOWN_MS;
 
 /**
- * The compact meter's words: the tightest windows by their short names ("semana 40% · 5h 12%"), every window
+ * The compact meter's words: the tightest windows by their short names ("semana 40% · 5h 12% usado"), every window
  * with its reset for the title, the tightest (`top`) for its one bar, and only near or at the limit what matters then
  * ("Quase no limite · renova às 14:00", "No limite até 14:00"). Null while no window is known: nothing, never 0%.
  * A plan that refused a request before any window was known is still at the limit: no windows, no bar, only the alert.
@@ -300,6 +306,7 @@ export function planLine(usage: PlanMeterUsage, text: PlanMeterText, now = Date.
   const shown = rows.slice(0, LINE_WINDOWS);
   // Windows read too long ago say only that, once, after the known ones: "5h 12% · semana: última leitura há 2 d".
   const unsure = shown.filter((w) => w.stale);
+  const known = shown.filter((w) => !w.stale);
   const oldest = unsure.map((w) => windowReadAt(usage, w) ?? at).sort()[0];
   const stale = old > PLAN_STALE_MS || unsure.length > 0;
   const age = oldest
@@ -316,8 +323,11 @@ export function planLine(usage: PlanMeterUsage, text: PlanMeterText, now = Date.
     top,
     stale,
     age,
+    /** For one line's end: the tightest window by its full name and how much of it is used; at the limit, until when. */
+    room: state === "limited" ? text.limited(until) : top ? `${text.window(top)} ${text.used(top.used)}` : null,
     line: join([
-      ...shown.filter((w) => !w.stale).map((w) => `${text.short(w)} ${w.used}%`),
+      // The word once, on the last: "semana 40% · 5h 12% usado".
+      ...known.map((w, i) => `${text.short(w)} ${i < known.length - 1 ? `${w.used}%` : text.used(w.used)}`),
       oldest ? text.lastRead(unsure.map((w) => text.short(w)).join(", "), oldest) : null,
     ]),
     title: [

@@ -14,22 +14,23 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { formatBytes } from "@agenteschat/client/lib/files";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { STORAGE_PARTS, storageLevel, storageUse } from "@agenteschat/client/lib/limits";
-import { computerStorage } from "@agenteschat/client/lib/machines";
+import { agentsOnDisk, computerStorage, DISK_AGENTS_INLINE } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { storageUsageLine } from "@agenteschat/client/lib/storage";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, StyleSheet, TextInput, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
   Button,
-  fieldText,
-  GroupedField,
+  confirmAction,
+  GROUPED_ROW,
   GroupedFooter,
   GroupedHeader,
   GroupedList,
   GroupedRow,
+  GroupedTextField,
   type IconName,
   Locked,
   SkeletonList,
@@ -38,11 +39,12 @@ import {
   useToast,
 } from "@/ui";
 import { useOpenDm } from "../new/useOpenDm";
+import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useEdition } from "../shared/hooks";
 import { successHaptic } from "../shared/parts";
 import { platformText, type S3Form, s3FormOf, s3Missing, storageKey, toS3Input } from "./logic";
-import { confirmAction, Gap, Meter, NEXT_FIELD, ReadOnlyNote, SettingsPage, useUnsavedGuard } from "./parts";
+import { Gap, Meter, NEXT_FIELD, ReadOnlyNote, SettingsPage, useUnsavedGuard } from "./parts";
 
 type Choice = "agentes" | "s3";
 
@@ -83,7 +85,7 @@ export function StorageScreen() {
       {admin ? <StorageUse /> : null}
       {admin && (storage.isLoading || (storage.data && !edition)) ? <SkeletonList rows={2} /> : null}
       {admin && storage.isError && !storage.data ? (
-        <LoadFailed onRetry={() => void storage.refetch()} size="page" />
+        <LoadFailed error={storage.error} onRetry={() => void storage.refetch()} size="page" />
       ) : null}
       {config && edition ? (
         <>
@@ -111,6 +113,7 @@ export function StorageScreen() {
         </>
       ) : null}
       {admin ? <ComputerStorage /> : null}
+      {admin ? <ComputerAgents /> : null}
     </SettingsPage>
   );
 }
@@ -243,6 +246,39 @@ function ComputerStorage() {
   );
 }
 
+/** What each agent keeps on the workspace's own Cloud computer, as the web's: the largest first, the first few, then all. */
+function ComputerAgents() {
+  const { t, i18n } = useTranslation();
+  const { orgId } = useOrg();
+  const [all, setAll] = useState(false);
+  const rows = agentsOnDisk(
+    useMachines(orgId).data?.find((m) => m.kind === "managed")?.disk ?? null,
+    useDirectory().agents,
+  );
+  if (rows.length === 0) return null;
+  return (
+    <>
+      <GroupedHeader>{t("storage.computer.agents")}</GroupedHeader>
+      <GroupedList>
+        {(all ? rows : rows.slice(0, DISK_AGENTS_INLINE)).map(({ agent, gb }) => (
+          <GroupedRow
+            key={agent.id}
+            leading={<AgentFace agentId={agent.id} size={GROUPED_ROW.lead} live={false} />}
+            label={agent.name}
+            value={formatBytes(i18n.language, gb * 2 ** 30)}
+          />
+        ))}
+        {rows.length > DISK_AGENTS_INLINE ? (
+          <GroupedRow
+            label={all ? t("folded.less") : t("storage.computer.agentsAll", { count: rows.length })}
+            onPress={() => setAll(!all)}
+          />
+        ) : null}
+      </GroupedList>
+    </>
+  );
+}
+
 /** On the workspace's own bucket: which one, copying the files kept before, and the way back. */
 function InUse({ config, place }: { config: StorageConfig; place: string }) {
   const { t } = useTranslation();
@@ -254,7 +290,6 @@ function InUse({ config, place }: { config: StorageConfig; place: string }) {
       title: t("storage.backTitle", { place }),
       text: t("storage.backText", { place }),
       action: t("storage.back", { place }),
-      cancel: t("common.cancel"),
       destructive: false,
       onConfirm: () =>
         save.mutate(
@@ -281,13 +316,7 @@ function InUse({ config, place }: { config: StorageConfig; place: string }) {
       <CopyFiles config={config} place={place} />
       <Gap />
       <GroupedList>
-        <GroupedRow
-          icon="undo"
-          label={t("storage.back", { place })}
-          labelLines={2}
-          disabled={save.isPending}
-          onPress={back}
-        />
+        <GroupedRow icon="undo" label={t("storage.back", { place })} disabled={save.isPending} onPress={back} />
       </GroupedList>
     </>
   );
@@ -342,7 +371,6 @@ function CopyFiles({ config, place }: { config: StorageConfig; place: string }) 
  */
 function BucketForm({ config }: { config: StorageConfig }) {
   const { t } = useTranslation();
-  const c = useColors();
   const toast = useToast();
   const { orgId } = useOrg();
   const test = useTestStorage(orgId);
@@ -387,17 +415,14 @@ function BucketForm({ config }: { config: StorageConfig }) {
       },
     );
   };
-  const field = [fieldText("callout"), styles.input, { color: c.ink }];
   const text = (k: "endpoint" | "region" | "bucket" | "prefix" | "accessKeyId" | "secretAccessKey", label: string) => ({
+    label,
     value: form[k],
     onChangeText: (v: string) => set(k, v),
     autoCapitalize: "none" as const,
     autoCorrect: false,
     autoComplete: "off" as const,
     spellCheck: false,
-    placeholderTextColor: c.faint,
-    accessibilityLabel: label,
-    style: field,
     // Return walks the six fields in order; the secret, the last, closes the keyboard.
     ...(k === "secretAccessKey" ? { returnKeyType: "done" as const } : NEXT_FIELD),
   });
@@ -407,23 +432,13 @@ function BucketForm({ config }: { config: StorageConfig }) {
       <Locked when={locked}>
         <GroupedHeader>{t("storage.s3")}</GroupedHeader>
         <GroupedList>
-          <GroupedField label={t("storage.endpoint")}>
-            <TextInput {...text("endpoint", t("storage.endpoint"))} placeholder="https://" keyboardType="url" />
-          </GroupedField>
-          <GroupedField label={t("storage.region")}>
-            <TextInput {...text("region", t("storage.region"))} />
-          </GroupedField>
-          <GroupedField label={t("storage.bucket")}>
-            <TextInput {...text("bucket", t("storage.bucket"))} />
-          </GroupedField>
-          <GroupedField label={t("storage.prefix")}>
-            <TextInput {...text("prefix", t("storage.prefix"))} />
-          </GroupedField>
+          <GroupedTextField {...text("endpoint", t("storage.endpoint"))} placeholder="https://" keyboardType="url" />
+          <GroupedTextField {...text("region", t("storage.region"))} />
+          <GroupedTextField {...text("bucket", t("storage.bucket"))} />
+          <GroupedTextField {...text("prefix", t("storage.prefix"))} />
         </GroupedList>
         {touched && missing.fields ? (
-          <Text variant="footnote" tone="danger" style={styles.error}>
-            {t("storage.required")}
-          </Text>
+          <GroupedFooter wrong>{t("storage.required")}</GroupedFooter>
         ) : (
           <GroupedFooter>
             {t("common.joinSentences", { a: t("storage.endpointHelp"), b: t("storage.prefixHelp") })}
@@ -431,17 +446,11 @@ function BucketForm({ config }: { config: StorageConfig }) {
         )}
         <Gap />
         <GroupedList>
-          <GroupedField label={t("storage.accessKey")}>
-            <TextInput {...text("accessKeyId", t("storage.accessKey"))} secureTextEntry />
-          </GroupedField>
-          <GroupedField label={t("storage.secret")}>
-            <TextInput {...text("secretAccessKey", t("storage.secret"))} secureTextEntry />
-          </GroupedField>
+          <GroupedTextField {...text("accessKeyId", t("storage.accessKey"))} secureTextEntry />
+          <GroupedTextField {...text("secretAccessKey", t("storage.secret"))} secureTextEntry />
         </GroupedList>
         {touched && missing.keys ? (
-          <Text variant="footnote" tone="danger" style={styles.error}>
-            {t("storage.keysRequired")}
-          </Text>
+          <GroupedFooter wrong>{t("storage.keysRequired")}</GroupedFooter>
         ) : saved ? (
           <GroupedFooter>
             {[
@@ -513,9 +522,7 @@ function TestSteps({ result }: { result: StorageTestResult }) {
 }
 
 const styles = StyleSheet.create({
-  input: { flex: 1, paddingVertical: 12, paddingHorizontal: 0 },
   progress: { gap: 8, paddingHorizontal: 14, paddingVertical: 14 },
   swatch: { width: 10, height: 10, borderRadius: 2 },
-  error: { paddingTop: 8, paddingHorizontal: 16 },
   buttons: { gap: 10, paddingTop: 20 },
 });

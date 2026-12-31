@@ -1,24 +1,39 @@
 import { createMemoryPubSub } from "@agenteschat/adapters";
 import { and, eq, isNotNull, isNull, schema } from "@agenteschat/db";
+import { serverText } from "@agenteschat/i18n";
+import { eventMeeting, LOCATION_MAX } from "@agenteschat/ui/meeting-link";
 import { deleteArtifact, renameArtifact, restoreArtifact } from "../artifacts";
 import {
+  actorHandles,
+  type CalendarActor,
   type CalendarEventPatch,
   createCalendarEvent,
   deleteCalendarEvent,
   resolveParticipants,
+  uniqueActors,
   updateCalendarEvent,
 } from "../calendar";
+import { callChannelNamed } from "../calendar-tools";
+import { closedToRun } from "../calls/asked";
+import { MEETING_PLATFORM } from "../calls/meetings";
+import { dashboardSeerSql, viewerOf } from "../dashboards/access";
 import { deleteDashboard, removeWidget } from "../dashboards/service";
-import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import { ConflictError, NotFoundError } from "../errors";
 import { deleteIssue } from "../issue-deletion";
 import { findVisible } from "../issues";
+import { getMembership } from "../organizations";
+import { personLocale } from "../requester";
+import { rightHandId } from "../right-hand";
+import { askedByRunOf } from "../runs";
 import { setSkillAutoUpdate } from "../skill-updates";
 import { deleteSkill, restoreSkill, setSkillLocked } from "../skills";
+import type { ToolContext } from "../tools/types";
 import { deleteWikiPages, moveWikiPage, renameWikiPage, restoreWikiPages } from "../wiki";
 import type { ActionDeps, ActionDone, WorkspaceAction } from "../workspace-actions";
-import { fromTo, idRef, obj, oneNamed, pickOf, same, serviceOf, str, words } from "./shared";
+import { AlreadySoError, fromTo, idRef, list, obj, oneNamed, pickOf, same, serviceOf, str, words } from "./shared";
 
-const { artifacts, calendarEvents, dashboardWidgets, dashboards, issues, skills, wikiPages } = schema;
+const { artifacts, calendarAttendees, calendarEvents, dashboardWidgets, dashboards, issues, skills, users, wikiPages } =
+  schema;
 
 const TITLE = (what: string) => ({ type: "string", minLength: 1, maxLength: 200, description: what });
 
@@ -172,8 +187,9 @@ const driveFileAction: WorkspaceAction = {
   async resolve(ctx, _person, input) {
     const op = str(input.op);
     const key = str(input.file);
+    const closed = await closedToRun(ctx.db, ctx.orgId, askedByRunOf(ctx));
     const rows = await ctx.db
-      .select({ id: artifacts.id, title: artifacts.title })
+      .select({ id: artifacts.id, title: artifacts.title, channelId: artifacts.channelId, share: artifacts.share })
       .from(artifacts)
       .where(
         and(
@@ -182,7 +198,11 @@ const driveFileAction: WorkspaceAction = {
         ),
       );
     // Files they can't read are refused by Drive's own call, never named here.
-    const hits = rows.filter((r) => r.id === key || r.title.toLowerCase() === key.toLowerCase());
+    const hits = rows.filter(
+      (r) =>
+        (r.id === key || r.title.toLowerCase() === key.toLowerCase()) &&
+        !(r.channelId && r.share === "conversation" && closed.includes(r.channelId)),
+    );
     if (hits.length !== 1 || !hits[0])
       return `${hits.length ? "Several files" : "No file"} called "${key}": ask for its id.`;
     if (op === "rename" && !str(input.title)) return "Say its new title.";
@@ -237,7 +257,7 @@ const skillState = (s: typeof skills.$inferSelect, op: SkillOp) =>
   op === "delete" || op === "restore"
     ? Boolean(s.deletedAt) === (op === "delete")
     : op === "lock" || op === "unlock"
-      ? s.locked === (op === "lock")
+      ? (s.agentsLevel === "use") === (op === "lock")
       : s.autoUpdate === (op === "auto_update_on");
 
 async function skillOp(deps: ActionDeps, actorId: string, orgId: string, id: string, op: SkillOp) {
@@ -275,7 +295,7 @@ const skillAdminAction: WorkspaceAction = {
     const op = SKILL_OPS.find((o) => o === input.op) ?? "lock";
     const [s] = await deps.db.select().from(skills).where(eq(skills.id, id));
     if (!s) throw new NotFoundError("The skill is gone", "action.target_gone");
-    if (skillState(s, op)) throw new ValidationError(`${s.name} already is like that`);
+    if (skillState(s, op)) throw new AlreadySoError(`${s.name} already is like that`);
     await skillOp(deps, actorId, orgId, id, op);
     return { target: { type: "skill", id, title: s.name }, words: { name: s.name, variant: op }, after: { op } };
   },
@@ -292,13 +312,31 @@ const skillAdminAction: WorkspaceAction = {
 
 // ── Dashboards, tasks ────────────────────────────────────────────────────────
 
+/** A board in a card's words. A Home has no title of its own: `board` tells the apps to name it as its screen. */
+const boardWords = (b: { kind: string; title: string }): { name: string } & Record<string, string> =>
+  b.kind === "home" ? { name: "Home", board: "home" } : { name: b.title };
+
+/** A person's Home as an agent may call it: `list_dashboards`' name, and its screen's in their language and English. */
+async function homeNames(ctx: Pick<ToolContext, "db">, person: string) {
+  const [who] = await ctx.db.select({ name: users.name }).from(users).where(eq(users.id, person));
+  const locales = ["en" as const, await personLocale(ctx.db, person)];
+  return [
+    `${who?.name ?? ""}'s Home`,
+    ...locales.flatMap((l) => [serverText(l, "shell.home"), serverText(l, "dashboards.home")]),
+  ].map((name) => name.toLowerCase());
+}
+
 const dashboardAction: WorkspaceAction = {
   id: "dashboard",
   does: "Delete a dashboard (its widgets' routines go too; never a home board), or take one widget off it (its history goes).",
   input: {
     type: "object",
     properties: {
-      dashboard: TITLE("Its title."),
+      dashboard: {
+        type: "string",
+        maxLength: 200,
+        description: "Its title or id, or 'home'/empty for their Home board (remove_widget).",
+      },
       op: { enum: ["delete", "remove_widget"] },
       widget: TITLE("The widget's title (remove_widget)."),
     },
@@ -307,37 +345,64 @@ const dashboardAction: WorkspaceAction = {
   },
   mode: "card",
   needs: null,
-  async resolve(ctx, _person, input) {
-    const boards = await ctx.db
-      .select({ id: dashboards.id, name: dashboards.title })
+  async resolve(ctx, person, input) {
+    const membership = await getMembership(ctx.db, person, ctx.orgId);
+    if (!membership) return "They are no longer in this workspace.";
+    // Only the boards they see, as `list_dashboards`: another's title never reaches the card.
+    const rows = await ctx.db
+      .select({ id: dashboards.id, name: dashboards.title, title: dashboards.title, kind: dashboards.kind })
       .from(dashboards)
-      .where(and(eq(dashboards.orgId, ctx.orgId), isNull(dashboards.deletedAt)));
-    const board = oneNamed(boards, str(input.dashboard), "dashboard");
-    if (typeof board === "string") return board;
-    if (input.op !== "remove_widget")
-      return { input: { dashboardId: board.id, op: "delete" }, words: words({ name: board.name, variant: "delete" }) };
+      .where(
+        and(
+          eq(dashboards.orgId, ctx.orgId),
+          dashboardSeerSql("dashboards", person, viewerOf(membership, person).admin),
+        ),
+      );
+    const removes = input.op === "remove_widget";
+    const wanted = str(input.dashboard);
+    const key = wanted.toLowerCase();
+    const home = rows.find((row) => row.kind === "home");
+    const boards = rows.filter((row) => row.kind !== "home");
+    const saysHome = key === home?.id || (await homeNames(ctx, person)).includes(key);
+    // A board with the Home's name is asked about, but "home" and nothing at all are the Home, as the input says.
+    const known = removes && home ? [...boards, { ...home, name: saysHome ? wanted : "Home" }] : boards;
+    const board =
+      removes && home && (key === "" || key === "home")
+        ? home
+        : (known.find((row) => row.id === key) ?? oneNamed(known, wanted, "dashboard"));
+    if (typeof board === "string")
+      return saysHome && !removes && !boards.some((row) => row.name.toLowerCase() === key)
+        ? "A person's Home is never deleted. remove_widget takes one widget off it."
+        : board;
+    if (!removes)
+      return {
+        input: { dashboardId: board.id, op: "delete" },
+        words: words({ ...boardWords(board), variant: "delete" }),
+      };
     const widgets = await ctx.db
       .select({ id: dashboardWidgets.id, name: dashboardWidgets.title })
       .from(dashboardWidgets)
-      .where(eq(dashboardWidgets.dashboardId, board.id));
+      // A person's draft is on no board yet (ADR 0135 §16).
+      .where(and(eq(dashboardWidgets.dashboardId, board.id), eq(dashboardWidgets.draft, false)));
     const widget = oneNamed(widgets, str(input.widget), "widget");
     if (typeof widget === "string") return widget;
     return {
       input: { dashboardId: board.id, widgetId: widget.id, op: "remove_widget" },
-      words: { name: board.name, widget: widget.name, variant: "remove_widget" },
+      words: words({ ...boardWords(board), widget: widget.name, variant: "remove_widget" }),
     };
   },
   async run(deps, actorId, orgId, input) {
     const boards = { db: deps.db, pubsub: deps.pubsub ?? createMemoryPubSub() };
     const [board] = await deps.db
-      .select({ title: dashboards.title })
+      .select({ title: dashboards.title, kind: dashboards.kind })
       .from(dashboards)
       .where(eq(dashboards.id, str(input.dashboardId)));
     if (input.op === "remove_widget") await removeWidget(boards, actorId, orgId, str(input.widgetId));
     else await deleteDashboard(boards, actorId, orgId, str(input.dashboardId));
+    const said = boardWords(board ?? { kind: "board", title: "" });
     return {
-      target: { type: "workspace", id: str(input.dashboardId), title: board?.title ?? "" },
-      words: words({ name: board?.title ?? "", variant: str(input.op) }),
+      target: { type: "workspace", id: str(input.dashboardId), title: said.name },
+      words: words({ ...said, variant: str(input.op) }),
       final: true,
     };
   },
@@ -356,7 +421,7 @@ const deleteIssueAction: WorkspaceAction = {
   needs: null,
   async resolve(ctx, person, input) {
     // Only a task they see: a limited one's title never reaches the card.
-    const row = await findVisible(ctx.db, { type: "person", userId: person }, ctx.orgId, {
+    const row = await findVisible(ctx.db, { type: "person", userId: person, runId: askedByRunOf(ctx) }, ctx.orgId, {
       number: Number(input.number),
     }).catch((error) => {
       if (error instanceof NotFoundError) return null;
@@ -387,7 +452,8 @@ const deleteIssueAction: WorkspaceAction = {
 
 // ── Calendar ─────────────────────────────────────────────────────────────────
 
-const EVENT_FIELDS = ["title", "description", "start", "end", "location"] as const;
+const EVENT_TEXTS = ["title", "description", "start", "end", "location"] as const;
+const EVENT_FIELDS = [...EVENT_TEXTS, "channelId", "call", "participants"] as const;
 const eventRow = async (deps: Pick<ActionDeps, "db">, orgId: string, id: string) =>
   (
     await deps.db
@@ -395,18 +461,47 @@ const eventRow = async (deps: Pick<ActionDeps, "db">, orgId: string, id: string)
       .from(calendarEvents)
       .where(and(eq(calendarEvents.orgId, orgId), eq(calendarEvents.id, id)))
   )[0] ?? null;
-const eventSnapshot = (e: typeof calendarEvents.$inferSelect) => ({
+const eventGuests = async (deps: Pick<ActionDeps, "db">, eventId: string) =>
+  (await deps.db
+    .select({ type: calendarAttendees.attendeeType, id: calendarAttendees.attendeeId })
+    .from(calendarAttendees)
+    .where(eq(calendarAttendees.eventId, eventId))
+    .orderBy(calendarAttendees.attendeeType, calendarAttendees.attendeeId)) as CalendarActor[];
+/** Its title, and the outside meeting and the agents who come to it by themselves: what a yes to it allows. */
+async function eventWords(
+  deps: Pick<ActionDeps, "db">,
+  orgId: string,
+  e: { title: string; location?: string | null; call?: boolean },
+  guests: CalendarActor[],
+) {
+  const meeting = eventMeeting(e.location);
+  if (!meeting && !e.call) return e.title;
+  const lodi = await rightHandId(deps.db, orgId);
+  const come = guests.filter((g) => g.type === "agent" && (e.call || g.id === lodi));
+  const names = [...(await actorHandles(deps.db, orgId, come)).values()];
+  const more = [...(meeting ? [MEETING_PLATFORM[meeting.platform]] : []), ...names].join(", ");
+  return more ? `${e.title} (${more})` : e.title;
+}
+const eventSnapshot = async (deps: Pick<ActionDeps, "db">, e: typeof calendarEvents.$inferSelect) => ({
   title: e.title,
   description: e.description,
   start: e.startAt.toISOString(),
   end: e.endAt.toISOString(),
   location: e.location,
+  channelId: e.channelId,
+  call: e.call,
+  participants: await eventGuests(deps, e.id),
 });
-const calendarDeps = (deps: ActionDeps) => ({ db: deps.db, pubsub: deps.pubsub, publicUrl: deps.server?.publicUrl });
+const calendarDeps = (deps: ActionDeps) => ({
+  db: deps.db,
+  pubsub: deps.pubsub,
+  publicUrl: deps.server?.publicUrl,
+  calls: deps.services?.calls,
+});
 
 const calendarEventAction: WorkspaceAction = {
   id: "calendar_event",
-  does: "For the person themselves: create an event on the calendar with people and agents invited (the person who asked owns it), change one of theirs (title, description, time, place; a repeating one as a whole), or delete one. Never for someone else: that is propose_event, their card.",
+  does: "For the person themselves: create an event on the calendar with people and agents invited (the person who asked owns it), change one of theirs (title, description, time, place, who is invited; a repeating one as a whole), or delete one. It can be held as a call in a channel (`call`), where the agents invited join once a person is in it, or in a Google Meet or Teams meeting (its link as `location`), which Lodi joins only when invited. Invite an agent to either only when the person asked for it there. Never for someone else: that is propose_event, their card.",
   input: {
     type: "object",
     properties: {
@@ -416,8 +511,18 @@ const calendarEventAction: WorkspaceAction = {
       description: { type: "string", maxLength: 5000 },
       start: { type: "string", description: "ISO 8601 with offset." },
       end: { type: "string", description: "ISO 8601 with offset." },
-      location: { type: "string", maxLength: 300 },
-      participants: { type: "array", items: { type: "string" }, maxItems: 30, description: "@handles (create)." },
+      location: { type: "string", maxLength: LOCATION_MAX, description: "A place, or an outside meeting's link." },
+      call: {
+        type: "string",
+        maxLength: 100,
+        description: 'Held as a call in this channel: "#name", or "here" for this conversation. "": no longer a call.',
+      },
+      participants: {
+        type: "array",
+        items: { type: "string" },
+        maxItems: 30,
+        description: "@handles: everyone invited, on update too (who isn't named is taken out).",
+      },
     },
     required: ["op"],
     additionalProperties: false,
@@ -428,26 +533,50 @@ const calendarEventAction: WorkspaceAction = {
   self: true,
   async resolve(ctx, person, input) {
     const op = str(input.op);
+    const invited = Array.isArray(input.participants)
+      ? uniqueActors([
+          ...(await resolveParticipants(ctx.db, ctx.orgId, list(input.participants))),
+          // Who owns it is always in it.
+          { type: "person" as const, id: person },
+        ]).sort((a, b) => (a.type + a.id < b.type + b.id ? -1 : 1))
+      : null;
+    const room = str(input.call) ? await callChannelNamed(ctx, person, str(input.call)) : null;
+    if (typeof room === "string") return room;
+    const held = room ? { channelId: room.id, call: true } : typeof input.call === "string" ? { call: false } : {};
     if (op === "create") {
-      if (!str(input.title) || !str(input.start) || !str(input.end)) return "Say its title, start and end.";
-      const participants = await resolveParticipants(
-        ctx.db,
+      const title = str(input.title);
+      if (!title || !str(input.start) || !str(input.end)) return "Say its title, start and end.";
+      const texts = Object.fromEntries(EVENT_TEXTS.flatMap((k) => (input[k] === undefined ? [] : [[k, input[k]]])));
+      const participants = invited ?? [];
+      const named = await eventWords(
+        ctx,
         ctx.orgId,
-        (Array.isArray(input.participants) ? input.participants : []).map(str),
+        { title, location: str(input.location), call: room !== null },
+        participants,
       );
-      const { op: _, participants: __, ...rest } = input;
-      return { input: { op, ...rest, participants }, words: { title: str(input.title), variant: op } };
+      return { input: { op, ...texts, ...held, participants }, words: { title: named, variant: op } };
     }
     // Only one of theirs (as it says): someone else's event, and its title, never reach the card.
     const event = await eventRow(ctx, ctx.orgId, str(input.event));
     const theirs = event?.createdByType === "person" && event.createdById === person;
-    if (!event || event.deletedAt || !theirs)
+    const closed =
+      event?.channelId && (await closedToRun(ctx.db, ctx.orgId, askedByRunOf(ctx))).includes(event.channelId);
+    if (!event || event.deletedAt || !theirs || closed)
       return `No event of theirs ${str(input.event)}: list_events gives their ids.`;
-    const patch = Object.fromEntries(
-      EVENT_FIELDS.filter((k) => typeof input[k] === "string").map((k) => [k, input[k]]),
+    if (op !== "update") return { input: { op, eventId: event.id }, words: { title: event.title, variant: op } };
+    const patch = {
+      ...Object.fromEntries(EVENT_TEXTS.filter((k) => typeof input[k] === "string").map((k) => [k, input[k]])),
+      ...held,
+      ...(invited ? { participants: invited } : {}),
+    };
+    if (Object.keys(patch).length === 0) return "Say what changes.";
+    const title = await eventWords(
+      ctx,
+      ctx.orgId,
+      { ...event, ...patch, title: event.title },
+      invited ?? (await eventGuests(ctx, event.id)),
     );
-    if (op === "update" && Object.keys(patch).length === 0) return "Say what changes.";
-    return { input: { op, eventId: event.id, ...patch }, words: { title: event.title, variant: op } };
+    return { input: { op, eventId: event.id, ...patch }, words: { title, variant: op } };
   },
   async run(deps, actorId, orgId, input) {
     const op = str(input.op);
@@ -456,7 +585,7 @@ const calendarEventAction: WorkspaceAction = {
       const made = await createCalendarEvent(calendarDeps(deps), actorId, orgId, rest as never);
       return {
         target: { type: "workspace", id: made.id, title: made.title },
-        words: { title: made.title, variant: op },
+        words: { title: await eventWords(deps, orgId, made, made.participants), variant: op },
         after: { created: true },
       };
     }
@@ -468,12 +597,13 @@ const calendarEventAction: WorkspaceAction = {
       return { target, words: words({ title: event.title, variant: op }), final: true };
     }
     const patch = Object.fromEntries(EVENT_FIELDS.filter((k) => k in input).map((k) => [k, input[k]]));
-    const before = pickOf(eventSnapshot(event), patch);
+    const before = pickOf(await eventSnapshot(deps, event), patch);
     await updateCalendarEvent(calendarDeps(deps), actorId, orgId, event.id, patch as CalendarEventPatch);
     const now = await eventRow(deps, orgId, event.id);
-    const after = now ? pickOf(eventSnapshot(now), patch) : patch;
-    if (same(before, after)) throw new ValidationError(`${event.title} already is like that`);
-    return { target, words: words({ title: event.title, variant: op }), before, after };
+    const after = now ? pickOf(await eventSnapshot(deps, now), patch) : patch;
+    if (same(before, after)) throw new AlreadySoError(`${event.title} already is like that`);
+    const title = await eventWords(deps, orgId, now ?? event, await eventGuests(deps, event.id));
+    return { target, words: words({ title, variant: op }), before, after };
   },
   async revert(deps, actorId, a, direction, changedSince) {
     const event = await eventRow(deps, a.orgId, a.targetId);
@@ -484,7 +614,7 @@ const calendarEventAction: WorkspaceAction = {
       return undefined;
     }
     const [from, to] = fromTo(a, direction);
-    const now = pickOf(eventSnapshot(event), from);
+    const now = pickOf(await eventSnapshot(deps, event), from);
     // Times compare as instants: the database may write an offset differently.
     const at = (o: Record<string, unknown>) =>
       Object.fromEntries(

@@ -37,6 +37,33 @@ const read = () => document.querySelector(".ib-read .rqp") as HTMLElement;
 const readId = () => read()?.querySelector("[data-approve]")?.getAttribute("data-approve") ?? null;
 const ids = (el: Element) => [...el.querySelectorAll("[data-approve]")].map((b) => b.getAttribute("data-approve"));
 
+/** Whose email led to a request, in the server's line, and the agent's reason after it. */
+const EMAIL_LINE = '"Rui +1 415 555 0100 <_rui_@example.net>": "*Hours* #geral"';
+const mailed = { emailLine: EMAIL_LINE, why: `${EMAIL_LINE}\n\nHe asks for **ten** percent.` };
+/** That line stands as written, with nothing to press in it; the reason after it keeps its marks. */
+const asWritten = (el: Element | null | undefined) => {
+  expect(el?.textContent).toBe(`${EMAIL_LINE} He asks for ten percent.`);
+  expect(el?.querySelector("a, button, em")).toBeNull();
+  expect(el?.querySelector("strong")?.textContent).toBe("ten");
+};
+
+test("whose email led to a request reads as written, on each card that shows its reason", async () => {
+  const state = inbox(asked("ap-one"), asked("ap-g1"));
+  const [merge] = state.approvals;
+  if (!merge) throw new Error("no approval");
+  const goal = (id: string) => ({ ...merge, ...mailed, id, tool: "goal_upsert", title: `Goal ${id}`, params: { id } });
+  const alone = { ...merge, ...mailed, id: "ap-one", runId: "run-alone", messageId: null };
+  state.approvals.splice(0, state.approvals.length, alone, goal("ap-g1"), goal("ap-g2"));
+  await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
+  await settle(4);
+  await click(row("ap-one"));
+  asWritten(read().querySelector(".ib-read__say"));
+  await click(row("ap-g1"));
+  const items = [...card().querySelectorAll(".rq__items .rq__why--whole")];
+  expect(items).toHaveLength(2);
+  for (const item of items) asWritten(item);
+});
+
 describe("The inbox: requests sharing a card", () => {
   test("come together on one card with 'Approve all', which decides exactly them", async () => {
     const state = inbox(asked("ap-g1"), asked("ap-deploy", ATLAS_ID));
@@ -104,6 +131,7 @@ describe("The inbox: requests sharing a card", () => {
     state.approvals.splice(0, 1, sql("ap-s1", "select 1", 4), sql("ap-s2", "select 2", 3), sql("ap-s3", "select 3", 2));
     await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
     await settle(4);
+    await click(row("ap-s1"));
     const group = card();
     expect(title()).toBe("Ada pede 3 aprovações");
     // One line each, the decision for all of them at the foot: no request a button of its own on the face.
@@ -238,7 +266,9 @@ describe("The inbox: the request beside the list", () => {
     const rows = [...document.querySelectorAll<HTMLElement>(".ib-list .ib-row")];
     const [first, second] = rows.map((r) => (r.dataset.n ?? "").replace(/^n-/, ""));
     if (!first || !second) throw new Error("two requests");
-    // Nothing chosen: the first row is open.
+    // From the summary, J opens the first request.
+    expect(readId()).toBeNull();
+    await key(document.body, "j");
     expect(readId()).toBe(first);
     await key(document.body, "j");
     expect(readId()).toBe(second);

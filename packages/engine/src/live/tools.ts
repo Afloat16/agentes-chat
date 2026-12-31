@@ -23,20 +23,20 @@ import {
 import * as Y from "yjs";
 import { fileLanded, SHARED_DRIVE_INPUT } from "../artifact-tools";
 import {
-  type ArtifactActor,
   type ArtifactDeps,
   fileReach,
   getArtifact,
   isLiveArtifactKind,
   type LiveArtifactKind,
   type LivePicture,
+  readsFileForEveryone,
   requireLiveFile,
 } from "../artifacts";
 import { TtlCache } from "../cache";
 import { ValidationError } from "../errors";
 import { plural } from "../format";
 import { lineLocale } from "../requester";
-import { providerFailureOf, replyThreadOf } from "../runs";
+import { fileActorOf, providerFailureOf } from "../runs";
 import type { JsonSchema } from "../tools/json-schema";
 import type { CallCheck, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { neutralizeUntrusted, untrustedBlock } from "../untrusted";
@@ -185,14 +185,6 @@ const isJson = (v: unknown): v is Json => typeof v === "object" && v !== null &&
 /** Text from the file on one line, safe inside a result (a title, a sheet's name). */
 const named = (text: string, max = 120) => neutralizeUntrusted(text.replace(/\s+/g, " ").trim()).slice(0, max);
 
-const actorOf = (ctx: ToolContext): Extract<ArtifactActor, { type: "agent" }> => ({
-  type: "agent",
-  agentId: ctx.agentId,
-  channelId: ctx.channelId,
-  threadId: replyThreadOf(ctx),
-  runId: ctx.runId,
-});
-
 const failed = (error: unknown): ToolOutput => ({
   content: `Failed: ${error instanceof Error ? error.message : String(error)}`,
   isError: true,
@@ -214,7 +206,7 @@ async function openFile(
 ) {
   const id = str(file).trim() || (await conversationFileId(deps.artifacts.db, ctx.orgId, ctx.channelId));
   if (!id) throw new ValidationError("Name the file (`file`, its artifact id): this is no live file's conversation.");
-  const access = await requireLiveFile(deps.artifacts, actorOf(ctx), ctx.orgId, id, { write });
+  const access = await requireLiveFile(deps.artifacts, fileActorOf(ctx), ctx.orgId, id, { write });
   if (access.kind !== kind) {
     throw new ValidationError(
       `This file is a ${KIND_WORD[access.kind]}, not a ${KIND_WORD[kind]}: use ${TOOL_OF[access.kind][write ? "edit" : "read"]}.`,
@@ -1145,7 +1137,7 @@ async function fontPlans(deps: LiveFileToolDeps, ctx: ToolContext, fileId: strin
   for (const [index, op] of ops.entries()) {
     if (op.op !== "add_font") continue;
     try {
-      const asset = await bringFont(deps.artifacts, actorOf(ctx), ctx.orgId, fileId, str(op.font_file));
+      const asset = await bringFont(deps.artifacts, fileActorOf(ctx), ctx.orgId, fileId, str(op.font_file));
       brought.set(index, { id: asset.id, ...asset.font });
     } catch (error) {
       throw new OpError(index, str(op.op), error);
@@ -1155,7 +1147,7 @@ async function fontPlans(deps: LiveFileToolDeps, ctx: ToolContext, fileId: strin
   const laysOut = ops.some((op) => op.op === "add_html" || op.op === "edit_html" || op.op === "capture_page");
   const needed = laysOut ? list.slice(0, 12).map((f) => f.id) : [];
   const bytes = needed.length
-    ? await fileFontBytes(deps.artifacts, actorOf(ctx), ctx.orgId, fileId, needed)
+    ? await fileFontBytes(deps.artifacts, fileActorOf(ctx), ctx.orgId, fileId, needed)
     : new Map<string, Uint8Array>();
   return { list, byFamily, bytes, brought };
 }
@@ -1182,7 +1174,7 @@ async function htmlPlans(
     for (const { op, index } of wanted) {
       try {
         const parsed = parseHtml(str(op.html));
-        const pictures = await resolveHtmlPictures(deps, ctx, actorOf(ctx), fileId, parsed, ink);
+        const pictures = await resolveHtmlPictures(deps, ctx, fileActorOf(ctx), fileId, parsed, ink);
         const input = {
           html: str(op.html),
           pictures,
@@ -1267,7 +1259,7 @@ async function imageAssets(
       ? { id: mine.id, contentType: mine.contentType, size: mine.size, width: mine.width, height: mine.height }
       : await copyAssetFrom(
           deps.artifacts,
-          actorOf(ctx),
+          fileActorOf(ctx),
           ctx.orgId,
           fileId,
           from ? { fileId: from, assetId: image } : { artifactId: image },
@@ -2038,7 +2030,7 @@ async function screenPlans(
     .map((op, index) => ({ op, index }))
     .filter(({ op }) => op.op === "add_html" || op.op === "edit_html" || op.op === "capture_page");
   if (!wanted.length) return plans;
-  const actor = actorOf(ctx);
+  const actor = fileActorOf(ctx);
   const screenDeps = {
     artifacts: deps.artifacts,
     ...(deps.web ? { web: deps.web } : {}),
@@ -2676,7 +2668,7 @@ const CANVAS_IMAGES = 20;
 async function startingPictures(deps: LiveFileToolDeps, ctx: ToolContext, ids: readonly string[]) {
   const out: LivePicture[] = [];
   for (const id of [...new Set(ids)]) {
-    const picture = await readPictureFile(deps.artifacts, actorOf(ctx), ctx.orgId, id).catch((error: unknown) => {
+    const picture = await readPictureFile(deps.artifacts, fileActorOf(ctx), ctx.orgId, id).catch((error: unknown) => {
       throw new ValidationError(
         `The picture ${named(id, 40)} can't be used: ${error instanceof Error ? error.message : String(error)}. Give the ids of picture files (images in this conversation or the Drive).`,
       );
@@ -2737,6 +2729,9 @@ const PROVIDER_CAUSES: Record<ImageProviderSaid["cause"], string> = {
   down: "It failed this time. Say so; try once more only if it matters.",
   timeout: "It took too long this time. Say so; try once more only if it matters.",
   unreachable: "It couldn't be reached this time. Say so; try once more only if it matters.",
+  // A call that lists no tools and holds no conversation: never these causes, worded for the type alone.
+  too_many_tools: "It refused the request. Say so, with its words.",
+  small_context: "It refused the request. Say so, with its words.",
   ours: "The server's own key was refused: nothing anyone here can fix. Say so.",
   said: "Say so, with its words. The same request again would fail the same way: change what they point at, or say why it can't be made.",
 };
@@ -2837,7 +2832,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
     },
     async execute(input, ctx) {
       try {
-        const actor = actorOf(ctx);
+        const actor = fileActorOf(ctx);
         const origin = originOfActor(actor);
         const names = await sheetNames(ctx);
         const sheets = Array.isArray(input.sheets) ? (input.sheets as Json[]) : [];
@@ -2869,6 +2864,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
     description:
       "Read a live spreadsheet: its sheets, then one sheet's cells as rows (row numbers, column letters, values as shown). `range` reads part of it (B2:C40, Sheet 2!A1:F9); `formulas` also gives each formula, in English; a long sheet goes on at `offset` (rows). Read a file before changing it when you don't know what is in it.",
     scope: "drive:read",
+    everyMember: readsFileForEveryone("file"),
     inputSchema: {
       type: "object",
       properties: {
@@ -2986,7 +2982,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
         const access = await openFile(deps, ctx, input.file, "spreadsheet", true);
         const fileId = access.artifact.id;
         const ops = input.ops as Json[];
-        const origin = originOfActor(actorOf(ctx));
+        const origin = originOfActor(fileActorOf(ctx));
         const locale = ss.sheetLocale((await sheetNames(ctx)).code);
         const cells = ops.reduce((n, op) => n + (op.op === "set" ? cellCount(rowsOf(op.values) ?? []) : 0), 0);
         const progressive = cells >= LIVE_TOOL_LIMITS.progressiveCells || ops.length >= LIVE_TOOL_LIMITS.progressiveOps;
@@ -3069,7 +3065,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
     describe: (input) => ({ title: `Make the presentation "${str(input.title)}"` }),
     async execute(input, ctx) {
       try {
-        const actor = actorOf(ctx);
+        const actor = fileActorOf(ctx);
         const origin = originOfActor(actor);
         const slides = Array.isArray(input.slides) ? (input.slides as Json[]) : [];
         const a = await createLiveFile(deps.artifacts, actor, ctx.orgId, {
@@ -3126,6 +3122,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
     description:
       "Read a live presentation: each slide's number, id and layout, its elements (ids, roles, boxes on the 1920×1080 slide, text as Markdown, pictures, charts, tables) and its speaker notes. A long deck goes on at `offset` (slides).",
     scope: "drive:read",
+    everyMember: readsFileForEveryone("file"),
     inputSchema: {
       type: "object",
       properties: { file: FILE_INPUT, offset: { type: "integer", minimum: 0 } },
@@ -3216,7 +3213,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
         const access = await openFile(deps, ctx, input.file, "slides", true);
         const fileId = access.artifact.id;
         const ops = input.ops as Json[];
-        const origin = originOfActor(actorOf(ctx));
+        const origin = originOfActor(fileActorOf(ctx));
         const brought: Brought = { notes: [], looks: [] };
         const assets = await imageAssets(deps, ctx, fileId, ops, ["add_slide", "add_image"], brought);
         const fonts = await fontPlans(deps, ctx, fileId, ops);
@@ -3262,7 +3259,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
         const lastSlide = touched[touched.length - 1];
         const look = lastSlide
           ? await lookAfterEdit(deps, ctx, fileId, (doc) =>
-              slideLook(deps.artifacts, actorOf(ctx), ctx.orgId, fileId, doc, lastSlide),
+              slideLook(deps.artifacts, fileActorOf(ctx), ctx.orgId, fileId, doc, lastSlide),
             )
           : null;
         if (look) brought.looks.unshift(look);
@@ -3298,7 +3295,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
     describe: (input) => ({ title: `Make the canvas "${str(input.title)}"` }),
     async execute(input, ctx) {
       try {
-        const actor = actorOf(ctx);
+        const actor = fileActorOf(ctx);
         const origin = originOfActor(actor);
         const ids = Array.isArray(input.images) ? (input.images as unknown[]).map(str) : [];
         const pictures = await startingPictures(deps, ctx, ids);
@@ -3330,7 +3327,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
     const group = screenGroupOf(doc, named0);
     if (!group) throw new ValidationError(`The group ${named0} ${NOT_A_SCREEN}`);
     const view = screenOf(doc, group) as CanvasScreenView;
-    const kept = await readScreenSource(deps.artifacts, actorOf(ctx), ctx.orgId, a.id, view.group.screen.source);
+    const kept = await readScreenSource(deps.artifacts, fileActorOf(ctx), ctx.orgId, a.id, view.group.screen.source);
     if (kept === null)
       throw new ValidationError(`The screen ${group}'s source is gone: change its pieces with edit_canvas`);
     const absorbed = absorbEdits(kept, view.members);
@@ -3355,6 +3352,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
     description:
       "Read a live canvas: its frames with the shapes in each (type, id, position and size, text, its look, who made it, a picture's asset id, crop and the prompt it was made from; lines, arrows and pen strokes too), then what is in no frame. Pen strokes are people's marks (a circle around a picture, a scribble): read them as pointing at what they cover. A screen (what add_html or capture_page put on) is one line; `screen` (its group's id or name) gives its markup instead, with what people changed on it written in: change it with edit_html. A long read goes on at `offset` (lines; a screen's characters).",
     scope: "drive:read",
+    everyMember: readsFileForEveryone("file"),
     inputSchema: {
       type: "object",
       properties: {
@@ -3451,7 +3449,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
         const access = await openFile(deps, ctx, input.file, "canvas", true);
         const fileId = access.artifact.id;
         const ops = input.ops as Json[];
-        const actor = actorOf(ctx);
+        const actor = fileActorOf(ctx);
         const origin = originOfActor(actor);
         // Pages and cards show other files: only ones the agent reads, so the canvas never surfaces what it can't see.
         for (const op of ops) {
@@ -3498,7 +3496,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
         const card = await cardOf(deps.artifacts.db, ctx.orgId, fileId);
         const look = touched.length
           ? await lookAfterEdit(deps, ctx, fileId, (doc) =>
-              canvasLook(deps.artifacts, actorOf(ctx), ctx.orgId, fileId, doc, touched),
+              canvasLook(deps.artifacts, fileActorOf(ctx), ctx.orgId, fileId, doc, touched),
             )
           : null;
         if (look) brought.looks.unshift(look);
@@ -3631,7 +3629,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
       "- `start_image`: a picture file's id (one posted here, or one you made with generate_image) as the clip's first frame; `end_image` its last, and the clip moves from one to the other. They keep a character, a product or a place the same from clip to clip.",
       "- `caption`: what your message with the clip says, in the people's language (short; the clip speaks for itself).",
       "- `follow_up`: what you will do once it is made (join the clips, send it on); you are woken with it. Leave it out when the clip is the answer.",
-      `Models here: ${models.map(videoModelLine).join("; ")}. The first is the default; name one only when a person asks for it, or for what only it does.`,
+      `Models here: ${models.map(videoModelLine).join("; ")}. The first is the default. Set model for a requested provider or model. If it is missing here, check your own tools and never silently substitute another provider. With no model specified, a rejected Gemini key can route the same model through connected OpenRouter.`,
     ].join("\n"),
     scope: "drive:write",
     inputSchema: {

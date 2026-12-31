@@ -10,12 +10,15 @@ import {
   isNull,
   ne,
   or,
+  planOnce,
   rowsOf,
   type SQL,
   schema,
   sql,
 } from "@agenteschat/db";
+import { CHANNEL_NAME } from "@agenteschat/ui/channel-refs";
 import { resolveChannelAgentAsks } from "./admin-asks";
+import { answersAppSql } from "./app-answers";
 import { managesAgent, OWNER_COLUMNS, ownsAgent, REACH_COLUMNS } from "./audience";
 import { caches } from "./cache";
 import { noteJoined, writeLeftLine } from "./channel-joins";
@@ -32,7 +35,7 @@ import {
   previewMeta,
   readableBody,
 } from "./message-preview";
-import { quietNoticeSql } from "./notices";
+import { agentAnswerNoticeSql, quietNoticeSql } from "./notices";
 import { clearChannelNotifications, notificationSnippet } from "./notifications";
 import {
   can,
@@ -43,6 +46,7 @@ import {
   requireActiveMembership,
   requirePermission,
 } from "./organizations";
+import { adminReads, adminReadsSql, inTheApp, ownReachOnly } from "./own-reach";
 import {
   type ChannelKey,
   channelMaySql,
@@ -54,9 +58,10 @@ import {
   parseOverrides,
   resolvePermissions,
 } from "./permissions";
-import { refuseRightHand } from "./right-hand";
-import { isRoutineRoomKey } from "./routine-brief";
-import { accountInUse, readRefusal, STANDING_COLUMNS } from "./standing";
+import { didNotBlockSql } from "./person-blocks";
+import { refuseRightHand, rightHandReaches } from "./right-hand";
+import { isHiddenRoomKey } from "./routine-brief";
+import { accountInUse, OrgPausedError, readRefusal, STANDING_COLUMNS } from "./standing";
 import {
   adminChannelSql,
   channelReaderSql,
@@ -71,7 +76,8 @@ const { channels, channelMembers, agents, organizationMembers, organizations, us
 
 export type Channel = typeof channels.$inferSelect;
 
-export const CHANNEL_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,79}$/;
+/** A team's channel name, by the rule the apps share. */
+export const CHANNEL_NAME_PATTERN = CHANNEL_NAME;
 
 /** The longest a channel's name may be, in either form. */
 export const CHANNEL_NAME_MAX = 80;
@@ -115,8 +121,9 @@ export const namesChannel = (name: string, typed: string) => nameForm(name) === 
 export const channelNameIs = (typed: string) => sql`lower(${channels.name}) = lower(${typedChannelName(typed)})`;
 
 /**
- * The name a channel is created or renamed to: a team's is lower case, digits, - or _ (`CHANNEL_NAME_PATTERN`); a
- * personal workspace's group conversation keeps what the person wrote (`personalChannelName`).
+ * The name a channel is created or renamed to: a team's is lower-case letters of any script, digits, - or _
+ * (`CHANNEL_NAME_PATTERN`); a personal workspace's group conversation keeps what the person wrote
+ * (`personalChannelName`).
  */
 export async function channelNameFor(db: Database, orgId: string, raw: string): Promise<string> {
   if (await isPersonalWorkspace(db, orgId)) {
@@ -124,10 +131,10 @@ export async function channelNameFor(db: Database, orgId: string, raw: string): 
     if (!name) throw new ValidationError("name: up to 80 characters, on one line", "channel.name_invalid");
     return name;
   }
-  const name = raw.trim().toLowerCase();
+  const name = raw.trim().toLowerCase().normalize("NFC");
   if (name.startsWith("dm-")) throw new ValidationError("Channel names can't start with dm-");
   if (!CHANNEL_NAME_PATTERN.test(name)) {
-    throw new ValidationError("channel name: lower-case letters, digits, - or _ (max 80)");
+    throw new ValidationError("channel name: lower-case letters (Latin ones without accents), digits, - or _ (max 80)");
   }
   return name;
 }
@@ -177,15 +184,18 @@ export async function channelRoleIds(
 ): Promise<string[]> {
   const wanted = [...new Set(roleIds ?? [])];
   if (wanted.length === 0) return [];
-  if (visibility === "public") throw new ValidationError("Only a private channel is limited to roles");
-  if (wanted.length > CHANNEL_ROLES_MAX) throw new ValidationError(`At most ${CHANNEL_ROLES_MAX} roles`);
+  if (visibility === "public")
+    throw new ValidationError("Only a private channel is limited to roles", "channel.roles_private");
+  if (wanted.length > CHANNEL_ROLES_MAX)
+    throw new ValidationError(`At most ${CHANNEL_ROLES_MAX} roles`, "channel.roles_max", { max: CHANNEL_ROLES_MAX });
   const known = await db
     .select({ id: schema.orgRoles.id })
     .from(schema.orgRoles)
     .where(
       and(eq(schema.orgRoles.orgId, orgId), eq(schema.orgRoles.kind, "custom"), inArray(schema.orgRoles.id, wanted)),
     );
-  if (known.length !== wanted.length) throw new ValidationError("Every role must be one of the workspace's");
+  if (known.length !== wanted.length)
+    throw new ValidationError("Every role must be one of the workspace's", "channel.roles_unknown");
   return wanted;
 }
 
@@ -368,7 +378,7 @@ export interface ChannelListItem {
    * `MAX_CHANNEL_UNREAD`; 0 when I'm not a member.
    */
   unreadCount: number;
-  /** Of those, the ones that mention me (the sidebar's number, even while muted). */
+  /** Of those, the ones for me: they mention me, or reply in a thread I follow (the red number, even while muted). */
   mentionCount: number;
   /** Where the unread starts: when I last read it (or joined); null when I'm not a member. */
   lastReadAt: Date | null;
@@ -458,10 +468,11 @@ export async function listChannels(db: Database, userId: string, orgId: string):
     and (u.thread_id is null or ((${userId} = any(u.mentioned_user_ids)
         or ${followsThreadSql(orgId, userId, sql`u.thread_id`)})
       and ${landedAfterSql(u, threadReadAtSql(orgId, userId, sql`u.thread_id`))}))
-    -- Nor one more unread (ADR 0091): it is silent.
-    and u.meta->>'mediaAfter' is null`;
+    -- Nor one more unread (ADR 0091): it is silent, as what my own AI app asked for and reads is for me (ADR 0071).
+    and u.meta->>'mediaAfter' is null and not ${answersAppSql(sql`u.meta`, userId)}`;
   const rows = rowsOf<ChannelListRow>(
-    await db.execute(sql`select c.id, c.org_id, c.name, c.topic, c.visibility, c.audience_role_ids, c.created_by_user_id, c.created_at,
+    await db.execute(
+      planOnce(sql`select c.id, c.org_id, c.name, c.topic, c.visibility, c.audience_role_ids, c.created_by_user_id, c.created_at,
         c.group_id, c.position, c.reply_in_threads, c.voice, c.lead_agent_id,
         (cm.id is not null) as is_member,
         (cm.id is null and c.visibility <> 'public' and not ${channelAudienceSql("c", sql`${userId}`)}) as seen_as_admin,
@@ -484,7 +495,7 @@ export async function listChannels(db: Database, userId: string, orgId: string):
         where cm.id is not null and m.org_id = ${orgId}::uuid and m.channel_id = c.id
           and m.thread_id is null and m.deleted_at is null
           and not (m.author_type = 'person' and m.meta->'routine' is not null)
-          and not ${quietNoticeSql(sql`m.meta`)}
+          and not ${quietNoticeSql(sql`m.meta`)} and not ${agentAnswerNoticeSql(sql`m.meta`)}
           -- An agent's sticker or GIF after its own reply (ADR 0091) is part of that reply: the reply is the preview.
           and m.meta->>'mediaAfter' is null
         order by m.created_at desc, m.id desc
@@ -495,9 +506,13 @@ export async function listChannels(db: Database, userId: string, orgId: string):
       left join lateral (
         select
           (select count(*)::int from (select 1 from ${schema.messages} u where ${unread} limit ${MAX_CHANNEL_UNREAD}) x) as n,
-          -- Mentions apart, capped on their own: a busy channel's first 100 unread may not hold the one that names me.
+          -- What is for me (the red count) apart, capped on its own: a busy channel's first 100 unread may not hold
+          -- it. A mention of me, or a reply the unread let in (only from a thread I follow or one that names me), but
+          -- nothing of someone I blocked (ADR 0347).
           (select count(*)::int from (select 1 from ${schema.messages} u
-            where ${unread} and ${userId} = any(u.mentioned_user_ids) limit ${MAX_CHANNEL_UNREAD}) y) as m
+            where ${unread} and (${userId} = any(u.mentioned_user_ids) or u.thread_id is not null)
+              and ${didNotBlockSql(orgId, userId, sql`u.author_user_id`)}
+            limit ${MAX_CHANNEL_UNREAD}) y) as m
       ) un on true
       left join lateral (
         select
@@ -519,8 +534,9 @@ export async function listChannels(db: Database, userId: string, orgId: string):
       ) pe on true
       where c.org_id = ${orgId}::uuid and c.archived_at is null and c.kind = 'channel'
         and (c.visibility = 'public' or cm.id is not null or ${channelAudienceSql("c", sql`${userId}`)}
-          or ${maySql(sql`${orgId}::uuid`, sql`${userId}::text`, "administrator")})
+          or ${adminReadsSql(sql`${orgId}::uuid`, sql`${userId}::text`)})
       order by c.position asc, c.name asc`),
+    ),
   );
   return rows.map((r) => {
     const stored = r.last_meta;
@@ -612,7 +628,7 @@ export async function channelCard(
   }>(
     await db.execute(sql`select c.id, c.name, c.topic, c.visibility, c.audience_role_ids,
         (c.archived_at is not null) as archived, ${channelAudienceSql("c", sql`${userId}`)} as by_role,
-        ${maySql(sql`${orgId}::uuid`, sql`${userId}::text`, "administrator")} as admin,
+        ${adminReadsSql(sql`${orgId}::uuid`, sql`${userId}::text`)} as admin,
         exists (select 1 from ${channelMembers} m where m.channel_id = c.id and m.user_id = ${userId}) as is_member,
         (select count(*) from ${channelMembers} m where m.channel_id = c.id and m.user_id is not null) as people,
         (select count(*) from ${channelMembers} m join ${agents} a on a.id = m.agent_id
@@ -668,7 +684,7 @@ export async function peopleAllIn(db: Executor, orgId: string, hereId: string, t
   const [row] = rowsOf<{ ok: boolean }>(
     await db.execute(sql`select not exists (
         select 1 from ${everyReaderSql(sql`${orgId}::uuid`, sql`${hereId}::uuid`)} h
-        where not ${channelReaderSql(sql`${thereId}::uuid`, sql`h.user_id`)}
+        where not ${inTheApp(() => channelReaderSql(sql`${thereId}::uuid`, sql`h.user_id`))}
       ) as ok`),
   );
   return row?.ok === true;
@@ -723,7 +739,7 @@ export async function personReach(db: Database, orgId: string, userId: string) {
     .select({ id: channels.id, dmKey: channels.dmKey })
     .from(channels)
     .where(and(eq(channels.orgId, orgId), isNull(channels.archivedAt), isNull(channels.deletedAt)));
-  const ids = rows.filter((c) => !isRoutineRoomKey(c.dmKey)).map((c) => c.id);
+  const ids = rows.filter((c) => !isHiddenRoomKey(c.dmKey)).map((c) => c.id);
   return [...(await readsOrMayJoin(db, orgId, userId, ids))];
 }
 
@@ -752,16 +768,18 @@ export async function readableChannelIds(
       ),
     )
     .where(
-      and(
-        eq(channels.orgId, orgId),
-        inArray(channels.id, ids),
-        isNull(channels.archivedAt),
-        or(
-          isNotNull(channelMembers.id),
-          and(eq(channels.kind, "task"), taskReaderSql(sql`${channels.id}`, sql`${userId}::text`)),
-          // A live file's conversation: whoever reads the file (ADR 0199).
-          and(eq(channels.kind, "file"), fileConversationReaderSql(sql`${channels.id}`, sql`${userId}::text`)),
-          adminChannelSql(sql`${orgId}::uuid`, sql`${userId}::text`),
+      planOnce(
+        and(
+          eq(channels.orgId, orgId),
+          sql`${channels.id} = any(${`{${ids.join(",")}}`}::uuid[])`,
+          isNull(channels.archivedAt),
+          or(
+            isNotNull(channelMembers.id),
+            and(eq(channels.kind, "task"), taskReaderSql(sql`${channels.id}`, sql`${userId}::text`)),
+            // A live file's conversation: whoever reads the file (ADR 0199).
+            and(eq(channels.kind, "file"), fileConversationReaderSql(sql`${channels.id}`, sql`${userId}::text`)),
+            adminChannelSql(sql`${orgId}::uuid`, sql`${userId}::text`),
+          ),
         ),
       ),
     );
@@ -777,7 +795,7 @@ export async function readableChannelIds(
  */
 export async function requireChannelAccess(db: Database, userId: string, orgId: string, channelId: string) {
   return (await caches.channelAccess.getOrLoad(
-    `${orgId}:${userId}:${channelId}`,
+    `${orgId}:${userId}:${channelId}${ownReachOnly() ? ":own" : ""}`,
     async () => {
       // One round trip: membership of the org, the channel, and membership of the channel.
       const [row] = await db
@@ -810,14 +828,16 @@ export async function requireChannelAccess(db: Database, userId: string, orgId: 
             eq(channelMembers.userId, userId),
           ),
         )
-        .where(and(eq(organizationMembers.userId, userId), eq(organizationMembers.orgId, orgId), accountInUse));
+        .where(
+          planOnce(and(eq(organizationMembers.userId, userId), eq(organizationMembers.orgId, orgId), accountInUse)),
+        );
       if (!row) throw new ForbiddenError("You are not a member of this organization");
       const closed = readRefusal(row.standing);
       if (closed) throw closed;
       const channel = row.channel;
       if (!channel || channel.archivedAt) throw new NotFoundError("Channel not found");
       const permissions = resolvePermissions(row.role === "owner", row.keys);
-      const reads = row.memberId || (channel.kind === "channel" && permissions.has("administrator"));
+      const reads = row.memberId || (channel.kind === "channel" && adminReads({ permissions }));
       // A task's conversation is read by whoever sees the task (ADR 0145), a live file's by whoever reads the file (ADR
       // 0199), always checked again: people are never their members.
       const conversationReader =
@@ -848,6 +868,22 @@ export async function requireChannelAccess(db: Database, userId: string, orgId: 
     },
   )) as { channel: typeof channels.$inferSelect; membership: Membership; workspace: Membership };
 }
+
+/**
+ * `requireChannelAccess` for what is asked for by the id of something in the channel: whoever can't read it gets
+ * `missing`, as for an id that is of nothing, so the answer never says that it exists. A closed workspace still says so.
+ */
+export const requireAccessTo = (
+  db: Database,
+  userId: string,
+  orgId: string,
+  channelId: string,
+  missing: () => Error,
+): ReturnType<typeof requireChannelAccess> =>
+  requireChannelAccess(db, userId, orgId, channelId).catch((error: unknown) => {
+    const hidden = error instanceof NotFoundError || error instanceof ForbiddenError;
+    throw hidden && !(error instanceof OrgPausedError) ? missing() : error;
+  });
 
 /** The refusal to post for someone `requireChannelAccess` found can't: `channel.post_denied` when only this channel's exceptions stop them. */
 export const postRefusal = (workspace: Membership) =>
@@ -982,11 +1018,44 @@ async function requirePlacesAgent(
     .where(and(eq(agents.id, agentId), eq(agents.orgId, channel.orgId), isNull(agents.archivedAt)));
   if (!agent) throw new ValidationError("That agent does not exist in this organization");
   if (!ownsAgent(agent, actorId, membership.roleIds) && !managesAgent(agent, actorId, membership)) {
-    throw new ForbiddenError("Only an admin or the agent's owner can change where it works");
+    throw new ForbiddenError("Only an admin or the agent's owner can change where the agent works");
   }
   if (!placesAgentsIn(membership, actorId, channel, await isChannelMember(db, channel.orgId, channel.id, actorId))) {
     throw new ForbiddenError("An agent joins or leaves only the channels you're in or manage");
   }
+}
+
+/**
+ * Of `agentIds`, those a message to `channel` asks once: named in it (`handles`) and out of the channel. Each answers
+ * that message without joining (`askedFromOutside`), so it takes who could add it there (`requirePlacesAgent`). The
+ * others need no ask: an agent of the channel, or the right hand, hears its name by itself.
+ */
+export async function agentsAskedOnce(
+  db: Database,
+  membership: Membership,
+  actorId: string,
+  channel: Channel,
+  input: { agentIds: string[]; handles: string[] },
+): Promise<string[]> {
+  if (input.agentIds.length === 0 || input.handles.length === 0) return [];
+  const outside = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(
+      and(
+        eq(agents.orgId, channel.orgId),
+        inArray(agents.id, input.agentIds),
+        inArray(agents.handle, input.handles),
+        isNull(agents.archivedAt),
+        sql`${rightHandReaches(sql`${agents}`, sql`${channel.id}::uuid`)} is not true`,
+        sql`not exists (select 1 from ${channelMembers} cm
+          where cm.channel_id = ${channel.id}::uuid and cm.agent_id = ${agents.id})`,
+      ),
+    );
+  if (outside.length > 0 && channel.kind !== "channel")
+    throw new ValidationError("Only a message in a channel asks an agent that isn't there");
+  for (const { id } of outside) await requirePlacesAgent(db, membership, actorId, channel, id);
+  return outside.map((a) => a.id);
 }
 
 /**
@@ -1292,7 +1361,7 @@ export async function listArchivedChannels(db: Database, actorId: string, orgId:
     .limit(200);
   const mine: { id: string; name: string; topic: string; visibility: "public" | "private"; archivedAt: string }[] = [];
   for (const c of rows) {
-    if (isRoutineRoomKey(c.dmKey) || !c.archivedAt || !(await managesChannel(db, membership, actorId, c))) continue;
+    if (isHiddenRoomKey(c.dmKey) || !c.archivedAt || !(await managesChannel(db, membership, actorId, c))) continue;
     mine.push({
       id: c.id,
       name: c.name,
