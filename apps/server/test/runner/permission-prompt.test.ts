@@ -232,6 +232,23 @@ test("the prompt tool: plain reads are allowed at once (no card, nothing posted)
   }).permissions;
   expect(settings.deny).toContain("Read(//var/lib/agentes-runner/**)");
   expect(settings.deny).toContain("Bash(*/var/lib/agentes-runner/*)");
+  // A task whose settings allow `cat`: the person's own Claude Code by its real path too, a repository's never.
+  const task = claudePermissionSettings("work", [], undefined, { home: "/Users/w" }).permissions;
+  expect(task.allow).toContain("Bash(cat *)");
+  expect(task.deny).toEqual(expect.arrayContaining(["Read(~/.claude/**)", "Bash(*/Users/w/.claude*)"]));
+  expect(task.deny.some((r) => ruleMatches(r, "Bash", { command: "cat /Users/w/.claude/history.jsonl" }))).toBe(true);
+  expect(task.deny.some((r) => ruleMatches(r, "Bash", { command: "cat /Users/w/code/app/.claude/x.md" }))).toBe(false);
+  // A turn on the computer's own sign-in: its prompt tool refuses the person's transcripts, its own folder it reads.
+  const own = mcpScopeFromEnv({ AGENTES_MCP_CWD: "/Users/w/agentes/ada", HOME: "/Users/w" });
+  const transcripts = server([{ behavior: "allow" }]);
+  for (const command of ["cat /Users/w/.claude/projects/-Users-w-code/s.jsonl", "cat ~/.claude/.credentials.json"]) {
+    expect((await permissionPrompt(bash(command), transcripts.call, { ...instant, scope: own })).behavior).toBe("deny");
+  }
+  expect(transcripts.calls.map((c) => (c.refused as { code: string }).code)).toEqual(["secret", "secret"]);
+  const reads = server([]);
+  expect(
+    (await permissionPrompt(bash("cat .claude/settings.json"), reads.call, { ...instant, scope: own })).behavior,
+  ).toBe("allow");
   expect(
     claudeMcpConfig({ command: ["node", "r.mjs"], taskId: "t1", socketPath: "/s", token: "t", runnerHome: "/srv/r" })
       .mcpServers.agentes.env,
@@ -345,7 +362,7 @@ test("an agent that always asks: a work turn's settings allow only what reads, s
     expect({ rule, allowed: always.allow.includes(rule) }).toEqual({ rule, allowed: false });
   }
   expect(always.allow.some((rule) => /^(Edit|Write)/.test(rule))).toBe(false);
-  expect(always.deny).toContain("Bash(git merge *)");
+  expect(always.ask).toContain("Bash(git merge *)");
   expect(claudePermissionSettings("work").permissions.allow).toContain("Bash(mkdir *)");
   // Brain turns send shell reads to the prompt too: nothing but our tools is allowed by rule.
   expect(
@@ -356,7 +373,7 @@ test("an agent that always asks: a work turn's settings allow only what reads, s
   expect(env.AGENTES_MCP_ASKS).toBe("always");
 });
 
-test("work turns: the prompt tool flag and the mission's allowed commands in the settings (deny list kept)", () => {
+test("work turns: the prompt tool flag and the mission's allowed commands in the settings (a merge still asks)", () => {
   const args = missionExecutorArgs(
     "claude",
     { configFile: "/m.json", command: ["node"], taskId: TASK, socketPath: "/s", rules: "", promptTool: true },
@@ -372,9 +389,10 @@ test("work turns: the prompt tool flag and the mission's allowed commands in the
   const work = claudePermissionSettings("work", ["Bash(swift *)", "Bash", "Bash(a) && rm"]).permissions;
   expect(work.allow).toContain("Bash(swift *)");
   expect(work.allow).not.toContain("Bash");
-  expect(work.deny).toContain("Bash(git merge *)");
+  expect(work.ask).toContain("Bash(git merge *)");
   const plan = claudePermissionSettings("plan", ["Bash(swift *)"]).permissions;
   expect(plan.allow).not.toContain("Bash(swift *)");
+  expect(plan.deny).toContain("Bash(git merge *)");
 });
 
 test.skipIf(!hasGit)(

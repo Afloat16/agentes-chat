@@ -43,14 +43,52 @@ export function diffLines(before: string[], after: string[]): DiffLine[] {
   return out;
 }
 
+/** A Markdown text in the pieces a change is read by: a line, but a fenced block and a table whole, which cut don't draw. */
+function proseUnits(text: string): string[] {
+  const units: string[] = [];
+  let fence: string | null = null;
+  let table = false;
+  for (const line of text.split("\n")) {
+    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1] ?? null;
+    const row: boolean = !fence && /^\s*\|/.test(line);
+    if (fence || (row && table)) units.push(`${units.pop() ?? ""}\n${line}`);
+    else units.push(line);
+    table = row;
+    if (fence) {
+      if (mark?.startsWith(fence)) fence = null;
+    } else fence = mark;
+  }
+  return units;
+}
+
+/**
+ * `diffLines` of two texts in Markdown, a step's number apart: one step more in a numbered list is one line added, not
+ * every step after it changed. Each line keeps the number its own text has.
+ */
+export function diffProse(before: string, after: string): DiffLine[] {
+  const was = proseUnits(before);
+  const now = proseUnits(after);
+  const bare = (unit: string) => unit.replace(/^(\s*)\d+([.)])/, "$10$2");
+  let i = 0;
+  let j = 0;
+  return diffLines(was.map(bare), now.map(bare)).map(({ kind }) => {
+    if (kind === "del") return { kind, text: was[i++] ?? "" };
+    if (kind === "same") i++;
+    return { kind, text: now[j++] ?? "" };
+  });
+}
+
 /** A run of one kind of line, joined, or a run of unchanged lines folded away (`count` of them). */
 export type DiffBlock = { kind: DiffKind; text: string } | { kind: "fold"; count: number };
 
 /**
  * A text diff the way a reader takes it in, as GitHub shows a rendered change: each run of lines of one kind joined
  * into one block, and a run of more than `fold` unchanged lines cut to the `context` lines beside each change, the
- * rest counted. A diff with no change keeps its text whole.
+ * rest counted. A diff with no change keeps its text whole. The lines kept beside a change are ones with words: a blank
+ * line or a code fence alone would draw as an empty gap or an empty code block.
  */
+const hasWords = (line: string) => line.trim() !== "" && !/^(`{3,}|~{3,})[\w-]*$/.test(line.trim());
+
 export function diffBlocks(lines: DiffLine[], context = 1, fold = 3): DiffBlock[] {
   const runs: { kind: DiffKind; lines: string[] }[] = [];
   for (const l of lines) {
@@ -65,11 +103,85 @@ export function diffBlocks(lines: DiffLine[], context = 1, fold = 3): DiffBlock[
       out.push({ kind: r.kind, text: r.lines.join("\n") });
       return;
     }
-    const head = i > 0 ? r.lines.slice(0, context) : [];
-    const tail = i < runs.length - 1 ? r.lines.slice(-context) : [];
+    const worded = r.lines.filter(hasWords);
+    const head = i > 0 ? worded.slice(0, context) : [];
+    const tail = i < runs.length - 1 ? worded.slice(-context) : [];
     if (head.length) out.push({ kind: "same", text: head.join("\n") });
     out.push({ kind: "fold", count: r.lines.length - head.length - tail.length });
     if (tail.length) out.push({ kind: "same", text: tail.join("\n") });
   });
+  return out;
+}
+
+/** Words, the spaces and marks between them each apart; languages written with no spaces too, where the browser can. */
+const wordsOf = (text: string) =>
+  typeof Intl.Segmenter === "function"
+    ? Array.from(new Intl.Segmenter(undefined, { granularity: "word" }).segment(text), (s) => s.segment)
+    : text.split(/(\s+)/);
+/** The most words times words compared one by one: past it, what is between the same start and end changed whole. */
+const WORD_PAIRS = 1_000_000;
+
+/**
+ * What changed between two short texts, word by word in runs, to read in one flow: what went before what came in its
+ * place. A space between two changed words is part of the change, so a rewritten phrase is one run and not a word in
+ * two.
+ */
+export function diffWords(before: string, after: string): DiffLine[] {
+  const was = wordsOf(before);
+  const now = wordsOf(after);
+  const shorter = Math.min(was.length, now.length);
+  let head = 0;
+  while (head < shorter && was[head] === now[head]) head++;
+  let tail = 0;
+  while (tail < shorter - head && was[was.length - 1 - tail] === now[now.length - 1 - tail]) tail++;
+  const gone = was.slice(head, was.length - tail);
+  const came = now.slice(head, now.length - tail);
+  const line = (kind: DiffKind) => (text: string) => ({ kind, text });
+  const middle =
+    gone.length * came.length > WORD_PAIRS
+      ? [...gone.map(line("del")), ...came.map(line("add"))]
+      : diffLines(gone, came);
+
+  const out: DiffLine[] = [];
+  const push = (kind: DiffKind, text: string) => {
+    const last = out.at(-1);
+    if (last?.kind === kind) last.text += text;
+    else if (text) out.push({ kind, text });
+  };
+  let del = "";
+  let add = "";
+  // Spaces after a change that may go on: part of it if it does.
+  let gap = "";
+  const settle = () => {
+    // Room alone is nothing to mark, nor is the room before what came.
+    const room = /^\s*/.exec(add)?.[0] ?? "";
+    if (room) {
+      push("same", room);
+      add = add.slice(room.length);
+      del = del.trimStart();
+    }
+    if (del.trim()) push("del", del);
+    push("add", add);
+    push("same", gap);
+    del = add = gap = "";
+  };
+  for (const { kind, text } of [
+    ...was.slice(0, head).map(line("same")),
+    ...middle,
+    ...was.slice(was.length - tail).map(line("same")),
+  ]) {
+    if (kind === "same" && (del || add) && !text.trim()) gap += text;
+    else if (kind === "same") {
+      settle();
+      push("same", text);
+    } else {
+      del += gap;
+      add += gap;
+      gap = "";
+      if (kind === "del") del += text;
+      else add += text;
+    }
+  }
+  settle();
   return out;
 }

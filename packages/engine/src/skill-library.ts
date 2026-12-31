@@ -1,22 +1,36 @@
 import { and, asc, type Database, desc, type Executor, eq, gt, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { appLocale, localeInfo } from "@agenteschat/i18n/locale";
+import { isAutoModel } from "@agenteschat/providers";
 import { hasApp, replaceableGrants, resolveApps } from "./access";
 import { editsAgent } from "./audience";
 import { recordAudit } from "./audit";
+import { autoLine, autoModelFor } from "./auto-model";
 import { changesPermissions, looksLikeSecret } from "./context/items";
 import { type ContextDeps, resolveSummaryModel } from "./context/summaries";
-import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { skillMarkdown } from "./exports";
 import { cutText, cutTextEnd, trimEdges } from "./format";
+import type { MachineCaller } from "./machine-hub";
 import { ownTypedSql } from "./message-origin";
 import { can, requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
 import { rightHandId } from "./right-hand";
+import { smallModelFor } from "./router";
+import { answerOnPlan } from "./router-plan";
+import { answersForSkill, personSkillLevel, SKILL_ACCESS_COLUMNS, seesSkill } from "./skill-access";
+import {
+  keptSkillVersions,
+  type SkillChangeRow,
+  type SkillChangeView,
+  skillChangeView,
+  submitSkillChange,
+} from "./skill-changes";
 import {
   maySkill,
   type SkillDeps,
   type SkillDetail,
   type SkillRow,
+  sameSkillScope,
   saveSkill,
   skillDetail,
   skillFolderFiles,
@@ -192,7 +206,7 @@ export async function describeSkill(deps: ContextDeps, orgId: string, skillId: s
       icon: isIcon(raw.icon) ? raw.icon : "book",
       describedHash: hash,
     })
-    .where(and(eq(skills.id, s.id), eq(skills.orgId, orgId)));
+    .where(and(sameSkillScope(s), eq(skills.version, s.version)));
 }
 
 /** A person names a skill (its page): kept through new versions. Empty gives it back its own name. */
@@ -201,8 +215,11 @@ export async function setSkillTitle(deps: SkillDeps, actorId: string, orgId: str
   const clean = oneLine(title, 60);
   await deps.db
     .update(skills)
-    .set(clean && clean !== s.name ? { title: clean, titleByPerson: true } : { title: null, titleByPerson: false })
-    .where(eq(skills.id, s.id));
+    .set({
+      ...(clean && clean !== s.name ? { title: clean, titleByPerson: true } : { title: null, titleByPerson: false }),
+      updatedAt: new Date(),
+    })
+    .where(sameSkillScope(s));
 }
 
 // ── Use ──────────────────────────────────────────────────────────────────────
@@ -232,11 +249,19 @@ export async function recordSkillUse(
   });
 }
 
+/** A change of audience starts a fresh use history, including the counts shown on each agent. */
+const currentSkillUses = and(
+  eq(skills.orgId, skillUses.orgId),
+  eq(skills.id, skillUses.skillId),
+  sql`(${skills.scopeChangedAt} is null or ${skillUses.createdAt} > ${skills.scopeChangedAt})`,
+);
+
 /** Each skill's uses in the last week, and by which agents (most uses first). */
 export async function weekUsesBySkill(db: Database, orgId: string, now = new Date()) {
   const rows = await db
     .select({ skillId: skillUses.skillId, agentId: skillUses.agentId, n: sql<number>`count(*)::int` })
     .from(skillUses)
+    .innerJoin(skills, currentSkillUses)
     .where(and(eq(skillUses.orgId, orgId), gt(skillUses.createdAt, weekAgo(now))))
     .groupBy(skillUses.skillId, skillUses.agentId);
   const out = new Map<string, { uses: number; byAgent: Map<string, number> }>();
@@ -258,6 +283,7 @@ export async function agentSkillUses(db: Database, orgId: string, agentId: strin
       last: sql<string>`max(${skillUses.createdAt})`,
     })
     .from(skillUses)
+    .innerJoin(skills, currentSkillUses)
     .where(and(eq(skillUses.orgId, orgId), eq(skillUses.agentId, agentId)))
     .groupBy(skillUses.skillId);
   return new Map(rows.map((r) => [r.skillId, { week: Number(r.week), lastAt: new Date(r.last).toISOString() }]));
@@ -305,9 +331,16 @@ export async function skillRecentUses(
       body: messages.body,
     })
     .from(skillUses)
+    .innerJoin(skills, currentSkillUses)
     .leftJoin(channels, and(eq(channels.id, skillUses.channelId), eq(channels.orgId, orgId)))
     .leftJoin(messages, and(eq(messages.id, skillUses.messageId), eq(messages.orgId, orgId)))
-    .where(and(eq(skillUses.orgId, orgId), eq(skillUses.skillId, skillId)))
+    .where(
+      and(
+        eq(skillUses.orgId, orgId),
+        eq(skillUses.skillId, skillId),
+        sql`(${skills.ownerUserId} is null or ${skills.ownerUserId} = ${actorId})`,
+      ),
+    )
     .orderBy(desc(skillUses.createdAt))
     .limit(limit);
   const placeIds = [...new Set(rows.flatMap((r) => (r.channelId ? [r.channelId] : [])))];
@@ -356,8 +389,20 @@ export interface SkillEvent {
    */
   kind: "created" | "installed" | "edited" | "rewritten" | "link" | "agent" | "restored" | "undone";
   by: { type: "person" | "agent"; id: string } | null;
-  /** What the person asked, for `rewritten`. */
+  /** What the person asked, for `rewritten`, or what an evaluated change was for. */
   words: string | null;
+  /** What it did, in the evaluation's one line, when the workspace's AI read it. */
+  why: string | null;
+  /** The version it made; null on lines from before versions were kept. */
+  version: number | null;
+  /** Its version's text and files are kept, and it isn't the one in use: the skill goes back to it. */
+  restorable: boolean;
+  /** The version it brought back (`restoreSkillVersion`). */
+  fromVersion: number | null;
+  /** The person who approved it, when it had waited (ADR 0348). */
+  approvedByUserId: string | null;
+  /** The agent that let it in, where one approves. */
+  approvedByAgentId: string | null;
   /** The text before and after, when kept (an agent's change, a change asked in words). */
   before: string | null;
   after: string | null;
@@ -366,8 +411,8 @@ export interface SkillEvent {
   undone: boolean;
 }
 
-/** How many lines of a skill's history its page shows. */
-export const SKILL_HISTORY_SHOWN = 20;
+/** How many lines of a skill's history its page shows: as many as the versions it keeps. */
+export const SKILL_HISTORY_SHOWN = 50;
 
 const AUDIT_KINDS: Record<string, SkillEvent["kind"]> = {
   "skill.installed": "installed",
@@ -380,13 +425,30 @@ const AUDIT_KINDS: Record<string, SkillEvent["kind"]> = {
 /** A skill's history from the workspace's audit (people and its link) and the agents' receipts. */
 export async function skillHistory(
   db: Database,
-  s: Pick<SkillDetail, "id" | "lastUpdate">,
+  s: Pick<SkillDetail, "id" | "lastUpdate" | "ownerUserId">,
   orgId: string,
 ): Promise<SkillEvent[]> {
+  const [current] = await db
+    .select({
+      id: skills.id,
+      since: skills.scopeChangedAt,
+      version: skills.version,
+      scopeVersion: skills.scopeVersion,
+    })
+    .from(skills)
+    .where(and(eq(skills.orgId, orgId), eq(skills.id, s.id), skillsOf(s.ownerUserId), isNull(skills.deletedAt)));
+  if (!current) return [];
   const audits = await db
     .select()
     .from(auditLog)
-    .where(and(eq(auditLog.orgId, orgId), eq(auditLog.targetType, "skill"), eq(auditLog.targetId, s.id)))
+    .where(
+      and(
+        eq(auditLog.orgId, orgId),
+        eq(auditLog.targetType, "skill"),
+        eq(auditLog.targetId, s.id),
+        current.since ? gt(auditLog.createdAt, current.since) : undefined,
+      ),
+    )
     .orderBy(desc(auditLog.createdAt))
     .limit(SKILL_HISTORY_SHOWN);
   const acts = await db
@@ -396,11 +458,37 @@ export async function skillHistory(
       and(
         eq(agentActions.orgId, orgId),
         eq(agentActions.targetId, s.id),
+        current.since ? gt(agentActions.createdAt, current.since) : undefined,
         inArray(agentActions.kind, ["skill.updated", "skill.created"]),
       ),
     )
     .orderBy(desc(agentActions.createdAt))
     .limit(SKILL_HISTORY_SHOWN);
+  const kept = await keptSkillVersions(db, current);
+  const applied = await db
+    .select({
+      id: schema.skillChanges.id,
+      version: schema.skillChanges.appliedVersion,
+      words: schema.skillChanges.words,
+      check: schema.skillChanges.check,
+      approvedBy: schema.skillChanges.decidedByUserId,
+      approvedByAgent: schema.skillChanges.decidedByAgentId,
+    })
+    .from(schema.skillChanges)
+    .where(and(eq(schema.skillChanges.skillId, s.id), eq(schema.skillChanges.status, "applied")));
+  /** What a line of a version says beside its texts: the change it came from, and whether the skill goes back to it. */
+  const ofVersion = (version: unknown) => {
+    const v = typeof version === "number" ? version : null;
+    const change = v === null ? undefined : applied.find((c) => c.version === v);
+    return {
+      version: v,
+      restorable: v !== null && kept.has(v),
+      why: change?.check?.why ?? null,
+      approvedByUserId: change?.approvedBy ?? null,
+      approvedByAgentId: change?.approvedByAgent ?? null,
+      said: change?.words ?? null,
+    };
+  };
   const events: SkillEvent[] = [];
   for (const a of audits) {
     let kind = AUDIT_KINDS[a.action];
@@ -409,6 +497,7 @@ export async function skillHistory(
     if (kind === "installed" && d.source === "manual") kind = "created";
     if (kind === "edited" && d.source === "url") kind = "link";
     const text = (v: unknown) => (typeof v === "string" ? v : null);
+    const { said: _said, ...made } = ofVersion(d.version);
     events.push({
       id: `a${a.id}`,
       at: a.createdAt.toISOString(),
@@ -417,9 +506,11 @@ export async function skillHistory(
         (a.actorType === "person" || a.actorType === "agent") && a.actorId
           ? { type: a.actorType, id: a.actorId }
           : null,
-      words: kind === "rewritten" ? text(d.words) : null,
-      before: kind === "rewritten" ? text(d.before) : null,
-      after: kind === "rewritten" ? text(d.after) : null,
+      ...made,
+      words: text(d.words),
+      fromVersion: typeof d.fromVersion === "number" ? d.fromVersion : null,
+      before: kind === "rewritten" || kind === "edited" ? text(d.before) : null,
+      after: kind === "rewritten" || kind === "edited" ? text(d.after) : null,
       undoable: false,
       undone: false,
     });
@@ -427,13 +518,19 @@ export async function skillHistory(
   for (const a of acts) {
     const before = (a.before as { body?: unknown } | null)?.body;
     const after = (a.after as { body?: unknown } | null)?.body;
+    // One an agent made starts at its first version.
+    const { said, ...made } = ofVersion(
+      a.kind === "skill.created" ? 1 : (a.after as { version?: unknown } | null)?.version,
+    );
     if (a.kind === "skill.updated" && (a.params as { fromLink?: unknown }).fromLink) continue;
     events.push({
       id: `g${a.id}`,
       at: a.createdAt.toISOString(),
       kind: a.kind === "skill.created" ? "created" : "agent",
       by: { type: "agent", id: a.agentId },
-      words: null,
+      ...made,
+      words: said,
+      fromVersion: null,
       before: typeof before === "string" ? before : null,
       after: typeof after === "string" ? after : null,
       undoable: false,
@@ -442,7 +539,10 @@ export async function skillHistory(
   }
   events.sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : 0));
   // Undo takes back the last change while the skill is still at the version it made (`undoSkillUpdate`).
-  const newest = events.find((e) => e.kind === "agent" || e.kind === "rewritten" || e.kind === "link");
+  const newest = events.find(
+    (e) =>
+      e.kind === "agent" || e.kind === "rewritten" || e.kind === "link" || (e.kind === "edited" && e.after !== null),
+  );
   if (newest && s.lastUpdate && !newest.undone) newest.undoable = true;
   return events.slice(0, SKILL_HISTORY_SHOWN);
 }
@@ -539,9 +639,126 @@ async function appsFor(db: Database, orgId: string, names: string[], agentIds: s
 }
 
 /**
- * "Teach something new": the skill written from the person's words by the workspace's summary model (the right hand's
- * call, through the Model Gateway), or that draft with the change they asked. Nothing is saved: the person reads it,
- * then saves it (`saveSkill`). The draft says which of the chosen agents lack an app it uses.
+ * A model the workspace's keys reach for a person's ask about a skill: its summary model, else its small model (any
+ * provider it has a key of), else the one an agent of `agentIds`, then the right hand, thinks with (`auto`: its line's),
+ * which is how a workspace whose only AI is its own endpoint writes one. Null: no key reaches any.
+ */
+export async function keyedModel(
+  deps: ContextDeps,
+  orgId: string,
+  agentIds: readonly string[],
+): Promise<string | null> {
+  const reachable = async (model: string | null) =>
+    model !== null && (await deps.gateway.hasModelCredential({ orgId, model, credentialId: null }).catch(() => false));
+  const summary = await resolveSummaryModel(deps, orgId).catch(() => null);
+  if (await reachable(summary)) return summary;
+  const small = await smallModelFor(deps, orgId).catch(() => null);
+  if (small) return small;
+  const rightHand = await rightHandId(deps.db, orgId);
+  const ids = [...agentIds, ...(rightHand ? [rightHand] : [])];
+  if (ids.length === 0) return null;
+  const rows = await deps.db
+    .select({ id: agents.id, model: agents.model, credentialId: agents.credentialId })
+    .from(agents)
+    .where(and(eq(agents.orgId, orgId), inArray(agents.id, ids)));
+  for (const id of ids) {
+    const agent = rows.find((r) => r.id === id);
+    const model = agent ? await modelNamed(deps, orgId, agent) : null;
+    if (await reachable(model)) return model;
+  }
+  return null;
+}
+
+/** The model an agent thinks with (`auto`: its line's small one). */
+async function modelNamed(
+  deps: ContextDeps,
+  orgId: string,
+  agent: { id: string; model: string; credentialId: string | null },
+): Promise<string | null> {
+  if (!isAutoModel(agent.model)) return agent.model;
+  const line = await autoLine(deps.db, { orgId, ...agent }).catch(() => null);
+  return (line && autoModelFor(line.provider, "small", undefined, line.endpoint)) || null;
+}
+
+/**
+ * The model of an agent that thinks with a key, null in it where no key reaches that model. Null: it thinks with a
+ * computer's plan, or is gone.
+ */
+export async function agentModel(deps: ContextDeps, orgId: string, agentId: string) {
+  const [agent] = await deps.db
+    .select({ id: agents.id, model: agents.model, credentialId: agents.credentialId, brain: agents.brain })
+    .from(agents)
+    .where(and(eq(agents.orgId, orgId), eq(agents.id, agentId)));
+  if (agent?.brain !== "model") return null;
+  const model = await modelNamed(deps, orgId, agent);
+  const reached =
+    model !== null && (await deps.gateway.hasModelCredential({ orgId, model, credentialId: null }).catch(() => false));
+  return { model: reached ? model : null };
+}
+
+/**
+ * A person's ask about a skill answered in `ask.schema`'s shape: on the workspace's keys (`keyedModel`), else on a
+ * plan (`answerOnPlan`, given `plans`): their own, else one the agents in `agentIds` think with. Each way it can't says
+ * why: no AI at all, every plan busy with a turn (the one wait), or the plans failed.
+ */
+async function answerSkillAsk(
+  deps: ContextDeps,
+  orgId: string,
+  who: { userId: string; agentIds: readonly string[]; agentId: string | null },
+  ask: { system: string; prompt: string; schema: Record<string, unknown>; maxTokens: number },
+  plans?: Pick<MachineCaller, "call" | "status">,
+): Promise<Record<string, unknown>> {
+  const model = await keyedModel(deps, orgId, who.agentIds);
+  if (model) {
+    const result = await deps.gateway.complete({
+      orgId,
+      agentId: who.agentId,
+      kind: "summary",
+      model,
+      system: ask.system,
+      messages: [{ role: "user", content: ask.prompt }],
+      maxTokens: ask.maxTokens,
+      effort: "low",
+      outputSchema: ask.schema,
+    });
+    try {
+      const json = JSON.parse(result.text) as unknown;
+      if (json && typeof json === "object" && !Array.isArray(json)) return json as Record<string, unknown>;
+    } catch {
+      // read as no answer below
+    }
+    throw new ValidationError("The skill couldn't be written. Try again.", "skill.draft_failed");
+  }
+  const answer = plans
+    ? await answerOnPlan({ db: deps.db, hub: plans }, orgId, who, {
+        system: ask.system,
+        prompt: ask.prompt,
+        schema: ask.schema,
+      })
+    : "none";
+  if (answer === "none")
+    throw new ValidationError(
+      "The workspace has no AI to write it: connect a plan or an API key.",
+      "skill.draft_no_ai",
+    );
+  if (answer === "busy")
+    throw new ValidationError(
+      "The AI that writes it is busy with an agent's turn. Try again when it ends.",
+      "skill.draft_unavailable",
+    );
+  if (answer === "failed")
+    throw new ValidationError(
+      "The AI plan that writes it didn't answer: check its sign-in.",
+      "skill.draft_plan_failed",
+    );
+  return answer.json;
+}
+
+/**
+ * "Teach something new": the skill written from the person's words (the right hand's call, `answerSkillAsk`: any model
+ * a workspace key reaches, the chosen agents' included, else a plan), or that draft with the change they asked.
+ * Nothing is saved: the person reads it, then saves it (`saveSkill`). The draft says which of the chosen agents lack an
+ * app it uses.
  */
 export async function draftSkill(
   deps: ContextDeps,
@@ -554,16 +771,16 @@ export async function draftSkill(
     draft?: Pick<SkillDraft, "name" | "description" | "body">;
     change?: string;
   },
+  plans?: Pick<MachineCaller, "call" | "status">,
 ): Promise<SkillDraft> {
   const membership = await requirePermission(deps.db, actorId, orgId, input.personal ? "read" : "manage_agents");
   if (!input.personal && !can(membership, "manage_agents"))
     throw new ForbiddenError("Only who manages agents adds team skills");
   const words = input.words.trim();
   if (!words) throw new ValidationError("Say how the task is done.", "skill.draft_empty");
-  if (looksLikeSecret(words))
+  if (looksLikeSecret(`${words}\n${input.change ?? ""}`))
     throw new ValidationError("This looks like a credential, so it can't go in a skill.", "skill.secret");
-  const model = await resolveSummaryModel(deps, orgId).catch(() => null);
-  if (!model) throw new ValidationError("No AI model can write it now.", "skill.draft_unavailable");
+  const agentIds = await activeAgents(deps.db, orgId, input.agentIds ?? []);
   const apps = await teamApps(deps.db, orgId);
   const language = await languageOf(deps.db, actorId);
   const parts = [
@@ -577,23 +794,13 @@ export async function draftSkill(
       `<draft>\nName: ${input.draft.name}\nWhen: ${cutText(input.draft.description, 1024)}\n\n${cutText(input.draft.body, 12000)}\n</draft>`,
       `<change>\n${cutText(input.change.trim(), 2000)}\n</change>`,
     );
-  const result = await deps.gateway.complete({
+  const raw = await answerSkillAsk(
+    deps,
     orgId,
-    agentId: await rightHandId(deps.db, orgId),
-    kind: "summary",
-    model,
-    system: DRAFT_SYSTEM,
-    messages: [{ role: "user", content: parts.join("\n\n") }],
-    maxTokens: 3000,
-    effort: "low",
-    outputSchema: DRAFT_SCHEMA,
-  });
-  let raw: Record<string, unknown> = {};
-  try {
-    raw = JSON.parse(result.text) as Record<string, unknown>;
-  } catch {
-    throw new ValidationError("The skill couldn't be written. Try again.", "skill.draft_failed");
-  }
+    { userId: actorId, agentIds, agentId: await rightHandId(deps.db, orgId) },
+    { system: DRAFT_SYSTEM, prompt: parts.join("\n\n"), schema: DRAFT_SCHEMA, maxTokens: 3000 },
+    plans,
+  );
   const draft = {
     name: kebab(String(raw.name ?? "")) || "new-skill",
     title: oneLine(raw.title, 60),
@@ -606,7 +813,6 @@ export async function draftSkill(
     throw new ValidationError("The skill couldn't be written. Try again.", "skill.draft_failed");
   validateSkill(draft);
   const named = Array.isArray(raw.apps) ? raw.apps.filter((a): a is string => typeof a === "string").slice(0, 8) : [];
-  const agentIds = await activeAgents(deps.db, orgId, input.agentIds ?? []);
   return { ...draft, apps: await appsFor(deps.db, orgId, named, agentIds) };
 }
 
@@ -661,7 +867,7 @@ export async function saveDraftedSkill(
       icon: isIcon(input.icon) ? input.icon : "book",
       describedHash: describedHashOf(input),
     })
-    .where(eq(skills.id, skill.id));
+    .where(and(eq(skills.orgId, orgId), eq(skills.id, skill.id), eq(skills.version, skill.version)));
   return skill;
 }
 
@@ -681,26 +887,37 @@ const REWRITE_SCHEMA = {
   additionalProperties: false,
 };
 
+/** A change Lodi wrote for a skill and nothing saved yet: `version` is the one it was written on. */
+export interface SkillProposal {
+  description: string;
+  body: string;
+  version: number;
+}
+
 /**
- * "Ask for a change": the skill rewritten as the person says, by the workspace's summary model (on behalf of one of
- * the agents that use it, else the right hand), applied at once as a new version they can undo (`undoSkillUpdate`).
- * Who may change the skill may ask; the rewrite is checked like a person's own text.
+ * "Ask for a change": the skill rewritten as the person says (`answerSkillAsk`, on behalf of one of the agents that use
+ * it, else the right hand), and checked like a person's own text. Nothing is saved: the person
+ * reads it as a diff and applies it (`saveSkillText`). `text`: what their editor holds, typed and not saved yet, which
+ * the change is made on in place of the skill's own.
  */
-export async function rewriteSkill(
+export async function proposeSkillRewrite(
   context: ContextDeps,
   deps: SkillDeps,
   actorId: string,
   orgId: string,
   id: string,
   words: string,
-): Promise<SkillDetail> {
-  const s = await skillFor(deps.db, actorId, orgId, id, "change");
+  plans?: Pick<MachineCaller, "call" | "status">,
+  text?: { description: string; body: string },
+): Promise<SkillProposal> {
+  const s = await skillFor(deps.db, actorId, orgId, id, "suggest");
   const asked = words.trim();
   if (!asked) throw new ValidationError("Say what to change.", "skill.change_empty");
   if (looksLikeSecret(asked))
     throw new ValidationError("This looks like a credential, so it can't go in a skill.", "skill.secret");
-  const model = await resolveSummaryModel(context, orgId).catch(() => null);
-  if (!model) throw new ValidationError("No AI model can change it now.", "skill.draft_unavailable");
+  const from = text ?? s;
+  if (text && looksLikeSecret(`${text.description}\n${text.body}`))
+    throw new ValidationError("This looks like a credential, so it can't go in a skill.", "skill.secret");
   const [holder] = await deps.db
     .select({ id: agents.id })
     .from(schema.agentSkills)
@@ -715,65 +932,142 @@ export async function rewriteSkill(
       ),
     )
     .limit(1);
-  const agentId = holder?.id ?? (await rightHandId(deps.db, orgId));
-  const result = await context.gateway.complete({
+  const raw = await answerSkillAsk(
+    context,
     orgId,
-    agentId,
-    kind: "summary",
-    model,
-    system: REWRITE_SYSTEM,
-    messages: [
-      {
-        role: "user",
-        content: `<skill>\nWhen to use: ${cutText(s.description, 1024)}\n\n${cutText(s.body, 30000)}\n</skill>\n\n<change>\n${cutText(asked, 2000)}\n</change>`,
-      },
-    ],
-    maxTokens: 6000,
-    effort: "low",
-    outputSchema: REWRITE_SCHEMA,
-  });
-  let raw: { description?: unknown; body?: unknown } = {};
-  try {
-    raw = JSON.parse(result.text) as typeof raw;
-  } catch {
-    throw new ValidationError("The change couldn't be made. Try again.", "skill.draft_failed");
-  }
+    {
+      userId: actorId,
+      agentIds: holder ? [holder.id] : [],
+      agentId: holder?.id ?? (await rightHandId(deps.db, orgId)),
+    },
+    {
+      system: REWRITE_SYSTEM,
+      // The change first: a plan's prompt is cut at `ROUTE_LIMITS.prompt`, which a long skill reaches.
+      prompt: `<change>\n${cutText(asked, 2000)}\n</change>\n\n<skill>\nWhen to use: ${cutText(from.description, 1024)}\n\n${cutText(from.body, 30000)}\n</skill>`,
+      schema: REWRITE_SCHEMA,
+      maxTokens: 6000,
+    },
+    plans,
+  );
   const body = typeof raw.body === "string" ? raw.body.trim() : "";
-  const description = typeof raw.description === "string" ? cutText(raw.description.trim(), 1024) : s.description;
+  const description = typeof raw.description === "string" ? cutText(raw.description.trim(), 1024) : from.description;
   if (!body) throw new ValidationError("The change couldn't be made. Try again.", "skill.draft_failed");
   validateSkill({ name: s.name, description, body });
   if (looksLikeSecret(`${description}\n${body}`))
     throw new ValidationError("This looks like a credential, so it can't go in a skill.", "skill.secret");
   if (await changesPermissions(context.judge, orgId, `${description}\n${body}`))
     throw new ValidationError("A skill can't change permissions or approvals.", "skill.permissions");
-  if (body === s.body && description === s.description) return skillDetail(deps.db, s);
+  return { description, body, version: s.version };
+}
+
+/** A skill after a person's change. `change`: how the change stands while it isn't live (ADR 0348); else null. */
+export type SkillSaved = SkillDetail & { change: SkillChangeView | null };
+
+/** The skill as it is after a change by someone who doesn't answer for it, with the change when it isn't live. */
+export async function skillAfterChange(
+  db: Database,
+  actorId: string,
+  orgId: string,
+  id: string,
+  change: SkillChangeRow | null,
+): Promise<SkillSaved> {
+  const s = await skillFor(db, actorId, orgId, id, "read");
+  const membership = await requirePermission(db, actorId, orgId, "read");
+  return {
+    ...(await skillDetail(db, s)),
+    change: change && change.status !== "applied" ? skillChangeView(change, s, { userId: actorId, membership }) : null,
+  };
+}
+
+/**
+ * A person's new text for a skill, typed in its editor or Lodi's proposal they applied (`words`: what they asked), as
+ * a new version that Undo takes back (`undoSkillUpdate`): at once by who answers for the skill, evaluated or waiting
+ * as their level says by anyone else (`submitSkillChange`). Refused when the skill moved past `version` meanwhile, so
+ * nobody's change is overwritten unseen.
+ */
+export async function saveSkillText(
+  deps: SkillDeps,
+  actorId: string,
+  orgId: string,
+  id: string,
+  input: { description: string; body: string; version: number; words?: string },
+): Promise<SkillSaved> {
+  const s = await skillFor(deps.db, actorId, orgId, id, "suggest");
+  if (s.version !== input.version)
+    throw new ConflictError("The skill changed meanwhile.", "skill.changed_meanwhile", { version: s.version });
+  const body = input.body.trim();
+  const description = input.description.trim();
+  validateSkill({ name: s.name, description, body });
+  if (body === s.body && description === s.description) return { ...(await skillDetail(deps.db, s)), change: null };
+  const asked = input.words?.trim();
+  const membership = await requirePermission(deps.db, actorId, orgId, "read");
+  if (!answersForSkill(s, actorId, membership)) {
+    const change = await submitSkillChange(
+      deps,
+      s,
+      { userId: actorId, level: personSkillLevel(s, actorId, membership) === "edit" ? "edit" : "suggest" },
+      { kind: asked ? "rewrite" : "edit", baseVersion: input.version, description, body, words: asked },
+    );
+    return skillAfterChange(deps.db, actorId, orgId, id, change);
+  }
+  const typed = !asked && s.source !== "manual";
   const before = snapshotOf(s);
   const row = await deps.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
+    // Read again under the row's lock: two saves begun on one version must not both land, the later one unseen.
+    const [locked] = await db.select({ version: skills.version }).from(skills).where(eq(skills.id, s.id)).for("update");
+    if (locked?.version !== input.version)
+      throw new ConflictError("The skill changed meanwhile.", "skill.changed_meanwhile", {
+        version: locked?.version ?? null,
+      });
     const next = await writeSkillVersion(db, s, { body, description });
     const [marked] = await db
       .update(skills)
-      .set({ lastUpdate: { from: before, version: next.version, at: new Date().toISOString(), byUserId: actorId } })
+      .set({
+        lastUpdate: {
+          from: before,
+          version: next.version,
+          at: new Date().toISOString(),
+          byUserId: actorId,
+          ...(typed ? { source: s.source } : {}),
+        },
+        // Typed by hand, as `updateSkill`: a skill from a link stops updating by itself (`dueForUpdate`), so the daily
+        // update can't replace the person's text unasked. Undo gives its source back (`undoSkillUpdate`).
+        ...(typed ? { source: "manual" as const } : {}),
+      })
       .where(eq(skills.id, s.id))
       .returning();
     await recordAudit(db, {
       orgId,
       actor: { type: "person", id: actorId },
-      action: "skill.rewritten",
+      action: asked ? "skill.rewritten" : "skill.updated",
       target: { type: "skill", id: s.id },
       details: {
         name: s.name,
         version: next.version,
-        words: cutText(asked, 500),
+        ...(asked ? { words: cutText(asked, 500) } : {}),
         before: cutTextEnd(s.body, 20000),
         after: cutTextEnd(body, 20000),
-        ...(agentId ? { agentId } : {}),
       },
     });
     return marked ?? next;
   });
   await queueSkillDescribe(deps.db, orgId, s.id);
-  return skillDetail(deps.db, row);
+  return { ...(await skillDetail(deps.db, row)), change: null };
+}
+
+/** A change asked in words, applied at once (apps that predate the proposal). */
+export async function rewriteSkill(
+  context: ContextDeps,
+  deps: SkillDeps,
+  actorId: string,
+  orgId: string,
+  id: string,
+  words: string,
+  plans?: Pick<MachineCaller, "call" | "status">,
+): Promise<SkillSaved> {
+  const proposal = await proposeSkillRewrite(context, deps, actorId, orgId, id, words, plans);
+  return saveSkillText(deps, actorId, orgId, id, { ...proposal, words });
 }
 
 // ── What an agent could learn ────────────────────────────────────────────────
@@ -818,7 +1112,7 @@ export async function agentSkillSuggestions(
   agentId: string,
   now = new Date(),
 ): Promise<{ skillId: string; why: string }[]> {
-  await requirePermission(deps.db, actorId, orgId, "read");
+  const membership = await requirePermission(deps.db, actorId, orgId, "read");
   const [agent] = await deps.db
     .select({ id: agents.id, name: agents.name, role: agents.role, skillSuggestions: agents.skillSuggestions })
     .from(agents)
@@ -845,11 +1139,11 @@ export async function agentSkillSuggestions(
         name: skills.name,
         title: skills.title,
         description: skills.description,
-        ownerUserId: skills.ownerUserId,
+        ...SKILL_ACCESS_COLUMNS,
       })
       .from(skills)
       .where(and(eq(skills.orgId, orgId), isNull(skills.deletedAt)))
-  ).filter((s) => !have.has(s.id) && (!s.ownerUserId || s.ownerUserId === actorId));
+  ).filter((s) => !have.has(s.id) && seesSkill(s, actorId, membership));
   const offered = new Set(library.map((s) => s.id));
   const kept = agent.skillSuggestions;
   if (kept && now.getTime() - new Date(kept.at).getTime() < SUGGESTIONS_TTL_MS)
@@ -932,7 +1226,7 @@ export async function setAgentLearnsSkills(db: Database, actorId: string, orgId:
     .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)));
   if (!agent) throw new NotFoundError("Agent not found");
   if (!editsAgent(agent, actorId, membership))
-    throw new ForbiddenError("Only who can edit the agent changes how it learns");
+    throw new ForbiddenError("Only who can edit the agent changes how the agent learns");
   await db.update(agents).set({ learnsSkills: on, updatedAt: new Date() }).where(eq(agents.id, agentId));
   await recordAudit(db, {
     orgId,

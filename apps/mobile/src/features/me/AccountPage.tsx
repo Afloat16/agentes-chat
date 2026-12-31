@@ -1,41 +1,68 @@
-import { ApiError, keys, useApi, useMe, useSettings } from "@agenteschat/client";
-import { emailChangeRefusal, errorCode, errorText, REAUTH_SIGN_IN } from "@agenteschat/client/lib/errors";
+import {
+  ApiError,
+  keys,
+  useAiSharing,
+  useAnalyticsSwitch,
+  useApi,
+  useMe,
+  useSettings,
+  useSignIns,
+  useTwoStep,
+  useUnlinkSignIn,
+} from "@agenteschat/client";
+import {
+  emailChangeRefusal,
+  errorCode,
+  errorText,
+  knownErrorText,
+  REAUTH_SIGN_IN,
+} from "@agenteschat/client/lib/errors";
 import { CODE_LENGTH, typedCode } from "@agenteschat/client/lib/join-requests";
 import { browserTimezone, zoneDisplayName } from "@agenteschat/client/lib/routines";
+import { SIGN_IN_NAMES, signInStatus } from "@agenteschat/client/lib/sign-ins";
 import { isEmail } from "@agenteschat/client/lib/text";
-import { filterZones, type ZoneOption, zoneOptions } from "@agenteschat/ui/timezones";
+import { twoStepStatus } from "@agenteschat/client/lib/two-step";
+import { filterZones, type ZoneOption, zoneId, zoneOptions } from "@agenteschat/ui/timezones";
+import type { SheetDetent } from "@lodev09/react-native-true-sheet";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FlatList, StyleSheet, TextInput, type TextInputInstance, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { authClient } from "@/lib/auth";
 import { serverUrl } from "@/lib/server";
 import { useOrg, useOrgMaybe } from "@/providers/org";
 import {
   Button,
+  confirmAction,
   fieldText,
-  GROUPED_ROW,
   GroupedField,
   GroupedFooter,
   GroupedHeader,
   GroupedList,
+  GroupedPiece,
   GroupedRow,
   PersonAvatar,
+  SCREEN_X,
   SearchField,
   SHEET_X,
   Sheet,
+  SheetTitle,
   Text,
-  useTheme,
   useToast,
 } from "@/ui";
+import { SocialMark } from "@/ui/auth/SocialMarks";
+import { SheetLists } from "@/ui/Grouped";
 import { router } from "@/ui/navigation";
+import { SPACE } from "@/ui/rhythm";
 import { openOwnPage } from "../ai/parts";
-import { SheetHeader } from "../new/parts";
-import { ResendCode, Uploading, useUnsavedGuard } from "../settings/parts";
-import { confirmDeleteWorkspace } from "../settings/WorkspaceScreen";
+import { useWhoReceives } from "../ai-sharing/AiSharingHost";
+import { useLinkGitHubHere } from "../connectors/GitHubApp";
+import { useBlockedPeopleRow } from "../moderation/BlockedPeople";
+import { Gap, ResendCode, Uploading, useUnsavedGuard } from "../settings/parts";
+import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useMeId } from "../shared/hooks";
-import { goBack, PushedHeader } from "../shared/parts";
+import { PaperList } from "../shared/PaperList";
+import { goBack } from "../shared/parts";
 import { usePersonPhoto } from "../shared/photo";
 import { useLeavePage } from "../shared/SplitPanes";
 import { type AccountDraft, accountChanges, accountProblem, handleErrorKey } from "./logic";
@@ -51,8 +78,8 @@ const zoneName = (zone: string, locale: string) =>
 /**
  * Conta: the photo and "Alterar foto", Nome (editable), E-mail (read only),
  * then in this workspace your @ and the time zone (Fuso, pushed over it), as the web's Perfil. "OK" in the bar
- * saves and goes back (beside a list on a large screen, ADR 0212: it stays, showing what was saved); Apagar conta at
- * the end.
+ * saves and goes back (beside a list on a large screen, ADR 0212: it stays, showing what was saved); "Sign in on a
+ * computer" (a code for another computer's sign-in page), then Apagar conta at the end.
  */
 export function AccountPage() {
   const { t, i18n } = useTranslation();
@@ -88,6 +115,7 @@ export function AccountPage() {
   const setDraft = setAccountDraft;
   const [saving, setSaving] = useState(false);
   const { changePhoto, uploading } = useChangePhoto();
+  const blockedPeople = useBlockedPeopleRow();
   const [error, setError] = useState<string | null>(null);
   const handleField = useRef<TextInputInstance | null>(null);
 
@@ -107,8 +135,6 @@ export function AccountPage() {
 
   const save = async () => {
     if (saving) return;
-    // Nothing to save (a new photo saves on its own): OK just closes, as it says.
-    if (!changed) return leavePage();
     if (problem) return setError(t(`mobile.me.account.${problem}`));
     setSaving(true);
     setError(null);
@@ -136,8 +162,8 @@ export function AccountPage() {
     <Page
       title={t("mobile.me.account.title")}
       action={{
-        label: t("mobile.me.account.save"),
-        disabled: saving,
+        label: t("common.save"),
+        disabled: saving || !changed,
         onPress: () => void save(),
       }}
       locked={saving}
@@ -177,9 +203,7 @@ export function AccountPage() {
           />
         </GroupedField>
         <GroupedField label={t("mobile.me.account.email")} onPress={() => router.push("/me/email")}>
-          <Text variant="callout" numberOfLines={1}>
-            {me.data?.user.email ?? ""}
-          </Text>
+          <Text variant="callout">{me.data?.user.email ?? ""}</Text>
         </GroupedField>
       </GroupedList>
       <GroupedHeader>{t("mobile.me.account.inWorkspace", { org: org.org?.name ?? "" })}</GroupedHeader>
@@ -211,42 +235,188 @@ export function AccountPage() {
           }}
           onPress={() => router.push("/me/zone")}
         >
-          <Text variant="callout" numberOfLines={1}>
-            {zoneLabel}
-          </Text>
+          <Text variant="callout">{zoneLabel}</Text>
         </GroupedField>
       </GroupedList>
-      {shownProblem || error ? (
-        <Text variant="footnote" tone="danger" style={styles.error} accessibilityLiveRegion="polite">
-          {shownProblem ?? error}
-        </Text>
-      ) : null}
+      {shownProblem || error ? <GroupedFooter wrong>{shownProblem ?? error}</GroupedFooter> : null}
+      <SignInSafety />
+      <SignInRows />
+      <UsageRow />
+      <SharingRow />
       <View style={styles.gapBig} />
       <GroupedList>
+        {blockedPeople}
         <GroupedRow
-          icon="x"
+          icon="laptop"
+          label={t("mobile.me.computerSignIn.title")}
+          chevron
+          onPress={() => router.push("/me/computer-sign-in")}
+        />
+      </GroupedList>
+      <View style={styles.gapBig} />
+      <GroupedList>
+        {/* Plain red words at the page's foot, as every destructive row of the settings; its page says what goes. */}
+        <GroupedRow
           label={t("mobile.me.deleteAccount")}
           danger
-          chevron
+          centered
           onPress={() => router.push("/account-delete")}
         />
       </GroupedList>
-      <GroupedFooter>{t("deleteAccount.card.text")}</GroupedFooter>
-      {org.org?.role === "owner" ? (
-        <>
-          <View style={styles.gapBig} />
-          <GroupedList>
-            {/* Red words alone, as on the workspace's settings, and the same confirmation before the proof. */}
-            <GroupedRow
-              label={t("deleteOrg.card.title")}
-              danger
-              onPress={() => confirmDeleteWorkspace(t, org.org?.name ?? "")}
-            />
-          </GroupedList>
-          <GroupedFooter>{t("deleteOrg.card.text", { name: org.org.name })}</GroupedFooter>
-        </>
-      ) : null}
     </Page>
+  );
+}
+
+/**
+ * Ways to sign in, as on the web's Sua conta: each linked provider with Unlink (never the last way in, `sign_in.last`),
+ * and GitHub to link through the server's GitHub App (so the person's comments on GitHub wake agents). Linking Google or
+ * Apple goes through their own sign-in in a browser session, which the phone doesn't have: on the web.
+ */
+/**
+ * Product analytics, about the person on every device (ADR 0274): a switch, only where the server sends it, as the web's
+ * Settings › Account.
+ */
+function UsageRow() {
+  const { t } = useTranslation();
+  const usage = useAnalyticsSwitch();
+  if (!usage.shown) return null;
+  return (
+    <>
+      <View style={styles.gapBig} />
+      <GroupedList>
+        <GroupedRow
+          icon="chart"
+          label={t("settings.account.usage")}
+          hint={{
+            name: t("common.about", { label: t("settings.account.usage") }),
+            text: t("settings.account.usageHelp"),
+          }}
+          toggle={usage.on}
+          disabled={usage.saving}
+          onPress={() => usage.set(!usage.on)}
+        />
+      </GroupedList>
+    </>
+  );
+}
+
+/** What they send from a phone where agents are may go to AI companies (ADR 0346): the same choice as the sheet's. */
+function SharingRow() {
+  const { t } = useTranslation();
+  const sharing = useAiSharing();
+  const who = useWhoReceives();
+  const toast = useToast();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per save that failed
+  useEffect(() => {
+    if (sharing.failed) toast({ title: t("mobile.app.failed"), icon: "x" });
+  }, [sharing.failed]);
+  if (!sharing.known) return null;
+  return (
+    <>
+      <View style={styles.gapBig} />
+      <GroupedList>
+        <GroupedRow
+          icon="send"
+          label={t("mobile.aiSharing.allowed")}
+          toggle={sharing.on}
+          disabled={sharing.saving}
+          onPress={() => sharing.set(!sharing.on)}
+        />
+        {who ? (
+          <GroupedRow icon="info" label={t("mobile.aiSharing.whoGets")} chevron onPress={() => openOwnPage(who)} />
+        ) : null}
+      </GroupedList>
+      <GroupedFooter>{t("mobile.aiSharing.allowedNote")}</GroupedFooter>
+    </>
+  );
+}
+
+/**
+ * Who can get in and who did: two-step sign-in (ADR 0352: on, off, or the day it goes off) and the recent sign-ins (ADR
+ * 0353), each on its own page and only where the server has it.
+ */
+function SignInSafety() {
+  const { t, i18n } = useTranslation();
+  const on = useMe().data?.user.twoStep;
+  const state = useTwoStep(on === true).data;
+  const recent = useSignIns().data?.recent;
+  if (on === undefined && !recent) return null;
+  return (
+    <>
+      <View style={styles.gapBig} />
+      <GroupedList>
+        {on !== undefined && (
+          <GroupedRow
+            icon="lock"
+            label={t("twoStep.title")}
+            hint={{ name: t("common.about", { label: t("twoStep.title") }), text: t("twoStep.about") }}
+            status={twoStepStatus(t, i18n.language, state, on)}
+            chevron
+            onPress={() => router.push("/me/two-step")}
+          />
+        )}
+        {recent && (
+          <GroupedRow
+            icon="clock"
+            label={t("signIns.recent.title")}
+            chevron
+            onPress={() => router.push("/me/sign-ins")}
+          />
+        )}
+      </GroupedList>
+    </>
+  );
+}
+
+function SignInRows() {
+  const { t } = useTranslation();
+  const c = useColors();
+  const toast = useToast();
+  const list = useSignIns();
+  const unlink = useUnlinkSignIn();
+  const link = useLinkGitHubHere("account");
+  const providers = (list.data?.providers ?? []).filter((p) => p.linked || p.link === "app");
+  if (list.isError && !list.data)
+    return (
+      <>
+        <GroupedHeader>{t("signIns.title")}</GroupedHeader>
+        <LoadFailed error={list.error} onRetry={() => void list.refetch()} />
+      </>
+    );
+  if (providers.length === 0) return null;
+  return (
+    <>
+      <GroupedHeader>{t("signIns.title")}</GroupedHeader>
+      <GroupedList>
+        {providers.map((p) => {
+          const provider = SIGN_IN_NAMES[p.id];
+          const drop = () =>
+            unlink.mutate(p.id, {
+              onSuccess: () => toast({ title: t("signIns.unlinked", { provider }) }),
+              onError: (error) => toast({ title: knownErrorText(t, error) ?? t("mobile.app.failed"), icon: "x" }),
+            });
+          return (
+            <GroupedRow
+              key={p.id}
+              leading={<SocialMark provider={p.id} color={c.ink} />}
+              label={provider}
+              sub={signInStatus(t, p)}
+              value={t(p.linked ? "signIns.unlink" : "signIns.link")}
+              disabled={unlink.isPending || link.busy}
+              onPress={() =>
+                p.linked
+                  ? confirmAction({
+                      title: t("signIns.unlinkName", { provider }),
+                      action: t("signIns.unlink"),
+                      onConfirm: drop,
+                    })
+                  : link.run()
+              }
+            />
+          );
+        })}
+      </GroupedList>
+    </>
   );
 }
 
@@ -309,8 +479,9 @@ export function EmailPage() {
       {...(done
         ? {}
         : {
+            // The title says what the page changes: its word moves the change on (a code first, then the change).
             action: {
-              label: t("shell.email.change"),
+              label: t("common.continue"),
               disabled: sending || !ready,
               onPress: () => void ask(sent !== null),
             },
@@ -318,11 +489,12 @@ export function EmailPage() {
       locked={sending}
     >
       {done ? (
-        <Text variant="callout" style={styles.error} accessibilityLiveRegion="polite">
+        <Text variant="callout" style={styles.done} accessibilityLiveRegion="polite">
           {t(done.status === "changed" ? "shell.email.changed" : "shell.email.sent", { email: done.email })}
         </Text>
       ) : (
         <>
+          <Gap />
           <GroupedList>
             <GroupedField label={t("shell.email.new")}>
               <TextInput
@@ -373,11 +545,7 @@ export function EmailPage() {
             ) : null}
           </GroupedList>
           <GroupedFooter>{sent ? t("proof.sent", { email: sent.email }) : t("shell.email.help")}</GroupedFooter>
-          {error ? (
-            <Text variant="footnote" tone="danger" style={styles.error} accessibilityLiveRegion="polite">
-              {error}
-            </Text>
-          ) : null}
+          {error ? <GroupedFooter wrong>{error}</GroupedFooter> : null}
           {sent ? (
             <View style={styles.acts}>
               <ResendCode resendAt={sent.resendAt} disabled={sending} onPress={() => void ask(false)} />
@@ -465,10 +633,20 @@ function useZoneOptions(value: string | null, orgZone: string | null, people: st
   }, [value, orgZone, people, i18n.language]);
 }
 
+/** A zone of the list, or the header of its group ("Sugeridos", "Todos"). */
+type ZoneItem = ZoneOption | { header: string };
+
+/**
+ * The zones sheet's height: the whole screen however many zones the search leaves, so it never jumps at a keystroke or
+ * collapses when nothing matches (its list is virtual: it has no height of its own to take).
+ */
+const ZONE_DETENTS: SheetDetent[] = [1];
+
 /**
  * The first run's time zone, in a sheet over it (the first run sits outside the navigator, so no screen is pushed):
  * the sheet's bar with × and the search stay on top while the zones scroll under them, the phone's own suggested
- * first. The zones are drawn only while the sheet is up, so the long list costs the screen under it nothing.
+ * first. The zones are a virtualized list, as on the pushed screen (`ZonePicker`): every zone mounted at once (several
+ * hundred rows) held the sheet up as it opened. They are made only while the sheet is up.
  */
 export function ZoneSheet({
   open,
@@ -484,6 +662,7 @@ export function ZoneSheet({
   onPick: (zone: string) => void;
 }) {
   const { t } = useTranslation();
+  const list = useRef<FlatList<ZoneItem>>(null);
   const [query, setQuery] = useState("");
   // From the moment it opens until it is off the screen, so the list never empties while the sheet slides away.
   const [shown, setShown] = useState(open);
@@ -496,24 +675,30 @@ export function ZoneSheet({
         setShown(false);
         setQuery("");
       }}
-      header={
-        <View style={styles.sheetHead}>
-          <SheetHeader title={title} onPress={onClose} />
-          <SearchField value={query} onChangeText={setQuery} placeholder={t("mobile.me.zone.search")} />
-        </View>
-      }
+      detents={ZONE_DETENTS}
+      list={list}
     >
-      {shown ? <ZoneSheetRows value={value} query={query} onPick={onPick} /> : null}
+      <SheetTitle
+        title={title}
+        under={<SearchField value={query} onChangeText={setQuery} placeholder={t("mobile.me.zone.search")} />}
+      />
+      {shown ? (
+        <SheetLists inset={SHEET_X}>
+          <ZoneSheetRows listRef={list} value={value} query={query} onPick={onPick} />
+        </SheetLists>
+      ) : null}
     </Sheet>
   );
 }
 
-/** The sheet's zones as grouped rows (a sheet scrolls a plain view, so the list isn't virtualized here). */
+/** The sheet's zones: the suggested group, then every other (or what the search finds), drawn as the list scrolls. */
 function ZoneSheetRows({
+  listRef,
   value,
   query,
   onPick,
 }: {
+  listRef: RefObject<FlatList<ZoneItem> | null>;
   value: string | null;
   query: string;
   onPick: (zone: string) => void;
@@ -521,30 +706,56 @@ function ZoneSheetRows({
   const { t } = useTranslation();
   const options = useZoneOptions(value, null, "");
   const q = query.trim();
-  const row = (o: ZoneOption) => (
-    <GroupedRow
-      key={o.zone}
-      label={o.name}
-      value={o.offsetLabel}
-      checked={o.zone === value}
-      onPress={() => onPick(o.zone)}
-    />
+  const rows = useMemo<ZoneItem[]>(
+    () =>
+      q
+        ? filterZones([...options.suggested, ...options.rest], q)
+        : [
+            { header: t("mobile.me.zone.suggested") },
+            ...options.suggested,
+            { header: t("mobile.me.zone.all") },
+            ...options.rest,
+          ],
+    [q, options, t],
   );
-  if (q) {
-    const found = filterZones([...options.suggested, ...options.rest], q);
-    return found.length > 0 ? (
-      <GroupedList>{found.map(row)}</GroupedList>
-    ) : (
-      <GroupedFooter>{t("mobile.me.zone.none")}</GroupedFooter>
-    );
-  }
+  // One pick for every row, whatever the owner hands down on each render: the rows stay as they were drawn.
+  const pickRef = useRef(onPick);
+  pickRef.current = onPick;
+  const pick = useCallback((zone: string) => pickRef.current(zone), []);
+  // A group starts after a header (or the top) and ends before the next one (or the end).
+  const edge = (i: number) => {
+    const row = rows[i];
+    return row === undefined || "header" in row;
+  };
   return (
-    <>
-      <GroupedHeader>{t("mobile.me.zone.suggested")}</GroupedHeader>
-      <GroupedList>{options.suggested.map(row)}</GroupedList>
-      <GroupedHeader>{t("mobile.me.zone.all")}</GroupedHeader>
-      <GroupedList>{options.rest.map(row)}</GroupedList>
-    </>
+    <FlatList
+      ref={listRef}
+      data={rows}
+      keyExtractor={(r) => ("header" in r ? `h:${r.header}` : r.zone)}
+      style={styles.fill}
+      keyboardShouldPersistTaps="handled"
+      // A drag down the zones puts the keyboard away, as on every sheet with a field.
+      keyboardDismissMode="on-drag"
+      showsVerticalScrollIndicator={false}
+      initialNumToRender={20}
+      contentContainerStyle={styles.zoneSheetList}
+      ListEmptyComponent={<GroupedFooter>{t("common.noMatch", { q: q })}</GroupedFooter>}
+      renderItem={({ item, index }) =>
+        "header" in item ? (
+          <View style={index === 0 ? styles.zoneHeadFirst : null}>
+            <GroupedHeader>{item.header}</GroupedHeader>
+          </View>
+        ) : (
+          <ZoneRow
+            option={item}
+            checked={item.zone === zoneId(value ?? "")}
+            first={edge(index - 1)}
+            last={edge(index + 1)}
+            onPick={pick}
+          />
+        )
+      }
+    />
   );
 }
 
@@ -561,8 +772,6 @@ function ZonePicker({
   people: string;
 }) {
   const { t, i18n } = useTranslation();
-  const c = useColors();
-  const insets = useSafeAreaInsets();
   const [query, setQuery] = useState("");
   const options = useZoneOptions(value, orgZone, people);
   const q = query.trim();
@@ -581,111 +790,93 @@ function ZonePicker({
   };
 
   return (
-    <View style={[styles.fill, { backgroundColor: c.grouped }]}>
-      <PushedHeader title={title} solid={false} grouped />
-      <FlatList
-        data={rows}
-        keyExtractor={(r) => ("header" in r ? `h:${r.header}` : r.zone)}
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        automaticallyAdjustKeyboardInsets
-        initialNumToRender={20}
-        contentContainerStyle={[styles.zoneList, { paddingBottom: 24 + insets.bottom }]}
-        ListHeaderComponent={
-          <>
-            <View style={styles.search}>
-              <SearchField value={query} onChangeText={setQuery} placeholder={t("mobile.me.zone.search")} />
-            </View>
-            {q || !withWorkspace ? null : (
-              <GroupedList>
-                <GroupedRow
-                  label={t("mobile.me.zone.useOrg")}
-                  {...(orgZone ? { sub: zoneName(orgZone, i18n.language) } : {})}
-                  checked={value === null}
-                  onPress={() => onPick(null)}
-                />
-              </GroupedList>
-            )}
-          </>
-        }
-        ListEmptyComponent={<GroupedFooter>{t("mobile.me.zone.none")}</GroupedFooter>}
-        renderItem={({ item, index }) =>
-          "header" in item ? (
-            <GroupedHeader>{item.header}</GroupedHeader>
-          ) : (
-            <ZoneRow
-              option={item}
-              checked={item.zone === value}
-              first={edge(index - 1)}
-              last={edge(index + 1)}
-              onPress={() => onPick(item.zone)}
-            />
-          )
-        }
-      />
-    </View>
+    <PaperList
+      title={title}
+      side={SCREEN_X}
+      data={rows}
+      keyExtractor={(r) => ("header" in r ? `h:${r.header}` : r.zone)}
+      automaticallyAdjustKeyboardInsets
+      initialNumToRender={20}
+      head={
+        <>
+          <View style={styles.search}>
+            <SearchField value={query} onChangeText={setQuery} placeholder={t("mobile.me.zone.search")} />
+          </View>
+          {q || !withWorkspace ? null : (
+            <GroupedList>
+              <GroupedRow
+                label={t("mobile.me.zone.useOrg")}
+                {...(orgZone ? { sub: zoneName(orgZone, i18n.language) } : {})}
+                checked={value === null}
+                onPress={() => onPick(null)}
+              />
+            </GroupedList>
+          )}
+        </>
+      }
+      ListEmptyComponent={<GroupedFooter>{t("common.noMatch", { q: q })}</GroupedFooter>}
+      renderItem={({ item, index }) =>
+        "header" in item ? (
+          <GroupedHeader>{item.header}</GroupedHeader>
+        ) : (
+          <ZoneRow
+            option={item}
+            checked={item.zone === zoneId(value ?? "")}
+            first={edge(index - 1)}
+            last={edge(index + 1)}
+            onPick={onPick}
+          />
+        )
+      }
+    />
   );
 }
 
 /**
- * One zone, a row of a GroupedList drawn piece by piece so the long list stays virtualized: the group's corners on its
- * first and last row, the hairline from the text on, and the group's shadow kept to its sides where two rows meet.
+ * One zone, a row of a group drawn piece by piece so the long list stays virtualized. Memoized: a row redraws only when
+ * its own zone, check or place in the group changes.
  */
-function ZoneRow({
+const ZoneRow = memo(function ZoneRow({
   option,
   checked,
   first,
   last,
-  onPress,
+  onPick,
 }: {
   option: ZoneOption;
   checked: boolean;
   first: boolean;
   last: boolean;
-  onPress: () => void;
+  onPick: (zone: string) => void;
 }) {
-  const { colors: c, shadows } = useTheme();
   return (
-    <View style={[styles.zoneClip, first && styles.zoneClipFirst, last && styles.zoneClipLast]}>
-      <View
-        style={[
-          styles.zoneRow,
-          first && styles.zoneFirst,
-          last && styles.zoneLast,
-          { backgroundColor: c.raised, boxShadow: first ? `${shadows.e1}, ${shadows.top}` : shadows.e1 },
-        ]}
-      >
-        {first ? null : <View style={[styles.zoneDivider, { backgroundColor: c.line2 }]} />}
-        <GroupedRow label={option.name} value={option.offsetLabel} checked={checked} onPress={onPress} />
-      </View>
-    </View>
+    <GroupedPiece first={first} last={last}>
+      <GroupedRow
+        label={option.name}
+        // UTC's offset is its name: said once.
+        {...(option.offsetLabel === option.name ? {} : { value: option.offsetLabel })}
+        checked={checked}
+        onPress={() => onPick(option.zone)}
+      />
+    </GroupedPiece>
   );
-}
+});
 
 const styles = StyleSheet.create({
-  // The zones sheet's bar and search, on every sheet's side margin, over the list.
-  sheetHead: { paddingHorizontal: SHEET_X, paddingBottom: 8, gap: 4 },
+  // A sheet's body under its head (`useSheetBody`).
+  zoneSheetList: { paddingHorizontal: SHEET_X, paddingBottom: 24 },
+  // Right under the search, which already stands apart from it: not as far as from a list over it.
+  zoneHeadFirst: { marginTop: -SPACE[4] },
   fill: { flex: 1 },
   photo: { alignItems: "center", gap: 8, paddingTop: 6, paddingBottom: 14 },
   photoBusy: { width: PHOTO, height: PHOTO, borderRadius: PHOTO / 2 },
   input: { flex: 1, paddingVertical: 12, paddingHorizontal: 0 },
   handle: { flexDirection: "row", alignItems: "center", gap: 1 },
-  error: { paddingTop: 8, paddingHorizontal: 16 },
-  // Under the code's footer: its two quiet actions, their words on the footer's 16 (a small button pads 12), then the
-  // way to the website when asked for.
-  acts: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 4, paddingTop: 4 },
-  web: { gap: 10, paddingHorizontal: 16, paddingTop: 8 },
+  done: { paddingTop: SPACE[2], paddingHorizontal: SPACE[1] },
+  // Under the code's footer: its two quiet actions, their words on the footer's own line (a small button pads 12), then
+  // the way to the website when asked for.
+  acts: { flexDirection: "row", flexWrap: "wrap", gap: SPACE[2], marginHorizontal: -SPACE[2], paddingTop: SPACE[1] },
+  web: { gap: SPACE[3], paddingHorizontal: SPACE[1], paddingTop: SPACE[2] },
   gapBig: { height: 24 },
-  search: { paddingTop: 4, paddingBottom: 8 },
-  zoneList: { paddingHorizontal: 16 },
-  // Room for the shadow beside the rows (and above and below the group), cut where two rows meet: no line across.
-  zoneClip: { overflow: "hidden", marginHorizontal: -6, paddingHorizontal: 6 },
-  zoneClipFirst: { marginTop: -6, paddingTop: 6 },
-  zoneClipLast: { marginBottom: -6, paddingBottom: 6 },
-  // GroupedList's numbers: radius 14, the hairline from the row's text on.
-  zoneRow: { overflow: "hidden" },
-  zoneFirst: { borderTopLeftRadius: 14, borderTopRightRadius: 14 },
-  zoneLast: { borderBottomLeftRadius: 14, borderBottomRightRadius: 14 },
-  zoneDivider: { height: StyleSheet.hairlineWidth, marginLeft: GROUPED_ROW.padX },
+  search: { paddingTop: SPACE[2], paddingBottom: SPACE[2] },
 });

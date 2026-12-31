@@ -1,6 +1,7 @@
 import { and, type Database, type Executor, eq, isNull, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
 import { ForbiddenError, NotFoundError } from "../errors";
 import { can, type Membership, requireActiveMembership } from "../organizations";
+import { ownReachOnly } from "../own-reach";
 import { maySql } from "../permissions";
 import { DASHBOARD_ERRORS, type DashboardRow, type WidgetRow } from "./types";
 
@@ -68,7 +69,7 @@ export function dashboardRights(board: RightsFields, viewer: DashboardViewer): D
     board.kind !== "home" &&
     (board.audience === "workspace" ||
       (board.audience === "roles" &&
-        (viewer.admin || board.audienceRoleIds.some((id) => viewer.roleIds.includes(id)))));
+        ((viewer.admin && !ownReachOnly()) || board.audienceRoleIds.some((id) => viewer.roleIds.includes(id)))));
   if (!owner && !shared) return NO_RIGHTS;
   if (board.kind === "home") return { see: true, edit: owner, manage: owner };
   const edit =
@@ -88,9 +89,10 @@ const asSql = (v: SQL | string): SQL => (typeof v === "string" ? sql`${v}` : v);
 export function dashboardSeerSql(alias: string, userId: SQL | string, admin: boolean): SQL {
   const d = sql.raw(alias);
   const u = asSql(userId);
-  const roles = admin
-    ? sql`true`
-    : sql`exists (select 1 from organization_member_roles dmr where dmr.org_id = ${d}.org_id
+  const roles =
+    admin && !ownReachOnly()
+      ? sql`true`
+      : sql`exists (select 1 from organization_member_roles dmr where dmr.org_id = ${d}.org_id
         and dmr.user_id = ${u} and dmr.role_id = any(${d}.audience_role_ids))`;
   return sql`(${d}.deleted_at is null and (${d}.owner_user_id = ${u} or (${d}.kind = 'board'
     and (${d}.audience = 'workspace' or (${d}.audience = 'roles' and ${roles})))))`;
@@ -124,6 +126,17 @@ export async function requireDashboard(
   return { board, viewer, membership };
 }
 
+/** A draft stays with its creator, even on a shared board. Used by both direct reads and routine lists. */
+export function widgetRights(
+  widget: Pick<WidgetRow, "draft" | "createdByUserId">,
+  board: RightsFields,
+  viewer: DashboardViewer,
+): DashboardRights {
+  if (board.deletedAt) return NO_RIGHTS;
+  if (!widget.draft) return dashboardRights(board, viewer);
+  return widget.createdByUserId === viewer.userId ? { see: true, edit: true, manage: true } : NO_RIGHTS;
+}
+
 /**
  * A widget and its board, with the same rule on the board (`widget.not_found` when the board is hidden). A draft
  * (ADR 0135 §16) is its creator's alone, whatever the board's audience: anyone else gets `widget.not_found`.
@@ -134,7 +147,13 @@ export async function requireWidget(
   orgId: string,
   widgetId: string,
   need: DashboardNeed,
-): Promise<{ widget: WidgetRow; board: DashboardRow; viewer: DashboardViewer; membership: Membership }> {
+): Promise<{
+  widget: WidgetRow;
+  board: DashboardRow;
+  viewer: DashboardViewer;
+  membership: Membership;
+  rights: DashboardRights;
+}> {
   const membership = await requireActiveMembership(db, actorId, orgId);
   const viewer = viewerOf(membership, actorId);
   const [row] = await db
@@ -149,16 +168,10 @@ export async function requireWidget(
         isNull(dashboards.deletedAt),
       ),
     );
-  const rights = !row
-    ? NO_RIGHTS
-    : row.widget.draft
-      ? row.widget.createdByUserId === actorId
-        ? { see: true, edit: true, manage: true }
-        : NO_RIGHTS
-      : dashboardRights(row.board, viewer);
+  const rights = row ? widgetRights(row.widget, row.board, viewer) : NO_RIGHTS;
   if (!row || !rights.see) throw new NotFoundError("Widget not found", DASHBOARD_ERRORS.widgetNotFound);
   if (!rights[need]) throw forbidden();
-  return { widget: row.widget, board: row.board, viewer, membership };
+  return { widget: row.widget, board: row.board, viewer, membership, rights };
 }
 
 type AudienceFields = Pick<DashboardRow, "kind" | "audience" | "audienceRoleIds" | "ownerUserId">;

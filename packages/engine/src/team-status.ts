@@ -3,6 +3,7 @@ import { lineInEnglish, loadAgentStatuses } from "./agent-status";
 import { readerOfRun } from "./agents-dm-reads";
 import { listApprovals } from "./approvals";
 import { seesAgentDetails } from "./audience";
+import { closedToRun } from "./calls/asked";
 import { publicChannelIds, readsOrMayJoin } from "./channels";
 import { proposalsWaitingFor } from "./context/proposals";
 import { listIssues, nameableIn } from "./issues";
@@ -10,7 +11,8 @@ import { oneLine } from "./mail/text";
 import { appPageLink } from "./message-links";
 import { getMembership } from "./organizations";
 import { personBehindCall } from "./requester";
-import { isRightHand, readsAlone, rightHandReader } from "./right-hand";
+import { isRightHandId, readsAlone, rightHandReader } from "./right-hand";
+import { askedByRunOf } from "./runs";
 import { loadTeam } from "./team";
 import type { ToolDefinition, ToolSource } from "./tools/types";
 import { cleanOutside } from "./untrusted";
@@ -58,7 +60,11 @@ export async function teamStatus(
   personId: string,
   now = new Date(),
   only?: SupervisorScope,
+  /** The run that reads it for them, which may read less (`closedToRun`). */
+  runId?: string,
 ) {
+  const closed = await closedToRun(db, orgId, runId);
+  const outOfSight = closed.length ? "you can't read from here" : "this person can't see";
   const membership = await getMembership(db, personId, orgId);
   // The department's name comes with the row: one join, never a query per agent.
   const team = (
@@ -99,7 +105,7 @@ export async function teamStatus(
             group by r.agent_id, r.channel_id`),
         )
       : [],
-    listIssues(db, { type: "person", userId: personId }, orgId, { limit: 200 }),
+    listIssues(db, { type: "person", userId: personId, runId }, orgId, { limit: 200 }),
     only ? [] : listApprovals(db, personId, orgId, { status: "pending", limit: 200 }),
     only ? 0 : proposalsWaitingFor(db, personId, orgId),
     ids.length && !only
@@ -128,6 +134,7 @@ export async function teamStatus(
     ...ended.map((r) => r.channel_id),
   ];
   let reads = await readsOrMayJoin(db, orgId, personId, places);
+  for (const id of closed) reads.delete(id);
   if (only?.shared) {
     const open = await publicChannelIds(db, orgId, places);
     reads = new Set([...reads].filter((id) => open.has(id) || id === only.channelId));
@@ -138,8 +145,9 @@ export async function teamStatus(
     return new Set(ids.filter((_, i) => readers[i] === personId));
   };
   // What they handed on runs in the agents' DM, which no person reads: it is still theirs to hear about, not others'.
+  // Where a conversation is closed, it may be that one's work.
   const theirs = await forThem(
-    only?.shared
+    only?.shared || closed.length
       ? []
       : [...runsNow.map((r) => ({ runId: r.id, channelId: r.channelId })), ...[...works.values()].flat()]
           .filter((r) => !reads.has(r.channelId))
@@ -173,7 +181,7 @@ export async function teamStatus(
     if (shown) {
       const link = shown.issue ? ` ${appPageLink(orgId, `/issues/${shown.issue.number}`)}` : "";
       working.push(`- @${a.handle}: on "${clean(shown.title)}"${where(shown.channelId)}${link}`);
-    } else if (unseen && !plain) working.push(`- @${a.handle}: busy with something this person can't see`);
+    } else if (unseen && !plain) working.push(`- @${a.handle}: busy with something ${outOfSight}`);
     else if (line) working.push(`- @${a.handle}: ${clean(lineInEnglish(line) ?? "working")}`);
     else if (status?.presence === "busy") working.push(`- @${a.handle}: working`);
     else quiet.push(`@${a.handle}`);
@@ -195,14 +203,14 @@ export async function teamStatus(
   );
   const done = tasks.filter((t) => t.status === "done" && now.getTime() - moved(t) < LATELY_MS);
 
-  const counts = (key: "done" | "failed") =>
+  const failed = () =>
     ended
-      .filter((r) => Number(r[key]) > 0)
+      .filter((r) => Number(r.failed) > 0)
       .map((r) => {
         const seenHere = reads.has(r.channel_id);
-        return `- @${handle.get(r.agent_id)}: ${r[key]}${seenHere ? where(r.channel_id) : " somewhere this person can't see"}`;
+        return `- @${handle.get(r.agent_id)}: ${r.failed}${seenHere ? where(r.channel_id) : ` somewhere ${outOfSight}`}`;
       });
-  const waiting = approvals.filter((a) => a.canDecide);
+  const waiting = approvals.filter((a) => a.canDecide && !closed.includes(a.channelId));
   const asked = await forThem(questions.map((q) => q.runId));
   const needs = [
     waiting.length ? `- ${waiting.length} approvals: offer_approvals shows them` : "",
@@ -218,18 +226,17 @@ export async function teamStatus(
 
   const section = (title: string, lines: string[]) => (lines.length ? `${title}\n${lines.join("\n")}` : "");
   return [
-    "Tell it in one message with three short parts, in the person's language: done, in progress, needs you. Each line starts with the agent's name and links to the work. Leave out what has nothing.",
+    "Tell it in one short message, in the person's language: first what needs them, then what is stuck or failed (why only when the lines below say it: never guess one), then what changed that matters (a finished task by its title and what it gave). Never counts of runs or tasks done: they ask nothing of the person. Each line starts with the agent's name and links to the work. Leave out what has nothing.",
     section("Working now:", working),
     quiet.length ? `Quiet: ${quiet.join(", ")}.` : "",
     section(
       "Departments:",
       [...departments].map(([name, handles]) => `- ${name}: ${handles.join(", ")}`),
     ),
-    section(`Open tasks (${open.length}):`, open.slice(0, TASKS_LISTED).map(task)),
+    section("Open tasks:", open.slice(0, TASKS_LISTED).map(task)),
     section("Stuck for hours:", stuck.slice(0, TASKS_LISTED).map(task)),
     section("Tasks done today:", done.slice(0, TASKS_LISTED).map(task)),
-    section("Runs finished today:", counts("done")),
-    section("Runs that failed today:", counts("failed")),
+    section("Runs that failed today:", failed()),
     section("Waiting for this person:", needs),
     visible.length > seen.length ? `(${visible.length - seen.length} more agents not listed.)` : "",
     hidden > 0 ? `(${hidden} more agent${hidden > 1 ? "s" : ""} this person can't see.)` : "",
@@ -280,7 +287,7 @@ export function createTeamStatusToolSource(): ToolSource {
     async execute(_input, ctx) {
       const person = await rightHandReader(ctx);
       if (!person) return { content: ONLY_ONE_READER, isError: true };
-      return { content: await teamStatus(ctx.db, ctx.orgId, person) };
+      return { content: await teamStatus(ctx.db, ctx.orgId, person, undefined, undefined, askedByRunOf(ctx)) };
     },
   };
   const supervisorTool: ToolDefinition = {
@@ -300,7 +307,7 @@ export function createTeamStatusToolSource(): ToolSource {
         channelId: ctx.channelId,
         shared: !(await readsAlone(ctx.db, ctx.channelId, person)),
       };
-      return { content: await teamStatus(ctx.db, ctx.orgId, person, new Date(), scope) };
+      return { content: await teamStatus(ctx.db, ctx.orgId, person, undefined, scope, askedByRunOf(ctx)) };
     },
   };
   const personalTool: ToolDefinition = {
@@ -311,9 +318,8 @@ export function createTeamStatusToolSource(): ToolSource {
   return {
     name: "team-status",
     tools: async (ctx) => {
-      const [row] = await ctx.db.select({ builtin: agents.builtin }).from(agents).where(eq(agents.id, ctx.agentId));
       // A personal workspace (ADR 0159): the person's agents, not a team. Only words: a read that fails keeps a team's.
-      if (isRightHand(row)) {
+      if (await isRightHandId(ctx.db, ctx.orgId, ctx.agentId)) {
         return [(await isPersonalWorkspace(ctx.db, ctx.orgId).catch(() => false)) ? personalTool : tool];
       }
       const team = await loadTeam(ctx.db as Database, ctx.orgId);

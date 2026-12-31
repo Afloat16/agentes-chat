@@ -1,3 +1,4 @@
+import { newClientId } from "@agenteschat/client";
 import { isolatedPage, PAGE_SANDBOX } from "@agenteschat/client/lib/isolated-page";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -39,14 +40,25 @@ post({agentesHtml:"ready"});
 @supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:rgba(128,128,128,.4) transparent}}
 }</style>`;
 
-/** The page behind its policy, with the shim first. */
-export function withShim(html: string): string {
-  return isolatedPage(html, SHIM);
+/** The page behind its policy, with the shim first (and `extra`, a script of the viewer's own, after it). */
+export function withShim(html: string, extra = ""): string {
+  return isolatedPage(html, SHIM + extra);
 }
+
+/**
+ * What the frame's address holds where a blob is refused: a few lines that ask us for the page and write it in their
+ * place. Never the page itself: WebKit keeps every frame's address in each entry of the back-forward list, in the
+ * app's own process, so a page in the address was copied there again at every navigation while it showed.
+ */
+const loaderUrl = (key: string) =>
+  `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><script>
+addEventListener("message",function(e){if(e.source!==parent||!e.data||typeof e.data.agentesPage!=="string")return;
+document.open();document.write(e.data.agentesPage);document.close()});
+parent.postMessage({agentesLoad:"${key}"},"*")</script>`)}`;
 
 type Load = "blob" | "data" | "failed";
 
-/** How a page gets into its frame: a blob URL, a data URL where that is refused, and `failed` if neither started. */
+/** How a page gets into its frame: a blob URL, a data URL that asks for it where that is refused, and `failed` if neither started. */
 export function usePageUrl(page: string, ready: boolean) {
   const [load, setLoad] = useState<Load>("blob");
   const [url, setUrl] = useState<string | null>(null);
@@ -59,8 +71,15 @@ export function usePageUrl(page: string, ready: boolean) {
   useEffect(() => {
     if (load === "failed" || !page) return;
     if (load === "data" || typeof URL.createObjectURL !== "function") {
-      setUrl(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`);
-      return;
+      // Only this frame knows the key. It asks again if the page reloads itself, so we listen while it shows.
+      const key = newClientId();
+      const onAsk = (e: MessageEvent) => {
+        if ((e.data as { agentesLoad?: unknown } | null)?.agentesLoad !== key) return;
+        (e.source as Window | null)?.postMessage({ agentesPage: page }, "*");
+      };
+      window.addEventListener("message", onAsk);
+      setUrl(loaderUrl(key));
+      return () => window.removeEventListener("message", onAsk);
     }
     const next = URL.createObjectURL(new Blob([page], { type: "text/html" }));
     setUrl(next);
@@ -82,19 +101,25 @@ export function HtmlFrame({
   title,
   className,
   thumbnail = false,
+  scripts = true,
 }: {
   html: string;
   title: string;
   className?: string;
   /** A small non-interactive picture of the page (message cards): no notes, no scrollbar, out of the tab order. */
   thumbnail?: boolean;
+  /**
+   * Off: the page is drawn and nothing in it runs (sandbox with no flags), for an HTML file's card, whose code runs
+   * only once someone opens it (ADR 0025 §3). Such a page never says it started, so it is taken as started.
+   */
+  scripts?: boolean;
 }) {
   const { t } = useTranslation();
   const frame = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const page = useMemo(() => withShim(html), [html]);
-  const { url, failed } = usePageUrl(page, ready);
+  const { url, failed } = usePageUrl(page, ready || !scripts);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new page starts over
   useEffect(() => {
@@ -119,7 +144,7 @@ export function HtmlFrame({
       className={className ?? "artifact-html"}
       src={url}
       title={title}
-      sandbox={HTML_SANDBOX}
+      sandbox={scripts ? HTML_SANDBOX : ""}
       referrerPolicy="no-referrer"
       tabIndex={thumbnail ? -1 : undefined}
       aria-hidden={thumbnail || undefined}
@@ -133,5 +158,15 @@ export function HtmlFrame({
       {failed && <p className="small muted">{t("artifacts.htmlFailed")}</p>}
       {error && !failed && <p className="small muted">{t("artifacts.htmlError", { message: error })}</p>}
     </>
+  );
+}
+
+/** A page in the viewer, on its own with no note above it: an agent's page or an HTML file (ADR 0019). */
+export function PageView({ html, title }: { html: string; title: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className="stack-4" style={{ gap: 8, height: "100%" }}>
+      <HtmlFrame html={html} title={t("artifacts.htmlFrame", { title })} />
+    </div>
   );
 }

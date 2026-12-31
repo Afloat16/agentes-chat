@@ -1,5 +1,7 @@
 import {
   type BrowserHandoffInfo,
+  CHROME_FAILURES,
+  chromeFailureKind,
   type MachineReplies,
   type PubSub,
   SCREEN_KINDS,
@@ -17,12 +19,14 @@ import {
   isNull,
   lt,
   lte,
+  or,
   schema,
   sql,
 } from "@agenteschat/db";
 import { getAgentCached, workspaceHomeId } from "../agents";
 import { agentOwnerIds, OWNER_COLUMNS, ownsAgent } from "../audience";
 import { recordAudit } from "../audit";
+import { callControlChanged, requireInCallWith } from "../calls/control";
 import { isChannelMember } from "../channels";
 import { answersAgentsOnly } from "../consultations";
 import { openPersonAgentDm } from "../dms";
@@ -42,6 +46,7 @@ import {
 import { appPageLink, namesOwnApp } from "../message-links";
 import { insertMessage, MAX_MESSAGE_LENGTH, messageView } from "../messages";
 import { missionOfRun } from "../mission-context";
+import { OPEN_MISSION_STATUSES } from "../mission-limits";
 import {
   browserHandoffRecipient,
   humanBehindRun,
@@ -52,22 +57,27 @@ import {
 } from "../notification-producers";
 import { can, getMembership } from "../organizations";
 import { enqueue } from "../outbox";
+import { place } from "../places";
 import { isRightHand, isRightHandId } from "../right-hand";
 import {
   machineScope,
   NO_SEAT_MESSAGE,
+  rightHandPlaceOn,
   SHARED_SEAT,
   screenPersonOf,
+  seatPlaceOf,
   seatUserOf,
   toolMachineId,
   viewerScope,
 } from "../right-hand-seats";
+import { ACTIVE_RUN_STATUSES } from "../run-inbox";
 import { resumeRunWithResult } from "../run-resume";
 import { bodyCode, runWhere } from "../run-tools";
 import { SandboxUnavailableError } from "../sandbox";
 import { closedRefusal } from "../standing";
 import { grantedScopeKeys, isAllowed, toolAccess } from "../tools/scopes";
-import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
+import type { ListedFor, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
+import { browsersForRun } from "./device-link";
 import { getBrowserProfile, runBrowserProfile } from "./profiles";
 import { agentBrowserStatus, browserUnavailableText } from "./status";
 import {
@@ -77,9 +87,11 @@ import {
   type BrowserPage,
   DESKTOP_SCOPE,
   DESKTOP_TOOL_INFO,
+  PERSONAL_BROWSER,
 } from "./types";
 
-const { browserHandoffs, agentRuns, agents, channelMembers, channels, machines, messages, users } = schema;
+const { browserHandoffs, agentRuns, agents, callParticipants, calls, channelMembers, channels } = schema;
+const { machines, messages, missions, users } = schema;
 
 export type BrowserHandoffRow = typeof browserHandoffs.$inferSelect;
 export type BrowserHandoffStatus = BrowserHandoffRow["status"];
@@ -128,7 +140,7 @@ const SCREENS: Record<ScreenKind, Screen> = {
     read: "browser_read",
     on: "in your browser",
     tool: { name: "browser_open", scope: BROWSER_SCOPE },
-    // The one its browser tools last used: a mission's or its own, whichever run used it.
+    // Another one while a run or a mission has it there (`browserElsewhere`), else its own.
     machine: (agent) => agent.browserMachineId ?? agent.machineId,
     ask: { tool: ASK_PERSON_TOOL, card: "Help needed in the browser", code: "browser_handoff" },
   },
@@ -190,6 +202,8 @@ export interface BrowserHandoffView {
    * keep the two screens' state apart by it. Absent for every other handoff.
    */
   seat?: typeof SHARED_SEAT;
+  /** The live call its desktop was taken from, whose people watch it meanwhile. Absent: private. */
+  callId?: string;
   note: string | null;
   /** Pending: the agent's deadline. Null once a person has control (no deadline then). */
   expiresAt: string | null;
@@ -209,6 +223,7 @@ export function handoffView(h: BrowserHandoffRow): BrowserHandoffView {
     status: h.status,
     requestedForUserId: h.requestedForUserId,
     controllerUserId: h.controllerUserId,
+    ...(h.callId ? { callId: h.callId } : {}),
     note: h.note,
     expiresAt: h.status === "pending" ? h.expiresAt.toISOString() : null,
     createdAt: h.createdAt.toISOString(),
@@ -261,32 +276,70 @@ export function handoffResultText(
   return `${outcomeText(result, kind, screen)}${factsText(result, facts, screen)}`;
 }
 
+/**
+ * A site whose check (a captcha, Cloudflare's) refuses the agent's browser even after a person passed it there, or that
+ * a person couldn't get past in it: asking again only loops. The person's own browser is what the site trusts.
+ */
+const siteRefusesText = (personal: boolean | null) =>
+  personal === true
+    ? `The site refuses your browser, so don't ask a person again: do this step in the person's own browser (${PERSONAL_BROWSER}), the one they use every day.`
+    : personal === false
+      ? `The site refuses your browser, so don't ask a person again: say in one reply that they can do it in their own Chrome, which they connect to you under ${place("devices")}, then ask you again.`
+      : `If the site's check comes back (it refuses your browser), don't ask a person again: do the step in the person's own browser (${PERSONAL_BROWSER}) when you have it, else say in one reply that they can connect their Chrome under ${place("devices")}.`;
+
 function outcomeText(result: BrowserHandoffResult, kind: "ask" | "takeover", screen: ScreenKind): string {
   const { what, thing, read } = SCREENS[screen];
+  const left = `A person took control of your ${what} and left without handing it back. The ${thing} may be anywhere now: read it again (${read}) and check where things are before assuming anything.`;
   if (kind === "takeover") {
-    if (result.result === "expired") {
-      return `A person took control of your ${what} and left without handing it back. The ${thing} may be anywhere now: read it again (${read}) and check where things are before assuming anything.`;
-    }
+    if (result.result === "expired") return left;
     if (result.result !== "done") {
       return `A person had control of your ${what} and ended it without handing it back as done. Read the ${thing} again (${read}) and check where things are before assuming anything.`;
     }
     return `A person used your ${what} and handed it back. The ${thing} may have changed: read it again (${read}) before acting.`;
   }
+  const refused = screen === "browser" ? ` ${siteRefusesText(null)}` : "";
   if (result.result === "done") {
-    return `The person says it's done. Read the ${thing} again (${read}) and check it worked before going on; if it didn't, say so instead of carrying on.`;
+    return `The person says it's done. Read the ${thing} again (${read}) and check it worked before going on; if it didn't, say so instead of carrying on.${refused}`;
   }
   if (result.result === "failed") {
-    return `The person couldn't do it. Read the ${thing} again and decide what to do; if you are stuck, say what you need in your reply.`;
+    return `The person couldn't do it. Read the ${thing} again and decide what to do; if you are stuck, say what you need in your reply.${refused}`;
   }
   if (result.result === "withdrawn") return "You withdrew this request: nobody will do it.";
   if (result.result === "cancelled") {
     return `A person canceled the request. Read the ${thing} again and decide what to do; if you are stuck, say what you need in your reply.`;
   }
-  return `No one did it in time. Read the ${thing} again; if it still needs a person, say so in your reply instead of asking again right away.`;
+  const stuck = "say so in your reply instead of asking again right away.";
+  if (result.left) return `${left} If it still needs a person, ${stuck}`;
+  return `No one did it in time. Read the ${thing} again; if it still needs a person, ${stuck}`;
 }
 
-/** A page as the agent reads it: the title (the site's words, quoted) and the address. */
-const pageText = (p: BrowserPage) => (p.title ? `${JSON.stringify(p.title.slice(0, 120))} at ${p.url}` : p.url);
+/** Whether this run's last browser request to a person ended with them unable to do it. */
+async function lastAskFailed(db: Database, orgId: string, runId: string): Promise<boolean> {
+  const [last] = await db
+    .select({ status: browserHandoffs.status })
+    .from(browserHandoffs)
+    .where(
+      and(
+        eq(browserHandoffs.orgId, orgId),
+        eq(browserHandoffs.runId, runId),
+        eq(browserHandoffs.screen, "browser"),
+        eq(browserHandoffs.kind, "ask"),
+        isNotNull(browserHandoffs.resolvedAt),
+      ),
+    )
+    .orderBy(desc(browserHandoffs.createdAt))
+    .limit(1);
+  return last?.status === "failed";
+}
+
+/**
+ * A page as the agent reads it: the title (the site's words, quoted) and the address, without what follows `?` or `#`:
+ * a person who just signed in may be on a page whose address carries the sign-in's code or token.
+ */
+const pageText = (p: BrowserPage) => {
+  const address = p.url.replace(/[?#].*$/s, "");
+  return p.title ? `${JSON.stringify(p.title.slice(0, 120))} at ${address}` : address;
+};
 
 /** The facts of a person's turn, on their own line; their note quoted as their own words. */
 function factsText(result: BrowserHandoffResult, facts?: HandoffFacts, screen: ScreenKind = "browser"): string {
@@ -512,7 +565,7 @@ export async function screenAccess(
   const seat = isRightHand(row);
   const ofShared = seat && (shared || (handoff != null && handoff.seatUserId === null));
   if (seat && !ofShared) {
-    const access = { owns: true, machineId: await workspaceHomeId(db, orgId), admin: false, seat };
+    const access = { owns: true, machineId: (await seatPlaceOf(db, orgId, userId)).machineId, admin: false, seat };
     if (handoff && handoff.seatUserId !== userId) return { access, refusal: "none" } as const;
     const keyed = admin || can(membership, full ? "own_computers" : "own_browsers");
     return { access, refusal: keyed ? null : "level" } as const;
@@ -599,7 +652,7 @@ export async function requireBrowserControl(
   const access = await requireBrowserAccess(db, userId, orgId, agentId, open, screen, shared);
   // A seat's browser has no view of its own: its window is on the seat's desktop, driven there.
   if (access.seat && screen === "browser") {
-    throw new ForbiddenError("Its browser shows on its desktop: take control of the desktop instead");
+    throw new ForbiddenError("The agent's browser shows on their desktop: take control of the desktop instead");
   }
   if (access.admin || access.owns) return access;
   if (open && OPEN.includes(open.status) && open.requestedForUserId === userId) return access;
@@ -609,28 +662,30 @@ export async function requireBrowserControl(
     if (machine && drivesComputer(machine, { userId, admin: false, own: true, owner: false })) return access;
   }
   throw new ForbiddenError(
-    `Only an admin, the agent's owner or the person it asked can control its ${SCREENS[screen].what}`,
+    `Only an admin, the agent's owner or the person the agent asked can control this ${SCREENS[screen].what}`,
   );
 }
 
 /**
  * Whether the agent's Chrome runs on its desktop (ADR 0058 §7), so both screens show one window: it may use
- * its desktop, its browser runs on its own computer (`machineId`: the one it is about to run on; by default
- * the one its browser last used), and that computer serves desktops. Its browser requests say so (`desktop`).
+ * its desktop, or its browser while it is in a call (`showsDesktop`), its browser runs on its own computer
+ * (`machineId`: the one it is about to run on; by default the one it runs on now, `browserMachineOf`), and that
+ * computer serves desktops. Its browser requests say so (`desktop`).
  */
 export async function browserOnDesktop(db: Executor, orgId: string, agentId: string, machineId?: string) {
   const [agent] = await db
     .select()
     .from(agents)
     .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId)));
-  // The right hand's own is the workspace's, where each person's seat has its desktop (ADR 0175).
-  const own = await toolMachineId(db, agent);
-  if (!agent || !own || (machineId ?? agent.browserMachineId ?? own) !== own) return false;
+  // The right hand's own is the computer each seat sits on, where that seat has its desktop (ADR 0175).
+  const placed = isRightHand(agent) && machineId && (await rightHandPlaceOn(db, orgId, machineId));
+  const own = placed ? machineId : await toolMachineId(db, agent);
+  if (!agent || !own || (machineId ?? (await browserMachineOf(db, orgId, agentId))) !== own) return false;
   const [machine] = await db
     .select()
     .from(machines)
     .where(and(eq(machines.id, own), isNull(machines.deletedAt)));
-  return Boolean(machine && servesDesktops(machine)) && (await agentUsesScreen(db, orgId, agentId, "desktop"));
+  return Boolean(machine && servesDesktops(machine)) && (await showsDesktop(db, orgId, agentId));
 }
 
 /** The open handoff of the agent's other screen that shows the same window as `screen`, if any. */
@@ -679,19 +734,59 @@ class SameWindowError extends ConflictError {
     super(
       open.status === "active"
         ? `Someone is using the agent's ${SCREENS[open.screen].what}, which shows the same window: wait for them to hand it back`
-        : `The agent is waiting for help with its ${SCREENS[open.screen].what}, which shows the same window: answer it there`,
+        : `The agent is waiting for help with their ${SCREENS[open.screen].what}, which shows the same window: answer it there`,
       "handoff.same_window",
     );
   }
 }
 
 /**
+ * The other computer the agent's browser is on (`agents.browser_machine_id`), or null: on its own. It counts only
+ * while a run that moved it there goes on, or a mission there is open: past them the agent's next command runs on its
+ * own computer, and a pointer still naming another one (the computer it left) is old. The right hand is on no computer
+ * of its own: its last one stands.
+ */
+export async function browserElsewhere(
+  db: Executor,
+  agent: Pick<typeof agents.$inferSelect, "id" | "orgId" | "machineId" | "browserMachineId" | "builtin">,
+): Promise<string | null> {
+  const at = agent.browserMachineId;
+  if (!at || at === agent.machineId || isRightHand(agent)) return at;
+  const [mission] = await db
+    .select({ id: missions.id })
+    .from(missions)
+    .where(
+      and(
+        eq(missions.orgId, agent.orgId),
+        eq(missions.agentId, agent.id),
+        eq(missions.machineId, at),
+        inArray(missions.status, [...OPEN_MISSION_STATUSES]),
+      ),
+    )
+    .limit(1);
+  if (mission) return at;
+  const [run] = await db
+    .select({ id: agentRuns.id })
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.orgId, agent.orgId),
+        eq(agentRuns.agentId, agent.id),
+        eq(agentRuns.browserMachineId, at),
+        inArray(agentRuns.status, [...ACTIVE_RUN_STATUSES]),
+      ),
+    )
+    .limit(1);
+  return run ? at : null;
+}
+
+/**
  * The computer an agent's screen runs on now: an open handoff's, else the
- * screen's own choice (for the browser `agents.browser_machine_id`, else the
- * agent's own computer).
+ * screen's own choice (for the browser `browserElsewhere`, else the agent's
+ * own computer).
  */
 export async function browserMachineOf(
-  db: Database,
+  db: Executor,
   orgId: string,
   agentId: string,
   screen: ScreenKind = "browser",
@@ -701,6 +796,7 @@ export async function browserMachineOf(
   if (open) return open.machineId;
   const [agent] = await db
     .select({
+      id: agents.id,
       orgId: agents.orgId,
       machineId: agents.machineId,
       browserMachineId: agents.browserMachineId,
@@ -709,7 +805,11 @@ export async function browserMachineOf(
     .from(agents)
     .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId)));
   if (!agent) return null;
-  return SCREENS[screen].machine({ ...agent, machineId: await toolMachineId(db, agent) });
+  // The right hand's screen is the one of the seat named (ADR 0175), on the computer that seat sits on.
+  const machineId =
+    isRightHand(agent) && person ? (await seatPlaceOf(db, orgId, person)).machineId : await toolMachineId(db, agent);
+  const browserMachineId = screen === "browser" ? await browserElsewhere(db, agent) : null;
+  return SCREENS[screen].machine({ machineId, browserMachineId });
 }
 
 async function loadHandoff(db: Executor, orgId: string, handoffId: string) {
@@ -783,7 +883,7 @@ export async function getHandoff(db: Database, userId: string, orgId: string, ha
  */
 const cardView = async (db: Executor, row: BrowserHandoffRow): Promise<BrowserHandoffView> => ({
   ...(await handoffViewFor(db, row)),
-  note: row.status === "failed" ? row.note : null,
+  note: row.status === "failed" ? row.note || null : null,
 });
 
 /** Writes the handoff's state into its chat card (`meta.browserHandoff`); takeovers have no card of their own. */
@@ -871,14 +971,8 @@ export async function handoffInfo(db: Executor, row: BrowserHandoffRow): Promise
   };
 }
 
-/**
- * Tells the conversation (card state) and the live view (who is in control) after a change
- * committed. `movedFrom`: the run the take over was bound to before (its conversation hears too,
- * so the card there goes).
- */
-async function afterChange(deps: HandoffDeps, row: BrowserHandoffRow, movedFrom?: string | null) {
-  deps.live?.changed(row);
-  // The replica holding the computer's socket may be another one: it hears it here.
+/** To every replica: the one holding the computer's socket, whose streams show the screen, may be another one. */
+async function publishChanged(deps: HandoffDeps, row: BrowserHandoffRow) {
   await deps.pubsub
     ?.publish(BROWSER_HANDOFF_TOPIC, {
       type: "browser.handoff.changed",
@@ -890,6 +984,17 @@ async function afterChange(deps: HandoffDeps, row: BrowserHandoffRow, movedFrom?
       seatUserId: row.seatUserId,
     })
     .catch(() => {});
+}
+
+/**
+ * Tells the conversation (card state) and the live view (who is in control) after a change
+ * committed. `movedFrom`: the run the take over was bound to before (its conversation hears too,
+ * so the card there goes).
+ */
+async function afterChange(deps: HandoffDeps, row: BrowserHandoffRow, movedFrom?: string | null) {
+  deps.live?.changed(row);
+  await publishChanged(deps, row);
+  await callControlChanged(deps, row).catch(() => {});
   const places = [await handoffPlace(deps.db, row)];
   if (movedFrom && movedFrom !== row.runId) places.push(await runPlace(deps.db, row.orgId, movedFrom));
   const seen = new Set<string>();
@@ -948,18 +1053,22 @@ export function createBrowserHandoffToolSource(
   const hub = deps.machines?.hub;
   /** The computer a request goes to, or why it can't be asked there. */
   type Place = { machineId: string; name: string; online: boolean } | { unavailable: string };
-  const places: Record<ScreenKind, (ctx: ToolContext) => Promise<Place>> = {
+  const places: Record<ScreenKind, (ctx: ToolContext, run?: ListedFor) => Promise<Place>> = {
     // The same computer and checks as the other browser tools: the mission's in a mission thread, else the agent's.
-    async browser(ctx) {
-      const missionMachine = (await missionOfRun(ctx))?.machineId ?? null;
-      const s = await agentBrowserStatus(ctx.db, hub, ctx.orgId, ctx.agentId, missionMachine);
+    async browser(ctx, run) {
+      const missionMachine = (await (run?.mission?.() ?? missionOfRun(ctx)))?.machineId ?? null;
+      const s = await agentBrowserStatus(ctx.db, hub, ctx.orgId, ctx.agentId, missionMachine, {
+        ...ctx,
+        computer: run?.computer,
+        browserMachine: run?.browserMachine,
+      });
       return s.available
         ? { machineId: s.machineId, name: s.machineName, online: s.online }
         : { unavailable: browserUnavailableText(s) };
     },
-    async desktop(ctx) {
+    async desktop(ctx, run) {
       const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
-      const machineId = await toolMachineId(ctx.db, agent);
+      const machineId = await toolMachineId(ctx.db, agent, { ...ctx, computer: run?.computer });
       const s = machineId && hub ? await hub.status(machineId) : null;
       if (!s || s.orgId !== ctx.orgId) {
         return { unavailable: "Your desktop only runs on a connected computer, and you don't use one. Say so." };
@@ -1029,6 +1138,13 @@ export function createBrowserHandoffToolSource(
       .from(agentRuns)
       .where(and(eq(agentRuns.id, ctx.runId), eq(agentRuns.orgId, ctx.orgId)));
     if (!run) return { content: "This call can't wait for a person here.", isError: true };
+    if (screen === "browser" && (await lastAskFailed(ctx.db, ctx.orgId, ctx.runId))) {
+      const personal = (await browsersForRun(ctx.db, ctx)).length > 0;
+      return {
+        content: `Nothing was asked: a person already couldn't do it in your browser. ${siteRefusesText(personal)}`,
+        isError: true,
+      };
+    }
     const open = await openHandoffOn(ctx.db, ctx.orgId, ctx.agentId, screen, person);
     if (open) {
       return {
@@ -1153,8 +1269,13 @@ export function createBrowserHandoffToolSource(
       { channelId: where.channelId, threadId: where.threadId },
       drivers ?? undefined,
     ).catch(() => {});
+    // Who reads it, said back: a consultation's card goes to the agent's owner, not to the person the work is for.
+    const [askedPerson] = asked ? await ctx.db.select({ name: users.name }).from(users).where(eq(users.id, asked)) : [];
+    const whom = askedPerson
+      ? `${askedPerson.name}${agentsOnly ? ", who answers for you here (the person the work is for can't be asked from here)" : ""}`
+      : "the people who may help";
     return {
-      content: `Asked for help (if nobody opens it within ${formatDuration(minutes * 60)} you'll be told). End your turn now; you'll be woken with the result.`,
+      content: `Asked ${whom} for help (if nobody opens it within ${formatDuration(minutes * 60)} you'll be told). End your turn now; you'll be woken with the result.`,
       // The run waits on this handoff and resumes with the result (`resumeRunWithResult`).
       data: { pause: { kind: "input", id: created.row.id }, handoffId: created.row.id },
     };
@@ -1189,25 +1310,25 @@ export function createBrowserHandoffToolSource(
       "browser",
       BROWSER_SCOPE,
       BROWSER_TOOL_INFO.browser_ask_person.label,
-      "Hand a person the step only they can do in your browser (sign in, scan a QR code with their phone, type a code sent to them, solve a captcha, confirm on their phone) and wait until they're done. Open the page and get to that step first, so it is ready for them, and call it as soon as the task reaches it: it is never a reason to stop or to say you can't. Write what to do in one short sentence in the language the people use. Before asking, try what you can yourself (a password you were given through request_secret goes in with browser_type_secret; a link or a code the site sent to a mailbox you can read, you get there yourself). Passkeys and security keys don't work in your browser: when a site asks for one, ask the person to choose another way to sign in (like a password and a code). End your turn after calling it: you are woken with the result, then read the page again and check.",
+      "Hand a person the step only they can do in your browser (sign in, scan a QR code with their phone, pick where a code is sent, solve a captcha, confirm on their phone) and wait until they're done. Open the page and get to that step first, so it is ready for them, and call it as soon as the task reaches it: it is never a reason to stop or to say you can't. Write what to do in one short sentence in the language of your replies to the person you work for, never the page's or the app's. Before asking, try what you can yourself. A password or a code the page wants is never a hand-over: ask for it with request_secret (its private card, with `site`, and `code` for a code sent to the person), then type it with browser_type_secret. A link or a code the site sent to a mailbox you can read, you get there yourself. Passkeys and security keys don't work in your browser: when a site asks for one, choose its other way in yourself (a link like \"Try another method\" or \"Use your password\"), then use the Vault's password and code or request_secret; hand it over only when the site offers no other way. End your turn after calling it: you are woken with the result, then read the page again and check.",
     ),
     desktop: tool(
       "desktop",
       DESKTOP_SCOPE,
       DESKTOP_TOOL_INFO.desktop_ask_person.label,
-      "Hand a person the step only they can do on your desktop (sign in to an app, scan a QR code with their phone, type a code sent to them, answer a prompt only a person should) and wait until they're done. Open the app and get to that step first, and call it as soon as the task reaches it: it is never a reason to stop or to say you can't. Only people who may use your computer as you are asked. Write what to do in one short sentence in the language the people use. End your turn after calling it: you are woken with the result, then look at the screen again and check.",
+      "Hand a person the step only they can do on your desktop (sign in to an app, scan a QR code with their phone, type a code sent to them, answer a prompt only a person should) and wait until they're done. Open the app and get to that step first, and call it as soon as the task reaches it: it is never a reason to stop or to say you can't. Only people who may use your computer as you are asked. Write what to do in one short sentence in the language of your replies to the person you work for, never the page's or the app's. End your turn after calling it: you are woken with the result, then look at the screen again and check.",
     ),
   };
   return {
     name: "browser-handoff",
     // Offered with the screen's other tools: only when the agent may use it and its computer serves it.
-    async tools(ctx) {
+    async tools(ctx, run) {
       if (!hub) return [];
       const granted = await grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId);
       const offered: ToolDefinition[] = [];
       for (const screen of SCREEN_KINDS) {
         const t = tools[screen];
-        if (isAllowed(toolAccess(granted, t)) && !("unavailable" in (await places[screen](ctx)))) offered.push(t);
+        if (isAllowed(toolAccess(granted, t)) && !("unavailable" in (await places[screen](ctx, run)))) offered.push(t);
       }
       return offered;
     },
@@ -1247,7 +1368,7 @@ function endedResult(row: BrowserHandoffRow): BrowserHandoffResult {
   if (row.status === "cancelled") return { result: "cancelled" };
   if (row.status === "withdrawn") return { result: "withdrawn" };
   if (row.status === "failed") return { result: "failed", ...note };
-  return { result: "expired" };
+  return { result: "expired", ...(row.controllerUserId ? { left: true } : {}) };
 }
 
 /**
@@ -1264,9 +1385,18 @@ async function settle(deps: HandoffDeps, row: BrowserHandoffRow, answeredBy?: st
 /**
  * A person takes control of an asked handoff (opens the live view and starts
  * driving). Idempotent for the person already in control; another person in
- * control → `ConflictError`.
+ * control → `ConflictError`, unless it is taken `from` them: a control taken from this same call, by someone who may
+ * take it anyway. It stays one handoff, in one person's hands at a time: whoever waits on it goes on waiting, and a
+ * person who isn't the one named any more keeps nobody else from it. `callId` and `from`: checked by `startTakeover`.
  */
-export async function claimHandoff(deps: HandoffDeps, actorId: string, orgId: string, handoffId: string) {
+export async function claimHandoff(
+  deps: HandoffDeps,
+  actorId: string,
+  orgId: string,
+  handoffId: string,
+  callId: string | null = null,
+  from: string | null = null,
+) {
   const current = await loadHandoff(deps.db, orgId, handoffId);
   await requireBrowserControl(deps.db, actorId, orgId, current.agentId, current, current.screen);
   // A handoff no person's seat owns is an agent's own screen's, or the right hand's shared seat's.
@@ -1279,13 +1409,23 @@ export async function claimHandoff(deps: HandoffDeps, actorId: string, orgId: st
     .set({
       status: "active",
       controllerUserId: actorId,
+      callId,
       // No deadline while in control: only their live view going away for the grace ends it.
       expiresAt: new Date(now + CONTROL_GRACE_MS),
     })
     .where(
       and(
         eq(browserHandoffs.id, handoffId),
-        sql`(${browserHandoffs.status} = 'pending' or (${browserHandoffs.status} = 'active' and ${browserHandoffs.controllerUserId} is null))`,
+        or(
+          sql`(${browserHandoffs.status} = 'pending' or (${browserHandoffs.status} = 'active' and ${browserHandoffs.controllerUserId} is null))`,
+          callId && from
+            ? and(
+                eq(browserHandoffs.status, "active"),
+                eq(browserHandoffs.controllerUserId, from),
+                eq(browserHandoffs.callId, callId),
+              )
+            : undefined,
+        ),
         sql`${browserHandoffs.expiresAt} > now()`,
       ),
     )
@@ -1316,7 +1456,7 @@ export async function finishHandoff(
   if (current.controllerUserId && current.controllerUserId !== actorId && current.status === "active") {
     throw new ConflictError("Someone else is in control");
   }
-  const note = input.note?.trim().slice(0, MAX_MESSAGE_LENGTH) || null;
+  const note = noteOf(input.note) || null;
   const ended = await deps.db.transaction(async (tx) => {
     const [row] = await tx
       .update(browserHandoffs)
@@ -1349,6 +1489,72 @@ export async function finishHandoff(
   return handoffViewFor(deps.db, ended);
 }
 
+const noteOf = (words: string | undefined) => words?.trim().slice(0, MAX_MESSAGE_LENGTH) ?? "";
+
+/**
+ * A message these runs took changed from `before` to `after` (its words, "" while deleted): where it ended an asked
+ * help, it is that help's note, on its card when it failed, and follows.
+ */
+export async function rewriteHandoffNotes(
+  deps: HandoffDeps,
+  orgId: string,
+  runIds: string[],
+  [before, after]: [string, string],
+) {
+  const rows = await deps.db
+    .update(browserHandoffs)
+    .set({ note: noteOf(after) })
+    .where(
+      and(
+        eq(browserHandoffs.orgId, orgId),
+        inArray(browserHandoffs.runId, runIds),
+        eq(browserHandoffs.kind, "ask"),
+        inArray(browserHandoffs.status, ["done", "failed"]),
+        eq(browserHandoffs.note, noteOf(before)),
+      ),
+    )
+    .returning();
+  for (const row of rows) {
+    await syncCard(deps.db, row);
+    await afterChange(deps, row);
+  }
+}
+
+/**
+ * Hands back the controls taken from a call by itself: the ones of a person who left it, or of an agent who did, or
+ * all of them once it ended. Who left also stops seeing the ones others hold.
+ */
+export async function endCallControls(
+  deps: HandoffDeps,
+  callId: string,
+  left: { userId: string } | { agentId: string } | null,
+) {
+  const held = and(eq(browserHandoffs.callId, callId), eq(browserHandoffs.status, "active"));
+  const ended = await deps.db.transaction(async (tx) => {
+    const rows = await tx
+      .update(browserHandoffs)
+      // What the agent had asked for, nobody said was done.
+      .set({
+        status: sql`case when ${browserHandoffs.kind} = 'takeover' then 'done' else 'expired' end`,
+        resolvedAt: new Date(),
+      })
+      .where(
+        and(
+          held,
+          left && "userId" in left ? eq(browserHandoffs.controllerUserId, left.userId) : undefined,
+          left && "agentId" in left ? eq(browserHandoffs.agentId, left.agentId) : undefined,
+        ),
+      )
+      .returning();
+    for (const row of rows) await syncCard(tx, row);
+    return rows;
+  });
+  for (const row of ended) await settle(deps, row);
+  if (left && "userId" in left) {
+    for (const row of await deps.db.select().from(browserHandoffs).where(held)) await publishChanged(deps, row);
+  }
+}
+
 /** A person cancels a handoff (the agent no longer needs it, or they won't do it): the run resumes as failed. */
 export async function cancelHandoff(deps: HandoffDeps, actorId: string, orgId: string, handoffId: string) {
   const current = await loadHandoff(deps.db, orgId, handoffId);
@@ -1379,7 +1585,13 @@ export async function cancelHandoff(deps: HandoffDeps, actorId: string, orgId: s
  * longer needs it, the people asked stop waiting. A run still waiting on it resumes; the run withdrawing it
  * (`byRunId`), or one that stopped waiting on it and ended, is told nothing more (no late notice, no new run). Null: not open anymore, or a person is in control.
  */
-export async function withdrawHandoff(deps: HandoffDeps, handoffId: string, byRunId: string, reason: string | null) {
+export async function withdrawHandoff(
+  deps: HandoffDeps,
+  handoffId: string,
+  byRunId: string,
+  reason: string | null,
+  onWithdraw?: (tx: Executor) => Promise<void>,
+) {
   const [row] = await deps.db.transaction(async (tx) => {
     const rows = await tx
       .update(browserHandoffs)
@@ -1392,7 +1604,10 @@ export async function withdrawHandoff(deps: HandoffDeps, handoffId: string, byRu
         ),
       )
       .returning();
-    if (rows[0]) await syncCard(tx, rows[0]);
+    if (rows[0]) {
+      await onWithdraw?.(tx);
+      await syncCard(tx, rows[0]);
+    }
     return rows;
   });
   if (!row) return null;
@@ -1411,6 +1626,9 @@ export async function withdrawHandoff(deps: HandoffDeps, handoffId: string, byRu
  * take over is bound to it at once, so its card keeps a place in that
  * conversation. A run that already ended binds nothing (the next run that
  * needs the screen waits on it).
+ * `callId`: a desktop taken from that live call, which the people in it who may watch it go on watching. A person's
+ * own seat of the right hand is a screen nobody else has, so it stays private. `from`: whoever has that control in the
+ * call now, for it to change hands from them; without it, or once it is someone else's, they keep it (`ConflictError`).
  */
 export async function startTakeover(
   deps: HandoffDeps,
@@ -1421,10 +1639,14 @@ export async function startTakeover(
   screen: ScreenKind = "browser",
   /** The right hand's shared seat is taken, not the actor's own: for whoever may drive an agent's computer. */
   shared = false,
+  callId: string | null = null,
+  from: string | null = null,
 ) {
+  if (callId && screen !== "desktop") throw new ValidationError("Only a desktop is taken from a call");
   await requireBrowserControl(deps.db, actorId, orgId, agentId, undefined, screen, shared);
   await requireAgentBrowserSwitch(deps.db, orgId, agentId, screen);
   await SCREENS[screen].mayControl?.(deps.db, actorId, orgId, agentId, shared);
+  if (callId) await requireInCallWith(deps.db, { orgId, callId, userId: actorId, agentId });
   let boundRun: string | null = null;
   if (runId) {
     const [run] = await deps.db
@@ -1442,8 +1664,10 @@ export async function startTakeover(
     const theirs = await viewerScope(deps.db, orgId, agentId, actorId, told, true, shared);
     if (!theirs || "reason" in theirs) throw new ValidationError("This agent has no computer");
   }
-  const open = await openHandoffOf(deps.db, orgId, agentId, screen, seat);
-  if (open) return claimHandoff(deps, actorId, orgId, open.id);
+  const inCall = seatUserOf(seat) ? null : callId;
+  // The call shows one window: help the agent asked for in its browser there is given on the shared screen too.
+  const open = await (callId ? openHandoffOn : openHandoffOf)(deps.db, orgId, agentId, screen, seat);
+  if (open) return claimHandoff(deps, actorId, orgId, open.id, inCall, from);
   const machineId = await browserMachineOf(deps.db, orgId, agentId, screen, seat);
   if (!machineId) throw new ValidationError("This agent has no computer");
   const now = Date.now();
@@ -1463,6 +1687,7 @@ export async function startTakeover(
           status: "active",
           controllerUserId: actorId,
           seatUserId: seatUserOf(seat),
+          callId: inCall,
           expiresAt: new Date(now + CONTROL_GRACE_MS),
         })
         .returning();
@@ -1473,7 +1698,7 @@ export async function startTakeover(
     if (!isUniqueViolation(error)) throw error;
     const raced = await openHandoffOf(deps.db, orgId, agentId, screen, seat);
     if (!raced) throw new ConflictError("Someone else just took control");
-    return claimHandoff(deps, actorId, orgId, raced.id);
+    return claimHandoff(deps, actorId, orgId, raced.id, inCall);
   }
   if (!row) throw new Error("takeover not created");
   noteControl(deps, row);
@@ -1500,11 +1725,19 @@ export async function waitIfPersonInControl(
 ): Promise<ToolOutput | null> {
   const open = await openHandoffOn(db, ctx.orgId, ctx.agentId, screen, await screenPersonOf(db, ctx));
   if (!open) return null;
-  const busy = `A person has control of your ${SCREENS[open.screen].what}, or has been asked to take it.`;
+  const what = SCREENS[open.screen].what;
+  // Only asked for: said as such, or the agent tells people somebody is using it.
+  const asked = open.kind === "ask" && !open.controllerUserId;
+  const busy = asked
+    ? `Nobody is using your ${what}: it is kept for the help you asked a person for in it, and nobody has answered yet.`
+    : `A person has control of your ${what}.`;
   if (open.runId !== ctx.runId) {
     const from = open.runId;
     if (from && (await runIsLive(db, ctx.orgId, from))) {
-      return { content: `${busy} Try again later, or say so in your reply.`, isError: true };
+      const way = asked
+        ? 'If what you are doing now matters more and that request is in "# Your open requests", withdraw it with withdraw_request and go on. Otherwise say in your reply what it waits for.'
+        : "Try again later, or say so in your reply.";
+      return { content: `${busy} ${way}`, isError: true };
     }
     const [bound] = await db
       .update(browserHandoffs)
@@ -1633,7 +1866,9 @@ export async function expireControl(deps: HandoffDeps, handoffId: string, userId
  * moves to `CONTROL_GRACE_MS` from now. Kept in the database so control ends
  * even when the server that saw them go restarts. Written at most every
  * `CONTROL_TOUCH_EVERY_MS`, unless `force` (they just came back: at once, so
- * a server that saw them leave doesn't end it).
+ * a server that saw them leave doesn't end it). One taken from a call is
+ * kept only while they are in it: out of it, coming back within the grace is
+ * what keeps it, not the screen still open.
  */
 export async function touchControl(db: Executor, handoffId: string, userId: string, now = new Date(), force = false) {
   const until = new Date(now.getTime() + CONTROL_GRACE_MS);
@@ -1646,6 +1881,10 @@ export async function touchControl(db: Executor, handoffId: string, userId: stri
         eq(browserHandoffs.status, "active"),
         eq(browserHandoffs.controllerUserId, userId),
         force ? sql`true` : lt(browserHandoffs.expiresAt, new Date(until.getTime() - CONTROL_TOUCH_EVERY_MS)),
+        sql`(${browserHandoffs.callId} is null or exists (
+          select 1 from ${callParticipants} join ${calls} on ${calls.id} = ${callParticipants.callId}
+          where ${calls.id} = ${browserHandoffs.callId} and ${calls.state} = 'live'
+            and ${callParticipants.userId} = ${userId} and ${callParticipants.state} in ('in', 'joining')))`,
       ),
     );
 }
@@ -1763,7 +2002,7 @@ export async function stopAgentBrowser(
     .catch(() => {});
 }
 
-/** What a run waiting on a person's turn in the browser reads when the agent restarted its browser meanwhile. */
+/** What a run waiting on a person's turn in the browser reads when the agent restarted their browser meanwhile. */
 const RESTARTED_TEXT =
   "Your browser was restarted (browser_close), so the person's turn in it ended. Open a page again (browser_open) and check where things are before going on.";
 
@@ -1807,7 +2046,7 @@ export async function endHandoffForRestart(deps: HandoffDeps, ctx: { orgId: stri
   return row;
 }
 
-/** "Ada restarted its browser. Marta's control ended.", where the turn was (else the restarting run's conversation). */
+/** "Ada restarted their browser. Marta's control ended.", where the turn was (else the restarting run's conversation). */
 async function postRestarted(deps: HandoffDeps, row: BrowserHandoffRow, controller: string, runId: string) {
   const where = (await handoffPlace(deps.db, row)) ?? (await runPlace(deps.db, row.orgId, runId));
   const agent = await getAgentCached(deps.db, row.orgId, row.agentId);
@@ -1819,7 +2058,7 @@ async function postRestarted(deps: HandoffDeps, row: BrowserHandoffRow, controll
     channelId: where.channelId,
     threadId: where.threadId,
     author: { type: "agent", agentId: row.agentId, runId: null, hop: 0, stretchId: null },
-    body: `${params.agent} restarted its browser. ${params.person}'s control ended.`,
+    body: `${params.agent} restarted their browser. ${params.person}'s control ended.`,
     meta: bodyCode("browser_restarted", params),
   });
   if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
@@ -1858,15 +2097,50 @@ export function pageCommand(to: string | { go: PageMove }): { command: string; a
 /** How long a person's open may take on the computer (a slow page, or Chrome starting). */
 const OPEN_PAGE_SECONDS = 60;
 
+/**
+ * A person's open the computer refused, as the apps say it: a site outside the agent's list (403
+ * `browser.not_allowed`), or a computer without Google Chrome (409 `browser.chrome_missing`, or
+ * `browser.chrome_missing_admin` where its admin's installer brings it) or with one older than the profile's (409
+ * `browser.chrome_outdated`), each worded with the computer's name and its way out. Anything else as it came.
+ */
+export function openRefusal(error: unknown): unknown {
+  if (!(error instanceof MachineRequestError)) return error;
+  if (error.code === "not_allowed") return new ForbiddenError(error.message, "browser.not_allowed");
+  if (error.code !== "browser_unavailable") return error;
+  const kind = chromeFailureKind(error.message);
+  if (kind === "missing") {
+    const admin = error.message.startsWith(CHROME_FAILURES.missingServer);
+    return new ConflictError(error.message, admin ? "browser.chrome_missing_admin" : "browser.chrome_missing");
+  }
+  if (kind === "outdated") return new ConflictError(error.message, "browser.chrome_outdated");
+  return error;
+}
+
 /** Whether the agent itself may use one of its screens (`browser:use`, `desktop:use`): people see and drive it only then. */
 export async function agentUsesScreen(db: Executor, orgId: string, agentId: string, screen: ScreenKind = "browser") {
   return isAllowed(toolAccess(await grantedScopeKeys(db, orgId, agentId), SCREENS[screen].tool));
 }
 
+/**
+ * Whether people may watch the agent's desktop: it may use it, or it may use its browser and is in a live call, whose
+ * tile shows only a desktop (ADR 0298). The second gives the agent no desktop tools, and nobody control of it.
+ */
+export async function showsDesktop(db: Executor, orgId: string, agentId: string) {
+  if (await agentUsesScreen(db, orgId, agentId, "desktop")) return true;
+  if (!(await agentUsesScreen(db, orgId, agentId))) return false;
+  const [seat] = await db
+    .select({ id: callParticipants.id })
+    .from(calls)
+    .innerJoin(callParticipants, and(eq(callParticipants.callId, calls.id), eq(callParticipants.agentId, agentId)))
+    .where(and(eq(calls.orgId, orgId), eq(calls.state, "live"), inArray(callParticipants.state, ["joining", "in"])))
+    .limit(1);
+  return Boolean(seat);
+}
+
 /** People drive an agent's screen only while the agent itself may use it (`browser:use`, ADR 0040 §3). */
 async function requireAgentBrowserSwitch(db: Database, orgId: string, agentId: string, screen: ScreenKind = "browser") {
   if (!(await agentUsesScreen(db, orgId, agentId, screen))) {
-    throw new ForbiddenError(`This agent can't use its ${SCREENS[screen].what}`);
+    throw new ForbiddenError(`This agent can't use their ${SCREENS[screen].what}`);
   }
 }
 
@@ -1896,7 +2170,7 @@ export async function openPageInControl(
   // Its computer's switch too, as for its browser tools: the runner checks only the computer's.
   await requireAgentBrowserSwitch(deps.db, orgId, agentId);
   if (!(await agentBrowserStatus(deps.db, hub, orgId, agentId, open.machineId)).available) {
-    throw new ForbiddenError("This agent can't use its browser");
+    throw new ForbiddenError("This agent can't use their browser");
   }
   const agent = await getAgentCached(deps.db, orgId, agentId);
   if (!agent) throw new NotFoundError("Agent not found");
@@ -1920,10 +2194,7 @@ export async function openPageInControl(
       { timeoutMs: (OPEN_PAGE_SECONDS + 30) * 1000 },
     );
   } catch (error) {
-    if (error instanceof MachineRequestError && error.code === "not_allowed") {
-      throw new ForbiddenError(error.message, "browser.not_allowed");
-    }
-    throw error;
+    throw openRefusal(error);
   }
   // Even a page that failed to load leaves the browser open on Chrome's error page: the views show it.
   await deps.pubsub?.publish(BROWSER_HANDOFF_TOPIC, { type: "browser.opened", orgId, agentId }).catch(() => {});

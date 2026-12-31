@@ -1,3 +1,4 @@
+import { CHROME_DOWNLOAD_URL } from "@agenteschat/adapters/machine-protocol";
 import type { BrowserHandoff, Machine, ScopeGrant } from "@agenteschat/client";
 import {
   agentStateOfRun,
@@ -8,8 +9,10 @@ import {
   useBrowserHandoffMutations,
   usesBrowser,
 } from "@agenteschat/client";
+import { computerName } from "@agenteschat/client/lib/computer";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { canReduceAccess, commandInReason, machineReasonText } from "@agenteschat/client/lib/machines";
+import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { Button, Card, CardHeader, Chip, Icon } from "@agenteschat/ui";
 import { useQueries } from "@tanstack/react-query";
 import { useState } from "react";
@@ -72,6 +75,8 @@ export function MachineBrowserCard({ machine: m, onTurnOff }: { machine: Machine
   if (!access && !m.browser) return null;
   const switchedOn = access?.tools.browser === true;
   const ready = switchedOn && m.browser?.available === true;
+  // Ready to start, but every start fails: the computer has no Google Chrome, nor a Chrome for Testing of the runner's.
+  const noChrome = switchedOn && m.browser?.chromeMissing === true;
   const command = commandInReason(m.browser?.reason);
   const uses = m.agents.flatMap((a, i) => {
     const h = handoffs[i]?.data as BrowserHandoff | null | undefined;
@@ -109,7 +114,11 @@ export function MachineBrowserCard({ machine: m, onTurnOff }: { machine: Machine
         }
       />
       <div className="brw-status">
-        {ready ? (
+        {noChrome ? (
+          <Chip icon="alert" tone="waiting">
+            {t("browser.machine.needsChrome")}
+          </Chip>
+        ) : ready ? (
           <Chip icon="check" tone="done">
             {t("browser.machine.ready")}
           </Chip>
@@ -122,8 +131,27 @@ export function MachineBrowserCard({ machine: m, onTurnOff }: { machine: Machine
         ) : (
           <Chip icon="alert">{t("browser.machine.notReady")}</Chip>
         )}
-        {ready && m.browser?.version && <span className="small muted">{m.browser.chrome ?? ""}</span>}
+        {ready && !noChrome && m.browser?.chrome && <span className="small muted">{m.browser.chrome}</span>}
       </div>
+      {noChrome && (
+        <div className="brw-note ac-iconline">
+          <Icon name="alert" size={16} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {t("browser.machine.noChrome", { computer: computerName(t, org.name, m, isPersonal(org)) })}{" "}
+            <a className="ac-link" href={CHROME_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">
+              {t("browser.chrome.get")}
+            </a>
+          </div>
+        </div>
+      )}
+      {ready && !noChrome && m.browser?.chromeForTesting && (
+        <span className="small muted">
+          {t("browser.machine.chromeForTesting")}{" "}
+          <a className="ac-link" href={CHROME_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">
+            {t("browser.chrome.get")}
+          </a>
+        </span>
+      )}
       {!switchedOn && <ToolOffWayOut machine={m} tool="browser" />}
       {switchedOn && !ready && m.browser?.reason && (
         <div className="brw-note ac-iconline">
@@ -134,7 +162,7 @@ export function MachineBrowserCard({ machine: m, onTurnOff }: { machine: Machine
           </div>
         </div>
       )}
-      {ready && (
+      {ready && (uses.length > 0 || handoffs.every((q) => q.data !== undefined)) && (
         <>
           <h3 className="brw-gh">{t("browser.machine.inUse")}</h3>
           {uses.length === 0 ? (
@@ -220,7 +248,7 @@ export function MachineBrowserCard({ machine: m, onTurnOff }: { machine: Machine
           )}
         </>
       )}
-      {m.canManage && (
+      {m.canManage && (allowed.length > 0 || scopes.every((q) => q.data)) && (
         <>
           <h3 className="brw-gh">{t("browser.machine.who")}</h3>
           <span className="small muted">{t("browser.machine.whoHelp")}</span>

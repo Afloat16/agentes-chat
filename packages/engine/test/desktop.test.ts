@@ -697,6 +697,36 @@ describe("folders and tools on the machine (protocol 10)", () => {
     expect(later.some((m) => m.meta.bodyCode === "machine_access_expired")).toBe(true);
   });
 
+  test("request_folder_access with computer: another computer of the person the run works for, never someone else's", async () => {
+    f = await setup({ machines: true, reply: () => ({ chunks: ["Ok"] }) });
+    const paired = await pairMachine(deps(), f.owner.id, f.org.id, COMPUTER);
+    const laptop = await pairMachine(deps(), f.owner.id, f.org.id, { ...COMPUTER, name: "Laptop" });
+    const sam = await addMember(f.db, f.org.id, "member", "Sam Rivera");
+    const sams = await pairMachine(deps(), sam.id, f.org.id, { ...COMPUTER, name: "Sam's Mac" });
+    await f.db.update(schema.machines).set({ audienceMode: "everyone" }).where(eq(schema.machines.id, sams.machineId));
+    await grantScopes(f.db, f.org.id, f.agent.id, SANDBOX);
+    await setAgentComputerTarget(deps(), f.owner.id, f.org.id, f.agent.id, paired.machineId);
+    for (const m of [laptop, sams]) {
+      await fakeRunner(f.machineHub as MachineHub, (req) =>
+        req.op === "access.request" ? { ok: true, data: { requestId: req.requestId, status: "pending" } } : undefined,
+      ).hello(m.token, { access: ACCESS });
+    }
+    const ctx = await runCtx();
+    const input = { path: "/Users/ana/Projects", reason: "the site" };
+    const theirs = await invoke(ctx, "request_folder_access", { ...input, computer: "laptop" });
+    expect(theirs.content).toContain("Asked the owner of Laptop for /Users/ana/Projects");
+    const other = await invoke(ctx, "request_folder_access", { ...input, computer: "Sam's Mac" });
+    expect(other.isError).toBe(true);
+    expect(other.content).toContain("Sam's Mac isn't a computer of the person you work for");
+    // The workspace's own computer: nobody is at it to allow a folder.
+    await f.db.insert(schema.machines).values({ orgId: f.org.id, kind: "managed", name: "Acme cloud computer" });
+    const managed = await invoke(ctx, "request_folder_access", { ...input, computer: "Acme cloud computer" });
+    expect(managed.content).toContain("Nobody can allow folders on Acme cloud computer");
+    expect(await f.db.select().from(schema.machineAccessRequests)).toMatchObject([
+      { machineId: laptop.machineId, path: input.path, status: "pending" },
+    ]);
+  });
+
   test("a folder an agent waits for waits in the computer owner's inbox, and the answer ends it", async () => {
     f = await setup({ machines: true, reply: () => ({ chunks: ["Ok"] }) });
     const hub = f.machineHub as MachineHub;
@@ -844,7 +874,7 @@ describe("folders and tools on the machine (protocol 10)", () => {
         code: "not_found",
         message: "/home/ag-x/clips/take.mp4 doesn't exist. Your folder has clips/take.mp4: use that path.",
       },
-      "big.mp4": { ok: false, code: "too_large", message: "The file has 90000000 bytes (max 52428800)" },
+      "big.mp4": { ok: false, code: "too_large", message: "The file has 300000000 bytes (max 268435456)" },
       "gone.mp4": { ok: false, code: "upload_failed", message: "The upload failed: socket closed" },
     };
     const runner = fakeRunner(hub, (req) =>
@@ -878,8 +908,8 @@ describe("folders and tools on the machine (protocol 10)", () => {
 
     const big = await invoke(ctx, "upload_file", { path: "big.mp4" });
     expect(big.isError).toBe(true);
-    expect(big.content).toContain("big.mp4 is over the 50 MB the Drive takes per file");
-    expect(big.content).toContain("in parts under 50 MB");
+    expect(big.content).toContain("big.mp4 is over the 256 MB the Drive takes per file");
+    expect(big.content).toContain("in parts under 256 MB");
     expect(big.content).not.toContain("use upload_file");
     const gone = await invoke(ctx, "upload_file", { path: "gone.mp4" });
     expect(gone.content).toBe("Failed: gone.mp4 didn't reach the Drive. The upload failed: socket closed");
@@ -913,7 +943,7 @@ describe("folders and tools on the machine (protocol 10)", () => {
     expect(notAllowedMessage("Box", "Grok is turned off", "/srv", true)).toBe("Grok is turned off. Tell the people.");
   });
 
-  test("a person's computer used as a device: folders and tools are that person's to allow, never request_folder_access", () => {
+  test("a person's computer used as a device: folders and tools are that person's to allow, asked for only when the run works for them", () => {
     const detail = "/Users/sam/Projects is outside your folder (ask for it with request_folder_access)";
     const mac = { os: "darwin", executors: {} };
     expect(notAllowedMessage("Sam's Mac", detail, "/Users/sam/Projects", false, mac)).toBe(
@@ -925,13 +955,21 @@ describe("folders and tools on the machine (protocol 10)", () => {
     expect(notAllowedMessage("Sam's Mac", "Cursor is turned off on this computer", undefined, false, mac)).toBe(
       "Cursor is turned off on this computer. On Sam's Mac, only the person at it can allow folders or turn tools on: tell them.",
     );
+    // The run works for Sam: Sam can be asked from the conversation.
+    expect(notAllowedMessage("Sam's Mac", detail, "/Users/sam/Projects", false, mac, true)).toBe(
+      '/Users/sam/Projects is outside your folder. Ask the person for it with request_folder_access (path, a short reason and computer "Sam\'s Mac"), or work inside your own folder.',
+    );
   });
 
-  test("a person's Mac among the devices: a screenshot is screencapture through commands, Screen Recording in the app", () => {
+  test("a person's Mac among the devices: a screenshot is screencapture through commands, a permission wait is never asked again in chat", () => {
     const phones: { name: string; platform: string }[] = [];
     const mac = devicesText({ computers: [{ name: "Sam's Mac", os: "darwin" }], phones });
     expect(mac).toContain("`screencapture -x screen.png`");
-    expect(mac).toContain("Screen Recording in the agentes.chat app there (Preferences › General › Permissions)");
+    expect(mac).toContain(
+      "the agentes.chat app there is already asking the person and you will be told once it is allowed",
+    );
+    expect(mac).toContain("don't ask them again and don't retry");
+    expect(mac).toContain("System Events needs another permission (Automation)");
     // macOS refuses a protected folder with EPERM: a shell says "Operation not permitted", the runner's file tools
     // "Permission denied".
     expect(mac).toContain('refused with "Operation not permitted" or "Permission denied" needs Full Disk Access');
@@ -952,11 +990,27 @@ describe("folders and tools on the machine (protocol 10)", () => {
     const cloud = machineAccessText({ ...own, tools: { claude: true, codex: true, commands: true } });
     expect(cloud).toContain("read and upload from your home");
     expect(cloud).not.toContain("request_folder_access");
+    expect(cloud).toContain("sudo doesn't work on this computer.");
+    const connected = machineAccessText({
+      ...own,
+      managed: false,
+      tools: { claude: true, codex: true, commands: true },
+    });
+    expect(connected).toContain(
+      "sudo and changes to the system (services, /etc, system packages) follow your approvals",
+    );
+    expect(text).not.toContain("sudo");
     expect(cloud.length).toBeLessThan(
       machineAccessText({ ...own, managed: false, tools: { claude: true, codex: true, commands: true } }).length,
     );
     const noCommands = machineAccessText({ ...own, tools: { claude: true, codex: true, commands: false } });
     expect(noCommands).not.toContain("your home");
+    // The room it takes there (ADR 0115): an agent whose every command waits for a person isn't told to tidy up.
+    expect(cloud).toContain("when a task is over delete the copies, builds and downloads you made only to do it");
+    expect(connected).toContain("Check the free space before putting more than 1 GB there, and when");
+    expect(noCommands).not.toContain("free space");
+    const asks = machineAccessText({ ...own, commandsAsk: true, tools: { claude: true, codex: true, commands: true } });
+    expect(asks).toEndWith("Check the free space before putting more than 1 GB there.");
     const note = {
       body: "The owner allowed /x on MacBook.",
       meta: { machineAccess: { decision: "granted", path: "/x" } },
@@ -983,7 +1037,6 @@ describe("folders and tools on the machine (protocol 10)", () => {
     expect(system).toContain("git -c safe.directory=<its path>");
     expect(system).toContain("flock /srv/agentes/shared/.lock");
     expect(system).toContain("Never put credentials there");
-    expect(system).toContain("df -h");
     // One person's own computer: every agent is the same user, so no group, no ~/shared, no PATH.
     const single = sharedFolderText("MacBook", { dir: "/Users/ana/agentes/shared", system: false });
     expect(single).not.toContain("~/shared");
@@ -991,14 +1044,11 @@ describe("folders and tools on the machine (protocol 10)", () => {
     expect(single).not.toContain("safe.directory");
     expect(single).not.toContain("PATH");
     expect(single).toContain("/Users/ana/agentes/shared/bin");
-    // A Mac has no flock, Windows neither flock nor df: a lock and a space check they can do.
+    // A Mac and Windows have no flock: a lock they can do.
     expect(single).not.toContain("flock");
     expect(single).toContain("/Users/ana/agentes/shared/<name>.lock folder made with mkdir");
-    expect(single).toContain("df -h");
     const windows = sharedFolderText("PC", { dir: "C:\\agentes\\shared", system: false, os: "windows" });
     expect(windows).not.toContain("flock");
-    expect(windows).not.toContain("df -h");
-    expect(windows).toContain("Check the disk's free space");
     expect(sharedFolderText("Box", { dir: "/home/me/agentes/shared", system: false, os: "linux" })).toContain(
       "flock /home/me/agentes/shared/.lock",
     );

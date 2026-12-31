@@ -44,7 +44,7 @@ judgment marked it done.
 2. **Team memory.** `remember` with `for: "team"`: one item no agent owns, in the person's words, for the whole
    workspace or (`everywhere: false`) one conversation. Who reviews memory saves it at once; anyone else's becomes an
    org-context card they accept. The team's rules and preferences for the workspace go in every run's cached prompt
-   under the org's context ("# Team memory", about 1,500 characters, the rest by title), so the right hand reads them
+   under the org's context ("# Team memory", about 6,000 characters, the rest by title), so the right hand reads them
    too; one conversation's come in every run there; team facts and decisions by search. Settings › General (web,
    phone) lists them with who and when, Editar and Remover; "Tornar do time" makes an agent's item the team's and
    archives the copies agents kept of it.
@@ -163,8 +163,92 @@ for the text first (`vouchedText` in `context/tools.ts`, words compared without 
 - in the agent's message they answered (the one they quoted, else its message right before theirs, a thread's root
   included): the proposed text
   is kept, high trust, not a quote, since they agreed to it;
+- in a card of this run (`ask_user`) the person answered with its first choice, the yes, its question or this run's
+  message right above it in its conversation holding the text (`agreedOnCard`), kept the same way: a card's answer
+  comes back inside the run, after its trigger message; another choice or a typed answer agrees to nothing;
 - neither, after a quote reply to the agent or in a message with fewer words than the text: refused, and the agent is
   told to copy their words or show them the exact text first;
 - otherwise their whole message is kept, as before.
 
 The address check (`unaskedDestination`) still runs first, so a proposal cannot carry an address no person wrote.
+
+## Addendum (2026-12-02): the agent's notebook
+
+Memory items are many small facts found by search. Some of what an agent needs next time is one running page instead:
+what it is working on, what comes next, what the next conversation should know. Every agent, the workspace's built-in
+one included, now has a notebook, kept by the server (`packages/engine/src/notebook.ts`):
+
+- One Markdown page per agent, shared by its runs, and one page per person for what the agent notes in that person's
+  own DM with it (`soleReader`: the DM only they and this agent read). A run in that DM reads both pages and writes the
+  person's; any other run reads and writes the shared page. Nothing private to one person reaches another this way.
+- Each save is a row of `agent_notebook_versions` with the run and the message it answered (or the person who edited it
+  in the app); the newest is the page, and the newest 50 are kept. Search, Drive and the wiki never index it.
+- The run's prompt carries the pages whole (`# Your notebook`, a `found` block: a computer brain reads it on each run's
+  first turn, so a write never changes its cached prefix). `notebook_read` (`context:read`) reads them as they are now;
+  `notebook_write` (`memory:write`, so it follows the approvals level like any memory write) replaces the page or
+  appends to it. Both act on the run's own agent: they take no agent id.
+- A page should hold at most 8,000 characters. An agent cannot count them, so refusing a page a little over only made it
+  rewrite the whole page blind: up to 10,000 the write is saved, saying by how much it is over and which sections are
+  the biggest, and the prompt says so until the page is shortened. Past 10,000 the write is refused with the same
+  figures. A person's edit in the app stays at 8,000.
+- A version written by a run that read outside content is marked and reaches the model inside the outside-data
+  envelope, as data. An agent rewriting a marked page keeps the mark; only a person's edit in the app clears it.
+- A confidential thread's run never writes the shared page.
+- In the app it is a "Caderno" section at the top of the agent's Memória tab, no tab of its own: the shared page for who
+  edits the agent, the viewer's own page for them alone, each edited in place (a sheet on the phone). Deleting the
+  agent, resetting the workspace or deleting the person's account removes its pages.
+
+## Addendum (2026-12-13): link, don't copy
+
+What lives in an issue, a doc, a ticket or a Drive file changes there; a copy of its text in memory goes stale and
+crowds the memory budget. A memory can now keep where the full, current version lives instead.
+
+- `context_items.link` (nullable): a URL, or the id the tool that reads it takes. Existing memories are untouched.
+- `remember`, `update_memory` and the learning job take an optional `link`; their guidance says to keep the one fact
+  worth knowing plus the link, never a copy of the text. `update_memory` without a link keeps the old one; the same
+  fact saved again with a link (merged) adopts it.
+- A model reads the link after the item's text, `… (source: <link>)`, in the run's memory, `search_context` and
+  `expand`. It opens the link with the tool that reads it when it needs the details: nothing is fetched up front, so
+  no turn pays for a read it doesn't need.
+- No credential is stored in a link. `remember` refuses one (as in the text); the learning job keeps the fact and drops
+  the link. In a run that read outside content, `remember` drops a link to an address no person in the conversation
+  wrote and saves the fact (the refusal of ADR 0117 stays for the title and text). The learning job stores links as
+  they are: what it learned from outside content is already low trust and labeled untrusted.
+- Cost: the two `link` fields add about 290 characters to the tool list (in the cached prefix); the guidance sits in
+  `remember`'s field description, not its main text.
+- `update_memory` with `link: ""` removes the link. A person's edit in the app, "Tornar do time" and the nightly
+  merges keep it.
+
+## Addendum (2026-12-16): one request over two messages
+
+People often write the request and then mention the agent in a second message ("from now on, answer X", then
+"@agent"). The run answers the mention alone, so after outside content `remember` refused the rule as text the person
+never wrote. `triggerPerson` (`requester.ts`) now reads the person's message as their own typed lines right before it,
+joined: same channel and thread, at most 2 minutes back, nobody else's message between, and none of those lines
+started a run of its own (that one was its own request). Every check that reads the person's words gets the same text.
+
+## Addendum (2026-12-24): a second embeddings server for queries
+
+The 500 ms hedge asked the same server again, which helps with one slow answer and not with a server that is slow or
+down as a whole, and a quick failure got no second try. `EMBEDDINGS_FALLBACK_URL` (off by default, with
+`EMBEDDINGS_PROVIDER=openai`) names a second server of the same model: a query goes to it at 500 ms, or at once when
+the first fails, and the first answer wins. Its vectors are compared with the first's, so:
+
+- a second server whose model name differs after the maker's prefix, or a model whose size `EMBEDDING_CATALOG` doesn't
+  hold, is refused at start with a warning, and the first goes on alone; an answer of another size is an error;
+- names and sizes don't show another precision, pooling or a hidden instruction: `scripts/embeddings-compare.ts` sends
+  the same texts to both and passes only when every query's vectors have a cosine of 0.99 or more and find the same
+  document first. Run it before setting the variable, and again if search gets worse.
+
+Documents stay with the first server: one it fails on is found by its words until its job gets the vector. Failures
+are counted per server, so the second's answers never hide that the first is down, and usage rows keep the second's
+name for the model in `requested_model`. Voyage has no second server.
+
+## Addendum (2026-12-27): a search never answers with the request itself
+
+An agent takes the words it searches from the message it is answering, so that message matched every one of them: it
+came back as the only result, and the search by any of the words, which would have found what was said before, never
+ran. In the same request to three agents (a client's deadline, asked about in the client's channel weeks later), one
+answered that nothing was found. `search_context` now leaves out the message being answered, the ones that came while the run
+worked and what the run itself has said (`saidBeforeThis`), and an earlier tool call that shares one word no longer counts as a result that stops the
+search by any word.

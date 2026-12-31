@@ -8,7 +8,7 @@ import {
 import { accountUnavailable, claudeCodeAvailability } from "../src/brains/claude-code";
 import type { MachineStatus } from "../src/machine-hub";
 import { RunnerOutdatedError } from "../src/machine-tasks";
-import { runnerUpdateOf } from "../src/runner-update";
+import { noteUpdateWay, runByApp, runnerUpdateOf } from "../src/runner-update";
 
 const status = (over: Partial<MachineStatus> = {}): MachineStatus => ({
   id: "m1",
@@ -84,4 +84,34 @@ describe("a computer whose runner is behind this server says how to update it, w
     expect(runnerUpdateOf(box({ protocol: 77 }))).toBeNull();
     expect(runnerUpdateOf(box({ protocol: 76 }))).toBe("command");
   });
+});
+
+test("run by the agentes.chat app or installed from the Terminal: as the runner says, else by its system", () => {
+  const at = RUNNER_APP_PROTOCOL;
+  expect(runByApp({ os: "darwin", protocol: at, executors: { app: true } })).toBe(true);
+  expect(runByApp({ os: "linux", protocol: at, executors: {} })).toBe(false);
+  expect(runByApp({ os: "darwin", protocol: at, executors: null })).toBe(false);
+  // Too old to say: off Linux the app is the likely one.
+  expect(runByApp({ os: "windows", protocol: at - 1 })).toBe(true);
+  expect(runByApp({ os: "linux", protocol: 40 })).toBe(false);
+});
+
+test("the note of an agent waiting for the update says the way that computer has", () => {
+  const way = (over: Partial<Parameters<typeof noteUpdateWay>[0]> = {}) =>
+    noteUpdateWay({
+      kind: "connected",
+      os: "windows",
+      protocol: RUNNER_APP_PROTOCOL,
+      executors: { app: true },
+      ...over,
+    });
+  expect(way()).toBe("app");
+  // Connected without the app, on any system.
+  expect(way({ executors: {} })).toBe("command");
+  expect(way({ os: "linux", executors: null })).toBe("command");
+  // One that runs every agent as its own user, and this server's own.
+  expect(way({ os: "linux", executors: { mode: "system" } })).toBe("installer");
+  expect(way({ kind: "host", os: "linux", executors: {} })).toBe("installer");
+  // The workspace's own computer updates by itself: nothing for a person to do.
+  expect(way({ kind: "managed", os: "linux", executors: { mode: "system" } })).toBeNull();
 });

@@ -82,12 +82,9 @@
   pointer-events: none;
 }
 /* Settings › Conversations' Background row: the DMs' background beside Choose…. */
-.wallpaper-row__end {
-  gap: var(--space-3);
-}
 .wallpaper-row__name {
   color: var(--ink-muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   white-space: nowrap;
 }
@@ -121,7 +118,7 @@
   gap: 8px;
 }
 .wallpaper-dialog__family-name {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--faint);
 }
@@ -142,7 +139,7 @@
 }
 .wallpaper-dialog__note {
   margin: 8px 0 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 17px;
   color: var(--faint);
 }
@@ -152,6 +149,20 @@
   gap: 8px;
   margin-top: 12px;
 }
+/* Beside the choices, the preview runs down as far as they do: a screen as tall as the column, not a box over an empty
+   one. */
+@media (min-width: 761px) {
+  .wallpaper-dialog__cols {
+    align-items: stretch;
+  }
+  .wallpaper-dialog__side {
+    display: flex;
+    flex-direction: column;
+  }
+  .wallpaper-dialog__side > .wallpaper-preview {
+    flex: 1 0 auto;
+  }
+}
 @media (max-width: 760px) {
   .wallpaper-dialog__cols {
     grid-template-columns: minmax(0, 1fr);
@@ -160,7 +171,7 @@
     order: -1;
   }
 }
-@media (max-width: 520px) {
+@media (max-width: 640px) {
   .wallpaper-dialog__tiles {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -246,6 +257,12 @@ html:not([data-pointer]) .wallpaper-tile[aria-pressed="true"]:focus-visible {
   border-radius: 14px;
   background: var(--wallpaper-page);
 }
+/* Over the choices on a phone the preview is a strip: tall, it pushed the backgrounds under the sheet's fold. */
+@media (max-width: 760px) {
+  .wallpaper-preview {
+    height: 160px;
+  }
+}
 .wallpaper-preview[data-drag] {
   cursor: grab;
   touch-action: none;
@@ -280,7 +297,7 @@ html:not([data-pointer]) .wallpaper-tile[aria-pressed="true"]:focus-visible {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--ink);
 }

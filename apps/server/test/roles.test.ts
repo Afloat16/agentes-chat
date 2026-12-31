@@ -39,14 +39,17 @@ test("GET /me: an owner may do everything; a member what the base role gives", a
   expect(members).toMatchObject({ role: "member", rank: null });
   expect([...(members?.permissions ?? [])].sort()).toEqual([
     "assign_work",
+    "bring_agents_out",
     "create_agents",
     "create_channels",
+    "dm_agents",
     "edit_wiki",
     "own_browsers",
     "own_computers",
     "pair_computers",
     "post",
     "read",
+    "record_calls",
     "talk_to_agents",
     "upload_files",
     "view_all_agents",

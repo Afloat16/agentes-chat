@@ -3,7 +3,14 @@ import type { TFunction } from "i18next";
 import { waitsForComputer } from "../src/lib/machine-outages";
 import { serverBody } from "../src/lib/message-body";
 import { modelLimitText, modelStandInKey, modelStandInText, usageWhen } from "../src/lib/plan-usage";
-import { accountMovedText, chainWaitText, planLimitNote, usageCheckedText, usageWaitFix } from "../src/lib/usage-pause";
+import {
+  accountMovedText,
+  chainWaitText,
+  planLimitNote,
+  usageCheckedText,
+  usageWaitFix,
+  waitsOnAi,
+} from "../src/lib/usage-pause";
 
 /** Says the key and its values, so a test reads which words were picked. */
 const t = ((key: string, values: Record<string, unknown> = {}) => {
@@ -27,6 +34,11 @@ test("a note about a plan's limit or the budget says when, in the reader's zone"
   expect(serverBody(t, "x", { bodyCode: "plan_limit_wait_unknown", bodyParams: { plan: "Kimi" } }, "en")).toBe(
     'chat.body.plan_limit_wait_unknown {"plan":"Kimi","when":""}',
   );
+  // A ChatGPT plan whose credits ran out too says so after it.
+  const wait = { code: "plan_limit", resetsAt: soon, creditsEnded: true };
+  expect(
+    serverBody(t, "x", { bodyCode: "plan_limit_wait", bodyParams: { plan: "ChatGPT" }, usageWait: wait }, "en"),
+  ).toEndWith(' chat.body.usage_credits_ended {"plan":"ChatGPT"}');
   // An older note about the limit, sent as the computer being unavailable, says the plan's words.
   expect(
     serverBody(t, "x", {
@@ -50,6 +62,11 @@ test("a plan's limit never becomes the waiting card that says the computer is ba
   expect(waitsForComputer({ machineId: "m1", code: "plan_limit" })).toBe(false);
   expect(waitsForComputer({ machineId: "m1", code: "busy" })).toBe(false);
   expect(waitsForComputer({ machineId: null, code: "machine_offline" })).toBe(false);
+  // Nor on a computer that is there with something to put right: the agent's words say what.
+  for (const code of ["runner_outdated", "cli_outdated", "machine_paused", "tool_off", "shared_login_off"])
+    expect(waitsForComputer({ machineId: "m1", code })).toBe(false);
+  // An older note has no code.
+  expect(waitsForComputer({ machineId: "m1", code: "" })).toBe(true);
 });
 
 test("a catch-up skipped as already handled says why in place of its promise, and who asked for an answer anyway", () => {
@@ -115,7 +132,8 @@ test("a model's own limit: the note names the model and the way out, the brain c
   expect(serverBody(t, "x", { bodyCode: "plan_inactive_wait", bodyParams: { model: "MiniMax M3" } })).toBe(
     'chat.body.plan_inactive_wait {"model":"MiniMax M3","when":""}',
   );
-  expect(usageWaitFix({ bodyCode: "plan_inactive_wait" }, { admin: true, owner: true })).toBeNull();
+  // Another AI ends it: no model of that plan does.
+  expect(usageWaitFix({ bodyCode: "plan_inactive_wait" }, { admin: true, owner: true })).toBe("addAccount");
   // Automático answered with another model: the line under the reply, and nothing for a malformed or absent one.
   const standIn = { modelStandIn: { plan: "OpenCode Go", from: "MiniMax M3", to: "GLM-5.3" } };
   expect(modelStandInText(t, standIn)).toBe(
@@ -130,7 +148,7 @@ test("a model's own limit: the note names the model and the way out, the brain c
   ).toEqual({ machineId: "m1", account: "a1", model: "glm-5.3", to: "GLM-5.3" });
 });
 
-test("a wait's way out: another model for its owner or an admin, a higher budget for an admin, none for a plan's limit", () => {
+test("a wait's way out: another model or another account for its owner or an admin, a higher budget for an admin", () => {
   const anyone = { admin: false, owner: false };
   const owner = { admin: false, owner: true };
   const admin = { admin: true, owner: false };
@@ -146,7 +164,18 @@ test("a wait's way out: another model for its owner or an admin, a higher budget
   }
   expect(usageWaitFix({ bodyCode: "budget_wait" }, admin)).toBe("raiseBudget");
   expect(usageWaitFix({ bodyCode: "budget_wait" }, owner)).toBeNull();
-  expect(usageWaitFix({ bodyCode: "plan_limit_wait" }, admin)).toBeNull();
+  // A whole plan's limit: one more account of its AI thinks for it at once.
+  for (const bodyCode of ["plan_limit_wait", "plan_limit_wait_unknown", "plan_limit_all_wait"]) {
+    expect(usageWaitFix({ bodyCode }, owner)).toBe("addAccount");
+    expect(usageWaitFix({ bodyCode }, admin)).toBe("addAccount");
+    expect(usageWaitFix({ bodyCode }, anyone)).toBeNull();
+  }
+  // A turn the plan cut after it worked waits for its own account: another one couldn't finish it.
+  expect(usageWaitFix({ bodyCode: "plan_limit_cut" }, admin)).toBeNull();
+  // Whoever reads it, a note another AI ends has the button or whom to ask; a budget or a cut turn hasn't.
+  expect(
+    ["plan_limit_wait", "plan_model_off_wait", "budget_wait", "plan_limit_cut"].map((c) => waitsOnAi({ bodyCode: c })),
+  ).toEqual([true, true, false, false]);
 });
 
 test("a plan limit's note says when the plan was last checked; no other note does", () => {

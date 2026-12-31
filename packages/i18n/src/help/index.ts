@@ -25,10 +25,12 @@ export type { HelpBlock, HelpDocument, HelpSection } from "./types";
 
 /** Each page and the edition it speaks to (tests hold a Cloud page to the Cloud's words). */
 export const HELP_PAGES = {
+  overview: "both",
   "install-on-a-server": "selfhost",
   "run-on-your-computer": "selfhost",
   "workspace-computer": "cloud",
   import: "both",
+  "agent-packages": "both",
   wiki: "both",
   memory: "both",
   approvals: "both",
@@ -37,6 +39,8 @@ export const HELP_PAGES = {
   "apps-de-ia": "both",
   "integration-apps": "both",
   computers: "both",
+  "ai-plans": "both",
+  "right-hand": "both",
 } as const;
 
 export type HelpSlug = keyof typeof HELP_PAGES;
@@ -48,6 +52,8 @@ export type HelpSlug = keyof typeof HELP_PAGES;
  */
 export const INSTALL_PAGE = "install-on-a-server" satisfies HelpSlug;
 export const INSTALL_DOCS_URL = docsUrl("en", INSTALL_PAGE);
+/** Where people ask for help in public. The setup package and the database's migration check hold it as text. */
+export const ISSUES_URL = "https://github.com/agentes-chat/agentes-chat/issues";
 
 export const isHelpSlug = (slug: string): slug is HelpSlug => Object.hasOwn(HELP_PAGES, slug);
 

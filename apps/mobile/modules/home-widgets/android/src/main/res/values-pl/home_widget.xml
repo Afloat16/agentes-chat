@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="home_widget_name">Twój zespół i pulpity</string>
+  <string name="home_widget_choose">Wybierz widżet</string>
+  <string name="home_widget_description">Twoi agenci przy pracy albo najnowsze dane z pulpitu.</string>
+  <string name="home_team_name">Twój zespół</string>
+  <string name="home_team_line">Otwórz aplikację, aby zobaczyć swoich agentów</string>
+</resources>

@@ -1,3 +1,4 @@
+import { type MarkSurface, markQuery } from "@agenteschat/tokens/mark-surface";
 import type { TFunction } from "i18next";
 import type { Connection, ConnectOutcome, ConnectorDef, CustomServer } from "../api/types";
 import { exposedTools, sameServer, toolsToReview } from "./custom-tools";
@@ -9,11 +10,15 @@ import { reviewToolsOf } from "./tool-review";
 /** A one-color mark the web app serves, drawn in its brand color. Only a file of ours by name, never any URL. */
 export const CONNECTOR_MARK = /^\/connectors\/[a-z0-9-]+\.svg$/;
 /** A mark in its maker's colors the web app serves, drawn as it is. */
-export const OWN_MARK = /^\/brands\/[a-z0-9-]+\.svg$/;
+export const OWN_MARK = /^\/brands\/(?:[a-z0-9-]+\.svg|(?:executor|maestri)\.png)$/;
 /** `Connection.authType` of GitHub through the agentes.chat app alone (mirror of `GITHUB_APP_AUTH` in the engine). */
 export const GITHUB_APP_AUTH = "github_app";
 /** A server's own icon, as the backend keeps and serves it behind the session (never the server's URL). */
 export const SERVER_ICON = /^\/api\/app\/connector-icons\/[0-9a-f-]+\/[0-9a-f-]+\/[0-9a-f]{16}\.(jpg|png|webp)$/;
+
+/** Its address, drawn to stand `on` a dark or a light surface; null for anything else. */
+export const serverIconPath = (image: string | null | undefined, on: MarkSurface): string | null =>
+  image && SERVER_ICON.test(image) ? `${image}?${markQuery(on)}` : null;
 
 /**
  * One row of "Conectados", whatever the kind: a catalog connection (GitHub
@@ -44,12 +49,14 @@ export interface ConnectedItem {
   reconnectAdds: string[];
   /** A server by address whose tools couldn't be read last time (its words): agents have none from it now. */
   toolsError: string | null;
+  /** Signed in with an API key: Reconectar asks for one again instead of opening the service's page. */
+  withKey: boolean;
   createdAt: string;
   /** Tools agents can be given. */
   tools: number;
-  /** Tools waiting for a decision. */
+  /** Tools stored with no level (`toolsToReview`): none once the server is listed again. */
   pending: number;
-  /** Never reviewed, or new tools to review. */
+  /** Tools with no level (`pending`), until the server's next listing gives them one. */
   needsReview: boolean;
   server: CustomServer | null;
   /** A personal connection's person; null: the team's (older servers say nothing: the team's). */
@@ -57,6 +64,13 @@ export interface ConnectedItem {
   /** Someone else's personal connection: the agents that hold it (the only detail its row may show). */
   agentIds: string[];
 }
+
+/**
+ * Whether people pick what of it agents use (`connection-resources.ts`): our own Meta Ads, signed in. Through Composio,
+ * Composio holds the account.
+ */
+export const hasResources = (item: ConnectedItem | null | undefined) =>
+  item?.def?.id === "meta-ads" && !item.custom && !item.needsReconnect;
 
 const host = (url: string) => {
   try {
@@ -84,6 +98,7 @@ export function fromConnection(c: Connection, catalog: ConnectorDef[]): Connecte
     needsReconnect: c.status === "needs_reconnect",
     reconnectAdds: c.reconnectAdds ?? [],
     toolsError: null,
+    withKey: c.authType === "api_key",
     createdAt: c.createdAt,
     tools: def?.tools.length ?? 0,
     pending: 0,
@@ -94,13 +109,28 @@ export function fromConnection(c: Connection, catalog: ConnectorDef[]): Connecte
   };
 }
 
+/**
+ * The catalog entry a server by address is. An account made through Composio stays its service (its mark, its name, the
+ * card that asks for it) where the catalog's entry is our own connector: read as the one-click entry it was made from.
+ */
+function serverDef(s: CustomServer, catalog: ConnectorDef[]): ConnectorDef | null {
+  const def = catalog.find(
+    (d) => d.kind === "remote_mcp" && (d.id === s.preset || sameServer(d.serverUrl, s.serverUrl)),
+  );
+  if (def || s.via !== "composio") return def ?? null;
+  const own = catalog.find((d) => d.id === s.preset);
+  return own
+    ? { ...own, kind: "remote_mcp", via: "composio", auth: ["oauth"], serverUrl: s.serverUrl, scopes: [], tools: [] }
+    : null;
+}
+
 export function fromServer(s: CustomServer, catalog: ConnectorDef[]): ConnectedItem {
   const pending = toolsToReview(s);
   return {
     id: s.id,
     custom: true,
     label: s.label,
-    def: catalog.find((d) => d.kind === "remote_mcp" && sameServer(d.serverUrl, s.serverUrl)) ?? null,
+    def: serverDef(s, catalog),
     image: s.iconUrl ?? null,
     // Composio's address means nothing to people: only the account, when it is known.
     account: s.accountLabel ? accountNote(s.label, s.accountLabel) : s.via === "composio" ? null : host(s.serverUrl),
@@ -108,10 +138,11 @@ export function fromServer(s: CustomServer, catalog: ConnectorDef[]): ConnectedI
     needsReconnect: s.status === "needs_reconnect",
     reconnectAdds: [],
     toolsError: s.toolsError ?? null,
+    withKey: s.authType === "api_key",
     createdAt: s.createdAt,
     tools: exposedTools(s).length,
     pending,
-    needsReview: !s.reviewedAt || pending > 0,
+    needsReview: pending > 0,
     server: s,
     ownerUserId: s.ownerUserId ?? null,
     agentIds: s.agentIds ?? [],
@@ -132,6 +163,28 @@ export function reconnectAddsText(t: TFunction, item: Pick<ConnectedItem, "recon
     .join(", ");
   return t("connectors.reconnectAdds", { name: item.label, what });
 }
+
+/**
+ * The catalog connection a new sign-in for `connector` takes the place of, the person's own or the team's (`owner`
+ * null): each keeps one (ADR 0099). None for GitHub through the agentes.chat app alone, where an account is added.
+ */
+export const connectionReplaced = (
+  connections: Connection[] | undefined,
+  connector: string | undefined,
+  owner: string | null,
+): Connection | null =>
+  connections?.find(
+    (c) =>
+      c.connector === connector && !c.revokedAt && c.authType !== GITHUB_APP_AUTH && (c.ownerUserId ?? null) === owner,
+  ) ?? null;
+
+/** Whether the team's GitHub is connected through the agentes.chat app alone: it reaches only where that is installed. */
+export const githubAppAlone = (connections: Connection[] | undefined): boolean =>
+  connections?.find((c) => c.connector === "github" && !c.revokedAt && !c.ownerUserId)?.authType === GITHUB_APP_AUTH;
+
+/** What a new sign-in does to the one a connection has, by its account's name when it is known. */
+export const replacesText = (t: TFunction, account: string | null | undefined) =>
+  account ? t("connectFlow.replaceAccount", { account: isolate(account) }) : t("connectFlow.replace");
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
 
@@ -163,6 +216,13 @@ export function connectedItems(connections: Connection[], servers: CustomServer[
  */
 export const isMcpItem = (item: Pick<ConnectedItem, "custom" | "def" | "viaComposio">) =>
   item.custom && !item.def && !item.viaComposio;
+
+/**
+ * The live connection a store entry stands for: our connector's, or a server connected by its address. Not an account
+ * made through Composio where the entry is our own connector: that one is still offered.
+ */
+export const connectionOf = (def: ConnectorDef, items: ConnectedItem[]): ConnectedItem | undefined =>
+  items.find((i) => i.def?.id === def.id && i.def.kind === def.kind);
 
 /** Catalog ids that are connected (a preset counts when a server has its address). */
 export function connectedIds(items: ConnectedItem[]) {
@@ -207,13 +267,16 @@ export function asksCount(t: TFunction, item: Pick<ConnectedItem, "server" | "de
 }
 
 /**
- * What a connection just made is, in a sentence or two: every agent has it and how many actions ask ("Todos os
- * agentes podem usar. 4 ações pedem aprovação no chat."). A server whose tools no one gave a level yet says
- * that instead: agents get none of them until someone does (`pending`). Nothing asking adds no second sentence.
+ * What a connection just made is, in a sentence or two: who has it and how many actions ask ("Todos os agentes podem
+ * usar. 4 ações pedem aprovação no chat."). A server's tools work as they come in (ADR 0016 addendum
+ * of 2026-12-09). Nothing asking adds no second sentence.
  */
-export function connectedSummary(t: TFunction, item: Pick<ConnectedItem, "server" | "def" | "pending">) {
-  const lead =
-    item.pending > 0 ? t("connectFlow.done.waiting", { count: item.pending }) : t("connectFlow.done.everyone");
+export function connectedSummary(
+  t: TFunction,
+  item: Pick<ConnectedItem, "server" | "def">,
+  /** Who can use it, when its connect asked (`whoCanUseText`). */
+  lead: string = t("connectFlow.done.everyone"),
+) {
   const asks = asksCount(t, item);
   return asks > 0 ? t("common.joinSentences", { a: lead, b: t("connectFlow.done.asks", { count: asks }) }) : lead;
 }

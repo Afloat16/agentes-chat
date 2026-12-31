@@ -5,9 +5,11 @@ import { recordAudit } from "./audit";
 import { activeConnections, type ConnectorDeps } from "./connectors/connections";
 import { teamGitHub } from "./connectors/own-github";
 import { openSecret, randomToken, sealSecret } from "./crypto";
-import { NotFoundError, ValidationError } from "./errors";
+import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
+import { githubOpenTo } from "./git/audience";
 import { connectionToken } from "./git/branches";
 import { appTokenForRepo, boundInstallations, type GitHubAppConfig, type GitHubHttp } from "./git/github-app";
+import { githubPrEventOf, queueGitHubRoutineEvent } from "./git/github-routines";
 import { parseRepo } from "./git/repos";
 import { can, requirePermission } from "./organizations";
 import { fireRoutineEvent, type RoutineEvent } from "./routines";
@@ -25,7 +27,12 @@ export interface WebhookDeps {
 }
 
 /** The GitHub events routines listen to (`webhookEvent`): what a repository's webhook must send. */
-export const GITHUB_HOOK_EVENTS = ["pull_request", "deployment_status"] as const;
+export const GITHUB_HOOK_EVENTS = [
+  "pull_request",
+  "issue_comment",
+  "pull_request_review_comment",
+  "deployment_status",
+] as const;
 
 const aadFor = (orgId: string, id: string) => `webhook|${orgId}|${id}`;
 
@@ -147,7 +154,11 @@ export async function webhookSetup(
     refusedAt: row?.lastRefusedAt?.toISOString() ?? null,
     secretSet: Boolean(row?.secretSetAt),
     canManage,
-    oneClick: canManage && provider === "github" && (await githubReaches(deps, orgId)),
+    oneClick:
+      canManage &&
+      provider === "github" &&
+      (await githubReaches(deps, orgId)) &&
+      (await githubOpenTo(deps.db, orgId, actorId)),
   };
 }
 
@@ -217,7 +228,8 @@ export async function setWebhookSecret(
  * Adds the workspace's GitHub webhook to a repository (or brings the one already there up to date): with our GitHub
  * App's token when its installation may manage the repository's webhooks, else with the GitHub connection's. GitHub
  * pings it at once, which `handleWebhook` counts as its first delivery. Refused with `webhook.github_no_access` when
- * no token may, so the form keeps the steps to do it by hand.
+ * no token may, so the form keeps the steps to do it by hand, and with `connector.not_for_you` for who the team's GitHub
+ * isn't for (ADR 0350).
  */
 export async function addGitHubRepoHook(
   deps: WebhookDeps,
@@ -228,6 +240,8 @@ export async function addGitHubRepoHook(
 ): Promise<WebhookSetup> {
   const repo = parseRepo(repository);
   if (!repo) throw new ValidationError("Name the repository as owner/name", "webhook.invalid_repo");
+  if (!(await githubOpenTo(deps.db, orgId, actorId)))
+    throw new ForbiddenError("The team's GitHub isn't open to you", "connector.not_for_you");
   const setup = await ensureWebhookEndpoint(deps, actorId, orgId, "github", publicUrl);
   const github = deps.github;
   if (!github || !setup.url || !setup.secret) throw noAccess(repository);
@@ -316,7 +330,7 @@ function validSignature(secret: string, body: string, given: string | null, pref
 /**
  * What happened, in our event names, with a one-line summary and its identity (`dedupeKey`: GitHub's
  * delivery id, Sentry's issue id and action), so a redelivered webhook never fires a routine twice.
- * Null = not something routines listen to.
+ * Null = not something routines listen to. A pull request's events go through `githubPrEventOf` instead.
  */
 export function webhookEvent(
   provider: WebhookProvider,
@@ -330,17 +344,6 @@ export function webhookEvent(
     const delivery = headers.get("x-github-delivery")?.trim();
     const dedupeKey = delivery ? `github:${delivery.slice(0, 100)}` : null;
     const repo = String(get(payload, "repository", "full_name") ?? "");
-    if (kind === "pull_request" && payload.action === "opened") {
-      const number = Number(get(payload, "pull_request", "number"));
-      const title = String(get(payload, "pull_request", "title") ?? "");
-      const url = String(get(payload, "pull_request", "html_url") ?? "");
-      return {
-        event: "github.pr_opened",
-        summary: `PR #${number} opened in ${repo}: ${title}`,
-        data: { repo, number, url },
-        dedupeKey,
-      };
-    }
     if (kind === "deployment_status" && get(payload, "deployment_status", "state") === "success") {
       const environment = String(get(payload, "deployment", "environment") ?? "");
       return {
@@ -370,7 +373,7 @@ export function webhookEvent(
 /**
  * An incoming webhook: the signature must match the endpoint's secret
  * (GitHub `X-Hub-Signature-256: sha256=…`, Sentry `Sentry-Hook-Signature`);
- * then routines listening to the event run.
+ * then routines listening to the event run (`fired`; a pull request's event: 1 when its job was queued).
  */
 export async function handleWebhook(
   deps: WebhookDeps,
@@ -410,6 +413,9 @@ export async function handleWebhook(
   } catch {
     throw new ValidationError("The body is not JSON");
   }
+  // A pull request's events are read and filtered in their job, which the app's webhook and the poller queue too.
+  const pr = provider === "github" ? githubPrEventOf(headers.get("x-github-event"), payload) : null;
+  if (pr) return { fired: (await queueGitHubRoutineEvent(deps.db, endpoint.orgId, pr)) ? 1 : 0, event: pr.event };
   const what = webhookEvent(provider, headers, payload);
   if (!what) return { fired: 0, event: null };
   const fired = await fireRoutineEvent(

@@ -8,11 +8,11 @@ import {
   useSkills,
 } from "@agenteschat/client";
 import { relativeTime } from "@agenteschat/client/lib/format";
-import { Button, Card, EmptyState, GroupHeading, Menu, MenuItem, Switch } from "@agenteschat/ui";
+import { Button, Card, EmptyState, GroupHeading, MenuItem, MoreMenu, SettingRow, Switch } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { LoadingList } from "@/components/Loading";
+import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { SkillMark, skillLine, skillTitle } from "@/components/skills/common";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -88,7 +88,7 @@ export function SkillsCard() {
         </span>
         <span className="ac-mediarow__meta">{sub}</span>
       </span>
-      <span className="ac-mediarow__end ac-mediarow__end--wrap">{end}</span>
+      <span className="ac-mediarow__end">{end}</span>
     </li>
   );
 
@@ -109,8 +109,8 @@ export function SkillsCard() {
       />
       {skills.isLoading ? (
         <LoadingList count={3} avatar={false} />
-      ) : skills.isError ? (
-        <span className="muted">{t("skills.unavailable")}</span>
+      ) : skills.isError && !skills.data ? (
+        <ErrorState error={skills.error} onRetry={() => void skills.refetch()} />
       ) : mine.length === 0 ? (
         <EmptyState
           size="panel"
@@ -135,13 +135,7 @@ export function SkillsCard() {
                 <span className="sk-state" data-s="muted">
                   {usage(s)}
                 </span>
-                <Menu
-                  align="end"
-                  label={t("agent.moreActions")}
-                  trigger={
-                    <Button size="sm" variant="ghost" iconOnly icon="more" aria-label={t("agent.moreActions")} />
-                  }
-                >
+                <MoreMenu label={t("agent.moreActions")}>
                   <MenuItem
                     icon="book"
                     onSelect={() =>
@@ -155,7 +149,7 @@ export function SkillsCard() {
                       {t("skills.agentTab.takeAway", g)}
                     </MenuItem>
                   )}
-                </Menu>
+                </MoreMenu>
               </>,
               skillLine(s),
               s.ownerUserId
@@ -176,7 +170,7 @@ export function SkillsCard() {
             {offers.map(({ skill: s, why }) =>
               row(
                 s,
-                <Button size="sm" disabled={action.isPending} onClick={() => set(s, true)}>
+                <Button size="sm" className="sk-arow__teach" disabled={action.isPending} onClick={() => set(s, true)}>
                   {t("skills.page.teach")}
                 </Button>,
                 why,
@@ -188,18 +182,18 @@ export function SkillsCard() {
           </ul>
         </>
       )}
-      <div className="sk-agent__self">
-        <Switch
-          id="sk-learns"
-          checked={learns.data ?? true}
-          disabled={!editable}
-          onCheckedChange={(on) => setLearns.mutate(on)}
-        />
-        <span>
-          <label htmlFor="sk-learns">{t("skills.agentTab.learns", g)}</label>
-          <small>{t("skills.agentTab.learnsHelp", g)}</small>
-        </span>
-      </div>
+      {learns.isError && learns.data === undefined ? (
+        <ErrorState error={learns.error} onRetry={() => void learns.refetch()} />
+      ) : (
+        <SettingRow title={t("skills.agentTab.learns", g)} hint={t("skills.agentTab.learnsHelp", g)}>
+          <Switch
+            id="sk-learns"
+            checked={learns.data ?? true}
+            disabled={!editable || learns.data === undefined}
+            onCheckedChange={(on) => setLearns.mutate(on)}
+          />
+        </SettingRow>
+      )}
     </Card>
   );
 }

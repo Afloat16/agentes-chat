@@ -4,7 +4,9 @@ import {
   useAiAccounts,
   useAuthConfig,
   usePlatformKey,
+  useRightHandPlace,
   useRoles,
+  useSetRightHandPlace,
   useSetTeamWeekPrefs,
   useSettings,
   useTeamWeekPrefs,
@@ -14,17 +16,21 @@ import {
 } from "@agenteschat/client";
 import { selfHosted } from "@agenteschat/client/lib/about";
 import { accountTitle, ownSignInTitle } from "@agenteschat/client/lib/ai-accounts";
+import { amountProblem, amountText, tidyAmount } from "@agenteschat/client/lib/amounts";
 import { agentsReach, audienceOf, audiencePatch, managesAgent } from "@agenteschat/client/lib/audience";
+import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { readBudget, workspaceBudgetText } from "@agenteschat/client/lib/new-agent";
 import { rightHandUnusable } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
   mineStatus,
+  placeAudienceKey,
   RIGHT_HAND_POWERS,
   rightHandComputerLine,
   rightHandNoComputer,
   rightHandOf,
+  rightHandPlaceFacts,
 } from "@agenteschat/client/lib/right-hand";
 import { type LodiPrefsPatch, type LodiSwitch, teamWeekOn } from "@agenteschat/client/lib/right-hand-prefs";
 import { helpUrl } from "@agenteschat/client/lib/server";
@@ -34,30 +40,34 @@ import { Trans, useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
-  EmptyState,
+  GROUPED_ROW,
   GroupedFooter,
   GroupedHeader,
   GroupedList,
   GroupedRow,
   ProviderLogo,
-  SectionHeader,
+  RowBones,
   Text,
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { openAgentEdit } from "../agents/AgentEditScreen";
+import { AgentMissing } from "../agents/AgentMissing";
 import { BudgetField } from "../agents/BudgetSection";
-import { AiChoiceFields } from "../ai/AiChoice";
+import { PartFailed } from "../agents/page/PartFailed";
+import { AiChoiceFields, addAiExtra } from "../ai/AiChoice";
 import { openConnectAi } from "../ai/NoAiCard";
 import { openPage, PlanHoldNote, usePlanHold } from "../ai/parts";
-import { openComputer } from "../computer/AgentComputerRow";
+import { openComputer } from "../computer/open";
 import { useAgentComputer } from "../computer/useAgentComputer";
+import { computerIcon } from "../outages/logic";
 import { useFailed } from "../routines/hooks";
 import { usePersonalView } from "../settings/hooks";
-import { Gap, SettingsPage } from "../settings/parts";
+import { Gap, PartHeader, SettingsPage } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
 import { type Directory, useDirectory, useEdition, useMeId } from "../shared/hooks";
-import { pickOne } from "../shared/PickerSheet";
+import { type PickOption, pickOne } from "../shared/PickerSheet";
+import { errorHaptic, successHaptic } from "../shared/parts";
 import { RightHandApprovalsGroup } from "./Approvals";
 
 /** Opens Configurações › the right hand (ADR 0137). */
@@ -76,14 +86,14 @@ export function RightHandSettingsScreen() {
   if (!agent)
     return (
       <SettingsPage title={t("settings.section.right_hand")}>
-        <EmptyState icon="agent" title={t("mobile.agentEdit.missing")} />
+        <AgentMissing />
       </SettingsPage>
     );
   return (
     // The budget's number pad and the guidance have no key that closes them: the system's bar over the keyboard does.
     <SettingsPage title={agent.name} subtitle={t("rightHand.label")} toolbar>
-      <Computer agentId={agent.id} />
-      <SectionHeader title={t("rightHand.settings.groupMine")} />
+      <Computer agentId={agent.id} name={agent.name} />
+      <PartHeader>{t("rightHand.settings.groupMine")}</PartHeader>
       <GroupedHeader>{t("rightHand.settings.mine")}</GroupedHeader>
       <RightHandMine agent={agent} />
       <RightHandApprovalsGroup />
@@ -91,7 +101,7 @@ export function RightHandSettingsScreen() {
       {managesAgent(agent) ? (
         <>
           {/* Who sees the group, after its name: only who manages it (the server's `canManage`). */}
-          <SectionHeader title={`${t("rightHand.settings.groupWorkspace")} · ${t("rightHand.settings.groupAdmins")}`} />
+          <PartHeader>{`${t("rightHand.settings.groupWorkspace")} · ${t("rightHand.settings.groupAdmins")}`}</PartHeader>
           <Form agent={agent} />
         </>
       ) : null}
@@ -111,18 +121,78 @@ export function RightHandSettingsScreen() {
 
 /**
  * "Computador": the row opens the computer every agent's profile opens, which for the right hand is the viewer's own
- * seat on the workspace's computer and nobody else's. Where it has none for anyone (the workspace has no computer of
- * its own) the row stays and says why, with nothing to open.
+ * place and nobody else's. Like any agent's, where it works is picked here, as on the web (ADR 0175, amendment of
+ * 2026-12-02): the workspace's computer or one the viewer connected, each saying who else uses it. Where it has none
+ * for anyone (the workspace has no computer of its own, none of theirs picked) the row stays and says why.
  */
-function Computer({ agentId }: { agentId: string }) {
+function Computer({ agentId, name }: { agentId: string; name: string }) {
   const { t, i18n } = useTranslation();
-  const { org } = useOrg();
+  const { org, orgId } = useOrg();
+  const toast = useToast();
   const auth = useAuthConfig();
   const view = useAgentComputer(agentId);
+  const placeQ = useRightHandPlace(orgId);
+  const setPlace = useSetRightHandPlace(orgId);
   if (view.forbidden || !view.ready || !view.facts) return null;
   const none = rightHandNoComputer(view.desktopQ.data?.reason, selfHosted(auth.data));
+  const place = rightHandPlaceFacts(placeQ.data);
+  const g = agentGrammar(name);
   // No computer of the workspace's own yet: whoever may add one gets there from the row.
-  const add = none === "rightHand.computerNoHome" && can(org, "pair_computers");
+  const add = none === "rightHand.computerNoHome" && can(org, "pair_computers") && !place?.own;
+  const move = (machineId: string | null) => {
+    const computer = machineId ? place?.choices.find((m) => m.machineId === machineId)?.name : null;
+    setPlace.mutate(machineId, {
+      onSuccess: () => {
+        successHaptic();
+        toast({
+          title: computer ? t("rightHand.place.saved", { ...g, computer }) : t("rightHand.place.savedWorkspace", g),
+          icon: "check",
+        });
+      },
+      onError: (err) => {
+        errorHaptic();
+        toast({ title: errorText(t, err), icon: "x" });
+      },
+    });
+  };
+  const nameOf = (id: string | null) =>
+    id === place?.workspace?.machineId
+      ? t("rightHand.place.workspace")
+      : place?.choices.find((m) => m.machineId === id)?.name;
+  // The app's picker: the workspace's computer, then each of theirs with whether it's online and who else uses it.
+  const pick =
+    place && place.choices.length > 0
+      ? () =>
+          void pickOne({
+            title: t("rightHand.place.label", g),
+            value: place.value,
+            options: [
+              ...(place.workspace
+                ? ([
+                    {
+                      key: place.workspace.machineId,
+                      label: t("rightHand.place.workspace"),
+                      sub: t("rightHand.place.workspaceNote"),
+                      leading: { kind: "icon", name: "laptop" },
+                    },
+                  ] satisfies PickOption[])
+                : []),
+              ...place.choices.map(
+                (m): PickOption => ({
+                  key: m.machineId,
+                  label: m.name,
+                  sub: `${m.online ? t("rightHand.place.online") : t("rightHand.place.offline")} · ${t(placeAudienceKey(m.audience), g)}`,
+                  leading: { kind: "icon" as const, name: computerIcon(m.os) },
+                }),
+              ),
+            ],
+          }).then((key) => {
+            if (key && key !== place.value) move(key === place.workspace?.machineId ? null : key);
+          })
+      : null;
+  const offline = place?.line?.key === "rightHand.place.offlineLine" && place.workspace !== null;
+  const placeLine = place?.line ? t(place.line.key, { ...g, computer: place.line.computer }) : null;
+  const shown = place?.own ? place.own.name : view.machine?.name;
   return (
     <>
       <Gap />
@@ -134,43 +204,63 @@ function Computer({ agentId }: { agentId: string }) {
             chevron
             onPress={() => router.push("/settings/devices")}
           />
-        ) : none ? (
+        ) : none && !place?.own ? (
           <GroupedRow icon="laptop" label={t("agentComputer.button")} />
         ) : (
           <GroupedRow
             icon="laptop"
             label={t("agentComputer.button")}
-            {...(view.machine ? { sub: view.machine.name } : {})}
+            {...(shown ? { sub: shown } : {})}
             chevron
             onPress={() => openComputer(agentId)}
           />
         )}
+        {pick && (
+          <GroupedRow
+            icon="updown"
+            label={t("rightHand.place.label", g)}
+            sub={nameOf(place?.value ?? null) ?? ""}
+            chevron
+            disabled={setPlace.isPending}
+            onPress={pick}
+          />
+        )}
+        {offline && (
+          <GroupedRow
+            icon="laptop"
+            label={t("rightHand.place.useWorkspace")}
+            disabled={setPlace.isPending}
+            onPress={() => move(null)}
+          />
+        )}
       </GroupedList>
       <GroupedFooter>
-        {none === "rightHand.computerNoHomeServer" ? (
-          <Trans
-            i18nKey={none}
-            components={{
-              guide: (
-                <Text
-                  variant="footnote"
-                  accessibilityRole="link"
-                  style={styles.link}
-                  onPress={() => openPage(helpUrl("install-on-a-server", i18n.language, "computers"))}
-                />
-              ),
-            }}
-          />
+        {placeLine && place?.own ? (
+          placeLine
+        ) : none === "rightHand.computerNoHomeServer" ? (
+          <>
+            {placeLine ? `${placeLine} ` : ""}
+            <Trans
+              i18nKey={none}
+              components={{
+                guide: (
+                  <Text
+                    variant="footnote"
+                    accessibilityRole="link"
+                    style={styles.link}
+                    onPress={() => openPage(helpUrl("install-on-a-server", i18n.language, "computers"))}
+                  />
+                ),
+              }}
+            />
+          </>
         ) : (
-          t(none ?? rightHandComputerLine(view.machine))
+          [placeLine, t(none ?? rightHandComputerLine(view.machine))].filter(Boolean).join(" ")
         )}
       </GroupedFooter>
     </>
   );
 }
-
-/** "Sua IA"'s own option: connecting another plan. */
-const OTHER = "other";
 
 /**
  * "Sua IA" (ADR 0137 §11): what answers the person in their own DM with the right hand, as the one choice every picker
@@ -181,11 +271,18 @@ export function RightHandMine({ agent }: { agent: Agent }) {
   const { t } = useTranslation();
   const { orgId } = useOrg();
   const meId = useMeId();
-  const view = useAgentBrain(orgId, agent.id).data;
+  const brain = useAgentBrain(orgId, agent.id);
   const platform = usePlatformKey(orgId).data === true;
-  const status = mineStatus(view, meId ?? "", platform, agent.brain?.maker);
-  if (!status) return null;
-  const connect = () => openConnectAi({ agentId: agent.id });
+  const status = mineStatus(brain.data, meId ?? "", platform, agent.brain?.maker);
+  if (!status) {
+    if (brain.isError) return <PartFailed error={brain.error} onRetry={() => void brain.refetch()} />;
+    return (
+      <GroupedList>
+        <RowBones name={34} oneLine />
+        <RowBones name={42} oneLine />
+      </GroupedList>
+    );
+  }
   const hint = {
     name: t("common.about", { label: t("rightHand.settings.mine") }),
     text: t("rightHand.settings.mineHelp", agentGrammar(agent.name)),
@@ -195,11 +292,11 @@ export function RightHandMine({ agent }: { agent: Agent }) {
       <GroupedList>
         <GroupedRow
           icon="bolt"
-          label={t("rightHand.settings.connectMine")}
-          sub={t("rightHand.settings.mineNobody")}
+          label={t("connectAi.title.any")}
+          status={t("rightHand.settings.mineNobody")}
           hint={hint}
           chevron
-          onPress={connect}
+          onPress={() => openConnectAi({ agentId: agent.id })}
         />
       </GroupedList>
     );
@@ -207,17 +304,7 @@ export function RightHandMine({ agent }: { agent: Agent }) {
   return (
     <AiChoiceFields
       target={{ kind: "lodi", agentId: agent.id, scope: "mine" }}
-      extras={[
-        {
-          option: {
-            key: OTHER,
-            label: t("agentPage.work.brain.connectPlan"),
-            leading: { kind: "icon", name: "plus" },
-            section: " ",
-          },
-          onPick: connect,
-        },
-      ]}
+      extras={[addAiExtra(t("aiFlow.title"), () => openConnectAi({ add: "1", agentId: agent.id }))]}
     />
   );
 }
@@ -245,7 +332,7 @@ function WorkspaceAi({ agent, dir }: { agent: Agent; dir: Directory }) {
       <AiChoiceFields target={{ kind: "lodi", agentId: agent.id, scope: "workspace" }} disabled={hold} />
       {hold ? (
         <PlanHoldNote org={org} />
-      ) : plans.length === 0 ? (
+      ) : view && plans.length === 0 ? (
         <GroupedFooter>{t("rightHand.settings.noPlans", g)}</GroupedFooter>
       ) : null}
       {!hold && cant.length > 0 ? (
@@ -257,7 +344,7 @@ function WorkspaceAi({ agent, dir }: { agent: Agent; dir: Directory }) {
                 return (
                   <GroupedRow
                     key={u.id}
-                    leading={<ProviderLogo id={u.own.kind} size="sm" />}
+                    logo={<ProviderLogo id={u.own.kind} size="row" />}
                     label={ownSignInTitle(t, u.own)}
                     sub={t("rightHand.unusable.computerOnly", { ...g, computer: u.own.computer })}
                     subLines={0}
@@ -267,7 +354,7 @@ function WorkspaceAi({ agent, dir }: { agent: Agent; dir: Directory }) {
               return (
                 <GroupedRow
                   key={u.id}
-                  leading={<ProviderLogo id={u.account.provider ?? u.account.kind} size="sm" />}
+                  logo={<ProviderLogo id={u.account.provider ?? u.account.kind} size="row" />}
                   label={accountTitle(t, u.account)}
                   sub={
                     owner
@@ -306,24 +393,34 @@ function Form({ agent }: { agent: Agent }) {
   const planKind = agent.brain && agent.brain.kind !== "model" ? agent.brain.kind : null;
   const roles = useRoles(orgId).data?.roles ?? [];
   const update = useUpdateAgent(orgId, agent.id);
-  const [budget, setBudget] = useState(agent.monthlyBudgetUsd == null ? "" : String(agent.monthlyBudgetUsd));
+  const savedBudget = agent.monthlyBudgetUsd == null ? "" : amountText(i18n.language, agent.monthlyBudgetUsd);
+  // Only what is typed here and not saved yet: an untouched field follows the saved budget.
+  const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
+  const budget = budgetDraft ?? savedBudget;
+  const budgetSave = useUpdateAgent(orgId, agent.id);
   const g = agentGrammar(agent.name);
   const audience = audienceOf(agent);
   const picked = audience.mode === "people" ? audience.roleIds : [];
-  const save = (patch: Parameters<typeof update.mutate>[0], saved?: string) =>
-    update.mutate(patch, {
-      onError: failed,
-      ...(saved ? { onSuccess: () => toast({ title: saved, icon: "check" }) } : {}),
-    });
+  const save = (patch: Parameters<typeof update.mutate>[0]) => update.mutate(patch, { onError: failed });
   const saveBudget = () => {
     // Read as every agent's budget field reads it (Edit agent's): empty for none, a comma or a point for cents.
-    const { amount, invalid } = readBudget(budget);
+    const { amount, invalid } = readBudget(budget, i18n.language);
     if (invalid) {
-      toast({ title: t("agent.budgetInvalid"), icon: "x" });
+      toast({ title: amountProblem(t, i18n.language, budget) ?? t("agent.budgetInvalid"), icon: "x" });
+      return;
+    }
+    // Undone back to the saved amount while a save is on its way, that amount goes too.
+    const kept = budgetSave.isPending ? budgetSave.variables.monthlyBudgetUsd : agent.monthlyBudgetUsd;
+    if (amount === (kept ?? null)) {
+      if (!budgetSave.isPending) setBudgetDraft(null);
       return;
     }
     // A field saved as it is left: the toast says it took.
-    if (amount !== (agent.monthlyBudgetUsd ?? null)) save({ monthlyBudgetUsd: amount }, t("common.saved"));
+    budgetSave.mutateAsync({ monthlyBudgetUsd: amount }).then(() => {
+      // As it was left: the same amount in another text ("1500,") is one being typed anew.
+      setBudgetDraft((now) => (now === budget || now === tidyAmount(budget, i18n.language) ? null : now));
+      toast({ title: t("common.saved"), icon: "check" });
+    }, failed);
   };
   // The people picked on the web stay; nobody and no role left picked: everyone again.
   const toggleRole = (id: string) => {
@@ -348,7 +445,7 @@ function Form({ agent }: { agent: Agent }) {
       </GroupedHeader>
       <GroupedList>
         <GroupedRow
-          leading={<AgentFace agentId={agent.id} size={36} live={false} />}
+          leading={<AgentFace agentId={agent.id} size={GROUPED_ROW.lead} live={false} />}
           label={agent.name}
           sub={`@${agent.handle}`}
           chevron
@@ -379,7 +476,7 @@ function Form({ agent }: { agent: Agent }) {
           {/* The same field as every agent's monthly budget, saved as it is left. */}
           <BudgetField
             value={budget}
-            onChangeText={setBudget}
+            onChangeText={setBudgetDraft}
             onEndEditing={saveBudget}
             label={t("rightHand.settings.budget")}
             placeholder={workspaceBudgetText(t, i18n.language, defaultBudget)}
@@ -398,7 +495,13 @@ function Form({ agent }: { agent: Agent }) {
               onPress={() => !everyone && save({ audience: audiencePatch({ ...audience, mode: "everyone" }) })}
             />
             {roles.map((r) => (
-              <GroupedRow key={r.id} label={r.name} checked={picked.includes(r.id)} onPress={() => toggleRole(r.id)} />
+              <GroupedRow
+                key={r.id}
+                label={r.name}
+                checked={picked.includes(r.id)}
+                many
+                onPress={() => toggleRole(r.id)}
+              />
             ))}
           </GroupedList>
           <GroupedFooter>
@@ -502,7 +605,7 @@ function OwnRows({ name }: { name: string }) {
       : [];
   return (
     <>
-      <SectionHeader title={t("rightHand.settings.own.title", g)} />
+      <GroupedHeader>{t("rightHand.settings.own.title", g)}</GroupedHeader>
       <GroupedList>
         <GroupedRow
           icon="clock"
@@ -521,7 +624,8 @@ function OwnRows({ name }: { name: string }) {
         ) : null}
         {admin ? (
           <GroupedRow
-            icon="clock"
+            // The week's report has its own mark: the day's summary has the clock.
+            icon="chart"
             label={weekLabel}
             hint={about(weekLabel, t("teamWeek.settings.help", g))}
             toggle={weekOn}
@@ -565,7 +669,7 @@ function OwnRows({ name }: { name: string }) {
               key={r.id}
               icon={r.icon}
               label={label}
-              sub={t("rightHand.settings.groupWorkspace")}
+              status={t("rightHand.settings.groupWorkspace")}
               hint={about(label, t(`rightHand.settings.own.${r.words}Help`, g))}
               toggle={on}
               onPress={() => flipSetting(r.id, !on)}

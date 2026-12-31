@@ -1,13 +1,16 @@
 /**
  * The Vault for agents (ADR 0144): what a run may list, type, give to a command and change. Every call reads who is
  * behind the run (`vaultPersonOfRun`) and checks each item (`runAccess`); a refusal is a `VaultRefusal` with English
- * words for the model, never a hint that an item hidden from the run exists, and never an item's title or anything
- * else written on it (`named`: its kind, id, a login's site, a key's variable name; ADR 0117).
+ * words for the model, never a hint that an item hidden from the run exists (but one: a key its owner picked this agent
+ * for, `refuse.personalOf`), and never an item's title or anything else written on it (`named`: its kind, id, a
+ * login's site, a key's variable name; ADR 0117).
  *
  * Values leave here only through `releaseVaultLogin` and `releaseVaultKeys`, to the tool that seals them for the
  * agent's own computer at once. A contact's fields are not secret: agents read them and type them.
  */
 import {
+  type CertificateType,
+  certificatePasswordName,
   isReservedSecretName,
   SECRET_NAME,
   VAULT_READ_ONLY_CONFIG,
@@ -23,11 +26,14 @@ import { UUID } from "../authority";
 import { SealedValueError } from "../crypto";
 import { ConflictError, ValidationError } from "../errors";
 import { publishVaultChanged } from "../events";
+import { can, getMembership } from "../organizations";
+import { place as appPlace } from "../places";
 import { inSharedSeat } from "../right-hand-seats";
 import { secretLabelOf } from "../secrets";
 import { isPersonalWorkspace } from "../workspace-mode";
 import {
   type ConnectionRow,
+  cleanAccess,
   effectiveColumns,
   type ItemRow,
   runAccess,
@@ -36,7 +42,16 @@ import {
   type VaultRunPerson,
   vaultPersonOfRun,
 } from "./access";
-import { assertRoom, cleanContact, cleanKeyName, cleanText, cleanWebsite, connectionRow } from "./items";
+import {
+  assertKeyNameFree,
+  assertRoom,
+  certificateType,
+  cleanContact,
+  cleanKeyName,
+  cleanText,
+  cleanWebsite,
+  connectionRow,
+} from "./items";
 import { named, refuse, VaultRefusal, vaultItemName, vaultPlaceName } from "./refusals";
 import { openItemValue, readItemValue, sealItemValue, sourceCall, sourceConnection, sourceOf } from "./seal";
 import {
@@ -66,6 +81,7 @@ import {
   readContact,
   sourceNameOf,
   THE_VAULT,
+  userNameOf,
   type VaultState,
 } from "./views";
 
@@ -91,6 +107,9 @@ function sealedValueOf(item: ItemRow): ItemRow["previousSecrets"] {
     ? [{ secretCiphertext, wrappedDataKey, kekId, secretVersion }]
     : [];
 }
+
+/** What a command takes by name (`run_code`'s `keys`): a key as a variable, the others as files. */
+const COMMAND_KINDS: VaultItemKind[] = ["key", "certificate", "server_key"];
 
 /** Most keys one command gets at once. */
 export const VAULT_MAX_KEYS = 10;
@@ -146,6 +165,7 @@ export async function listUsableVault(
   const person = given ?? (await vaultPersonOfRun(deps.db, run));
   const state = await loadVault(deps.db, run.orgId);
   let items = state.items.filter((item) => usable(item, connectionOf(state, item), person, run.agentId));
+  const ownNames = new Set(items.filter((item) => item.ownerUserId).map((item) => item.keyName));
   if (filter.kind) items = items.filter((item) => item.kind === filter.kind);
   const site = filter.site?.trim();
   if (site) items = items.filter((item) => forSite(item, site));
@@ -170,13 +190,45 @@ export async function listUsableVault(
     listed.filter((item) => item.kind === "contact").map((item) => item.id),
   );
   const inList = new Set(listed.map((item) => item.id));
-  return items.map((item) =>
-    agentView(
+  return items.map((item) => ({
+    ...agentView(
       item,
       inList.has(item.id) ? (contacts.get(item.id) ?? null) : null,
       placeOf(deps.sources, connectionOf(state, item)),
     ),
-  );
+    ...(item.keyName && !item.ownerUserId && ownNames.has(item.keyName) ? { behindOwn: true as const } : {}),
+  }));
+}
+
+/**
+ * The team's logins and keys this agent may not use, that the person behind the run sees in the app
+ * (`runAccess` = `not_shared`): what lets it ask for the one it needs instead of a value already kept. Names only,
+ * narrowed like the list; never a contact's fields, never a value. `shares`: that person may share it from the
+ * request's card in one press (they manage it).
+ */
+export async function listUnsharedTeamVault(
+  deps: VaultDeps,
+  run: VaultRun,
+  filter: { kind?: VaultItemKind; site?: string; query?: string },
+  person: VaultRunPerson,
+): Promise<{ item: VaultItemForAgent; shares: boolean }[]> {
+  if (!person.personId) return [];
+  const state = await loadVault(deps.db, run.orgId);
+  const site = filter.site?.trim();
+  const query = filter.query?.trim().toLowerCase();
+  return state.items.flatMap((item) => {
+    if (item.ownerUserId || item.kind === "contact" || item.missing || !hasValue(item)) return [];
+    if (filter.kind && item.kind !== filter.kind) return [];
+    if (site && !forSite(item, site)) return [];
+    if (query && !haystack(item, null).includes(query)) return [];
+    const connection = connectionOf(state, item);
+    const now = effectiveColumns(item, connection);
+    if (runAccess(null, now, person, run.agentId) !== "not_shared") return [];
+    // As the card's one press would share it (`shareSavedWithRequest`): this agent added, for a person who manages it.
+    const added = { ...now, agentIds: [...now.agentIds, run.agentId] };
+    const shares = person.manages && runAccess(null, added, person, run.agentId) === "use";
+    return [{ item: agentView(item, null, placeOf(deps.sources, connection)), shares }];
+  });
 }
 
 /** A connection whose items this run uses by default: a login saved there is one the agent can type afterwards. */
@@ -246,23 +298,29 @@ async function itemForRun(deps: VaultDeps, run: VaultRun, person: VaultRunPerson
   const connection = await connectionRow(deps.db, run.orgId, item.connectionId);
   const access = runAccess(item.ownerUserId, effectiveColumns(item, connection), person, run.agentId);
   if (access === "hidden") throw missingItem();
-  if (access === "not_shared") throw refuse.notShared(item);
+  if (access === "not_shared") throw refuse.notShared(item, person.mayAsk);
   const source = connection ? sourceNameOf(deps.sources, connection.kind) : "the Vault";
   if (item.missing) throw refuse.missing(item, source);
   return { item, connection, source };
 }
 
 /** A login's or key's value now, or the refusal that says why not. */
-async function valueForRun(deps: VaultDeps, item: ItemRow, connection: ConnectionRow | undefined, source: string) {
+async function valueForRun(
+  deps: VaultDeps,
+  item: ItemRow,
+  connection: ConnectionRow | undefined,
+  source: string,
+  mayAsk: boolean,
+) {
   let value: string | null;
   try {
     value = await readItemValue(deps, item, connection);
   } catch (error) {
     if (error instanceof VaultSourceError) throw refuse.sourceError(source, error.message);
-    if (error instanceof SealedValueError) throw refuse.noValue(item);
+    if (error instanceof SealedValueError) throw refuse.noValue(item, mayAsk);
     throw error;
   }
-  if (!value) throw refuse.noValue(item);
+  if (!value) throw refuse.noValue(item, mayAsk);
   return value;
 }
 
@@ -307,7 +365,7 @@ function sharedPlaceRefusal(
   connection: ConnectionRow | undefined,
   profile: VaultBrowserProfile,
 ): string | null {
-  const noun = item.kind === "key" ? "key" : "login";
+  const noun = item.kind;
   if (profile.seat) {
     const why =
       "you work on the workspace's shared computer now, where your runs for anyone else and anyone who may open that computer would use it.";
@@ -324,7 +382,7 @@ function sharedPlaceRefusal(
     return `${named(item)} is open only to some people in the workspace, and your browser now is the shared profile "${profile.name}": every agent granted that profile would be signed in with it, whoever they work for. Switch to your own browser (browser_profile with "own") to sign in with it.`;
   }
   if (columns.allAgents || profile.agentIds.every((id) => columns.agentIds.includes(id))) return null;
-  return `${named(item)} isn't shared with every agent that uses the browser profile "${profile.name}", so it isn't typed there: they would all be signed in with it. Switch to your own browser (browser_profile with "own"), or ask a person who manages the login to share it with all of them in Settings, Vault.`;
+  return `${named(item)} isn't shared with every agent that uses the browser profile "${profile.name}", so it isn't typed there: they would all be signed in with it. Switch to your own browser (browser_profile with "own"), or ask a person who manages the login to share it with all of them in ${appPlace("vault")}.`;
 }
 
 function assertProfileMay(item: ItemRow, connection: ConnectionRow | undefined, profile: VaultBrowserProfile | null) {
@@ -350,7 +408,7 @@ export async function checkVaultLogin(
   const person = await vaultPersonOfRun(deps.db, run);
   const { item, connection } = await itemForRun(deps, run, person, itemId, "login");
   if (item.kind !== "login") throw notALogin(item);
-  if (!hasValue(item)) throw refuse.noValue(item);
+  if (!hasValue(item)) throw refuse.noValue(item, person.mayAsk);
   assertProfileMay(item, connection, await sharedPlaceOf(deps.db, run, profile));
 }
 
@@ -376,7 +434,7 @@ export async function releaseVaultLogin(
   if (!rule) throw refuse.noWebsite();
   if (pageOrigin && !vaultRuleMatches(rule, pageOrigin))
     throw refuse.wrongSite(vaultRuleLabel(rule), hostOf(pageOrigin));
-  const password = await valueForRun(deps, item, connection, source);
+  const password = await valueForRun(deps, item, connection, source, person.mayAsk);
   return { item: agentView(item, null, placeOf(deps.sources, connection)), password, rule };
 }
 
@@ -388,14 +446,14 @@ const keyOrder = (personId: string | null) => (a: ItemRow, b: ItemRow) => {
 };
 
 /**
- * The workspace's keys with these variable names and their connections: only those rows, never the whole Vault (a
- * command asks for a few names).
+ * The workspace's keys (`kinds`) with these variable names and their connections: only those rows, never the whole
+ * Vault (a command asks for a few names).
  */
-async function keysNamed(db: Executor, orgId: string, names: string[]): Promise<VaultState> {
+async function keysNamed(db: Executor, orgId: string, names: string[], kinds: VaultItemKind[]): Promise<VaultState> {
   const items = await db
     .select()
     .from(vaultItems)
-    .where(and(eq(vaultItems.orgId, orgId), eq(vaultItems.kind, "key"), inArray(vaultItems.keyName, names)));
+    .where(and(eq(vaultItems.orgId, orgId), inArray(vaultItems.kind, kinds), inArray(vaultItems.keyName, names)));
   const ids = [...new Set(items.flatMap((item) => (item.connectionId ? [item.connectionId] : [])))];
   const connections =
     ids.length === 0
@@ -407,15 +465,68 @@ async function keysNamed(db: Executor, orgId: string, names: string[]): Promise<
   return { items, connections: new Map(connections.map((c) => [c.id, c])) };
 }
 
+/** A key released for a command; `approvedBy`: its owner's approval of that one call released it (not the run's). */
+export interface VaultReleasedKey {
+  name: string;
+  value: string;
+  itemId: string;
+  approvedBy?: string;
+  /** A certificate's or a server key's file type: `value` is then its file and password (`CertificateValue` as JSON). */
+  file?: CertificateType;
+}
+
+/** The items of a name this run may use, the one a command gets first (`keyOrder`), and whether its place takes one. */
+function readyFor(
+  state: VaultState,
+  name: string,
+  person: VaultRunPerson,
+  agentId: string,
+  place: VaultBrowserProfile | null,
+) {
+  const ready = state.items
+    .filter((item) => item.keyName === name && usable(item, connectionOf(state, item), person, agentId))
+    .sort(keyOrder(person.personId));
+  const fits = (item: ItemRow) => !place || !sharedPlaceRefusal(item, connectionOf(state, item), place);
+  return { ready, fits };
+}
+
+/**
+ * Which of these names a command of this run would get a certificate for, the one `releaseVaultKeys` picks among
+ * several of a name: each of its uses asks a person first, unlike a key's.
+ */
+export async function certificatesAsked(db: Executor, run: VaultRun, names: string[]): Promise<string[]> {
+  if (names.length === 0) return [];
+  const state = await keysNamed(db, run.orgId, names, COMMAND_KINDS);
+  if (!state.items.some((item) => item.kind === "certificate")) return [];
+  const person = await vaultPersonOfRun(db, run);
+  const place = await sharedPlaceOf(db, run, null);
+  return names.filter((name) => {
+    const { ready, fits } = readyFor(state, name, person, run.agentId, place);
+    return ready.find(fits)?.kind === "certificate";
+  });
+}
+
 /**
  * The values of the keys a command asked for by variable name, each from a key this run may use. The use of each
  * is recorded by the caller once the command started (`recordVaultUse`, action `key`).
+ *
+ * `approvedBy`: the person whose approval of this very call runs it. When the run can't use a key by that name, that
+ * person's own personal key shared with this agent goes with this one call: the card showed them the command whole,
+ * its keys, and that approving lends their own. Nobody else's approval releases anyone's personal key. `byCard`: this
+ * call came through a card, so calling again brings another (unset for a rule's call, a never-asking agent's, an MCP
+ * server's): only then does a refusal point at one. `certificates`: the caller is a command, which takes them as files
+ * (a list: only these, the ones its card named), and server keys too; anywhere else the name of either finds nothing.
  */
 export async function releaseVaultKeys(
   deps: VaultDeps,
   run: VaultRun,
   names: string[],
-): Promise<{ name: string; value: string; itemId: string }[]> {
+  {
+    approvedBy = null,
+    byCard = false,
+    certificates = false,
+  }: { approvedBy?: string | null; byCard?: boolean; certificates?: boolean | string[] } = {},
+): Promise<VaultReleasedKey[]> {
   const wanted = [...new Set(names.map((n) => (typeof n === "string" ? n.trim() : "")))];
   if (wanted.length === 0) return [];
   if (wanted.length > VAULT_MAX_KEYS) throw refuse.notAllowed(`At most ${VAULT_MAX_KEYS} keys in one command.`);
@@ -427,40 +538,82 @@ export async function releaseVaultKeys(
   }
   const person = await vaultPersonOfRun(deps.db, run);
   const place = await sharedPlaceOf(deps.db, run, null);
-  const state = await keysNamed(deps.db, run.orgId, wanted);
-  const out: { name: string; value: string; itemId: string }[] = [];
+  const found = await keysNamed(deps.db, run.orgId, wanted, certificates ? COMMAND_KINDS : ["key"]);
+  const goes = (item: ItemRow) =>
+    item.kind !== "certificate" || !Array.isArray(certificates) || certificates.includes(item.keyName ?? "");
+  const state = { ...found, items: found.items.filter(goes) };
+  const approver =
+    approvedBy && approvedBy !== person.personId ? await approverAsPerson(deps.db, run, approvedBy) : null;
+  const out: VaultReleasedKey[] = [];
   for (const name of wanted) {
     const keys = state.items.filter((item) => item.keyName === name);
     const access = (item: ItemRow) =>
       runAccess(item.ownerUserId, effectiveColumns(item, connectionOf(state, item)), person, run.agentId);
-    const ready = keys.filter((item) => usable(item, connectionOf(state, item), person, run.agentId));
-    ready.sort(keyOrder(person.personId));
-    const fits = (key: ItemRow) => !place || !sharedPlaceRefusal(key, connectionOf(state, key), place);
-    const item = ready.find(fits);
+    const { ready, fits } = readyFor(state, name, person, run.agentId, place);
+    const ownersKey = (key: ItemRow) =>
+      approver !== null &&
+      key.ownerUserId === approver.personId &&
+      usable(key, connectionOf(state, key), approver, run.agentId) &&
+      fits(key);
+    const item = ready.find(fits) ?? keys.filter(ownersKey).sort(keyOrder(approver?.personId ?? null))[0];
     if (!item && ready[0]) assertProfileMay(ready[0], connectionOf(state, ready[0]), place);
     if (!item) {
       const known = keys.filter((key) => access(key) !== "hidden");
       const notShared = known.find((key) => access(key) === "not_shared");
-      if (notShared) throw refuse.notShared(notShared);
+      if (notShared) throw refuse.notShared(notShared, person.mayAsk);
       const gone = known.find((key) => key.missing);
       if (gone) {
         const kind = connectionOf(state, gone)?.kind;
         throw refuse.missing(gone, kind ? sourceNameOf(deps.sources, kind) : "its password manager");
       }
-      if (known[0]) throw refuse.noValue(known[0]);
-      throw refuse.notFound(
-        `No key named ${name} is shared with you in the Vault. Ask the person to save it in Settings, Vault, or use request_secret.`,
+      if (known[0]) throw refuse.noValue(known[0], person.mayAsk);
+      const columns = (key: ItemRow) => effectiveColumns(key, connectionOf(state, key));
+      // The asker's own key, held back only because a right hand answers them away from their DM (ADR 0137).
+      const own = person.awayFrom
+        ? keys.find((key) => key.ownerUserId === person.awayFrom && sharedWithAgent(columns(key), run.agentId))
+        : undefined;
+      if (own?.ownerUserId) throw refuse.ownAway(own, await userNameOf(deps.db, own.ownerUserId));
+      // Someone else's personal key whose owner picked this agent for it (not the all-agents default): the real
+      // reason, not "none here". One shared through the default stays as if it didn't exist.
+      const personal = keys.find(
+        (key) => key.ownerUserId && key.ownerUserId !== person.personId && columns(key).agentIds.includes(run.agentId),
       );
+      if (personal?.ownerUserId)
+        throw refuse.personalOf(personal, await userNameOf(deps.db, personal.ownerUserId), byCard);
+      throw refuse.keyNotFound(name, person.mayAsk);
     }
     const connection = connectionOf(state, item);
     const source = connection ? sourceNameOf(deps.sources, connection.kind) : "the Vault";
-    out.push({ name, value: await valueForRun(deps, item, connection, source), itemId: item.id });
+    const value = await valueForRun(deps, item, connection, source, person.mayAsk);
+    const byApproval = !ready.includes(item) && approvedBy ? { approvedBy } : {};
+    const file = item.kind !== "key" ? { file: certificateType(item.keyHint ?? "") ?? ("pem" as const) } : {};
+    out.push({ name, value, itemId: item.id, ...byApproval, ...file });
+  }
+  const taken = out.find((k) => k.file && wanted.includes(certificatePasswordName(k.name)));
+  if (taken) {
+    const password = certificatePasswordName(taken.name);
+    throw refuse.notAllowed(
+      `${password} holds the password of the certificate ${taken.name} in a command, so a key can't go under that name too. Leave ${password} out of \`keys\`, or use them in separate commands.`,
+    );
   }
   return out;
 }
 
+/** The approver as the Vault reads a person, while an active member; null otherwise. */
+async function approverAsPerson(db: Executor, run: VaultRun, userId: string): Promise<VaultRunPerson | null> {
+  const membership = await getMembership(db, userId, run.orgId);
+  if (!membership) return null;
+  return {
+    personId: userId,
+    roleIds: membership.roleIds,
+    manages: can(membership, "manage_credentials"),
+    routineId: null,
+    mayAsk: false,
+  };
+}
+
 /** The agent's audit line for an item it changed. */
-function auditByAgent(
+export function auditByAgent(
   db: Executor,
   run: VaultRun,
   person: VaultRunPerson,
@@ -511,7 +664,7 @@ export async function saveVaultItemByAgent(
   }
   if (!item.ownerUserId && !(person.personId && person.manages)) {
     throw refuse.notAllowed(
-      `${named(item)} is ${await sharedWords(db, run)}: only someone who manages credentials changes it, and nobody behind this request does. Ask one of them, or a person can change it in Settings, Vault.`,
+      `${named(item)} is ${await sharedWords(db, run)}: only someone who manages credentials changes it, and nobody behind this request does. Ask one of them, or a person can change it in ${appPlace("vault")}.`,
     );
   }
   if (connection && external && update && item.externalRef) {
@@ -544,7 +697,7 @@ export async function saveVaultItemByAgent(
     // Its fields don't open here: a change would be merged onto nothing and replace them all.
     if (saved.unreadable) {
       throw refuse.notAllowed(
-        `${named(item)} can't be read here (its saved fields don't open on this server), so it isn't changed. Ask a person to save it again in Settings, Vault.`,
+        `${named(item)} can't be read here (its saved fields don't open on this server), so it isn't changed. Ask a person to save it again in ${appPlace("vault")}.`,
       );
     }
     contact = saved.contact;
@@ -598,7 +751,7 @@ async function createContact(
   change: VaultAgentChange,
 ): Promise<VaultAgentResult> {
   const ownerUserId = person.personId;
-  if (!ownerUserId) throw refuse.noPerson();
+  if (!ownerUserId) throw refuse.noPerson(person.awayFrom !== undefined);
   if (change.username !== undefined) throw refuse.notAllowed("A contact has no username. Save its fields instead.");
   const { contact, title, description } = await asRefusal(() => {
     const contact = cleanContact(change.contact);
@@ -662,7 +815,7 @@ async function sourceWrite<T>(
 ): Promise<T> {
   const place = placeOf(deps.sources, connection);
   const opened = await sourceConnection(deps, connection).catch(() => {
-    throw refuse.sourceWrite(place, "Its connection has to be made again in Settings, Vault, Connections.");
+    throw refuse.sourceWrite(place, `Its connection has to be made again in ${appPlace("vault_connections")}.`);
   });
   try {
     return await sourceCall((signal) => work(opened, signal));
@@ -783,10 +936,9 @@ function destinationFor(
  * access, as every item read from it does; one that turns out to read only is remembered so, and the login goes to
  * the Vault unless that place was asked for. A key is always the Vault's.
  *
- * A new one in the Vault is the team's, open to everyone, for this agent (with `profile`, for every agent of that
- * shared browser profile, or it couldn't be typed there): the session it opens stays in the agent's browser for all
- * its work (§5), so its next run needs it whoever asked. Only its site, username and name show; the value comes back
- * to nobody.
+ * A new one in the Vault is the team's, with a new team item's own access (everyone, every agent, so a shared browser
+ * profile takes it too): the session it opens stays in the agent's browser for all its work (§5), so its next run
+ * needs it whoever asked. Only its site, username and name show; the value comes back to nobody.
  */
 export async function saveMadePassword(
   deps: VaultDeps,
@@ -830,6 +982,15 @@ export async function saveMadePassword(
   const existing =
     builtIn.find((item) => item.ownerUserId && item.ownerUserId === person.personId) ?? builtIn[0] ?? same[0];
   let why = destination.why;
+  // A new team key reaches every agent and a command takes the newest of a name: a second one would answer for the first,
+  // also where this run can't see the first (picked agents, a password manager's).
+  if (fields.kind === "key" && !existing?.ownerUserId && existing?.createdByAgentId !== run.agentId) {
+    const taken = state.items.some((item) => !item.ownerUserId && !item.missing && item.keyName === fields.keyName);
+    if (taken)
+      throw refuse.notAllowed(
+        `The key ${fields.keyName} is ${await sharedWords(db, run)} and you didn't make it. Nothing was changed: choose another name.`,
+      );
+  }
   if (existing && !existing.connectionId) {
     await assertMayReplace(deps.db, existing, run, person);
     const sealed = await sealItemValue(deps, existing, existing.secretVersion + 1, value);
@@ -871,9 +1032,14 @@ export async function saveMadePassword(
       why = `${vaultPlaceName(placeOf(deps.sources, destination.connection))} turned out to be read-only (its token can only read; someone who manages that connection can reconnect it with one that also writes)`;
     }
   }
-  await asRefusal(() => assertRoom(db, run.orgId));
+  await asRefusal(async () => {
+    const { kind, keyName } = fields;
+    if (keyName) await assertKeyNameFree(db, { orgId: run.orgId, ownerUserId: null, kind, keyName });
+    await assertRoom(db, run.orgId);
+  });
   const id = Bun.randomUUIDv7();
   const sealed = await sealItemValue(deps, { orgId: run.orgId, id, ownerUserId: null }, 1, value);
+  const access = await cleanAccess(db, run.orgId, "team", undefined);
   const row = await db.transaction(async (tx) => {
     const [created] = await tx
       .insert(vaultItems)
@@ -885,8 +1051,7 @@ export async function saveMadePassword(
         // Sign-up and sign-in are often on different hosts of one site (the rule falls back to exact when it has none).
         match: "website" in target ? "site" : "exact",
         ...sealed,
-        audienceEveryone: true,
-        agentIds: [...new Set([run.agentId, ...(profile?.agentIds ?? [])])],
+        ...access,
         createdByAgentId: run.agentId,
       })
       .returning();
@@ -1018,7 +1183,7 @@ export async function restoreMadePassword(
   const last = item.previousSecrets.at(-1);
   if (!last) throw refuse.notAllowed(`${named(item)} keeps no earlier password.`);
   const value = await openItemValue(deps, { ...item, ...last }).catch(() => null);
-  if (value === null) throw refuse.noValue(item);
+  if (value === null) throw refuse.noValue(item, person.mayAsk);
   const source = connection ? sourceOf(deps.sources, connection.kind) : undefined;
   if (connection && source) {
     const behind = discard ? [] : await behindOf(deps, item, connection, item.secretVersion + 1);
@@ -1046,7 +1211,7 @@ export async function deleteVaultItemByAgent(
   if (item.connectionId) throw refuse.notAllowed(`${named(item)} comes from ${source}. It goes from there, not here.`);
   if (item.createdByAgentId !== run.agentId) {
     throw refuse.notAllowed(
-      `You didn't save ${vaultItemName(item)}, so you can't delete it. Someone who manages it can, in Settings, Vault.`,
+      `You didn't save ${vaultItemName(item)}, so you can't delete it. Someone who manages it can, in ${appPlace("vault")}.`,
     );
   }
   const contact = item.kind === "contact" ? await contactOf(deps, item) : null;

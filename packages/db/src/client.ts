@@ -1,14 +1,24 @@
 import { resolve } from "node:path";
 import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import type { PgDatabase, PgDialect, PgQueryResultHKT, PgSession } from "drizzle-orm/pg-core";
+import { type PgDatabase, type PgDialect, type PgQueryResultHKT, type PgSession, PgUUID } from "drizzle-orm/pg-core";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { assertMigrationsMatch } from "./migration-guard";
 import { openPglite, pgliteFolder } from "./pglite";
+import { keepMarkedPlans } from "./plan-once";
 import * as schema from "./schema";
+import { storeAnyText } from "./storable";
 import { tracingLogger, trackTransactions } from "./trace";
+
+/**
+ * An empty id is no id: it reads as NULL, which matches no row and is stored as none, where Postgres refuses `''` as a
+ * uuid. A background task's tools have no run and no message behind them (`ToolContext.runId` is empty). A value
+ * written into a raw `sql` fragment doesn't pass here. The price: `set({ link: "" })` clears a link, and `ne` or
+ * `notInArray` with an empty id returns no rows, where both would fail.
+ */
+PgUUID.prototype.mapToDriverValue = (id: unknown) => (id === "" ? null : id);
 
 /**
  * Driver-agnostic database handle. A Postgres server goes through postgres.js; native mode
@@ -30,13 +40,37 @@ export const migrationsFolder = resolve(import.meta.dir, "../migrations");
 
 export interface DatabaseOptions {
   url: string;
+  /**
+   * Direct PostgreSQL URL for the LISTEN connection and migrations (which rely on session-level state that
+   * transaction-mode poolers do not support). Defaults to `url`.
+   */
+  directUrl?: string;
   poolMax: number;
+  /**
+   * Longest a pool connection may sit idle before closing it, in milliseconds (rounded up to whole seconds for
+   * postgres.js). 0 or unset leaves postgres.js's default (no idle timeout). Only the pool's: the LISTEN and
+   * migration connections are never closed for idleness.
+   */
+  idleTimeoutMs?: number;
   /**
    * How its connections show in `pg_stat_activity` (`application_name`), so a busy or stuck one is traced to its
    * process: the server names its role and host. Its LISTEN and migration connections add `:listen` and `:migrate`.
    * Default `agentes`; an `?application_name=` in the URL wins.
    */
   applicationName?: string;
+  /**
+   * The server pool's limits, sent as its sessions' startup parameters (an `?statement_timeout=` in the URL wins). Only
+   * the pool's: the LISTEN connection has none, the migrations' its own (`MIGRATION_LOCK_LIMIT_MS`). Unset: none, as for
+   * scripts and one-off commands.
+   */
+  timeouts?: DatabaseTimeouts;
+}
+
+/** Milliseconds; 0 leaves Postgres's own setting. */
+export interface DatabaseTimeouts {
+  statementMs: number;
+  lockMs: number;
+  idleInTransactionMs: number;
 }
 
 export interface DatabaseHandle {
@@ -54,16 +88,31 @@ export interface DatabaseHandle {
    * exactly this build's (`assertMigrationsMatch`). Processes booting
    * together (the app and its workers) take turns on an advisory lock
    * (`MIGRATIONS_LOCK`): drizzle's migrator takes none, and two of them
-   * would both apply, and both record, a migration with no DDL.
+   * would both apply, and both record, a migration with no DDL. `onLocked` hears of each try that gave up on a lock:
+   * what held it, and whether it was a deadlock, which ends too soon for its other side to be seen.
    */
-  migrate: () => Promise<void>;
+  migrate: (onLocked?: (blockedBy: object[], deadlock: boolean) => void) => Promise<void>;
   /** Cheap connectivity check for health endpoints. */
   ping: () => Promise<void>;
+  /** `select 1` on a new connection of its own, outside the pool: whether the database answers whatever the pool's state. */
+  probe: () => Promise<void>;
   close: () => Promise<void>;
 }
 
 /** A statement, not a comment that names one: a migration is taken out of its transaction on this alone. */
 const CONCURRENT_INDEX = /^\s*(?:create(?:\s+unique)?|drop)\s+index\s+concurrently\b/im;
+
+/**
+ * How long a migration's statement waits for a lock (`lock_timeout`). One that waits behind a long read of its table (a
+ * dump, a report) holds every later query on that table behind itself, however short its own work.
+ */
+export const MIGRATION_LOCK_LIMIT_MS = 5_000;
+/**
+ * Between two tries, for the queries that queued behind the first; and for how long a step is tried again, counted from
+ * its own first try that gave up, so an upgrade of several steps may wait longer in all.
+ */
+const LOCKED_PAUSE_MS = 10_000;
+const LOCKED_RETRY_MS = 5 * 60_000;
 
 /**
  * The pending migrations, as Drizzle's `migrate` applies them but in steps. Drizzle runs every pending one in a single
@@ -75,9 +124,18 @@ const CONCURRENT_INDEX = /^\s*(?:create(?:\s+unique)?|drop)\s+index\s+concurrent
  * inside one, and it is the only way to build an index of a busy table while the table's writes go on (a plain build
  * holds them until its transaction commits). Nothing undoes such a migration when a statement of it fails: it is left
  * unrecorded and runs whole again, so each of its statements has to stand being run twice, and a concurrent build
- * that failed leaves an invalid index under its name, which only a DROP before the CREATE clears.
+ * that failed leaves an invalid index under its name, which only a DROP before the CREATE clears. It has no lock limit:
+ * a concurrent build waits by design, and holds nobody meanwhile.
+ *
+ * Any other step that waited past the connection's `lock_timeout`, or lost a deadlock, is rolled back whole and tried
+ * again (`LOCKED_RETRY_MS`), after `onLocked`, told whether it was a deadlock.
  */
-export async function migrateInSteps(db: unknown, folder: string, upTo?: number) {
+export async function migrateInSteps(
+  db: unknown,
+  folder: string,
+  upTo?: number,
+  onLocked?: (deadlock: boolean) => void,
+) {
   // Both of Drizzle's Postgres migrators are `dialect.migrate(readMigrationFiles(config), session, config)`.
   const { dialect, session } = db as { dialect: PgDialect; session: PgSession };
   const all = readMigrationFiles({ migrationsFolder: folder }).slice(0, upTo);
@@ -89,7 +147,28 @@ export async function migrateInSteps(db: unknown, folder: string, upTo?: number)
     return m.sql.some((s) => /\bADD VALUE\b/i.test(s)) ? [i + 1] : [];
   });
   for (const end of [...ends, all.length]) {
-    await dialect.migrate(all.slice(0, end), alone(end - 1) ? outside : session, { migrationsFolder: folder });
+    const step = all.slice(0, end);
+    if (alone(end - 1)) {
+      await session.execute(sql`set lock_timeout = 0`);
+      await dialect.migrate(step, outside, { migrationsFolder: folder });
+      await session.execute(sql`reset lock_timeout`);
+      continue;
+    }
+    for (let until = 0; ; ) {
+      try {
+        await dialect.migrate(step, session, { migrationsFolder: folder });
+        break;
+      } catch (error) {
+        // The driver's error is under Drizzle's. A step keeps the lock of every table it has altered, so a query that
+        // holds a later table and waits for an earlier one is a deadlock (40P01): Postgres may end the migration.
+        const { code: own, cause } = error as { code?: string; cause?: { code?: string } };
+        const code = cause?.code ?? own;
+        until ||= Date.now() + LOCKED_RETRY_MS;
+        if ((code !== "55P03" && code !== "40P01") || Date.now() >= until) throw error;
+        onLocked?.(code === "40P01");
+        await Bun.sleep(LOCKED_PAUSE_MS);
+      }
+    }
   }
 }
 
@@ -100,41 +179,60 @@ export const MIGRATIONS_LOCK = 4_242_017;
 export function createDatabase(options: DatabaseOptions): DatabaseHandle {
   const folder = pgliteFolder(options.url);
   if (folder) return createPgliteDatabase(folder);
+  const directUrl = options.directUrl || options.url;
+  const idleTimeoutSeconds =
+    options.idleTimeoutMs && options.idleTimeoutMs > 0 ? Math.ceil(options.idleTimeoutMs / 1000) : undefined;
   // Postgres keeps the first 63 bytes.
   const name = (suffix = "") => `${options.applicationName ?? "agentes"}${suffix}`.slice(0, 63);
   const client = postgres(options.url, {
     max: options.poolMax,
+    ...(idleTimeoutSeconds !== undefined && { idle_timeout: idleTimeoutSeconds }),
     // Silence "relation already exists, skipping" notices from migrations.
     onnotice: () => {},
     // Drizzle's `db.execute` sends unnamed statements, so each call is planned anew. The channel list's plan of a big
     // workspace costs past `jit_above_cost` (and `jit_optimize_above_cost`): LLVM compiled ~550 functions on every
     // call, CPU spent before an indexed read even starts. `?jit=on` in the URL still overrides it.
-    connection: { application_name: name(), jit: "off" },
+    connection: {
+      application_name: name(),
+      jit: "off",
+      // postgres.js leaves a 0 out of the startup message: the database's own setting stays.
+      ...(options.timeouts && {
+        statement_timeout: options.timeouts.statementMs,
+        lock_timeout: options.timeouts.lockMs,
+        idle_in_transaction_session_timeout: options.timeouts.idleInTransactionMs,
+      }),
+    },
   });
+  keepMarkedPlans(client);
   const db = trackTransactions(drizzle(client, { schema, casing: "snake_case", logger: tracingLogger }));
   serializeDates(client);
+  storeAnyText(client.options.serializers);
   return {
     db: db as unknown as Database,
     client,
     // Its LISTEN connection is never closed for its age or idleness (postgres.js spares it): only the pub/sub ends it,
     // when its own heartbeat stops coming back.
     listenClient: () =>
-      postgres(options.url, {
+      postgres(directUrl, {
         max: 1,
         max_lifetime: null,
         onnotice: () => {},
         connection: { application_name: name(":listen") },
       }),
-    migrate: async () => {
-      // On a connection of its own: with a pool of one, the migrations need that one. Never closed for its age, as
-      // postgres.js closes an idle connection after 30 to 60 minutes: the lock is its session's, and a migration that
-      // builds an index concurrently can wait that long behind a dump.
-      const lock = postgres(options.url, {
+    migrate: async (onLocked) => {
+      // On a connection of its own, which runs the migrations too: not the pool's timeouts, as a migration may rewrite
+      // a big table. Its lock limit is a startup parameter, so a migration's `SET LOCAL lock_timeout TO DEFAULT` goes
+      // back to it. Never closed for its age, as postgres.js closes an idle connection after 30 to 60 minutes: the
+      // lock is its session's, and a migration that builds an index concurrently can wait that long behind a dump.
+      const lock = postgres(directUrl, {
         max: 1,
         max_lifetime: null,
         onnotice: () => {},
-        connection: { application_name: name(":migrate") },
+        connection: { application_name: name(":migrate"), lock_timeout: MIGRATION_LOCK_LIMIT_MS },
       });
+      // Who blocks a session shows only while it waits, and only to another one.
+      let blockedBy: object[] = [];
+      let watch: Timer | undefined;
       try {
         // Asked for again and again, never waited for: a session waiting inside `pg_advisory_lock` holds a snapshot
         // until the lock is its own, and a concurrent index build, in the process that has the lock, ends only when
@@ -144,11 +242,25 @@ export function createDatabase(options: DatabaseOptions): DatabaseHandle {
         while (!(await lock`select pg_try_advisory_lock(${MIGRATIONS_LOCK}::bigint) as ok`)[0]?.ok)
           await Bun.sleep(500);
         await assertMigrationsMatch(db as unknown as Database, migrationsFolder);
-        await migrateInSteps(db, migrationsFolder);
+        const [self] = await lock`select pg_backend_pid() as pid`;
+        const look = () =>
+          client`select pid, application_name as app, state, xact_start as since from pg_stat_activity
+                  where pid = any(pg_blocking_pids(${self?.pid}))`.then(
+            (rows) => {
+              if (rows.length) blockedBy = [...rows];
+            },
+            () => {},
+          );
+        if (onLocked) watch = setInterval(look, 2_000);
+        await migrateInSteps(drizzle(lock, { casing: "snake_case" }), migrationsFolder, undefined, (deadlock) => {
+          onLocked?.(blockedBy, deadlock);
+          blockedBy = [];
+        });
         const [unlocked] = await lock`select pg_advisory_unlock(${MIGRATIONS_LOCK}::bigint) as ok`;
         // Not held any more: the lock's session ended on the way, and another process may have migrated meanwhile.
         if (!unlocked?.ok) throw new Error("the migrations lock was lost while migrating");
       } finally {
+        clearInterval(watch);
         // Closing the session releases the lock too, when the migrations failed.
         await lock.end({ timeout: 5 });
       }
@@ -156,8 +268,32 @@ export function createDatabase(options: DatabaseOptions): DatabaseHandle {
     ping: async () => {
       await client`select 1`;
     },
+    probe: async () => {
+      const alone = postgres(options.url, {
+        max: 1,
+        connect_timeout: 5,
+        onnotice: () => {},
+        connection: { application_name: name(":probe") },
+      });
+      try {
+        await alone`select 1`;
+      } finally {
+        await alone.end({ timeout: 1 });
+      }
+    },
     close: () => client.end({ timeout: 5 }),
   };
+}
+
+/**
+ * `work` in a transaction with no statement timeout (`DatabaseTimeouts`), for the few statements that may rightly run
+ * for minutes: a whole workspace's or channel's rows deleted, a one-off upgrade's scan. The lock timeout stays.
+ */
+export function untimedTransaction<T>(db: Database, work: (tx: Transaction) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`set local statement_timeout = 0`);
+    return work(tx);
+  });
 }
 
 /**
@@ -186,6 +322,10 @@ function createPgliteDatabase(folder: string): DatabaseHandle {
       await ready;
       await pg.query("select 1");
     },
+    probe: async () => {
+      await ready;
+      await pg.query("select 1");
+    },
     close: async () => {
       await ready.catch(() => {});
       await pg.close();
@@ -209,4 +349,24 @@ export async function ensureMessagePartitions(db: Database, monthsAhead = 2): Pr
 /** Rows of a raw `db.execute` result, whatever the driver (postgres.js returns an array, PGlite `{ rows }`). */
 export function rowsOf<T>(result: unknown): T[] {
   return (Array.isArray(result) ? result : (result as { rows: T[] }).rows) as T[];
+}
+
+/** How many times `tryXactLock` looks, `TRY_LOCK_PAUSE_MS` apart: its holders keep it for a few short queries. */
+export const TRY_LOCK_TRIES = 4;
+export const TRY_LOCK_PAUSE_MS = 25;
+
+/**
+ * Takes the transaction's advisory lock on `key` if it is free within a few short looks (under 100 ms, so a gate that
+ * merely raced another one isn't turned away for its whole retry); false when another transaction still holds it.
+ * Never waits on the lock itself. Same key space as `pg_advisory_xact_lock(hashtext(key))`, so it excludes those too.
+ */
+export async function tryXactLock(tx: Executor, key: string): Promise<boolean> {
+  for (let tries = 1; ; tries++) {
+    const [row] = rowsOf<{ ok: boolean }>(
+      await tx.execute(sql`select pg_try_advisory_xact_lock(hashtext(${key})) as ok`),
+    );
+    if (row?.ok === true) return true;
+    if (tries >= TRY_LOCK_TRIES) return false;
+    await Bun.sleep(TRY_LOCK_PAUSE_MS);
+  }
 }

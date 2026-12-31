@@ -23,6 +23,7 @@ import {
 import {
   Alert,
   Avatar,
+  AvatarStack,
   Button,
   Card,
   CardHeader,
@@ -31,17 +32,18 @@ import {
   GroupHeading,
   HintLine,
   Icon,
-  type IconName,
-  InfoHint,
   List,
   Locked,
   Menu,
   MenuItem,
   MenuSeparator,
-  PageHeader,
+  MoreMenu,
+  Notice,
   RoleMark,
   SavedNote,
   SearchField,
+  SettingRow,
+  SettingRows,
   TabPanel,
   Tabs,
   Tip,
@@ -50,15 +52,16 @@ import {
 import { type KeyboardEvent, type DragEvent as ReactDragEvent, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useInviteDialog } from "@/components/invite/InviteDialog";
-import { LoadingList } from "@/components/Loading";
+import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
+import { SettingsHeadActions } from "@/components/SettingsHead";
 import { openContextMenu } from "@/lib/context-menu";
 import { useToast } from "@/lib/toast";
 import { type Names, PersonRow, roleRef, useNames, useRoleNav } from "./parts";
 import { RoleAgents } from "./RoleAgents";
 import { RoleChannels } from "./RoleChannels";
 import { DeleteRoleDialog, LookDialog, NewRoleDialog, useDuplicate } from "./RoleDialogs";
-import { AddPeopleDialog, RolePeople } from "./RolePeople";
+import { AddPeopleDialog, RemoveDialog, RemoveMenu, RolePeople } from "./RolePeople";
 import { RolePermissions } from "./RolePermissions";
 import "./roles.css";
 
@@ -87,6 +90,7 @@ export function RolesSection({ roleId, tab, create }: { roleId?: string; tab?: R
         </Alert>
       </div>
     );
+  if (people.isError && !people.data) return <ErrorState error={people.error} onRetry={() => void people.refetch()} />;
   if (!roles.data || people.isLoading) return <RolesLoading page={roleId !== undefined} />;
   const list = sortRoles(roles.data.roles);
   for (const r of list) seen.current.add(r.id);
@@ -104,7 +108,6 @@ function RolesLoading({ page }: { page: boolean }) {
   if (page) return <LoadingList count={4} trailing />;
   return (
     <div className="roles">
-      <PageHeader level={2} title={t("settings.section.roles")} meta={t("settings.sectionText.roles")} />
       <div className="ac-groups">
         <section className="section section--tight">
           <GroupHeading title={t("rolesPage.base")} />
@@ -125,14 +128,16 @@ function RoleGone({ deleted }: { deleted: boolean }) {
   const nav = useRoleNav();
   return (
     <div className="roles">
-      <Alert tone="neutral">
-        <span className="ac-actline">
-          <span>{deleted ? t("rolesPage.gone") : t("errors.role.unknown")}</span>
+      <Notice
+        icon="alert"
+        action={
           <Button size="sm" onClick={nav.list}>
             {t("rolesPage.backToList")}
           </Button>
-        </span>
-      </Alert>
+        }
+      >
+        {deleted ? t("rolesPage.gone") : t("errors.role.unknown")}
+      </Notice>
     </div>
   );
 }
@@ -142,11 +147,11 @@ function PeopleStack({ people }: { people: Person[] }) {
   const { t } = useTranslation();
   return (
     <span className="roles-row__people">
-      <span className="roles-stack" aria-hidden="true">
+      <AvatarStack className="roles-stack" aria-hidden="true">
         {people.slice(0, 3).map((p) => (
           <Avatar key={p.userId} size="xs" name={p.name} imageUrl={p.avatarUrl ?? p.image} />
         ))}
-      </span>
+      </AvatarStack>
       <span className="roles-row__count tabular" aria-hidden="true">
         {people.length}
       </span>
@@ -156,7 +161,7 @@ function PeopleStack({ people }: { people: Person[] }) {
 }
 
 /**
- * What a cargo adds, as items ("+3 permissões · +2 canais · +1 agente"), each with its names under a tip; Todos says
+ * What a cargo adds, as items ("3 permissões · 2 canais · 1 agente além de Todos"), each with its names under a tip; Todos says
  * what everyone has, the owner and Administrador that they may everything. `onTab`: each item opens its tab.
  */
 function Reach({
@@ -184,15 +189,12 @@ function Reach({
     items.push({ key: "people", text: t("rolesPage.people", { count: people }), tab: base ? undefined : "people" });
   if (reach.all) items.push({ key: "all", text: t("rolesPage.reach.admin"), tab: "permissions" });
   else {
-    const kind = (k: "permissions" | "channels" | "agents") => (base ? `base${k[0]?.toUpperCase()}${k.slice(1)}` : k);
     const rowName = (row: string) =>
       row === "computers" ? t("rolesPage.computer.title") : t(`permissions.${row as RolePermission}.title`);
     if (reach.permissions > 0)
       items.push({
         key: "permissions",
-        text: t(`rolesPage.reach.${kind("permissions")}` as "rolesPage.reach.permissions", {
-          count: reach.permissions,
-        }),
+        text: t("rolesPage.reach.basePermissions", { count: reach.permissions }),
         tip: joinNames(rows.map(rowName), t),
         tab: "permissions",
       });
@@ -204,7 +206,7 @@ function Reach({
       const hidden = role.hiddenChannels ?? 0;
       items.push({
         key: "channels",
-        text: t(`rolesPage.reach.${kind("channels")}` as "rolesPage.reach.channels", { count: reach.channels }),
+        text: t("rolesPage.reach.baseChannels", { count: reach.channels }),
         tip: joinNames(hidden ? [...names, t("rolesPage.reach.hidden", { count: hidden })] : names, t),
         tab: "channels",
       });
@@ -212,14 +214,16 @@ function Reach({
     if (reach.agents > 0)
       items.push({
         key: "agents",
-        text: t(`rolesPage.reach.${kind("agents")}` as "rolesPage.reach.agents", { count: reach.agents }),
+        text: t("rolesPage.reach.baseAgents", { count: reach.agents }),
         tip: joinNames(
           (role.agentIds ?? []).flatMap((id) => named.agent(id) ?? []),
           t,
         ),
         tab: "agents",
       });
-    if (items.length === (people === undefined ? 0 : 1)) items.push({ key: "none", text: t("rolesPage.reach.none") });
+    const last = items.at(-1);
+    if (!last || last.key === "people") items.push({ key: "none", text: t("rolesPage.reach.none") });
+    else if (!base) last.text = t("rolesPage.reach.beyond", { what: last.text });
   }
   return (
     <span className={onTab ? "roles-glance" : "roles-reach"}>
@@ -463,12 +467,8 @@ function RoleList({ data, people, create }: { data: OrgRoles; people: Person[]; 
   const nothing = !ownerShown && !baseShown && shown.length === 0;
   return (
     <div className="roles">
-      <PageHeader
-        level={2}
-        title={t("settings.section.roles")}
-        meta={t("settings.sectionText.roles")}
-        actions={
-          manages &&
+      <SettingsHeadActions>
+        {manages &&
           (full ? (
             <Tip tip={t("rolesPage.full", { max: ROLES_MAX })} look="ac-msg__note-tip ac-glass" button>
               <Button variant="primary" icon="plus" disabled>
@@ -479,9 +479,8 @@ function RoleList({ data, people, create }: { data: OrgRoles; people: Person[]; 
             <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
               {t("rolesPage.create")}
             </Button>
-          ))
-        }
-      />
+          ))}
+      </SettingsHeadActions>
       {custom.length > ROLES_SEARCH_FROM && (
         <Toolbar
           size="sm"
@@ -503,7 +502,7 @@ function RoleList({ data, people, create }: { data: OrgRoles; people: Person[]; 
       </span>
       {nothing ? (
         <p className="roles-empty ac-actline">
-          <span>{t("rolesPage.noMatch", { q: query.trim() })}</span>
+          <span>{t("common.noMatch", { q: query.trim() })}</span>
           <Button size="sm" variant="ghost" onClick={() => setQuery("")}>
             {t("filters.clearSearch")}
           </Button>
@@ -692,20 +691,7 @@ function RoleHead({
             />
           )}
           {(invites || copies || up || down || deletes) && role && (
-            <Menu
-              align="end"
-              label={t("rolesPage.more")}
-              trigger={
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  iconOnly
-                  icon="more"
-                  aria-label={t("rolesPage.more")}
-                  title={t("rolesPage.more")}
-                />
-              }
-            >
+            <MoreMenu label={t("rolesPage.more")}>
               {invites && (
                 <MenuItem icon="personAdd" onSelect={() => invite?.open({ roleIds: [role.id] })}>
                   {t("rolesPage.inviteWith")}
@@ -733,7 +719,7 @@ function RoleHead({
                   {t("rolesPage.delete")}
                 </MenuItem>
               )}
-            </Menu>
+            </MoreMenu>
           )}
         </span>
       </div>
@@ -819,14 +805,15 @@ function OwnerPage({ data, people }: { data: OrgRoles; people: Person[] }) {
   const nav = useRoleNav();
   const change = useChangeRole(org.id);
   const [adding, setAdding] = useState(false);
+  const [taking, setTaking] = useState<Person | null>(null);
   const owners = people.filter((p) => p.role === "owner");
   const mine = can(org, "manage_owners");
   const sole = owners.length === 1;
   const fail = (e: unknown) => toast.show(errorText(t, e), "error");
-  const items: { icon: IconName; title: string; desc: string }[] = [
-    { icon: "audienceOwner", title: t("rolesPage.owner.transfer"), desc: t("rolesPage.owner.transferDesc") },
-    { icon: "members", title: t("rolesPage.owner.owners"), desc: t("rolesPage.owner.ownersDesc") },
-    { icon: "trash", title: t("rolesPage.owner.delete"), desc: t("rolesPage.owner.deleteDesc") },
+  const items: { title: string; desc: string }[] = [
+    { title: t("rolesPage.owner.transfer"), desc: t("rolesPage.owner.transferDesc") },
+    { title: t("rolesPage.owner.owners"), desc: t("rolesPage.owner.ownersDesc") },
+    { title: t("rolesPage.owner.delete"), desc: t("rolesPage.owner.deleteDesc") },
   ];
   return (
     <div className="roles">
@@ -836,52 +823,40 @@ function OwnerPage({ data, people }: { data: OrgRoles; people: Person[] }) {
       </button>
       <RoleHead cargo={null} data={data} people={people} />
       <Card aria-labelledby="owner-only">
-        <CardHeader id="owner-only" icon="lock" title={t("rolesPage.owner.title")} />
-        <div className="settings-rows">
+        <CardHeader id="owner-only" title={t("rolesPage.owner.title")} />
+        <SettingRows>
           {items.map((i) => (
-            <div key={i.title} className="settings-row ac-actrow">
-              <span className="settings-row__text ac-actrow__text">
-                <span className="ac-hintline">
-                  <span className="settings-row__label">{i.title}</span>
-                  <InfoHint name={t("common.about", { label: i.title })}>{i.desc}</InfoHint>
-                </span>
-              </span>
-            </div>
+            <SettingRow key={i.title} title={i.title} sub={i.desc} />
           ))}
-        </div>
+        </SettingRows>
       </Card>
-      <Card aria-labelledby="owner-people">
-        <CardHeader
+      <section aria-labelledby="owner-people" className="section section--tight">
+        <GroupHeading
           id="owner-people"
-          icon="members"
           title={t("rolesPage.peopleTitle")}
-          action={
-            mine ? (
+          aside={
+            mine && (
               <Button size="sm" icon="plus" onClick={() => setAdding(true)}>
                 {t("rolesPage.ownerAdd")}
               </Button>
-            ) : undefined
+            )
           }
         />
-        <div className="settings-rows">
+        <List className="roles-people">
           {owners.map((p) => (
-            <PersonRow key={p.userId} person={p} you={p.userId === me.user.id} className="settings-row">
-              {mine && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={sole || change.isPending}
-                  aria-label={t("rolesPage.removeOf", { person: p.name, name: t("roles.owner") })}
-                  onClick={() => change.mutate({ userId: p.userId, role: "member" }, { onError: fail })}
-                >
-                  {t("rolesPage.remove")}
-                </Button>
-              )}
+            <PersonRow key={p.userId} person={p} you={p.userId === me.user.id} className="ac-list__row">
+              {mine && !sole && <RemoveMenu person={p} disabled={change.isPending} onRemove={() => setTaking(p)} />}
             </PersonRow>
           ))}
-        </div>
-        {sole && mine && <p className="ac-card__foot">{t("rolesPage.soleOwner")}</p>}
-      </Card>
+        </List>
+        {sole && mine && <p className="page__note">{t("rolesPage.soleOwner")}</p>}
+      </section>
+      <RemoveDialog
+        person={taking}
+        role={t("roles.owner")}
+        onClose={() => setTaking(null)}
+        onRemove={(p) => change.mutate({ userId: p.userId, role: "member" }, { onError: fail })}
+      />
       <AddPeopleDialog
         open={adding}
         onOpenChange={setAdding}

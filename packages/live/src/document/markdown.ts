@@ -1,3 +1,4 @@
+import { LINK_END } from "@agenteschat/tokens/link-end";
 import { LiveEditError } from "../errors";
 import { LIVE_LIMITS } from "../limits";
 import { RICH_MAX_LEVEL } from "../rich/schema";
@@ -20,7 +21,7 @@ type Marks = Omit<DocRun, "text">;
 // ── Inline ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const ESCAPABLE = "\\`*_{}[]()#+-.!|~<>";
-const BARE_URL = /^https?:\/\/[^\s<>"'`]+/i;
+const BARE_URL = new RegExp(`^https?:\\/\\/[^\\s<>"'\`${LINK_END}]+`, "i");
 
 /**
  * How far the inline reader may still look ahead for where a mark, a link, a code span or an address ends. Each look
@@ -706,8 +707,16 @@ const cellMarkdown = (cell: DocCell) =>
     .split("|")
     .join("\\|");
 
+/** How blocks are written as Markdown. */
+export interface BlocksMarkdownOptions {
+  /** Each top-level block's first line starts with `[#id] `. */
+  ids?: boolean;
+  /** Where a picture is read from, by its asset id (default `asset:<id>`, the document's own). */
+  picture?: (asset: string) => string | undefined;
+}
+
 /** One block as Markdown (a list item with its marker; `counter` numbers an ordered one). */
-function blockMarkdown(block: DocBlock, counter: number): string {
+function blockMarkdown(block: DocBlock, counter: number, opts: BlocksMarkdownOptions): string {
   switch (block.type) {
     case "paragraph": {
       const level = block.level ?? 0;
@@ -723,7 +732,7 @@ function blockMarkdown(block: DocBlock, counter: number): string {
     case "heading":
       return `${"#".repeat(block.level)} ${runsToMarkdown(block.runs, "<br>")}`;
     case "blockquote":
-      return blocksMarkdown(block.blocks)
+      return blocksMarkdown(block.blocks, { picture: opts.picture })
         .split("\n")
         .map((line) => (line ? `> ${line}` : ">"))
         .join("\n");
@@ -736,7 +745,7 @@ function blockMarkdown(block: DocBlock, counter: number): string {
     case "horizontal_rule":
       return "---";
     case "image":
-      return `![${escapeText(block.alt ?? "")}](asset:${block.asset})`;
+      return `![${escapeText(block.alt ?? "")}](${opts.picture?.(block.asset) ?? `asset:${block.asset}`})`;
     case "table": {
       const width = Math.max(1, ...block.rows.map((row) => row.length));
       const line = (row: readonly DocCell[]) =>
@@ -770,11 +779,11 @@ const isItem = (block: DocBlock | undefined) => block?.type === "paragraph" && b
  * Blocks as Markdown: blank lines between blocks, list items on consecutive lines. With `ids`, each top-level block's
  * first line starts with `[#id] ` (how agents read a document to change it by block).
  */
-export function blocksMarkdown(blocks: readonly DocBlock[], opts: { ids?: boolean } = {}): string {
+export function blocksMarkdown(blocks: readonly DocBlock[], opts: BlocksMarkdownOptions = {}): string {
   const count = listCounter();
   const parts: string[] = [];
   blocks.forEach((block, i) => {
-    let text = blockMarkdown(block, count(block));
+    let text = blockMarkdown(block, count(block), opts);
     if (opts.ids && block.id) text = `[#${block.id}] ${text}`;
     const joiner = i === 0 ? "" : isItem(block) && isItem(blocks[i - 1]) ? "\n" : "\n\n";
     parts.push(joiner + text);
@@ -783,7 +792,7 @@ export function blocksMarkdown(blocks: readonly DocBlock[], opts: { ids?: boolea
 }
 
 /** A document's blocks as Markdown (what `.md` downloads and agents read). */
-export function documentToMarkdown(blocks: readonly DocBlock[], opts: { ids?: boolean } = {}): string {
+export function documentToMarkdown(blocks: readonly DocBlock[], opts: BlocksMarkdownOptions = {}): string {
   const text = blocksMarkdown(blocks, opts);
   return text ? `${text}\n` : "";
 }

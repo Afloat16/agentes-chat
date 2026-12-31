@@ -13,6 +13,11 @@ export const strings: Partial<PushStrings> = {
   questionBody: "タップして回答",
   mentionTitle: (a) => `${a} があなたをメンションしました`,
   replyTitle: (a) => `${a} が返信しました`,
+  callIncomingTitle: (a) => `${a}から着信`,
+  callIncomingBody: "タップして応答",
+  callMissedTitle: (a) => `${a}からの不在着信`,
+  callMissedBody: "タップして折り返す",
+  callUrgent: (reason) => `緊急：${reason}`,
   missionStoppedTitle: "ミッションが止まりました",
   routineFailedTitle: "ルーティンが完了しませんでした",
   runFailedTitle: (a) => `${a} が作業を完了できませんでした`,
@@ -25,6 +30,9 @@ export const strings: Partial<PushStrings> = {
   agentUnreachedBody: "このエージェントと話せるのは、一緒に働く人だけです。タップして許可できます。",
   routineStalledTitle: "ルーティンがコンピューターを待っています",
   routineStalledBody: (c) => `${c} が戻ると実行されます。`,
+  routinesStalledTitle: (n) => `${n}件のルーティンがコンピューターを待っています`,
+  routinesStalledBody: (c) => `${c} が戻ると実行されます。`,
+  routinesWaitingPlanTitle: (n) => `${n}件のルーティンがプランのリセットを待っています`,
   routineWaitingPlanTitle: "ルーティンがプランのリセットを待っています",
   routineWaitingPlanBody: "プランがリセットされると実行されます。",
   planResetUnknownTitle: (p) => `${p} から上限のリセット時刻が届いていません`,
@@ -32,6 +40,12 @@ export const strings: Partial<PushStrings> = {
   machineConnectedTitle: "新しいコンピューターがワークスペースに追加されました",
   computerReadyTitle: "ワークスペースのコンピューターの準備ができました",
   computerReadyBody: "エージェントのページを開くと、ライブで見られます。",
+  noInternetTitle: "エージェントがインターネットに接続できません",
+  noInternetLentOffline: (c) => `${c} のインターネットだけを使っていますが、オフラインです。`,
+  noInternetLentStalled: (c) => `${c} のインターネットだけを使っていますが、今は共有されていません。`,
+  noInternetOwn: (c) => `${c} がインターネットに接続できません。接続を確認してください。`,
+  diskFullTitle: (c) => `${c} のディスクがほぼいっぱいです`,
+  diskFullBody: "誰も使っていないキャッシュやファイルを消すよう、エージェントに頼んでください。",
   browserHandoffTitle: (a) => `${a} がブラウザであなたの助けを求めています`,
   browserHandoffReminderTitle: (a) => `${a} がまだブラウザであなたを待っています`,
   browserHandoffBody: "タップして画面を開く",
@@ -65,15 +79,18 @@ export const strings: Partial<PushStrings> = {
   deviceJoinRequestBody: "タップして参加を許可または却下",
   waitingTitle: "あなたの対応待ちがあります",
   openBody: "タップして開く",
+  cutBody: "完了前に停止しました。続けるにはもう一度依頼してください。",
+  movedBody: "時間がかかりそうなので、バックグラウンドで続けます。",
   sentGif: "GIF を送信しました",
   sentSticker: "スタンプを送信しました",
   sentVoice: "ボイスメッセージを送信しました",
+  onBehalfOf: (p) => `${p}さんの代理`,
   usageWarningTitle: (p) => `今月の上限の ${p}% を使いました`,
   usageReachedMineTitle: "今月の利用上限に達しました",
   usageMineBody: "タップして利用状況を確認",
   usageReachedTitle: (a) => `${a} が今月の利用上限に達しました`,
   usageRequestTitle: (a) => `${a} が今月の利用の追加を依頼しています`,
-  usageRequestBody: "タップして上限を上げるか断る",
+  usageRequestBody: "タップして上限を上げるか却下",
   usageRaisedTitle: (a) => `${a} が今月の上限を上げました`,
   usageRaisedBody: "続けられます。",
   usageRefusedTitle: (a) => `${a} が利用の追加の依頼を断りました`,
@@ -83,6 +100,8 @@ export const strings: Partial<PushStrings> = {
   deviceAccessTitle: (a, p, d) =>
     p ? `${a}（${p} の依頼）があなたの ${d} の使用を求めています` : `${a} があなたの ${d} の使用を求めています`,
   deviceAccessBody: "タップして今回のみ許可、常に許可、または断る",
+  talkRequestTitle: (p, a) => `${p}さんが${a}と話したいと言っています`,
+  talkRequestBody: "今回だけ許可、常に許可、または今はしない。",
   deviceToolTitle: (a, d) => `${a} が ${d} のツールをオンにするよう求めています`,
   deviceToolBody: "タップしてワンクリックでオンにする",
   deviceCliTitle: (a, d) => `${a} が ${d} にプログラムをインストールするよう求めています`,
@@ -91,13 +110,15 @@ export const strings: Partial<PushStrings> = {
     f ? `${a} があなたの ${d} で ${f} を求めています` : `${a} があなたの ${d} でフォルダを求めています`,
   deviceFolderBody: "そのコンピューターのアプリで許可してください。",
   adminAskTitle: (a, what, l) =>
-    what === "voice"
-      ? `${a} がボイスメッセージをオンにするよう求めています`
-      : what === "channel_agent"
-        ? `${a} が #${l} にエージェントを追加するよう求めています`
-        : what === "create_agents"
-          ? `${a} がエージェントを作成できるよう求めています`
-          : `${a} がルーティン用の ${l} Webhook の設定を求めています`,
+    what === "agent_ai"
+      ? `${a}さんが、今答えられない${l}にAIを用意するよう依頼しています`
+      : what === "voice"
+        ? `${a} がボイスメッセージをオンにするよう求めています`
+        : what === "channel_agent"
+          ? `${a} が #${l} にエージェントを追加するよう求めています`
+          : what === "create_agents"
+            ? `${a} がエージェントを作成できるよう求めています`
+            : `${a} がルーティン用の ${l} Webhook の設定を求めています`,
   deviceWaitingTitle: (p, d) => `${p} のエージェントがあなたの ${d} を待っています`,
   deviceWaitingBody: "戻ったら始まります。",
   teamWeekReady: "チームの1週間のまとめができました",

@@ -3,7 +3,6 @@ import {
   and,
   type Database,
   desc,
-  type Executor,
   eq,
   gte,
   inArray,
@@ -12,12 +11,15 @@ import {
   lt,
   lte,
   ne,
+  or,
   rowsOf,
   schema,
   sql,
 } from "@agenteschat/db";
 import { ROUTINE_PROMPT_MAX } from "@agenteschat/tokens/routines";
-import { getAgent } from "./agents";
+import { agentAnsweredSince } from "./agent-answered";
+import { TOOL_CALL } from "./agent-audit";
+import { type Agent, getAgent } from "./agents";
 import { type AiStatusDeps, rightHandWorkAi } from "./ai-status";
 import { decidesAgentApprovals, MAX_OWN_ACTIONS, OWN_ACTION_NAME } from "./approval-rules";
 import { cancelRoutineAhead, type RoutineAheadView, routinesAhead } from "./approvals";
@@ -28,6 +30,7 @@ import {
   canTalkTo,
   managesRoutinesOf,
   managesRoutinesSql,
+  seesAgentDetailsSql,
   speakerFor,
   speakerOf,
 } from "./audience";
@@ -36,6 +39,7 @@ import { UUID } from "./authority";
 import { brainOf } from "./brain-settings";
 import { BRAIN_PLAN_NAMES, type BrainKind, isComputerBrain } from "./brains/types";
 import { caches, type TtlCache } from "./cache";
+import { closedToRun } from "./calls/asked";
 import { canceledBy } from "./cancel";
 import { requireChannelAccess } from "./channels";
 import {
@@ -44,19 +48,30 @@ import {
   type ConnectorTriggerFilter,
   type ConnectorTriggerSource,
   checkConnectorTrigger,
+  checkTelegramTrigger,
   connectorNotYours,
   isConnectorEvent,
   normalizeConnectorFilter,
   syncConnectorTrigger,
+  telegramLacks,
 } from "./connector-triggers";
 import { type ContextDeps, schedulesOf } from "./context/summaries";
-import { nextCronTime, zonedTimeForward } from "./cron";
-import { dashboardRights, viewerOf } from "./dashboards/access";
+import { cronOccurrences, nextCronTime, zonedTimeForward } from "./cron";
+import { requireWidget, viewerOf, widgetRights } from "./dashboards/access";
 import { isWidgetChangeRun, widgetFiring, widgetRunStarting } from "./dashboards/refresh-fire";
 import { widgetChangeOf, widgetRoutineGone, widgetRoutineHeld } from "./dashboards/refresh-ledger";
-import { openDm } from "./dms";
+import { openDm, personAgentDmKey } from "./dms";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishListChanged, publishMessageCreated, publishRoutineRuns, publishUserEvent } from "./events";
+import {
+  checkGitHubFilter,
+  type GitHubRoutineFilter,
+  githubEventsReach,
+  githubFilterOf,
+  isGitHubPrEvent,
+  normalizeGitHubFilter,
+  requireGitHubFor,
+} from "./git/github-routines";
 import { releaseRoutineEmails } from "./mail/inbound";
 import {
   checkWatchable,
@@ -68,27 +83,34 @@ import {
   watchesOf,
 } from "./mail/watches";
 import { getOrgSettings } from "./management";
-import { getMessage, insertMessageWithRuns, messageView, replyExcerpt } from "./messages";
+import { getMessage, insertMessageWithRuns, messageView, replyExcerpt, threadRoot } from "./messages";
 import { resolveRoutinePaused } from "./notification-producers";
 import { can, getMembership, requirePermission } from "./organizations";
 import { PermanentJobError } from "./outbox";
 import { maySql } from "./permissions";
-import { isRightHand } from "./right-hand";
+import { requireContact } from "./person-blocks";
+import { firstIn, productEvent } from "./product-events";
+import { isRightHand, thinkingAgent } from "./right-hand";
 import {
   type RoutineAccess,
   type RoutineBrief,
   type RoutineReport,
   routineAccessOf,
+  routineModelOf,
   routineReportOf,
 } from "./routine-brief";
 import { enqueueRoutineJob, queueEventRun, startGatheredRun, wakeHeldRuns } from "./routine-events";
 import {
+  behindAsItStarts,
   claimRoutineRun,
+  endAiWait,
   haltRoutineRuns,
+  holdForAi,
   makeWayForRun,
   queueBehindAgentRoutine,
   skipRoutineRun,
   unclaimRoutineRun,
+  waitsForAi,
 } from "./routine-firing";
 import {
   callCountOf,
@@ -101,8 +123,24 @@ import {
   routineHookKeys,
   WEBHOOK_EVENT,
 } from "./routine-hooks";
-import { afterRoutineRunEnded, endRoutineRun } from "./routine-ledger";
+import { inboundOfRun } from "./routine-inbound";
+import { afterRoutineRunEnded, endRoutineRun, slotOf } from "./routine-ledger";
+import { wakeNextRoutine } from "./routine-line";
+import { normalizeRoutineModel, type RoutineModelView, routineModelShown, routineModelView } from "./routine-model";
 import { startRoutineRun } from "./routine-room";
+import { hasPreparedAction, scriptWork } from "./routine-scripts/guards";
+import { latestScript, NO_SCRIPT_LINE, retireScript, scriptableKind } from "./routine-scripts/store";
+import {
+  habitFits,
+  latestScripts,
+  type RoutineRunScriptMark,
+  type RoutineScriptDetail,
+  type RoutineScriptView,
+  runScriptMark,
+  scriptDetailOf,
+  scriptViewOf,
+} from "./routine-scripts/views";
+import { scriptableWidget } from "./routine-scripts/widget";
 import { pauseRoutine, personCanPost, type RoutinePausedReason } from "./routine-state";
 import {
   cronToRule,
@@ -113,11 +151,26 @@ import {
   ruleToCron,
   type ScheduleRule,
 } from "./rrule";
-import { runState } from "./run-state";
-import { providerFailure } from "./runs";
+import { AGENTS_PAUSED_WAIT, runState } from "./run-state";
+import { providerFailure, runErrorDetail, waitsForComputer } from "./runs";
 import { describeWhen, parseSchedule, readSchedule, type ScheduleParse } from "./schedule";
-import { assertCanWork, closedRefusal, deletionPending, orgStanding, standingRefusal } from "./standing";
+import { localDateTimeOf, splitLocalDateTime } from "./schedule-reader";
+import {
+  AgentsPausedError,
+  assertCanWork,
+  closedRefusal,
+  deletionPending,
+  heldSlotSql,
+  operatorRefusal,
+  orgStanding,
+  standingRefusal,
+} from "./standing";
+import { surfaceOn } from "./surfaces/config";
+import { activeLinkOf } from "./surfaces/links";
+import { type ToldThere, toldThereIn, withToldThere } from "./surfaces/told-there";
+import { maskCredentials } from "./tool-detail";
 import { alwaysAsks } from "./tools/gateway";
+import { OUTSIDE_REFUSAL } from "./tools/run-policy";
 import {
   assertMayContinuePause,
   overrideUsagePause,
@@ -125,6 +178,7 @@ import {
   pauseContinuesPastPlan,
   USAGE_WAIT_CODES,
 } from "./usage-pause";
+import { WEB_USAGE_PROVIDER } from "./web-tools";
 
 export { startRoutineRun } from "./routine-room";
 
@@ -132,18 +186,22 @@ const {
   routines,
   routineRuns,
   agentRuns,
+  auditLog,
   agents,
   approvals,
   usageRecords,
   channelMembers,
   channels,
+  machineAccounts,
   machines,
   messages,
   organizationMembers,
+  organizations,
   users,
   webhookEndpoints,
   dashboards,
   dashboardWidgets,
+  dashboardWidgetRecipes,
   connectorConnections,
 } = schema;
 
@@ -165,7 +223,15 @@ export type RoutineTarget =
 export const ROUTINE_EVENTS = [
   "sentry.issue_created",
   "github.pr_opened",
+  /** New commits pushed to a pull request (one event per head commit). */
+  "github.pr_updated",
+  /** A comment on a pull request: on its conversation or on its code. */
+  "github.pr_comment",
+  /** A pull request merged or closed. */
+  "github.pr_closed",
   "issue.created",
+  /** A task changed (its description, status, assignees…), by a person or another routine: `changes` says what. */
+  "issue.updated",
   "deploy.succeeded",
   /** New mail in a watched mailbox folder (only through an `email` trigger: it needs a watch). */
   "email.received",
@@ -176,11 +242,15 @@ export const ROUTINE_EVENTS = [
 ] as const;
 export type RoutineEvent = (typeof ROUTINE_EVENTS)[number];
 /**
- * The webhook an event comes through (`webhooks.ts`): a routine on it never runs while the workspace has none. The
- * GitHub App's own webhook (`github-app-installs.ts`) keeps installations in step and fires no routine.
+ * The webhook an event comes through (`webhooks.ts`): a routine on it never runs while the workspace has none. A pull
+ * request's events also come from the GitHub App's webhook and the poller (`github-routines.ts`), so they need none
+ * where the app is installed or GitHub connected (`githubEventsReach`).
  */
 export const EVENT_WEBHOOK: Partial<Record<RoutineEvent, "github" | "sentry">> = {
   "github.pr_opened": "github",
+  "github.pr_updated": "github",
+  "github.pr_comment": "github",
+  "github.pr_closed": "github",
   "deploy.succeeded": "github",
   "sentry.issue_created": "sentry",
 };
@@ -191,12 +261,13 @@ export const EVENT_WEBHOOK: Partial<Record<RoutineEvent, "github" | "sentry">> =
  * `needs_webhook` and set it up from the routine (`webhookSetup`).
  */
 export async function missingEventSource(
-  db: Executor,
+  db: Database,
   orgId: string,
   event: RoutineEvent,
 ): Promise<"github" | "sentry" | null> {
   const provider = EVENT_WEBHOOK[event];
   if (!provider) return null;
+  if (isGitHubPrEvent(event) && (await githubEventsReach(db, orgId))) return null;
   const [hook] = await db
     .select({ id: webhookEndpoints.id })
     .from(webhookEndpoints)
@@ -223,7 +294,11 @@ export type RoutineTrigger =
       /** The structured form (always present when it can be derived; null for exotic cron). */
       rule: ScheduleRule | null;
     }
-  | { type: "event"; event: RoutineEvent }
+  /**
+   * `github`: a pull request event's filters (`GitHubRoutineFilter`), the defaults filled in. `lacks`: what keeps a
+   * `telegram.message` one from starting (`telegramLacks`), null when nothing does.
+   */
+  | { type: "event"; event: RoutineEvent; github?: GitHubRoutineFilter; lacks?: "bot" | "access" | null }
   /** A one-off (reminders): fires once at `at`, then the routine is done (inactive). */
   | { type: "once"; at: string; timezone: string; description: string }
   /**
@@ -240,9 +315,17 @@ export type RoutineTrigger =
     }
   /**
    * A call to its own address (ADR 0106), stored as the event `webhook.received` plus a `routine_hooks` row. `url`
-   * only for who may manage it (null for everyone else and for agents); `signed`: calls must carry a signature.
+   * only for who may manage it (null for everyone else and for agents); `signed`: calls must carry a signature;
+   * `trusted`: the workspace's own systems call it, so its runs act as any routine's (ADR 0106 addendum).
    */
-  | { type: "webhook"; url: string | null; signed: boolean; methods: HookMethod[]; groupBy: string | null }
+  | {
+      type: "webhook";
+      url: string | null;
+      signed: boolean;
+      methods: HookMethod[];
+      groupBy: string | null;
+      trusted: boolean;
+    }
   /**
    * A connector's event (ADR 0130): stored as a webhook routine whose address the provider was given through the
    * connection (`routine_hooks.source`). `status` `error`: the provider refused it (`lastError`).
@@ -277,7 +360,7 @@ export interface RoutineRunView {
   id: string;
   at: string;
   status: RoutineRunStatus;
-  /** The coded reason of a skip, miss, failure or stop (the app translates it); `stopped` carries `by`. */
+  /** The coded reason of a skip, miss, failure or stop (the app translates it); `stopped` carries `by`, `cli_failed` its `brain`, `error` and `detail`. */
   code: string | null;
   codeParams?: Record<string, string>;
   /** Its record or report, cut in `recentRuns`; '' when the viewer may not see what routines read. */
@@ -286,12 +369,23 @@ export interface RoutineRunView {
   weight?: number;
   /** The brain that ran it (`model`, `claude_code`, `codex`). */
   brain: string | null;
+  /** Actual agent models recorded for this run, only with current model and record access. */
+  models?: string[];
   /** The agent's message people saw (its report), for readers. */
   link: { channelId: string; threadId: string | null; messageId: string } | null;
   /** While it waits for a person: the approval it waits on, if any (readers only). */
   approvalId?: string | null;
+  /**
+   * Ended as reported, but a call of its run was refused because text from outside started it (`OUTSIDE_REFUSAL`):
+   * what it was asked to do didn't all happen, so its agent never reads it as having run to the end.
+   */
+  refused?: true;
   /** A webhook routine's run: how many calls it carried (readers only; who manages it reads them, `routineRunCalls`). */
   calls?: number;
+  /** What its script did (ADR 0317): alone (active), handed to the agent, or beside the agent in shadow or a recheck. */
+  script?: RoutineRunScriptMark;
+  /** The routine's newest run failed, and its agent has answered with its AI since (`agentAnsweredSince`). */
+  aiBack?: true;
   finishedAt: string | null;
 }
 
@@ -334,8 +428,8 @@ export interface RoutineView {
   pausedReason: string | null;
   failuresInRow: number;
   state: RoutineState;
-  /** Its run waits for the agent's computer since then. */
-  waitingFor: { machineId: string; machineName: string; since: string } | null;
+  /** Its run waits for the agent's computer since then. `ai`: the computer is there, the agent's AI can't run on it. */
+  waitingFor: { machineId: string; machineName: string; since: string; ai: boolean } | null;
   /**
    * Its run waits on its plan or budget (`usage_paused`): paused near the limit (ADR 0118) or stopped at it (`limit`).
    * It picks up at `resetsAt` (null: not known yet). `extraOff`: a plan pause whose window is used up, on an agent
@@ -354,6 +448,8 @@ export interface RoutineView {
   } | null;
   /** Where it thinks: the agent's brain and, for a computer brain, the computer's name. */
   brain: { kind: BrainKind; machineName: string | null };
+  /** The model people picked for it (ADR 0331), by its name (null on Automático); null: its agent's. */
+  model: { value: string; label: string | null } | null;
   /**
    * The last week's runs by outcome (`ok`: reported; `skipped`: slots that didn't run, replaced ones too, as in
    * the run strip; `total`: their sum, without the runs a person stopped).
@@ -377,6 +473,20 @@ export interface RoutineView {
   ahead: RoutineAheadView[];
   /** A widget's routine (ADR 0135 §4): the widget it redoes, which it opens; absent for any other routine. */
   widget?: { id: string; dashboardId: string; title: string } | null;
+  /**
+   * Its script (ADR 0317 §5): proving itself in shadow, doing the scheduled firings, or retired lately (why it went);
+   * null when it has none. Its description only for who reads its instructions.
+   */
+  script: RoutineScriptView | null;
+  /**
+   * Whether its agent may make it a habit (`routines.scripts_allowed`, off by default): off, its habit retired at once
+   * and its agent does every firing, never asked for one (ADR 0317 §5).
+   */
+  scriptsAllowed: boolean;
+  /** The viewer's own outside chat its report also goes to, as they asked (ADR 0187 §17): only its creator is told. */
+  toldThere: { name: string } | null;
+  /** A habit fits it, allowed or not (`habitFits`): its page shows the switch then, or while it has one. */
+  scriptable: boolean;
 }
 
 export interface RoutineInput {
@@ -394,6 +504,10 @@ export interface RoutineInput {
   ownActions?: string[];
   /** Created paused: no next run, so the active-routine cap doesn't apply. */
   paused?: boolean;
+  /** The model its runs think with (ADR 0331), as in `RoutinePatch`; left out: its agent's. */
+  model?: string | null;
+  /** Its creator's wish to be told on their outside chat too (`takeToldThere`): their own words to the right hand. */
+  toldThere?: ToldThere | null;
 }
 
 export type RoutineTriggerInput =
@@ -405,7 +519,8 @@ export type RoutineTriggerInput =
       rule?: Omit<ScheduleRule, "freq"> & { freq: ScheduleRule["freq"] | "once" };
       timezone?: string;
     }
-  | { type: "event"; event: RoutineEvent }
+  /** `github`: a pull request event's filters; left out, the defaults. */
+  | { type: "event"; event: RoutineEvent; github?: Partial<GitHubRoutineFilter> }
   /** Once, at this moment (ISO 8601). */
   | { type: "once"; at: string; timezone?: string }
   /** New mail in a mailbox the routine's agent can read; `folder` default the inbox. */
@@ -414,8 +529,10 @@ export type RoutineTriggerInput =
    * A call to an address of its own (made with it, kept while its trigger changes). `methods`: the HTTP methods it
    * answers (default POST; left out on a change, what it had). `groupBy`: a dot path into a call's data; calls with
    * the same value run in order, different ones side by side (null: one line; left out on a change, what it had).
+   * `trusted`: the workspace's own systems call it (left out on a change, what it had); turned on only by its
+   * creator (`requireTrustSetter`).
    */
-  | { type: "webhook"; methods?: string[]; groupBy?: string | null }
+  | { type: "webhook"; methods?: string[]; groupBy?: string | null; trusted?: boolean }
   /** A connector's event (ADR 0130), from a connection the routine's agent may read. */
   | {
       type: "connector";
@@ -451,12 +568,6 @@ const widgetIdOf = (r: RoutineRow) => {
   return t.type === "widget" ? t.widgetId : "";
 };
 
-/** The board of a widget routine's widget ('' for any other routine). */
-const widgetBoardOf = (r: RoutineRow) => {
-  const t = targetOf(r);
-  return t.type === "widget" ? t.dashboardId : "";
-};
-
 /**
  * Routines lists a widget's routine only while the widget updates on a schedule (ADR 0135 §4): one that updates only
  * when asked has no slot of its own to show.
@@ -472,13 +583,7 @@ export function nextRoutineTime(r: Pick<RoutineRow, "rule" | "cron" | "timezone"
 /** Slots of a scheduled routine in [from, to) (the calendar). */
 export function routineSlots(r: Pick<RoutineRow, "rule" | "cron" | "timezone">, from: Date, to: Date, limit = 200) {
   if (r.rule) return ruleOccurrences(r.rule as unknown as ScheduleRule, from, to, limit);
-  const out: Date[] = [];
-  let at = r.cron ? nextCronTime(r.cron, r.timezone ?? "UTC", new Date(from.getTime() - 1)) : null;
-  while (at && at < to && out.length < limit) {
-    out.push(at);
-    at = nextCronTime(r.cron as string, r.timezone ?? "UTC", at);
-  }
-  return out;
+  return r.cron ? cronOccurrences(r.cron, r.timezone ?? "UTC", from, to, limit) : [];
 }
 
 function triggerOf(
@@ -489,8 +594,10 @@ function triggerOf(
     signed: boolean;
     methods: HookMethod[];
     groupBy?: string | null;
+    trusted?: boolean;
     source?: ConnectorTriggerSource | null;
   },
+  lacks?: "bot" | "access" | null,
 ): RoutineTrigger {
   if (r.triggerType === "event" && r.event === WEBHOOK_EVENT && hook?.source) {
     const s = hook.source;
@@ -511,6 +618,7 @@ function triggerOf(
       signed: hook?.signed ?? false,
       methods: hook?.methods ?? [...DEFAULT_HOOK_METHODS],
       groupBy: hook?.groupBy ?? null,
+      trusted: hook?.trusted ?? false,
     };
   }
   if (r.triggerType === "event" && r.event === "email.received" && watch) {
@@ -522,7 +630,12 @@ function triggerOf(
       status: watch.status as "active" | "needs_reconnect" | "error",
     };
   }
-  if (r.triggerType === "event") return { type: "event", event: (r.event ?? "issue.created") as RoutineEvent };
+  if (r.triggerType === "event") {
+    const event = (r.event ?? "issue.created") as RoutineEvent;
+    return isGitHubPrEvent(event)
+      ? { type: "event", event, github: githubFilterOf(r.eventFilter) }
+      : { type: "event", event, ...(lacks === undefined ? {} : { lacks }) };
+  }
   if (r.triggerType === "once") {
     return {
       type: "once",
@@ -564,9 +677,13 @@ const OPEN_RUN = ["queued", "starting", "started"];
 const ENDED_RUN = new Set(["reported", "silent", "failed", "canceled", "superseded", "missed", "skipped"]);
 /** An agent run still working or waiting. */
 const AGENT_ACTIVE = new Set(["queued", "running", "waiting_approval", "waiting_input"]);
+/** Parked by an admin's pause of all agents, until Resume. */
+const agentPaused = (a: AgentRunInfo | undefined) =>
+  a?.status === "waiting_input" && a.waitingCode === AGENTS_PAUSED_WAIT;
 /** Waiting for a person (an approval, an answer). A wait for the plan or the budget resumes by itself: still running. */
 const agentWaiting = (a: AgentRunInfo | undefined) =>
-  a?.status === "waiting_approval" || (a?.status === "waiting_input" && !USAGE_WAIT_CODES.has(a.waitingCode ?? ""));
+  a?.status === "waiting_approval" ||
+  (a?.status === "waiting_input" && !USAGE_WAIT_CODES.has(a.waitingCode ?? "") && !agentPaused(a));
 /** Waiting for its computer (ADR 0032 §5), not for a person. */
 const agentAway = (a: AgentRunInfo | undefined) => a?.status === "waiting_input" && Boolean(a.waitingMachineId);
 /**
@@ -589,8 +706,11 @@ const endedAs = (status: string): RoutineRunStatus | null =>
 function runStatus(run: RunRow, agentRun: AgentRunInfo | undefined): RoutineRunStatus {
   if (run.status === "queued" || run.status === "starting") return "queued";
   if (run.status !== "started") return endedAs(run.status) ?? "running";
+  if (agentPaused(agentRun)) return "queued";
   // For a person (an approval, an answer) or for its computer.
   if (agentWaiting(agentRun) || usageWaiting(agentRun)) return "waiting";
+  // In line, for a worker to take it or for room on its computer (`computerWaitOf`): nothing of it runs yet.
+  if (agentRun?.status === "queued" || (agentRun?.status === "running" && agentRun.waitingMachineId)) return "queued";
   // Its agent run ended but the ledger isn't closed yet (the reaper closes it): its outcome already.
   if (agentRun?.status === "done") return "silent";
   if (agentRun?.status === "failed") return "failed";
@@ -601,11 +721,13 @@ function runStatus(run: RunRow, agentRun: AgentRunInfo | undefined): RoutineRunS
 /** What run views read besides the rows: agent runs, usage, linked messages, approvals, who stopped them. */
 interface RunDetails {
   agentRuns: Map<string, AgentRunInfo>;
-  usage: Map<string, { cost: number; tokens: number }>;
+  usage: Map<string, { cost: number; tokens: number; models: string[] }>;
   links: Map<string, { channelId: string; threadId: string | null }>;
   /** The pending approval each waiting agent run waits on. */
   approvals: Map<string, string>;
   names: Map<string, string>;
+  /** Agent runs with a call refused because text from outside started them (`OUTSIDE_REFUSAL`). */
+  refused: Set<string>;
 }
 
 type RoutineWeekUsage = { routineId: string; tokens: string; cost: string; plan: boolean; api: boolean };
@@ -619,10 +741,10 @@ function lookup<T>(keys: readonly unknown[], query: () => PromiseLike<T[]>): Pro
   return keys.length === 0 ? Promise.resolve([]) : Promise.resolve(query());
 }
 
-async function runDetails(db: Database, orgId: string, runs: RunRow[]): Promise<RunDetails> {
+async function runDetails(db: Database, orgId: string, runs: RunRow[], viewerId: string | null): Promise<RunDetails> {
   const ids = runs.flatMap((r) => (r.agentRunId ? [r.agentRunId] : []));
   const messageIds = runs.flatMap((r) => (r.messageId ? [r.messageId] : []));
-  const [agentRows, usageRows, linkRows] = await Promise.all([
+  const [agentRows, usageRows, linkRows, refusedRows] = await Promise.all([
     lookup(ids, () =>
       db
         .select({
@@ -661,6 +783,15 @@ async function runDetails(db: Database, orgId: string, runs: RunRow[]): Promise<
           runId: usageRecords.runId,
           cost: sql<string>`coalesce(sum(${usageRecords.costNanoUsd}), 0)`,
           tokens: sql<string>`coalesce(sum(${TOKENS}), 0)`,
+          models: sql<string[]>`coalesce(array_agg(distinct ${usageRecords.model} order by ${usageRecords.model})
+            filter (where ${usageRecords.kind} = 'agent'
+              and ${usageRecords.provider} <> ${WEB_USAGE_PROVIDER}
+              and ${usageRecords.model} <> ${usageRecords.provider}
+              and ${usageRecords.model} !~* '^[[:space:]]*(unknown)?[[:space:]]*$'
+              and ${viewerId !== null}
+              and exists (select 1 from agents model_agent where model_agent.id = ${usageRecords.agentId}
+                and model_agent.org_id = ${orgId} and model_agent.archived_at is null
+                and ${seesAgentDetailsSql("model_agent", sql`${viewerId ?? ""}::text`)})), '{}')`,
         })
         .from(usageRecords)
         .where(and(eq(usageRecords.orgId, orgId), inArray(usageRecords.runId, ids)))
@@ -671,6 +802,21 @@ async function runDetails(db: Database, orgId: string, runs: RunRow[]): Promise<
         .select({ id: messages.id, channelId: messages.channelId, threadId: messages.threadId })
         .from(messages)
         .where(and(eq(messages.orgId, orgId), inArray(messages.id, messageIds))),
+    ),
+    // The audit's row of each refused call (`audit_log_run_action_idx`), not the run's steps: those hold whole results.
+    lookup(ids, () =>
+      db
+        .selectDistinct({ runId: auditLog.runId })
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.orgId, orgId),
+            inArray(auditLog.runId, ids),
+            eq(auditLog.action, TOOL_CALL),
+            eq(auditLog.outcome, "refused"),
+            sql`${auditLog.details}->>'refusal' = ${OUTSIDE_REFUSAL}`,
+          ),
+        ),
     ),
   ]);
   const waiting = agentRows.filter((a) => a.status === "waiting_approval").map((a) => a.id);
@@ -697,17 +843,21 @@ async function runDetails(db: Database, orgId: string, runs: RunRow[]): Promise<
   for (const a of approvalRows) if (a.runId && !pending.has(a.runId)) pending.set(a.runId, a.id);
   return {
     agentRuns: new Map(agentRows.map((a) => [a.id, a])),
-    usage: new Map(usageRows.map((u) => [u.runId ?? "", { cost: Number(u.cost), tokens: Number(u.tokens) }])),
+    usage: new Map(
+      usageRows.map((u) => [u.runId ?? "", { cost: Number(u.cost), tokens: Number(u.tokens), models: u.models }]),
+    ),
     links: new Map(linkRows.map((m) => [m.id, { channelId: m.channelId, threadId: m.threadId }])),
     approvals: pending,
     names: new Map(nameRows.map((u) => [u.id, u.name])),
+    refused: new Set(refusedRows.flatMap((r) => r.runId ?? [])),
   };
 }
 
 /** One run; `detailed`: the viewer reads the routine's records (else only its outcome). */
-function runView(run: RunRow, details: RunDetails, detailed: boolean): RoutineRunView {
+function runView(run: RunRow, details: RunDetails, detailed: boolean, readsModels: boolean): RoutineRunView {
   const agentRun = run.agentRunId ? details.agentRuns.get(run.agentRunId) : undefined;
   const status = runStatus(run, agentRun);
+  const models = detailed && readsModels ? details.usage.get(run.agentRunId ?? "")?.models : undefined;
   // Stopped by a person: their name (the stop cancels the agent run in their name; a run that never
   // started keeps who stopped it on its row). A canceled run shows no text of its own.
   const stopper =
@@ -718,16 +868,18 @@ function runView(run: RunRow, details: RunDetails, detailed: boolean): RoutineRu
   // A provider's failure says its cause and its words, for who reads the records: the code alone says only "an error".
   const failure = detailed && status === "failed" ? providerFailure(agentRun?.error) : null;
   const cause = failure?.errorParams?.provider ? failure : null;
+  // A CLI's failure keeps the one code every app words; which failure, whose CLI and what it said go beside it.
+  const ended = detailed && status === "failed" ? runErrorDetail(agentRun?.error) : null;
+  const cli = ended?.errorCode.startsWith("run.cli_") ? ended : null;
   const calls = callCountOf(run.event);
-  // In line behind another routine of its agent (`queueBehindAgentRoutine`): which one.
+  // In line behind another routine of its agent (`queueBehindAgentRoutine`): which one. Or until its AI is back.
   const behind = status === "queued" && typeof run.event?.waitingFor === "string" ? run.event.waitingFor : null;
-  if (behind !== null)
+  if (behind !== null || waitsForAi(run))
     return {
       id: run.id,
       at: run.at.toISOString(),
       status,
-      code: "waiting_routine",
-      codeParams: { routine: behind },
+      ...(behind !== null ? { code: "waiting_routine", codeParams: { routine: behind } } : { code: "waiting_ai_back" }),
       summary: "",
       brain: run.brain,
       link: null,
@@ -740,21 +892,39 @@ function runView(run: RunRow, details: RunDetails, detailed: boolean): RoutineRu
     // Waiting for its computer, not for a person: the app says which.
     code: cause
       ? cause.errorCode.replace(/^run\./, "")
-      : status !== "waiting"
-        ? run.code
-        : agentAway(agentRun)
-          ? "waiting_computer"
-          : usageWaiting(agentRun)
-            ? agentRun?.waitingCode === "budget" || agentRun?.waitSource === "budget"
-              ? "waiting_budget"
-              : "waiting_plan"
-            : run.code,
-    ...(by ? { codeParams: { by } } : cause ? { codeParams: cause.errorParams } : {}),
+      : cli
+        ? "cli_failed"
+        : status !== "waiting"
+          ? run.code
+          : agentAway(agentRun)
+            ? waitsForComputer(agentRun?.waitingCode)
+              ? "waiting_computer"
+              : "waiting_ai"
+            : usageWaiting(agentRun)
+              ? agentRun?.waitingCode === "budget" || agentRun?.waitSource === "budget"
+                ? "waiting_budget"
+                : "waiting_plan"
+              : run.code,
+    ...(by
+      ? { codeParams: { by } }
+      : cause
+        ? { codeParams: cause.errorParams }
+        : cli
+          ? { codeParams: { ...cli.errorParams, error: cli.errorCode.replace(/^run\./, "") } }
+          : {}),
     summary: detailed && run.status !== "canceled" ? run.summary : "",
     brain: run.brain,
+    ...(models?.length ? { models } : {}),
     link: link && run.messageId ? { ...link, messageId: run.messageId } : null,
     ...(status === "waiting" ? { approvalId } : {}),
+    ...(status === "reported" && run.agentRunId && details.refused.has(run.agentRunId)
+      ? { refused: true as const }
+      : {}),
     ...(detailed && calls !== null ? { calls } : {}),
+    // A blocked report is an attempt in the ledger, never a completed habit in the history.
+    ...(run.script && (run.script.mode !== "active" || status === "reported" || status === "silent")
+      ? { script: runScriptMark(run.script) }
+      : {}),
     finishedAt: run.finishedAt?.toISOString() ?? null,
   };
 }
@@ -763,13 +933,13 @@ function runView(run: RunRow, details: RunDetails, detailed: boolean): RoutineRu
  * A routine's recent runs, each with its weight in the run strip: its cost as a share of the priciest
  * of them, or its tokens when none cost anything (a computer brain's plan pays).
  */
-function recentViews(runs: RunRow[], details: RunDetails, detailed: boolean): RoutineRunView[] {
+function recentViews(runs: RunRow[], details: RunDetails, detailed: boolean, readsModels: boolean): RoutineRunView[] {
   const used = (r: RunRow) => details.usage.get(r.agentRunId ?? "") ?? { cost: 0, tokens: 0 };
   const byCost = runs.some((r) => used(r).cost > 0);
   const amount = (r: RunRow) => (byCost ? used(r).cost : used(r).tokens);
   const max = Math.max(0, ...runs.map(amount));
   return runs.map((r) => {
-    const view = runView(r, details, detailed);
+    const view = runView(r, details, detailed, readsModels);
     return {
       ...view,
       summary: replyExcerpt(view.summary, RECORD_EXCERPT),
@@ -785,6 +955,7 @@ const conversationOf = (t: RoutineTarget) => (t.type === "channel" || t.type ===
 interface ViewerRights {
   /** Reads its prompt, records and reports: who manages it, its conversation's members. */
   reads: boolean;
+  readsModels: boolean;
   /**
    * Changes, pauses, stops or deletes it: its creator, and who manages the agent's routines (`managesRoutinesOf`, ADR
    * 0085 addendum of 2026-11-17: who edits the agent, and "Criar rotinas" only where it reaches).
@@ -822,7 +993,12 @@ async function viewerRights(
     ),
     lookup(viewerId ? agentIds : [], () =>
       db
-        .select({ id: agents.id, routines: managesRoutinesSql("agents", sql`${viewerId ?? ""}::text`) })
+        .select({
+          id: agents.id,
+          routines: managesRoutinesSql("agents", sql`${viewerId ?? ""}::text`),
+          models: sql<boolean>`${isNull(agents.archivedAt)} and
+            ${seesAgentDetailsSql("agents", sql`${viewerId ?? ""}::text`)}`,
+        })
         .from(agents)
         .where(and(eq(agents.orgId, orgId), inArray(agents.id, agentIds))),
     ),
@@ -846,6 +1022,7 @@ async function viewerRights(
     ),
   ]);
   const [me] = member;
+  const seesModelsOfAgent = new Set(perAgent.filter((a) => a.models === true).map((a) => a.id));
   const managesRoutinesOfAgent = new Set(perAgent.filter((a) => a.routines === true).map((a) => a.id));
   const publicChannels = new Set(
     channelRows.filter((c) => c.kind === "channel" && c.visibility === "public").map((c) => c.id),
@@ -858,6 +1035,7 @@ async function viewerRights(
     const manages = !!viewerId && (r.createdByUserId === viewerId || managesRoutinesOfAgent.has(r.agentId));
     out.set(r.id, {
       manages,
+      readsModels: manages && seesModelsOfAgent.has(r.agentId),
       reads: !viewerId || manages || (!!channelId && inChannel.has(channelId)),
       publicPrompt: !!channelId && publicChannels.has(channelId),
       cancelsAhead: manages || me?.approves === true,
@@ -901,12 +1079,19 @@ async function views(
   rows: RoutineRow[],
   viewerId: string | null,
   hooks?: RoutineHookConfig,
-  now = new Date(),
-  model = false,
+  { model = false, editsWidget }: { model?: boolean; editsWidget?: (id: string) => boolean } = {},
 ): Promise<RoutineView[]> {
+  const now = new Date();
   const first = rows[0];
   if (!first) return [];
   const orgId = first.orgId;
+  // Told only to the one whose chat it is, and only while the link it was made for stands.
+  const wished = (r: RoutineRow) => {
+    const wish = toldThereIn(r.target);
+    return wish && !wish.off && wish.userId === viewerId && r.createdByUserId === viewerId ? wish : null;
+  };
+  const link = viewerId && rows.some(wished) ? await activeLinkOf(db, viewerId) : null;
+  const toldThereOf = (r: RoutineRow) => link !== null && wished(r)?.linkId === link.id;
   const closed = closedRefusal(await orgStanding(db, orgId)) !== null;
   const ids = rows.map((r) => r.id);
   const since = new Date(now.getTime() - ROUTINE_WEEK_MS);
@@ -928,69 +1113,79 @@ async function views(
   const inWeek = and(eq(routineRuns.orgId, orgId), inArray(routineRuns.routineId, ids), gte(routineRuns.at, since));
   const webhookOf = (r: RoutineRow) => (r.triggerType === "event" ? EVENT_WEBHOOK[r.event as RoutineEvent] : undefined);
   const wantedHooks = [...new Set(rows.flatMap((r) => webhookOf(r) ?? []))];
-  const [details, rights, watches, hookKeys, weekRows, usageRows, agentRows, hookRows, ahead] = await Promise.all([
-    runDetails(db, orgId, recentRows),
-    viewerRights(db, orgId, rows, viewerId),
-    watchesOf(
-      db,
-      rows.filter((r) => r.event === "email.received").map((r) => r.id),
-    ),
-    routineHookKeys(
-      db,
-      rows.filter((r) => r.event === WEBHOOK_EVENT).map((r) => r.id),
-    ),
-    db
-      .select({
-        routineId: routineRuns.routineId,
-        status: routineRuns.status,
-        runs: sql<number>`count(*)::int`,
-        started: sql<number>`count(${routineRuns.agentRunId})::int`,
-      })
-      .from(routineRuns)
-      .where(inWeek)
-      .groupBy(routineRuns.routineId, routineRuns.status),
-    // Every usage row of a week of runs: the list's heaviest read, asked again on each run event by every open app.
-    // A minute-old sum is fine for "this week".
-    (caches.routineWeekUsage as TtlCache<RoutineWeekUsage[]>).getOrLoad(
-      `${orgId}:${[...ids].sort().join(",")}`,
-      async () =>
-        db
-          .select({
-            routineId: routineRuns.routineId,
-            tokens: sql<string>`coalesce(sum(${TOKENS}), 0)`,
-            cost: sql<string>`coalesce(sum(${usageRecords.costNanoUsd}), 0)`,
-            plan: sql<boolean>`coalesce(bool_or(${usageRecords.billedTo} = 'plan'), false)`,
-            api: sql<boolean>`coalesce(bool_or(${usageRecords.billedTo} <> 'plan'), false)`,
-          })
-          .from(routineRuns)
-          .innerJoin(usageRecords, eq(usageRecords.runId, routineRuns.agentRunId))
-          .where(inWeek)
-          .groupBy(routineRuns.routineId),
-    ),
-    db
-      .select({
-        id: agents.id,
-        brain: agents.brain,
-        machineId: agents.machineId,
-      })
-      .from(agents)
-      .where(and(eq(agents.orgId, orgId), inArray(agents.id, [...new Set(rows.map((r) => r.agentId))]))),
-    lookup(wantedHooks, () =>
+  const [details, rights, watches, hookKeys, weekRows, usageRows, agentRows, hookRows, ahead, scripts] =
+    await Promise.all([
+      runDetails(db, orgId, recentRows, viewerId),
+      viewerRights(db, orgId, rows, viewerId),
+      watchesOf(
+        db,
+        rows.filter((r) => r.event === "email.received").map((r) => r.id),
+      ),
+      routineHookKeys(
+        db,
+        rows.filter((r) => r.event === WEBHOOK_EVENT).map((r) => r.id),
+      ),
       db
-        .selectDistinct({ provider: webhookEndpoints.provider })
-        .from(webhookEndpoints)
-        .where(
-          and(
-            eq(webhookEndpoints.orgId, orgId),
-            isNull(webhookEndpoints.revokedAt),
-            isNotNull(webhookEndpoints.lastDeliveryAt),
-            inArray(webhookEndpoints.provider, wantedHooks),
+        .select({
+          routineId: routineRuns.routineId,
+          status: routineRuns.status,
+          runs: sql<number>`count(*)::int`,
+          started: sql<number>`count(${routineRuns.agentRunId})::int`,
+        })
+        .from(routineRuns)
+        .where(inWeek)
+        .groupBy(routineRuns.routineId, routineRuns.status),
+      // Every usage row of a week of runs: the list's heaviest read, asked again on each run event by every open app.
+      // A minute-old sum is fine for "this week".
+      (caches.routineWeekUsage as TtlCache<RoutineWeekUsage[]>).getOrLoad(
+        `${orgId}:${[...ids].sort().join(",")}`,
+        async () =>
+          db
+            .select({
+              routineId: routineRuns.routineId,
+              tokens: sql<string>`coalesce(sum(${TOKENS}), 0)`,
+              cost: sql<string>`coalesce(sum(${usageRecords.costNanoUsd}), 0)`,
+              plan: sql<boolean>`coalesce(bool_or(${usageRecords.billedTo} = 'plan'), false)`,
+              api: sql<boolean>`coalesce(bool_or(${usageRecords.billedTo} <> 'plan'), false)`,
+            })
+            .from(routineRuns)
+            .innerJoin(usageRecords, eq(usageRecords.runId, routineRuns.agentRunId))
+            .where(inWeek)
+            .groupBy(routineRuns.routineId),
+      ),
+      db
+        .select({
+          id: agents.id,
+          orgId: agents.orgId,
+          brain: agents.brain,
+          model: agents.model,
+          credentialId: agents.credentialId,
+          builtin: agents.builtin,
+          machineId: agents.machineId,
+          provider: machineAccounts.provider,
+        })
+        .from(agents)
+        .leftJoin(machineAccounts, eq(machineAccounts.id, agents.brainAccountId))
+        .where(and(eq(agents.orgId, orgId), inArray(agents.id, [...new Set(rows.map((r) => r.agentId))]))),
+      lookup(wantedHooks, () =>
+        db
+          .selectDistinct({ provider: webhookEndpoints.provider })
+          .from(webhookEndpoints)
+          .where(
+            and(
+              eq(webhookEndpoints.orgId, orgId),
+              isNull(webhookEndpoints.revokedAt),
+              isNotNull(webhookEndpoints.lastDeliveryAt),
+              inArray(webhookEndpoints.provider, wantedHooks),
+            ),
           ),
-        ),
-    ),
-    routinesAhead(db, orgId, ids, viewerId, now),
-  ]);
+      ),
+      routinesAhead(db, orgId, ids, viewerId, now),
+      latestScripts(db, orgId, ids),
+    ]);
   const hooked = new Set(hookRows.map((h) => h.provider));
+  // A pull request's events also come without a webhook where the app is installed or GitHub connected.
+  const githubReaches = rows.some((r) => isGitHubPrEvent(r.event)) && (await githubEventsReach(db, orgId));
   const machineIds = [
     ...new Set([
       ...agentRows.flatMap((a) => a.machineId ?? []),
@@ -1005,15 +1200,41 @@ async function views(
   );
   const machineName = new Map(machineRows.map((m) => [m.id, m.name]));
   const agentById = new Map(agentRows.map((a) => [a.id, a]));
+  // The model picked for each, while its agent can think with it.
+  const models = new Map<string, RoutineView["model"]>();
+  for (const r of rows) {
+    const agent = r.model && agentById.get(r.agentId);
+    if (agent) models.set(r.id, await routineModelShown(db, agent, routineModelOf(r.model), agent.provider));
+  }
   // A widget's routine is shown with its widget (ADR 0135 §4).
   const widgetIds = [...new Set(rows.map(widgetIdOf).filter(Boolean))];
   const widgetRows = await lookup(widgetIds, () =>
     db
-      .select({ id: dashboardWidgets.id, dashboardId: dashboardWidgets.dashboardId, title: dashboardWidgets.title })
+      .select({
+        id: dashboardWidgets.id,
+        dashboardId: dashboardWidgets.dashboardId,
+        title: dashboardWidgets.title,
+        // Whether a script may redo it (`scriptableWidget`): its block isn't read for a list, only whether it has one.
+        draft: dashboardWidgets.draft,
+        alertEnabled: dashboardWidgets.alertEnabled,
+        kind: dashboardWidgets.kind,
+        format: dashboardWidgets.format,
+        shaped: sql<boolean>`${dashboardWidgets.spec} is not null`,
+        recipe: dashboardWidgetRecipes.widgetId,
+      })
       .from(dashboardWidgets)
+      .leftJoin(dashboardWidgetRecipes, eq(dashboardWidgetRecipes.widgetId, dashboardWidgets.id))
       .where(and(eq(dashboardWidgets.orgId, orgId), inArray(dashboardWidgets.id, widgetIds))),
   );
-  const widgetById = new Map(widgetRows.map((w) => [w.id, w]));
+  const widgetById = new Map(
+    widgetRows.map((w) => [
+      w.id,
+      {
+        shown: { id: w.id, dashboardId: w.dashboardId, title: w.title },
+        redoable: scriptableWidget({ ...w, spec: w.shaped ? {} : null }, w.recipe !== null),
+      },
+    ]),
+  );
   const week = new Map<string, { status: string; runs: number; started: number }[]>();
   for (const w of weekRows) {
     const entry = { status: w.status, runs: Number(w.runs), started: Number(w.started) };
@@ -1031,6 +1252,8 @@ async function views(
       )
     ).flatMap((c) => (c.owner ? [[c.id, c.owner] as const] : [])),
   );
+  const lacking = new Map<string, "bot" | "access" | null>();
+  for (const r of rows) if (r.event === "telegram.message") lacking.set(r.id, await telegramLacks(db, orgId, r));
   const hookUrls = new Map<string, string>();
   if (hooks) {
     for (const [routineId, hook] of hookKeys) {
@@ -1047,12 +1270,15 @@ async function views(
   return rows.map((r): RoutineView => {
     const right = rights.get(r.id) as ViewerRights;
     const lastRuns = recent.get(r.id) ?? [];
-    const runs = recentViews(lastRuns, details, right.reads);
+    const widgetId = widgetIdOf(r);
+    const readsModels = right.readsModels && (!widgetId || editsWidget?.(widgetId) === true);
+    const runs = recentViews(lastRuns, details, right.reads, readsModels);
     // Its runs in progress: queued or being started (held emails are left out above), or whose agent run
     // still works or waits. A run that already handed off is not at work: its report is out and the turn
     // left of it (its own record) says nothing new for the routine, so only a wait of it shows.
     const open = lastRuns.filter((run) => {
-      if (run.status === "queued" || run.status === "starting") return true;
+      // One that waits for its agent's AI holds nothing: the routine goes on by its schedule.
+      if (run.status === "queued" || run.status === "starting") return !waitsForAi(run);
       if (run.status !== "started" && run.status !== "reported") return false;
       const agentRun = run.agentRunId ? details.agentRuns.get(run.agentRunId) : undefined;
       if (run.status === "reported") return agentWaiting(agentRun) || usageWaiting(agentRun);
@@ -1068,6 +1294,7 @@ async function views(
           machineId: away.waitingMachineId,
           machineName: machineName.get(away.waitingMachineId) ?? "",
           since: away.updatedAt.toISOString(),
+          ai: !waitsForComputer(away.waitingCode),
         }
       : null;
     const agent = agentById.get(r.agentId);
@@ -1097,7 +1324,7 @@ async function views(
             ? "running"
             : !r.active
               ? "paused"
-              : hook && !hooked.has(hook)
+              : hook && !hooked.has(hook) && !(githubReaches && isGitHubPrEvent(r.event))
                 ? "needs_webhook"
                 : r.failuresInRow > 0
                   ? "failing"
@@ -1128,12 +1355,14 @@ async function views(
     const theirs = !personal || personal === viewerId;
     const blank = source && !(personal ? theirs : right.reads);
     const hidden = source && !theirs && (model || !right.readsServices);
+    // A widget's routine (ADR 0135 §4): its widget, null once gone; undefined for any other routine.
+    const widget = targetOf(r).type === "widget" ? (widgetById.get(widgetIdOf(r)) ?? null) : undefined;
     return {
       id: r.id,
       name: r.name,
       agentId: r.agentId,
       prompt: right.reads || right.publicPrompt ? r.prompt : null,
-      target: targetOf(r),
+      target: withToldThere(targetOf(r), null) as unknown as RoutineTarget,
       trigger: triggerOf(
         r,
         watches.get(r.id),
@@ -1142,6 +1371,7 @@ async function views(
           signed: hookKey.signed,
           methods: hookKey.methods,
           groupBy: hookKey.groupBy,
+          trusted: hookKey.trusted,
           // What its creator typed (filter, inbox) and the provider's refusal go, as its prompt does, to readers only.
           source: hidden
             ? null
@@ -1149,6 +1379,7 @@ async function views(
               ? { ...source, inboxId: undefined, filter: {}, lastError: null }
               : source,
         },
+        lacking.get(r.id),
       ),
       active: r.active,
       nextRunAt: r.active && r.nextRunAt && !closed ? r.nextRunAt.toISOString() : null,
@@ -1165,6 +1396,7 @@ async function views(
         kind,
         machineName: kind !== "model" && agent?.machineId ? (machineName.get(agent.machineId) ?? null) : null,
       },
+      model: models.get(r.id) ?? null,
       health: { ...health, total: health.ok + health.silent + health.failed + health.skipped + health.missed },
       canSeeDetails: right.reads,
       canManage: right.manages,
@@ -1178,9 +1410,21 @@ async function views(
         billedTo: billedTo(used, kind),
       },
       ahead: right.reads ? (ahead.get(r.id) ?? []).map((a) => ({ ...a, canCancel: right.cancelsAhead })) : [],
-      ...(targetOf(r).type === "widget" ? { widget: widgetById.get(widgetIdOf(r)) ?? null } : {}),
+      ...(widget !== undefined ? { widget: widget?.shown ?? null } : {}),
+      script: scriptViewOf(scripts.get(r.id), right.reads || right.publicPrompt, now),
+      scriptsAllowed: r.scriptsAllowed,
+      toldThere: toldThereOf(r) ? { name: surfaceOn()?.name ?? "" } : null,
+      scriptable: habitFits(r, now, widget === undefined || Boolean(widget?.redoable)),
     };
   });
+}
+
+/** A direct lookup must respect the widget's audience just as the routines list does (ADR 0135 §8). */
+async function requireRoutineReader(db: Database, actorId: string, orgId: string, row: RoutineRow) {
+  if (!(await routineSeer(db, orgId, actorId))(row)) throw new NotFoundError("Routine not found");
+  const target = targetOf(row);
+  if (target.type === "widget") return (await requireWidget(db, actorId, orgId, target.widgetId, "see")).rights;
+  return null;
 }
 
 /** One routine as the person sees it (after a stop or a take-over, for instance). */
@@ -1193,9 +1437,94 @@ export async function getRoutineView(
 ) {
   await requirePermission(db, actorId, orgId, "read");
   const row = await loadRoutine(db, orgId, id);
-  if (!(await routineSeer(db, orgId, actorId))(row)) throw new NotFoundError("Routine not found");
-  const [view] = await views(db, [row], actorId, hooks);
+  const widget = await requireRoutineReader(db, actorId, orgId, row);
+  const [view] = await views(db, [row], actorId, hooks, { editsWidget: () => widget?.edit === true });
+  if (view && widget && !widget.edit) view.canManage = false;
   return view as RoutineView;
+}
+
+/**
+ * A routine's script with its code (ADR 0317 §5), as its page shows it (`scriptViewOf`; null without one), for the
+ * same people who read its instructions.
+ */
+export async function getRoutineScript(
+  db: Database,
+  actorId: string,
+  orgId: string,
+  id: string,
+): Promise<RoutineScriptDetail | null> {
+  await requirePermission(db, actorId, orgId, "read");
+  const row = await loadRoutine(db, orgId, id);
+  await requireRoutineReader(db, actorId, orgId, row);
+  const right = (await viewerRights(db, orgId, [row], actorId)).get(row.id);
+  if (!right?.reads && !right?.publicPrompt)
+    throw new ForbiddenError("Only who reads a routine's instructions reads its script", "routine.script_hidden");
+  return scriptDetailOf(await latestScript(db, orgId, row.id));
+}
+
+/** The agent as a routine's run thinks: the right hand on the AI its creator's work takes (ADR 0137 §11). */
+async function routineAgent(deps: Pick<RoutineDeps, "db" | "ai">, agent: Agent, creator: string | null) {
+  if (!isRightHand(agent)) return agent;
+  const person = deps.ai ? (await rightHandWorkAi({ ...deps.ai, db: deps.db }, agent, [creator])).person : creator;
+  return thinkingAgent(deps.db, agent, person);
+}
+
+/**
+ * What a routine may think with (ADR 0331): its agent's model and what its agent's AI offers. For who may
+ * change the routine, who need not see who thinks for the agent (`getAgentBrain`).
+ */
+export async function getRoutineModel(
+  deps: Pick<RoutineDeps, "db" | "ai">,
+  actorId: string,
+  orgId: string,
+  id: string,
+): Promise<RoutineModelView> {
+  const { db } = deps;
+  const current = await loadRoutine(db, orgId, id);
+  await requireRoutineEditor(db, actorId, orgId, current);
+  const agent = await getAgent(db, orgId, current.agentId);
+  if (!agent || agent.archivedAt) throw new NotFoundError("Agent not found");
+  const thinker = await routineAgent(deps, agent, current.createdByUserId);
+  return routineModelView(db, thinker, routineModelOf(current.model));
+}
+
+/** The same for a routine this person would make on, or hand to, an agent whose routines they manage. */
+export async function agentRoutineModel(
+  deps: Pick<RoutineDeps, "db" | "ai">,
+  actorId: string,
+  orgId: string,
+  agentId: string,
+): Promise<RoutineModelView> {
+  await requireRoutineManager(deps.db, actorId, orgId, agentId);
+  const agent = await getAgent(deps.db, orgId, agentId);
+  if (!agent || agent.archivedAt) throw new NotFoundError("Agent not found");
+  return routineModelView(deps.db, await routineAgent(deps, agent, actorId), null);
+}
+
+/**
+ * "Voltar ao agente" (ADR 0317 §4): who may change the routine retires its live script; its agent does every firing
+ * again, and the routine invites another only after a while. The routine as the person sees it.
+ */
+export async function undoRoutineScript(
+  deps: RoutineDeps,
+  actorId: string,
+  orgId: string,
+  id: string,
+): Promise<RoutineView> {
+  const current = await loadRoutine(deps.db, orgId, id);
+  await requireRoutineEditor(deps.db, actorId, orgId, current);
+  const retired = await retireScript(deps.db, { orgId, routineId: id, reason: "undone", byUserId: actorId });
+  if (retired) {
+    await recordAudit(deps.db, {
+      orgId,
+      actor: { type: "person", id: actorId },
+      action: "routine.script_undone",
+      target: { type: "routine", id },
+      details: { name: current.name },
+    });
+    await publishListChanged(deps.pubsub, orgId, "routines");
+  }
+  return getRoutineView(deps.db, actorId, orgId, id, deps.hooks);
 }
 
 /** The reader of schedule phrases; none without the context deps (then only cron expressions are read). */
@@ -1223,6 +1552,27 @@ export async function routineTimezone(db: Database, actorId: string, orgId: stri
     .from(schema.organizationMembers)
     .where(and(eq(schema.organizationMembers.orgId, orgId), eq(schema.organizationMembers.userId, actorId)));
   return me?.timezone || settings.timezone || "UTC";
+}
+
+/** A routine's schedule at the same clock times in another time zone. */
+export function scheduleInZone(row: RoutineRow, timezone: string): RoutineTriggerInput {
+  if (!isTimeZone(timezone)) throw new ValidationError("Unknown time zone", "schedule.unknown_timezone", { timezone });
+  if (row.triggerType === "schedule") {
+    return row.rule
+      ? {
+          type: "schedule",
+          phrase: row.phrase ?? undefined,
+          rule: { ...(row.rule as unknown as ScheduleRule), timezone },
+        }
+      : { type: "schedule", phrase: row.cron ?? undefined, timezone };
+  }
+  const local =
+    row.triggerType === "once" && row.nextRunAt
+      ? splitLocalDateTime(localDateTimeOf(row.nextRunAt, row.timezone ?? "UTC"))
+      : null;
+  const at = local && zonedTimeForward(local.year, local.month, local.day, local.hour, local.minute, timezone);
+  if (!at) throw new ValidationError("This routine has no time ahead to move to another time zone");
+  return { type: "once", at: at.toISOString(), timezone };
 }
 
 /** A schedule phrase (any language) → cron and rule in the creator's time zone, read by the schedule reader. */
@@ -1255,6 +1605,7 @@ async function resolveTrigger(
     description: null as string | null,
     event: null as string | null,
     rule: null as Record<string, unknown> | null,
+    eventFilter: null as Record<string, unknown> | null,
   };
   // The picker's "once": a one-off at its first day and time (a time skipped by DST moves forward).
   if (trigger.type === "schedule" && (trigger.rule?.freq as string | undefined) === "once") {
@@ -1330,7 +1681,16 @@ async function resolveTrigger(
   // Mail events need a mailbox and a folder, webhook calls an address: only through their own triggers.
   if (!ROUTINE_EVENTS.includes(trigger.event) || trigger.event === "email.received" || trigger.event === WEBHOOK_EVENT)
     throw new ValidationError("Unknown event", "routine.unknown_event");
-  return { ...none, triggerType: "event", event: trigger.event as string | null, nextRunAt: null as Date | null };
+  const eventFilter = isGitHubPrEvent(trigger.event)
+    ? (normalizeGitHubFilter(trigger.github ?? {}) as unknown as Record<string, unknown>)
+    : null;
+  return {
+    ...none,
+    triggerType: "event",
+    event: trigger.event as string | null,
+    eventFilter,
+    nextRunAt: null as Date | null,
+  };
 }
 
 /**
@@ -1466,7 +1826,7 @@ export function ownActionsOf(list: readonly string[]): string[] {
 async function requireActionApprover(db: Database, actorId: string, orgId: string, owner: AgentOwnerFields) {
   if (await decidesAgentApprovals(db, orgId, actorId, owner)) return;
   throw new ForbiddenError(
-    "Only the agent's owner or someone who approves its actions can let a routine act on its own",
+    "Only the agent's owner or someone who approves the agent's actions can let a routine act on its own",
     "routine.actions_need_approver",
   );
 }
@@ -1497,9 +1857,14 @@ export async function createRoutine(
   if (!input.paused && startsRuns(trigger.triggerType, input.target)) await checkRoutineCap(db, orgId, agent.id);
   if (input.trigger.type === "email") await checkWatchable(db, orgId, agent.id, input.trigger.accountId, actorId);
   if (input.trigger.type === "connector") await checkConnectorTrigger(db, orgId, agent.id, input.trigger, actorId);
+  if (trigger.eventFilter) await checkGitHubFilter(db, orgId, agent.id, githubFilterOf(trigger.eventFilter), actorId);
+  if (trigger.event === "telegram.message") await checkTelegramTrigger(db, orgId, agent.id, actorId);
   const hooks = input.trigger.type === "webhook" || input.trigger.type === "connector" ? hooksOf(deps) : null;
   const ownActions = ownActionsOf(input.ownActions ?? []);
   if (ownActions.length > 0) await requireActionApprover(db, actorId, orgId, agent);
+  const model = input.model
+    ? await normalizeRoutineModel(db, await routineAgent(deps, agent, actorId), input.model, null)
+    : null;
   const name = input.name?.trim().slice(0, 120) || prompt.split("\n")[0]?.slice(0, 60) || "Routine";
   const [row] = await db
     .insert(routines)
@@ -1508,12 +1873,13 @@ export async function createRoutine(
       agentId: agent.id,
       name,
       prompt,
-      target: input.target as unknown as Record<string, unknown>,
+      target: withToldThere(input.target, input.toldThere?.userId === actorId ? input.toldThere : null),
       ...trigger,
       ...(input.paused ? { active: false, nextRunAt: null } : {}),
       access: routineAccessOf(input.access),
       report: routineReportOf(input.report),
       ownActions,
+      model,
       createdByUserId: actorId,
     })
     .returning();
@@ -1526,7 +1892,7 @@ export async function createRoutine(
       hooks,
       row,
       input.trigger.type === "webhook"
-        ? { methods: input.trigger.methods, groupBy: input.trigger.groupBy }
+        ? { methods: input.trigger.methods, groupBy: input.trigger.groupBy, trusted: input.trigger.trusted }
         : { methods: DEFAULT_HOOK_METHODS },
     );
   if (input.trigger.type === "connector") await syncConnector(deps, row, connectorSource(input.trigger));
@@ -1544,6 +1910,13 @@ export async function createRoutine(
     },
   });
   await publishListChanged(deps.pubsub, orgId, "routines");
+  await productEvent(db, {
+    orgId,
+    userId: actorId,
+    event: "routine_created",
+    props: { trigger: input.trigger.type, paused: Boolean(input.paused) },
+    first: { event: "first_routine_created", is: firstIn.routine(orgId) },
+  });
   const [view] = await views(db, [row], actorId, deps.hooks);
   return view as RoutineView;
 }
@@ -1584,7 +1957,7 @@ async function connectorRefusal(
   connectionId: string,
 ) {
   const [connection] = await db
-    .select({ ownerUserId: schema.connectorConnections.ownerUserId })
+    .select()
     .from(schema.connectorConnections)
     .where(and(eq(schema.connectorConnections.id, connectionId), eq(schema.connectorConnections.orgId, row.orgId)));
   return connection ? connectorNotYours(db, row.orgId, connection, row.createdByUserId) : null;
@@ -1605,48 +1978,127 @@ export async function listRoutines(db: Database, actorId: string, orgId: string,
     .where(and(eq(routines.orgId, orgId), isNull(routines.deletedAt)))
     .orderBy(routines.createdAt);
   const sees = await routineSeer(db, orgId, actorId);
-  // A widget's routine shows only to who sees its board (ADR 0135 §8): a private board's are its owner's alone.
-  const boardIds = [...new Set(rows.map(widgetBoardOf).filter(Boolean))];
+  // Use the widget's current board and draft status, just as a direct read does (ADR 0135 §8).
+  const listed = rows.filter((r) => sees(r) && listedInRoutines(r));
+  const widgetIds = listed.map(widgetIdOf).filter(Boolean);
   const viewer = viewerOf(membership, actorId);
-  const boards = await lookup(boardIds, () =>
+  const widgets = await lookup(widgetIds, () =>
     db
-      .select()
-      .from(dashboards)
-      .where(and(eq(dashboards.orgId, orgId), inArray(dashboards.id, boardIds))),
+      .select({
+        id: dashboardWidgets.id,
+        draft: dashboardWidgets.draft,
+        createdByUserId: dashboardWidgets.createdByUserId,
+        board: dashboards,
+      })
+      .from(dashboardWidgets)
+      .innerJoin(dashboards, eq(dashboards.id, dashboardWidgets.dashboardId))
+      .where(
+        and(eq(dashboards.orgId, orgId), eq(dashboardWidgets.orgId, orgId), inArray(dashboardWidgets.id, widgetIds)),
+      ),
   );
-  const seenBoards = new Set(boards.filter((b) => dashboardRights(b, viewer).see).map((b) => b.id));
-  const listed = (r: RoutineRow) => listedInRoutines(r) && (!widgetBoardOf(r) || seenBoards.has(widgetBoardOf(r)));
-  return views(
-    db,
-    rows.filter((r) => sees(r) && listed(r)),
-    actorId,
-    hooks,
-  );
+  const rights = new Map(widgets.map((w) => [w.id, widgetRights(w, w.board, viewer)]));
+  const visible = listed.filter((r) => targetOf(r).type !== "widget" || rights.get(widgetIdOf(r))?.see);
+  const list = await views(db, visible, actorId, hooks, { editsWidget: (id) => rights.get(id)?.edit === true });
+  for (const view of list) {
+    if (view.target.type === "widget" && !rights.get(view.target.widgetId)?.edit) view.canManage = false;
+  }
+  return list;
 }
 
 /**
- * Whether `viewerId` sees a routine at all (its name, schedule, runs): its creator, who manages the agent's routines
- * (`managesRoutinesOf`: who edits the agent, "Criar rotinas" where it reaches) or who the agent answers. A private
- * agent's routines stay hidden from who merely holds "Criar rotinas" or "Editar qualquer agente" (ADR 0085 addendum
- * of 2026-11-17), so an agent hidden from someone doesn't show through its routines on Início, Rotinas or the calendar.
+ * The routines `viewerId` knows exist, as the list, a direct read, the calendar and an agent's answer show them: their
+ * own; those of an agent whose routines they manage (`managesRoutinesOf`: who edits the agent, "Criar rotinas" where it
+ * reaches); and, of an agent that answers them, those reporting where they may know of it. A routine's name often
+ * repeats what was asked for, so one reporting to a direct conversation or a private channel is known only to the people
+ * in it, as its instructions are (ADR 0053 §9). A private agent's routines stay hidden from who merely holds "Criar
+ * rotinas" or "Editar qualquer agente" (ADR 0085 addendum of 2026-11-17). `runId`: the agent's run that reads for them,
+ * which may know of fewer (`routinesOpenTo`).
  */
 export async function routineSeer(
   db: Database,
   orgId: string,
   viewerId: string,
-): Promise<(r: Pick<RoutineRow, "agentId" | "createdByUserId">) => boolean> {
+  runId?: string,
+): Promise<(r: RoutinePlace) => boolean> {
+  const [{ answers, manages }, conversations, open] = await Promise.all([
+    seerAgents(db, orgId, viewerId),
+    openConversations(db, orgId, viewerId),
+    routinesOpenTo(db, orgId, runId),
+  ]);
+  return (r) => {
+    if (!open(r)) return false;
+    if (r.createdByUserId === viewerId || manages.has(r.agentId)) return true;
+    if (!answers.has(r.agentId)) return false;
+    const target = r.target as unknown as RoutineTarget;
+    // `dm` is the creator's own direct conversation with the agent.
+    if (target.type === "dm") return false;
+    const channelId = conversationOf(target);
+    return !channelId || conversations.has(channelId);
+  };
+}
+
+type RoutinePlace = Pick<RoutineRow, "agentId" | "createdByUserId" | "target">;
+
+/** Whether a run may know of a routine or reminder: not of one that reports in a conversation closed to it (`closedToRun`). */
+export async function routinesOpenTo(db: Database, orgId: string, runId: string | null | undefined) {
+  const closed = await closedToRun(db, orgId, runId);
+  const dms = closed.length
+    ? await db
+        .select({ key: channels.dmKey })
+        .from(channels)
+        .where(and(eq(channels.orgId, orgId), inArray(channels.id, closed), isNotNull(channels.dmKey)))
+    : [];
+  return (r: RoutinePlace) => {
+    const target = r.target as unknown as RoutineTarget;
+    if (target.type === "dm")
+      return !r.createdByUserId || !dms.some((d) => d.key === personAgentDmKey(r.createdByUserId ?? "", r.agentId));
+    const channelId = conversationOf(target);
+    return !channelId || !closed.includes(channelId);
+  };
+}
+
+/** The agents `viewerId` sees at all: one that answers them, or whose routines they manage. */
+export async function agentSeer(db: Database, orgId: string, viewerId: string): Promise<(agentId: string) => boolean> {
+  const { answers, manages } = await seerAgents(db, orgId, viewerId);
+  return (agentId) => answers.has(agentId) || manages.has(agentId);
+}
+
+async function seerAgents(db: Database, orgId: string, viewerId: string) {
   const [membership, agentRows] = await Promise.all([
     getMembership(db, viewerId, orgId),
     // The same rows for every viewer, kept a moment (`caches.orgReads`): any change to an agent forgets them.
     caches.orgReads.getOrLoad(`${orgId}:seer`, () => seerRows(db, orgId)) as ReturnType<typeof seerRows>,
   ]);
   const talks = speakerOf(membership);
-  const listed = new Set(
-    agentRows
-      .filter((a) => canTalkTo(a, viewerId, talks) || managesRoutinesOf(a, viewerId, membership))
-      .map((a) => a.id),
-  );
-  return (r) => r.createdByUserId === viewerId || listed.has(r.agentId);
+  const ids = (rows: typeof agentRows) => new Set(rows.map((a) => a.id));
+  return {
+    answers: ids(agentRows.filter((a) => canTalkTo(a, viewerId, talks))),
+    manages: ids(agentRows.filter((a) => managesRoutinesOf(a, viewerId, membership))),
+  };
+}
+
+/** Of the conversations routines report to, those `viewerId` is in, and public channels. */
+async function openConversations(db: Database, orgId: string, viewerId: string) {
+  const rows = await db
+    .select({ id: channels.id })
+    .from(channels)
+    .leftJoin(
+      channelMembers,
+      and(
+        eq(channelMembers.orgId, orgId),
+        eq(channelMembers.channelId, channels.id),
+        eq(channelMembers.userId, viewerId),
+      ),
+    )
+    .where(
+      and(
+        eq(channels.orgId, orgId),
+        sql`${channels.id} in (select (${routines.target}->>'channelId')::uuid from ${routines}
+          where ${routines.orgId} = ${orgId} and ${routines.target}->>'channelId' is not null)`,
+        or(isNotNull(channelMembers.id), and(eq(channels.kind, "channel"), eq(channels.visibility, "public"))),
+      ),
+    );
+  return new Set(rows.map((r) => r.id));
 }
 
 const seerRows = (db: Database, orgId: string) =>
@@ -1670,12 +2122,13 @@ const seerRows = (db: Database, orgId: string) =>
  * The org's routines for an agent's read tool (`list_routines` with `agent`):
  * no person check here, the caller is an agent of the org and filters what it
  * may show (audiences, private conversations). Optionally one agent's only.
- * With `viewerId` (the person behind the run), prompts and run records as that person sees them in Settings › Rotinas.
+ * With `viewerId` (the person behind the run), the routines, prompts and run records that person sees in Settings ›
+ * Rotinas; with `runId`, those the run may know of (`routineSeer`).
  */
 export async function listOrgRoutines(
   db: Database,
   orgId: string,
-  options: { agentId?: string; viewerId?: string | null } = {},
+  options: { agentId?: string; viewerId?: string | null; runId?: string } = {},
 ) {
   const rows = await db
     .select()
@@ -1688,7 +2141,8 @@ export async function listOrgRoutines(
       ),
     )
     .orderBy(routines.createdAt);
-  return views(db, rows, options.viewerId ?? null, undefined, undefined, true);
+  const sees = options.viewerId ? await routineSeer(db, orgId, options.viewerId, options.runId) : null;
+  return views(db, sees ? rows.filter(sees) : rows, options.viewerId ?? null, undefined, { model: true });
 }
 
 async function loadRoutine(db: Database, orgId: string, id: string, options: { deleted?: boolean } = {}) {
@@ -1700,9 +2154,18 @@ async function loadRoutine(db: Database, orgId: string, id: string, options: { d
   return row;
 }
 
+/** An agent manager still needs the widget's own edit right to act on a widget routine. */
+async function requireManagedRoutine(db: Database, actorId: string, orgId: string, routine: RoutineRow) {
+  const target = targetOf(routine);
+  if (target.type === "widget") await requireWidget(db, actorId, orgId, target.widgetId, "edit");
+  await requireRoutineManager(db, actorId, orgId, routine.agentId);
+}
+
 /** Edit: its creator, or who manages the agent's routines (`managesRoutinesOf`, ADR 0085 addendum of 2026-11-17). */
 async function requireRoutineEditor(db: Database, actorId: string, orgId: string, routine: RoutineRow) {
   const membership = await requirePermission(db, actorId, orgId, "read");
+  const target = targetOf(routine);
+  if (target.type === "widget") await requireWidget(db, actorId, orgId, target.widgetId, "edit");
   if (routine.createdByUserId === actorId) return;
   const agent = await getAgent(db, orgId, routine.agentId);
   if (!agent || !managesRoutinesOf(agent, actorId, membership)) {
@@ -1711,6 +2174,41 @@ async function requireRoutineEditor(db: Database, actorId: string, orgId: string
       "routine.editor_only",
     );
   }
+}
+
+/**
+ * Marking a webhook as the workspace's own (`trusted`) hands the creator's authority (their mail, Vault, memory) to
+ * whoever holds the address: only the creator decides that, as for what the routine does with it
+ * (`routine.act_take_over`). Admins manage the routine and can read its address, so they are not enough (ADR 0106
+ * addendum).
+ */
+export function requireTrustSetter(actorId: string, routine: Pick<RoutineRow, "createdByUserId">) {
+  if (routine.createdByUserId === actorId) return;
+  throw new ForbiddenError(
+    "Only who created the routine can mark its webhook as coming from your own systems",
+    "routine.trust_creator_only",
+  );
+}
+
+const takeOver = () =>
+  new ForbiddenError("Take the routine over before setting what it does as it acts", "routine.act_take_over");
+
+/**
+ * A routine reads and hears what its creator does (their rooms, their own bot and connections, now or once they connect
+ * one), so only its creator says where that goes or puts it on Telegram. Asked of an edit and of an Undo, which writes
+ * the old values back: the instructions and own actions it had before someone took it over are not theirs to run as
+ * (`prompt`, `ownActions`).
+ */
+export function requireHearingsOwner(
+  actorId: string,
+  current: RoutineRow,
+  next: { event: string | null | undefined; target: unknown; prompt?: string; ownActions?: string[] },
+) {
+  if (actorId === current.createdByUserId) return;
+  if (next.prompt !== undefined && next.prompt !== current.prompt) throw takeOver();
+  if (next.ownActions?.some((a) => !current.ownActions.includes(a))) throw takeOver();
+  if (!Bun.deepEquals(next.target, targetOf(current))) throw takeOver();
+  if (next.event === "telegram.message" && current.event !== next.event) throw takeOver();
 }
 
 /**
@@ -1745,6 +2243,21 @@ export interface RoutinePatch {
    * approvals; any editor may take them away.
    */
   ownActions?: string[];
+  /**
+   * Whether its agent may make it a habit (ADR 0317 §5), a widget's routine's too: off retires its habit at once;
+   * on, its next firing may ask its agent for one.
+   */
+  scriptsAllowed?: boolean;
+  /**
+   * The model its runs think with (ADR 0331), a widget's routine's too: `auto` or one its agent's AI offers
+   * (`getRoutineModel`); null: its agent's, which moving it to another agent goes back to.
+   */
+  model?: string | null;
+  /**
+   * Its creator's wish to be told on their outside chat too (`takeToldThere`); `false` turns it off, `true` turns back
+   * on the one they turned off, and never makes one.
+   */
+  toldThere?: ToldThere | boolean;
 }
 
 /**
@@ -1804,10 +2317,36 @@ export async function updateRoutine(
   const target = patch.target ?? targetOf(current);
   if (patch.target !== undefined || set.agentId) {
     await checkTarget(db, orgId, agentId, target, current.createdByUserId);
-    if (patch.target !== undefined) set.target = target as unknown as Record<string, unknown>;
+    if (patch.target !== undefined) set.target = withToldThere(target, toldThereIn(current.target));
+  }
+  if (patch.toldThere !== undefined) {
+    const had = toldThereIn(current.target);
+    const wish =
+      typeof patch.toldThere === "object"
+        ? patch.toldThere
+        : had && { userId: had.userId, linkId: had.linkId, ...(patch.toldThere ? {} : { off: true as const }) };
+    // On is its creator's own word: anyone who may change the routine may only turn it off.
+    if (wish && !wish.off && (wish.userId !== actorId || actorId !== current.createdByUserId)) throw takeOver();
+    if (wish) set.target = withToldThere(target, wish);
   }
   if (patch.access !== undefined) set.access = routineAccessOf(patch.access);
   if (patch.report !== undefined) set.report = routineReportOf(patch.report);
+  if (patch.scriptsAllowed !== undefined && patch.scriptsAllowed !== current.scriptsAllowed) {
+    set.scriptsAllowed = patch.scriptsAllowed;
+    // Allowed: its next firing may ask its agent for a habit, whatever it answered before.
+    if (patch.scriptsAllowed) set.scriptAskedAt = null;
+  }
+  if (patch.model !== undefined || (set.agentId && current.model)) {
+    const own = patch.model
+      ? await normalizeRoutineModel(
+          db,
+          await routineAgent(deps, agent, current.createdByUserId),
+          patch.model,
+          routineModelOf(current.model),
+        )
+      : null;
+    if (own?.brain !== current.model?.brain || own?.model !== current.model?.model) set.model = own;
+  }
   if (patch.ownActions !== undefined) {
     const ownActions = ownActionsOf(patch.ownActions);
     if (JSON.stringify(ownActions) !== JSON.stringify(current.ownActions)) {
@@ -1826,14 +2365,31 @@ export async function updateRoutine(
   }
   // A routine reaches what its creator reaches (their rooms, the agents they talk to), so only its
   // creator may decide what it does with that; anyone else takes it over first.
-  if (
-    actorId !== current.createdByUserId &&
-    ((set.prompt !== undefined && set.prompt !== current.prompt) || set.agentId !== undefined)
-  ) {
-    throw new ForbiddenError("Take the routine over before setting what it does as it acts", "routine.act_take_over");
+  const editsOthers = actorId !== current.createdByUserId;
+  if (editsOthers && ((set.prompt !== undefined && set.prompt !== current.prompt) || set.agentId !== undefined)) {
+    throw takeOver();
   }
   if (patch.trigger !== undefined) {
     Object.assign(set, await resolveTrigger(deps, actorId, orgId, patch.trigger, current.timezone));
+  }
+  if (patch.trigger?.type === "webhook" && patch.trigger.trusted === true) {
+    const hook = (await routineHookKeys(db, [current.id])).get(current.id);
+    if (!hook?.trusted) requireTrustSetter(actorId, current);
+  }
+  // A GitHub routine's repositories must be its agent's.
+  const eventFilter = patch.trigger !== undefined ? set.eventFilter : current.eventFilter;
+  if (eventFilter && (patch.trigger !== undefined || set.agentId)) {
+    await checkGitHubFilter(db, orgId, agentId, githubFilterOf(eventFilter), current.createdByUserId);
+    // What it waits for on the team's GitHub is chosen by who GitHub is for, whoever made the routine.
+    if (patch.trigger !== undefined) await requireGitHubFor(db, orgId, actorId);
+  } else if (eventFilter && patch.active === true) {
+    await requireGitHubFor(db, orgId, current.createdByUserId);
+  }
+  const event = patch.trigger !== undefined ? set.event : current.event;
+  requireHearingsOwner(actorId, current, { event, target });
+  // A Telegram routine's agent must be able to read a bot.
+  if (event === "telegram.message" && (patch.trigger !== undefined || set.agentId)) {
+    await checkTelegramTrigger(db, orgId, agentId, current.createdByUserId);
   }
   // A mail routine's agent must be able to read the mailbox it watches.
   const watched = await watchesOf(db, [current.id]);
@@ -1893,17 +2449,38 @@ export async function updateRoutine(
           : null;
   }
   const hooks = patch.trigger?.type === "webhook" || patch.trigger?.type === "connector" ? hooksOf(deps) : null;
-  const changed = Object.keys(set).filter((k) => k !== "nextRunAt") as (keyof typeof set)[];
+  const changed = Object.keys(set).filter((k) => k !== "nextRunAt" && k !== "scriptAskedAt") as (keyof typeof set)[];
   if (changed.length === 0 && set.nextRunAt === undefined) {
     const [view] = await views(db, [current], actorId, deps.hooks);
     return view as RoutineView;
   }
-  const [row] = await db
-    .update(routines)
-    .set({ ...set, updatedAt: new Date() })
-    .where(and(eq(routines.id, current.id), eq(routines.orgId, orgId)))
-    .returning();
-  if (!row) throw new NotFoundError("Routine not found");
+  // Publish an edit and retire the old habit atomically. A concurrent proposal or delivery takes the same row lock.
+  const row = await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(routines)
+      .set({ ...set, ...(patch.active === false ? { pausedReason: pausedByThem() } : {}), updatedAt: new Date() })
+      .where(and(eq(routines.id, current.id), eq(routines.orgId, orgId)))
+      .returning();
+    if (!updated) throw new NotFoundError("Routine not found");
+    const changedWork = scriptWork(updated) !== scriptWork(current);
+    const off = current.scriptsAllowed && !updated.scriptsAllowed;
+    if (off || changedWork) {
+      await retireScript(tx, {
+        orgId,
+        routineId: updated.id,
+        reason: off ? "off" : updated.agentId !== current.agentId ? "agent_changed" : "edited",
+        byUserId: actorId,
+      });
+      if (changedWork && updated.scriptAskedAt) {
+        await tx
+          .update(routines)
+          .set({ scriptAskedAt: null })
+          .where(and(eq(routines.id, updated.id), eq(routines.orgId, orgId)));
+        updated.scriptAskedAt = null;
+      }
+    }
+    return updated;
+  });
   // What was approved ahead covered its next run at that time, for that agent: a run moved or gone (paused: a
   // one-off resumed never fires again) or another agent needs a new approval.
   const moved = current.nextRunAt?.getTime() !== row.nextRunAt?.getTime();
@@ -1920,7 +2497,7 @@ export async function updateRoutine(
       hooks,
       row,
       patch.trigger?.type === "webhook"
-        ? { methods: patch.trigger.methods, groupBy: patch.trigger.groupBy }
+        ? { methods: patch.trigger.methods, groupBy: patch.trigger.groupBy, trusted: patch.trigger.trusted }
         : { methods: DEFAULT_HOOK_METHODS },
     );
   if (connectorTrigger || hadConnector) await syncConnector(deps, row, connectorTrigger);
@@ -1931,6 +2508,7 @@ export async function updateRoutine(
     await resolveRoutinePaused(deps, orgId, row.id).catch(() => {});
     await wakeHeldRuns(deps, row.id);
   }
+  if (row.triggerType !== current.triggerType) await endAiWait(deps, row);
   const before: Record<string, unknown> = {};
   const after: Record<string, unknown> = {};
   for (const key of changed) {
@@ -2015,7 +2593,7 @@ export async function duplicateRoutine(
 ) {
   const { db } = deps;
   const current = await loadRoutine(db, orgId, id);
-  await requireRoutineManager(db, actorId, orgId, current.agentId);
+  await requireManagedRoutine(db, actorId, orgId, current);
   // A widget has one routine (ADR 0135 §4): a copy would redo it twice.
   if (targetOf(current).type === "widget") throw new ForbiddenError(WIDGET_ROUTINE_FIXED, "routine.widget_fixed");
   const agent = await getAgent(db, orgId, current.agentId);
@@ -2028,6 +2606,7 @@ export async function duplicateRoutine(
     .insert(routines)
     .values({
       ...copy,
+      target: withToldThere(copy.target, null),
       name: (options.name?.trim() || `${current.name} (copy)`).slice(0, 120),
       active: false,
       nextRunAt: null,
@@ -2071,7 +2650,21 @@ export async function setRoutineActive(
   active: boolean,
 ): Promise<RoutineView> {
   const current = await loadRoutine(deps.db, orgId, id);
-  await requireRoutineManager(deps.db, actorId, orgId, current.agentId);
+  await requireManagedRoutine(deps.db, actorId, orgId, current);
+  const row = await switchRoutine(deps, current, active, actorId);
+  const [view] = await views(deps.db, row ? [row] : [], actorId, deps.hooks);
+  return view as RoutineView;
+}
+
+/**
+ * A pause by a person or an operator is theirs from then on, also of a routine its agent had ended (`done`): that end's
+ * Undo no longer turns it on. Read at the write: the end may come between.
+ */
+const pausedByThem = () => sql`nullif(${routines.pausedReason}, 'done')`;
+
+/** A pause or resume once it is allowed: `actorId` is who did it, null for an operator. */
+async function switchRoutine(deps: RoutineDeps, current: RoutineRow, active: boolean, actorId: string | null) {
+  const { orgId, id } = current;
   // A routine waiting on a person's own connection stays off unless it is theirs.
   const waitsOn = active ? await connectorOf(deps.db, current.id) : null;
   const refusal = waitsOn ? await connectorRefusal(deps.db, current, waitsOn.connectionId) : null;
@@ -2079,7 +2672,12 @@ export async function setRoutineActive(
   const nextRunAt = active && current.triggerType === "schedule" ? nextRoutineTime(current, new Date()) : null;
   const [row] = await deps.db
     .update(routines)
-    .set({ active, nextRunAt, updatedAt: new Date(), ...(active ? { pausedReason: null, failuresInRow: 0 } : {}) })
+    .set({
+      active,
+      nextRunAt,
+      updatedAt: new Date(),
+      ...(active ? { pausedReason: null, failuresInRow: 0 } : { pausedReason: pausedByThem() }),
+    })
     .where(eq(routines.id, id))
     .returning();
   if (!active) {
@@ -2089,28 +2687,70 @@ export async function setRoutineActive(
     await resolveRoutinePaused(deps, orgId, id).catch(() => {});
     if (!current.active) await wakeHeldRuns(deps, id);
   }
-  const watch = row ? (await watchesOf(deps.db, [row.id])).get(row.id) : undefined;
-  if (row && watch) {
-    if (active && !current.active) await resetMailWatchState(deps.db, row.id);
+  if (row && active && !current.active) await resetMailWatchState(deps.db, row.id);
+  if (row) await syncSources(deps, row);
+  await publishListChanged(deps.pubsub, orgId, "routines");
+  return row;
+}
+
+/** What starts a routine from outside (its mailbox's trigger, its connector's webhook), kept while it is on. */
+async function syncSources(deps: RoutineDeps, row: RoutineRow) {
+  const watch = (await watchesOf(deps.db, [row.id])).get(row.id);
+  if (watch) {
     await syncMailWatch(deps, row, { accountId: watch.accountId, folder: watch.folder, filter: watch.filter });
   }
-  const connector = row ? await connectorOf(deps.db, row.id) : null;
-  if (row && connector) await syncConnector(deps, row, connector);
+  const connector = await connectorOf(deps.db, row.id);
+  if (connector) await syncConnector(deps, row, connector);
+}
+
+/**
+ * What a pause does besides turning the routine off, for one its agent ended (`hand_off`'s `end_routine`): its other
+ * runs stop (their calls wait for a resume), what was approved ahead for it no longer runs and nothing outside starts
+ * it. `endedBy`, the routine run that ended it, goes on to its own end.
+ */
+export async function letGoOfRoutine(deps: RoutineDeps, orgId: string, id: string, endedBy: string) {
   await publishListChanged(deps.pubsub, orgId, "routines");
-  const [view] = await views(deps.db, row ? [row] : [], actorId, deps.hooks);
-  return view as RoutineView;
+  await haltRoutineRuns(deps, orgId, id, { code: "paused", except: endedBy });
+  await cancelRoutineAhead(deps, orgId, id, null);
+  await syncSources(deps, await loadRoutine(deps.db, orgId, id));
+}
+
+/**
+ * The operator's pause (operator API, ADR 0056): a routine paused or resumed as a person does on its page, for an
+ * outage or a routine that harms its workspace. Recorded in the workspace's audit log as the operator's when it
+ * changes. Null: no routine with this id in this workspace.
+ */
+export async function setRoutinePausedByOperator(deps: RoutineDeps, orgId: string, id: string, paused: boolean) {
+  const [current] = await deps.db
+    .select()
+    .from(routines)
+    .where(and(eq(routines.id, id), eq(routines.orgId, orgId), isNull(routines.deletedAt)));
+  if (!current) return null;
+  if (current.active === paused || (paused && current.pausedReason === "done")) {
+    await switchRoutine(deps, current, !paused, null);
+    await recordAudit(deps.db, {
+      orgId,
+      actor: { type: "system", id: null },
+      action: "operator.routine_paused_changed",
+      target: { type: "routine", id },
+      details: { from: !current.active, to: paused },
+    });
+  }
+  return { routineId: id, paused };
 }
 
 /**
  * A resume nobody clicked: a scheduled routine that paused itself as `failing` runs again from its next slot, its
- * failure streak cleared and its pause notice done, with `actor` in the audit log. Only that pause: one for who made
- * it, its agent or its audience is a person's to decide. False when it was not paused so.
+ * failure streak cleared and its pause notice done, with `actor` in the audit log. `tryAt`: one try then, its streak
+ * kept, so the next failure pauses it again (ADR 0135 §6). Only that pause: one for who made it, its agent or its
+ * audience is a person's to decide. False when it was not paused so.
  */
 export async function resumeRoutineBySystem(
   deps: { db: Database; pubsub?: PubSub },
   orgId: string,
   id: string,
   actor: { type: "agent" | "system"; id: string | null },
+  tryAt?: Date,
 ): Promise<boolean> {
   const current = await loadRoutine(deps.db, orgId, id);
   if (current.triggerType !== "schedule") return false;
@@ -2118,10 +2758,10 @@ export async function resumeRoutineBySystem(
     .update(routines)
     .set({
       active: true,
-      nextRunAt: nextRoutineTime(current, new Date()),
+      nextRunAt: tryAt ?? nextRoutineTime(current, new Date()),
       updatedAt: new Date(),
       pausedReason: null,
-      failuresInRow: 0,
+      ...(tryAt ? {} : { failuresInRow: 0 }),
     })
     .where(
       and(
@@ -2188,6 +2828,85 @@ export async function resumeArchivedAgentRoutines(
 }
 
 /**
+ * An agent's routines that are on, handed to `toId` as it is archived (the archive dialog's "Passar para"), with the
+ * widgets they redo and its widgets no routine redoes. Each routine passes what `updateRoutine` checks of a new agent
+ * (its conversation, repositories, mailbox, connection, the agent's cap, and that its creator talks to `toId`), or
+ * stays behind for the archive to pause. A refusal undoes only its own routine (a savepoint). Returns how many moved.
+ */
+export async function handRoutinesTo(
+  deps: { db: Database; pubsub?: PubSub },
+  actorId: string,
+  orgId: string,
+  fromId: string,
+  toId: string,
+): Promise<number> {
+  const { db } = deps;
+  const to = await getAgent(db, orgId, toId);
+  if (!to || to.archivedAt) return 0;
+  const rows = await db
+    .select()
+    .from(routines)
+    .where(
+      and(
+        eq(routines.orgId, orgId),
+        eq(routines.agentId, fromId),
+        eq(routines.active, true),
+        isNull(routines.deletedAt),
+      ),
+    );
+  const watched = await watchesOf(
+    db,
+    rows.map((r) => r.id),
+  );
+  let moved = 0;
+  for (const r of rows) {
+    const target = targetOf(r);
+    const ok = await db
+      .transaction(async (raw) => {
+        const tx = raw as unknown as Database;
+        if (r.createdByUserId && !canTalkTo(to, r.createdByUserId, await speakerFor(tx, orgId, r.createdByUserId)))
+          throw new ForbiddenError("Its creator can't talk to that agent");
+        await checkTarget(tx, orgId, toId, target, r.createdByUserId);
+        if (r.eventFilter) await checkGitHubFilter(tx, orgId, toId, githubFilterOf(r.eventFilter), r.createdByUserId);
+        if (r.event === "telegram.message") await checkTelegramTrigger(tx, orgId, toId, r.createdByUserId);
+        const watch = watched.get(r.id);
+        if (watch) await checkWatchable(tx, orgId, toId, watch.accountId, r.createdByUserId);
+        const connector = await connectorOf(tx, r.id);
+        if (connector) await checkConnectorTrigger(tx, orgId, toId, connector, r.createdByUserId);
+        if (startsRuns(r.triggerType, target)) await checkRoutineCap(tx, orgId, toId, r.id);
+        // The widget before its routine, as every write that takes both (`lockWidget`).
+        await tx
+          .update(dashboardWidgets)
+          .set({ agentId: toId, updatedAt: new Date() })
+          .where(and(eq(dashboardWidgets.orgId, orgId), eq(dashboardWidgets.routineId, r.id)));
+        await tx
+          .update(routines)
+          .set({ agentId: toId, scriptAskedAt: null, updatedAt: new Date() })
+          .where(and(eq(routines.id, r.id), eq(routines.orgId, orgId)));
+        await retireScript(tx, { orgId, routineId: r.id, reason: "agent_changed", byUserId: actorId });
+        await recordAudit(tx, {
+          orgId,
+          actor: { type: "person", id: actorId },
+          action: "routine.updated",
+          target: { type: "routine", id: r.id },
+          details: { before: { agentId: fromId }, after: { agentId: toId } },
+        });
+        return true;
+      })
+      .catch(() => false);
+    if (ok) moved++;
+  }
+  await db
+    .update(dashboardWidgets)
+    .set({ agentId: toId, updatedAt: new Date() })
+    .where(
+      and(eq(dashboardWidgets.orgId, orgId), eq(dashboardWidgets.agentId, fromId), isNull(dashboardWidgets.routineId)),
+    );
+  if (moved > 0) await publishListChanged(deps.pubsub, orgId, "routines");
+  return moved;
+}
+
+/**
  * Queues one slot or manual run of a routine (`routine.run` job); null when that slot already ran.
  * Events go through `fireRoutineEvent` (deduplicated and coalesced).
  */
@@ -2211,8 +2930,21 @@ export async function queueRoutineRun(
 
 /** "Rodar agora". */
 export async function runRoutineNow(deps: RoutineDeps, actorId: string, orgId: string, id: string) {
+  return (await startRoutineNow(deps, actorId, orgId, id)).view;
+}
+
+/**
+ * "Run now", with the run it queued (`runId`, null only if that moment's run was already there): an agent that
+ * starts it from a conversation puts that run on its reply, whose card follows it there (`meta.routineRuns`).
+ */
+export async function startRoutineNow(
+  deps: RoutineDeps,
+  actorId: string,
+  orgId: string,
+  id: string,
+): Promise<{ view: RoutineView; runId: string | null }> {
   const routine = await loadRoutine(deps.db, orgId, id);
-  await requireRoutineManager(deps.db, actorId, orgId, routine.agentId);
+  await requireManagedRoutine(deps.db, actorId, orgId, routine);
   // A person is waiting on this one: told now, where a scheduled slot just passes.
   await assertCanWork(deps.db, orgId, routine.agentId);
   // A try queued for later after a failure (`retryOutsideFailure`, the only scheduled run queued ahead of its time)
@@ -2235,10 +2967,10 @@ export async function runRoutineNow(deps: RoutineDeps, actorId: string, orgId: s
       { orgId, routineId: routine.id, routineRunId: r.id },
       { status: "superseded", code: "superseded" },
     );
-  await queueRoutineRun(deps, routine, new Date(), "manual");
+  const run = await queueRoutineRun(deps, routine, new Date(), "manual");
   await publishRoutineRuns(deps.pubsub, orgId, routine.id);
   const [view] = await views(deps.db, [routine], actorId, deps.hooks);
-  return view as RoutineView;
+  return { view: view as RoutineView, runId: run?.id ?? null };
 }
 
 /** A routine's run history (the last 100), as the person may see it: outcomes only where they don't read it. */
@@ -2250,7 +2982,7 @@ export async function listRoutineRuns(
 ): Promise<RoutineRunView[]> {
   await requirePermission(db, actorId, orgId, "read");
   const routine = await loadRoutine(db, orgId, id, { deleted: true });
-  if (!(await routineSeer(db, orgId, actorId))(routine)) throw new NotFoundError("Routine not found");
+  const widget = await requireRoutineReader(db, actorId, orgId, routine);
   const [runs, rights] = await Promise.all([
     db
       .select()
@@ -2260,9 +2992,20 @@ export async function listRoutineRuns(
       .limit(100),
     viewerRights(db, orgId, [routine], actorId),
   ]);
-  const details = await runDetails(db, orgId, runs);
-  const reads = rights.get(routine.id)?.reads ?? false;
-  return runs.map((r) => runView(r, details, reads));
+  const details = await runDetails(db, orgId, runs, actorId);
+  const right = rights.get(routine.id);
+  const readsModels = right?.readsModels === true && (!widget || widget.edit);
+  const views = runs.map((r) => runView(r, details, right?.reads ?? false, readsModels));
+  const [newest] = views;
+  // One on a model of its own thinks with that, whatever its agent answers with.
+  if (newest?.status === "failed" && newest.finishedAt && !routine.model) {
+    const [row] = await db
+      .select({ back: agentAnsweredSince(orgId, routine.agentId, sql`${newest.finishedAt}::timestamptz`) })
+      .from(routines)
+      .where(eq(routines.id, routine.id));
+    if (row?.back) newest.aiBack = true;
+  }
+  return views;
 }
 
 /**
@@ -2282,41 +3025,77 @@ const fireSpread = sql`case
  * slot fire as a ramp instead of all at once. Its slot stays what it shows and records (`next_run_at`, the run's
  * `at`).
  */
-const firesAt = sql`${routines.nextRunAt} + ((hashtext(${routines.id}::text) & 2147483647) % ${fireSpread}) * interval '1 second'`;
+export const routineFiresAt = sql`${routines.nextRunAt} + ((hashtext(${routines.id}::text) & 2147483647) % ${fireSpread}) * interval '1 second'`;
+
+/** Whether a routine is a plain reminder, in SQL (`fireClaimedRun`): no agent works on it. */
+const plainReminder = sql`coalesce(${routines.target}->>'type' = 'conversation' and ${routines.target}->>'reminder' = 'true', false)`;
 
 /**
- * Worker tick: fires every scheduled routine whose slot has come (`firesAt`). Each
+ * Worker tick: fires every scheduled routine whose slot has come (`routineFiresAt`). Each
  * routine is taken with `FOR UPDATE SKIP LOCKED` and a transaction-level
  * advisory lock, and `(routine_id, at)` is unique, so two replicas never
  * fire the same slot. The next slot is computed from now: a routine that
  * missed several slots while the server was down runs once, not in a burst.
+ *
+ * A slot whose agent may not work passes here, as its job would pass it (`fireClaimedRun`, which still finds a hold put
+ * on after the slot was queued), and takes no turn in the jobs' line. Returns how many it fired.
  */
 export async function fireDueRoutines(deps: RoutineDeps, now = new Date()) {
   return deps.db.transaction(async (tx) => {
+    const at = sql`${now.toISOString()}::timestamptz`;
+    const held = heldSlotSql(plainReminder);
     const due = await tx
-      .select()
+      .select({ routine: routines, held })
       .from(routines)
+      .innerJoin(organizations, eq(organizations.id, routines.orgId))
+      .leftJoin(agents, eq(agents.id, routines.agentId))
       .where(
         and(
           eq(routines.active, true),
           inArray(routines.triggerType, ["schedule", "once"]),
           isNotNull(routines.nextRunAt),
           lte(routines.nextRunAt, now),
-          sql`${firesAt} <= ${now.toISOString()}::timestamptz`,
+          sql`${routineFiresAt} <= ${at}`,
         ),
       )
-      .orderBy(firesAt)
+      .orderBy(routineFiresAt)
       .limit(100)
-      .for("update", { skipLocked: true });
+      .for("update", { of: routines, skipLocked: true });
+    const nextOf = (r: RoutineRow) => (r.triggerType === "schedule" ? nextRoutineTime(r, now) : null);
+    const passed = due.filter((d) => d.held !== null);
+    if (passed.length > 0) {
+      const ids = passed.map((d) => d.routine.id);
+      const runIds = passed.map(() => Bun.randomUUIDv7());
+      const next = passed.map((d) => nextOf(d.routine)?.toISOString() ?? "NULL");
+      // Reads the hold again in the statement that writes the record: a slot whose hold was just lifted stays due.
+      await tx.execute(sql`
+        with slot as materialized (
+          select ${routines.id} as id, ${routines.orgId} as org_id, ${routines.nextRunAt} as at, v.run_id, v.next, ${held} as code
+          from unnest(${`{${ids.join(",")}}`}::uuid[], ${`{${runIds.join(",")}}`}::uuid[], ${`{${next.join(",")}}`}::timestamptz[])
+            as v(id, run_id, next)
+          join ${routines} on ${routines.id} = v.id
+          join ${organizations} on ${organizations.id} = ${routines.orgId}
+          left join ${agents} on ${agents.id} = ${routines.agentId}
+        ), moved as (
+          update ${routines} r set next_run_at = slot.next, updated_at = ${at}
+          from slot where r.id = slot.id and slot.code is not null
+        )
+        insert into ${routineRuns} (id, org_id, routine_id, at, trigger, status, code, finished_at)
+        select run_id, org_id, id, at, 'schedule', 'skipped', code, now() from slot where code is not null
+        on conflict do nothing`);
+    }
     let fired = 0;
-    for (const r of due) {
+    for (const { routine: r, held: code } of due) {
+      if (code !== null) continue;
       const lock = rowsOf<{ ok: boolean }>(
         await tx.execute(sql`select pg_try_advisory_xact_lock(hashtextextended(${`routine:${r.id}`}, 0)) as ok`),
       );
       if (lock[0]?.ok === false) continue;
       const slot = r.nextRunAt as Date;
-      const next = r.triggerType === "schedule" ? nextRoutineTime(r, now) : null;
-      await tx.update(routines).set({ nextRunAt: next, updatedAt: now }).where(eq(routines.id, r.id));
+      await tx
+        .update(routines)
+        .set({ nextRunAt: nextOf(r), updatedAt: now })
+        .where(eq(routines.id, r.id));
       const [run] = await tx
         .insert(routineRuns)
         .values({ orgId: r.orgId, routineId: r.id, at: slot, trigger: "schedule" })
@@ -2343,7 +3122,16 @@ export async function fireRoutineEvent(
   orgId: string,
   event: RoutineEvent,
   payload: { summary: string; [key: string]: unknown },
-  options: { dedupeKey?: string | null; visibleTo?: (userId: string) => Promise<boolean> } = {},
+  options: {
+    dedupeKey?: string | null;
+    visibleTo?: (userId: string) => Promise<boolean>;
+    /** Whether a routine may hear the event, by its agent and its creator (a Telegram bot's messages). */
+    hears?: (routine: RoutineRow) => Promise<boolean>;
+    /** The routine whose own work made the event: it never starts itself. */
+    exceptRoutineId?: string | null;
+    /** At most this many runs a day of each routine from it (`queueEventRun`'s `dailyCap`). */
+    dailyCap?: number;
+  } = {},
 ) {
   const rows = await deps.db
     .select()
@@ -2359,12 +3147,15 @@ export async function fireRoutineEvent(
     );
   let fired = 0;
   for (const r of rows) {
+    if (r.id === options.exceptRoutineId) continue;
     if (options.visibleTo && !(r.createdByUserId && (await options.visibleTo(r.createdByUserId)))) continue;
+    if (options.hears && !(await options.hears(r))) continue;
     const { outcome } = await queueEventRun(deps, r, {
       event: { ...payload, type: event },
       dedupeKey: options.dedupeKey ?? null,
+      dailyCap: options.dailyCap,
     });
-    if (outcome !== "duplicate") fired++;
+    if (outcome !== "duplicate" && outcome !== "capped") fired++;
   }
   return fired;
 }
@@ -2384,8 +3175,9 @@ const isPermanent = (error: unknown) =>
  */
 export async function executeRoutineRun(deps: RoutineDeps, routineRunId: string) {
   const { db } = deps;
+  if (await holdForAi(deps, routineRunId)) return;
   const run = await claimRoutineRun(db, routineRunId);
-  if (!run) return;
+  if (!run) return leaveLine(db, routineRunId);
   try {
     await fireClaimedRun(deps, run);
   } catch (error) {
@@ -2406,6 +3198,22 @@ export async function executeRoutineRun(deps: RoutineDeps, routineRunId: string)
       { status: "failed", code: "error", detail: reason.slice(0, 300) },
     );
   }
+  await leaveLine(db, run.id);
+}
+
+/**
+ * A scheduled run that ended with no agent run (stopped, skipped, failed as it started) may be the one its agent's line
+ * woke: the next one takes its turn.
+ */
+async function leaveLine(db: Database, routineRunId: string) {
+  const [ended] = await db
+    .select({ orgId: routines.orgId, agentId: routines.agentId })
+    .from(routineRuns)
+    .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+    .where(
+      and(eq(routineRuns.id, routineRunId), eq(routineRuns.trigger, "schedule"), isNotNull(routineRuns.finishedAt)),
+    );
+  if (ended) await wakeNextRoutine(db, ended.orgId, ended.agentId);
 }
 
 /**
@@ -2429,17 +3237,28 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
   if (!routine || routine.deletedAt) return skip("deleted");
   // A widget's change request is a person's ask too: it runs while a person keeps that routine paused (ADR 0135 §6).
   if (!routine.active && run.trigger !== "manual" && !isWidgetChangeRun(run)) return skip("paused");
-  // Its workspace is on hold or suspended, or its agent held: the slot passes, the routine keeps its
-  // schedule (`standing.ts`).
-  const refusal = await standingRefusal(db, run.orgId, routine.agentId);
-  if (refusal) return skip(refusal.code.replace(".", "_"));
+  const target = targetOf(routine);
+  // Its workspace is on hold or suspended, its agent held, or an admin paused all agents: the slot passes, the routine
+  // keeps its schedule (`standing.ts`). A plain reminder is a person's own, no agent works on it: a pause of the agents
+  // doesn't hold it.
+  const reminder = target.type === "conversation" && target.reminder === true;
+  const refusal = await (reminder ? operatorRefusal : standingRefusal)(db, run.orgId, routine.agentId);
+  if (refusal) return skip(refusal instanceof AgentsPausedError ? "org_paused" : refusal.code.replace(".", "_"));
+  const asker = targetOf(routine).type === "widget" ? (widgetChangeOf(run.event)?.byUserId ?? null) : null;
+  const ref = { orgId: routine.orgId, routineId: routine.id, routineRunId: run.id };
   const paused = async (reason: RoutinePausedReason) => {
+    // Only the ask can't run: the routine is still its creator's to keep.
+    if (asker && asker !== routine.createdByUserId && reason !== "agent_archived") {
+      await endRoutineRun(deps, ref, { status: "canceled", code: reason });
+      return;
+    }
     await pauseRoutine(deps, routine, reason);
     // A widget's routine says it on its widget (ADR 0135 §6).
     if (targetOf(routine).type === "widget") await widgetRoutineHeld(deps, routine, reason).catch(() => {});
     return skip(reason);
   };
-  const creator = routine.createdByUserId;
+  // A change asked of a widget is that person talking to its agent: the run works as them, never as who made it.
+  const creator = asker ?? routine.createdByUserId;
   const membership = creator ? await getMembership(db, creator, routine.orgId) : null;
   // Their account waits for its deletion and may come back: the slot passes, the routine keeps its schedule.
   if (creator && !membership && (await deletionPending(db, creator))) return skip("creator_left");
@@ -2460,8 +3279,6 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
       await cancelRoutineAhead(deps, routine.orgId, routine.id, null);
     }
   };
-  const target = targetOf(routine);
-  const ref = { orgId: routine.orgId, routineId: routine.id, routineRunId: run.id };
 
   if (target.type === "conversation" && target.reminder) {
     // A plain reminder: the agent's own message, mentioning the person; no run.
@@ -2471,6 +3288,7 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
       .from(schema.organizationMembers)
       .where(and(eq(schema.organizationMembers.orgId, routine.orgId), eq(schema.organizationMembers.userId, who)));
     const mention = member?.handle ? `@${member.handle} ` : "";
+    const reminderText = maskCredentials(routine.prompt);
     const message = await db.transaction(async (tx) => {
       const written = await insertMessageWithRuns(
         tx,
@@ -2479,10 +3297,10 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
           channelId: target.channelId,
           threadId: target.threadId,
           author: { type: "agent", agentId: agent.id, runId: null, hop: 0, stretchId: null },
-          body: `${mention}Reminder: ${routine.prompt}`,
+          body: `${mention}Reminder: ${reminderText}`,
           meta: {
             // The app shows its own "Reminder" label (translated) with this text, without the body's prefix.
-            reminderText: routine.prompt,
+            reminderText,
             reminderFor: who,
             routineId: routine.id,
             routineRunId: run.id,
@@ -2509,7 +3327,14 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
       });
     }
     await ran();
-    await afterRoutineRunEnded(deps, { ...ref, status: "reported", code: "reminder_sent", event: null });
+    // A reminder has no script beside it (ADR 0317): nothing to settle, nothing read for it.
+    await afterRoutineRunEnded(deps, {
+      ...ref,
+      status: "reported",
+      code: "reminder_sent",
+      event: null,
+      line: NO_SCRIPT_LINE,
+    });
     return;
   }
 
@@ -2519,7 +3344,6 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
   // The right hand's: whose AI this firing thinks with (ADR 0137 §11), its creator's when it can, else the workspace's.
   let aiUserId: string | null | undefined;
   if (target.type === "widget") {
-    const asker = widgetChangeOf(run.event)?.byUserId;
     const firing = await widgetFiring(deps, routine.orgId, target, creator, membership, asker);
     if ("skip" in firing) return skip(firing.skip);
     if ("pause" in firing) return paused(firing.pause);
@@ -2534,8 +3358,11 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
   if (target.type === "channel" || target.type === "conversation") {
     if (!(await personCanPost(db, routine.orgId, creator, target.channelId))) return paused("creator_no_access");
     // Its run is the creator calling the agent there: a channel exception that takes that away pauses it (ADR 0134).
+    // Its plan's "Atender todos" is the run's to check, as for any target: it asks the plan's owner (`insertPlanAsk`).
     const [talks] = await db
-      .select({ ok: audienceSql("agents", sql`${creator}::text`, { channelId: sql`${target.channelId}::uuid` }) })
+      .select({
+        ok: audienceSql("agents", sql`${creator}::text`, { channelId: sql`${target.channelId}::uuid`, plan: false }),
+      })
       .from(agents)
       .where(eq(agents.id, agent.id));
     if (!talks?.ok) return paused("audience");
@@ -2565,6 +3392,21 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
     await publishRoutineRuns(deps.pubsub, routine.orgId, routine.id);
     return;
   }
+  // A connector's event comes through a hook too (`routine_hooks.source`): only a plain webhook's calls act for nobody,
+  // unless the workspace's own systems are marked as what calls it (`trusted`).
+  const [hook] =
+    run.event?.type === WEBHOOK_EVENT
+      ? await db
+          .select({ source: schema.routineHooks.source, trusted: schema.routineHooks.trusted })
+          .from(schema.routineHooks)
+          .where(eq(schema.routineHooks.routineId, routine.id))
+      : [];
+  // Text anyone outside could have written (an email, a Telegram message, a connector's event, a fork's pull request).
+  const inbound = inboundOfRun(run.event ?? null, hook ?? null);
+  const model = routineModelOf(routine.model);
+  const ownReport = routineReportOf(routine.report);
+  // A widget speaks only through `update_widget`: a report asked of it would be a stray message.
+  const report = run.trigger === "manual" && !widget ? "always" : ownReport;
   const brief: RoutineBrief = {
     routineId: routine.id,
     routineRunId: run.id,
@@ -2573,24 +3415,46 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
     deliverTo,
     ...(target.type === "artifact" ? { toDrive: true } : {}),
     access: routineAccessOf(routine.access),
-    report: routineReportOf(routine.report),
+    report,
     trigger: run.trigger,
-    dueAt: run.at.toISOString(),
+    ...(run.event?.type === WEBHOOK_EVENT && !hook?.source && !hook?.trusted ? { webhook: true as const } : {}),
+    ...(inbound ? { inbound: true as const } : {}),
+    dueAt: slotOf(run).toISOString(),
     ...(widget ? { widget } : {}),
     ...(aiUserId !== undefined ? { aiUserId } : {}),
+    ...(model ? { model } : {}),
+    // The habit's switch, read here with the routine (ADR 0317 §5): its run reads it from the brief alone.
+    // Never where this firing must speak and the routine's own needn't: a script tried against its "nothing new" line
+    // would be refused for staying silent, as its scheduled firings should.
+    ...(report === ownReport &&
+    routine.scriptsAllowed &&
+    scriptableKind(routine) &&
+    !(await hasPreparedAction(deps.db, routine.orgId, routine.id, slotOf(run)))
+      ? { scripts: true as const, scriptWork: scriptWork(routine) }
+      : {}),
   };
-  // The widget shows it is being redone (its last data stays on screen).
-  if (widget) await widgetRunStarting(deps, routine.orgId, widget.widgetId);
-  const started = await startRoutineRun(deps, {
-    orgId: routine.orgId,
-    agentId: agent.id,
-    brief,
-    body: routine.prompt,
-    brain: brainOf(agent.brain),
-  });
-  // Stopped while it was being started: nothing ran.
-  if (!started) return;
+  let tellWidget: (() => Promise<void>) | undefined;
+  const started = await startRoutineRun(
+    deps,
+    {
+      orgId: routine.orgId,
+      agentId: agent.id,
+      brief,
+      // A widget's words and whose they are, read together (`widgetFiring`).
+      body: widget?.prompt?.trim() || routine.prompt,
+      brain: brainOf(agent.brain),
+    },
+    async (tx) => {
+      if (await behindAsItStarts(tx, routine, run)) return true;
+      // The widget shows it is being redone (its last data stays on screen).
+      if (widget) tellWidget = await widgetRunStarting(tx, deps.pubsub, routine.orgId, widget.widgetId);
+      return false;
+    },
+  );
   await publishRoutineRuns(deps.pubsub, routine.orgId, routine.id);
+  // Stopped while it was being started, or back in line: nothing ran.
+  if (!started) return;
+  await tellWidget?.();
   await ran();
 }
 
@@ -2672,7 +3536,8 @@ export async function continueRoutineUsagePause(
 /**
  * Take over (§6.2): an admin or the agent's owner becomes the routine's creator (the one it reports
  * for and who hears about it), after the same checks as creating it: they can talk to the agent and
- * post where it reports. Why it paused itself is cleared; resuming stays a separate choice.
+ * post where it reports, and GitHub is for them when it waits on pull requests. Why it paused itself is cleared;
+ * resuming stays a separate choice.
  */
 export async function takeOverRoutine(
   deps: RoutineDeps,
@@ -2682,7 +3547,7 @@ export async function takeOverRoutine(
 ): Promise<RoutineView> {
   const { db } = deps;
   const current = await loadRoutine(db, orgId, routineId);
-  await requireRoutineManager(db, actorId, orgId, current.agentId);
+  await requireManagedRoutine(db, actorId, orgId, current);
   const agent = await getAgent(db, orgId, current.agentId);
   if (!agent || agent.archivedAt) throw new NotFoundError("Agent not found");
   if (!canTalkTo(agent, actorId, await speakerFor(db, orgId, actorId))) throw await audienceError(db, agent, actorId);
@@ -2696,18 +3561,38 @@ export async function takeOverRoutine(
       "routine.take_over_no_access",
     );
   }
-  const [row] = await db
-    .update(routines)
-    .set({ createdByUserId: actorId, pausedReason: null, updatedAt: new Date() })
-    .where(and(eq(routines.id, current.id), eq(routines.orgId, orgId)))
-    .returning();
-  if (!row) throw new NotFoundError("Routine not found");
+  if (current.eventFilter) await requireGitHubFor(db, orgId, actorId);
+  // The new creator has different access. Never reuse the preceding creator's script or its cursor.
+  const row = await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(routines)
+      .set({
+        createdByUserId: actorId,
+        pausedReason: null,
+        updatedAt: new Date(),
+        ...(current.createdByUserId !== actorId
+          ? { scriptAskedAt: null, target: withToldThere(current.target, null) }
+          : {}),
+      })
+      .where(and(eq(routines.id, current.id), eq(routines.orgId, orgId)))
+      .returning();
+    if (!updated) throw new NotFoundError("Routine not found");
+    if (current.createdByUserId !== actorId)
+      await retireScript(tx, { orgId, routineId: updated.id, reason: "edited", byUserId: actorId });
+    return updated;
+  });
+  // Trust hands the creator's authority to whoever holds the address; the new creator never chose that.
+  const untrusted = await db
+    .update(schema.routineHooks)
+    .set({ trusted: false, updatedAt: new Date() })
+    .where(and(eq(schema.routineHooks.routineId, row.id), eq(schema.routineHooks.trusted, true)))
+    .returning({ routineId: schema.routineHooks.routineId });
   await recordAudit(db, {
     orgId,
     actor: { type: "person", id: actorId },
     action: "routine.taken_over",
     target: { type: "routine", id: row.id },
-    details: { from: current.createdByUserId },
+    details: { from: current.createdByUserId, ...(untrusted.length > 0 ? { trustedTurnedOff: true } : {}) },
   });
   await publishListChanged(deps.pubsub, orgId, "routines");
   await resolveRoutinePaused(deps, orgId, row.id).catch(() => {});
@@ -2765,6 +3650,9 @@ export async function createReminder(
     forUserId?: string;
     /** At the time, ask the agent to do it (a run) instead of only reminding. */
     askAgent?: boolean;
+    report?: RoutineReport;
+    /** As in `RoutineInput`; only for a reminder of the person's own. */
+    toldThere?: ToldThere | null;
   },
 ): Promise<ReminderView> {
   const { db } = deps;
@@ -2775,6 +3663,7 @@ export async function createReminder(
   const message = input.message.trim().slice(0, 2000);
   if (!message) throw new ValidationError("Say what to remind", "reminder.text_required");
   if (input.forUserId && input.forUserId !== requesterId) {
+    await requireContact(db, orgId, requesterId, input.forUserId);
     const [member] = await db
       .select({ id: channelMembers.id })
       .from(channelMembers)
@@ -2796,9 +3685,13 @@ export async function createReminder(
       // The app marks it as a reminder (translated); the name is just its text.
       name: message.split("\n")[0]?.slice(0, 60) ?? "",
       prompt: message,
-      target: target as unknown as Record<string, unknown>,
+      target: withToldThere(
+        target,
+        input.toldThere?.userId === (input.forUserId ?? requesterId) ? input.toldThere : null,
+      ),
       triggerType: "once",
       access: "act",
+      ...(input.report ? { report: input.report } : {}),
       timezone: input.timezone,
       description: input.description,
       nextRunAt: input.at,
@@ -2857,8 +3750,8 @@ export async function calendarReminders(
   });
 }
 
-/** The person's pending reminders (created by them), soonest first. */
-export async function listReminders(db: Database, requesterId: string, orgId: string) {
+/** The person's pending reminders (created by them), soonest first; those `runId` may know of (`routinesOpenTo`). */
+export async function listReminders(db: Database, requesterId: string, orgId: string, runId?: string) {
   const rows = await db
     .select()
     .from(routines)
@@ -2872,7 +3765,7 @@ export async function listReminders(db: Database, requesterId: string, orgId: st
     )
     .orderBy(routines.nextRunAt)
     .limit(50);
-  return rows.map(reminderView);
+  return rows.filter(await routinesOpenTo(db, orgId, runId)).map(reminderView);
 }
 
 /**
@@ -2960,8 +3853,8 @@ export async function createReminderFromApp(
   const message = input.messageId ? await inChannel(input.messageId) : null;
   let threadId: string | null = null;
   if (input.threadId) {
-    const root = await inChannel(input.threadId);
-    if (root.threadId) throw new NotFoundError("Thread not found");
+    const root = await threadRoot(db, orgId, input.threadId);
+    if (root?.channelId !== channel.id) throw new NotFoundError("Thread not found");
     threadId = root.id;
   } else if (message && channel.kind !== "dm") {
     threadId = message.threadId ?? message.id;

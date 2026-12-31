@@ -10,6 +10,7 @@ import {
   StorageError,
 } from "@agenteschat/adapters";
 import { eq, rowsOf, schema, sql } from "@agenteschat/db";
+import { UPLOAD_PART_BYTES } from "@agenteschat/tokens/files";
 import {
   type ArtifactDeps,
   acceptVoiceClip,
@@ -128,6 +129,44 @@ describe("S3 client against the fake server", () => {
     // A store that answers a range with the whole object would play garbage: refused.
     const whole = createS3BlobStore(settings, { fetch: async () => new Response("0123456789", { status: 200 }) });
     await expect(whole.stream?.("a/clip", { start: 2, end: 5 })).rejects.toBeInstanceOf(StorageError);
+  });
+
+  test("a storage that fails for a moment (503, unreachable) is tried again; a refusal is not", async () => {
+    f = await setup();
+    const settings = { ...bucket(), accessKeyId: "AKIATEST", secretAccessKey: SECRET };
+    const flaky = (failures: (() => Response)[]) => {
+      let calls = 0;
+      return {
+        calls: () => calls,
+        fetch: (url: string, init: RequestInit) => {
+          const fail = failures[calls++];
+          return fail ? Promise.resolve(fail()) : f.s3.fetch(url, init);
+        },
+      };
+    };
+    const unavailable = () => new Response("<Error><Code>ServiceUnavailable</Code></Error>", { status: 503 });
+    const down = () => {
+      throw new TypeError("The operation timed out");
+    };
+    const twice = flaky([unavailable, down]);
+    const store = createS3BlobStore(settings, { fetch: twice.fetch, retryMs: [0, 0] });
+    await store.put("v/clip", new TextEncoder().encode("voz"), { contentType: "audio/webm" });
+    expect(twice.calls()).toBe(3);
+    expect(new TextDecoder().decode((await store.get("v/clip"))?.body)).toBe("voz");
+
+    const always = flaky([unavailable, unavailable, unavailable]);
+    const out = createS3BlobStore(settings, { fetch: always.fetch, retryMs: [0, 0] });
+    await expect(out.put("v/x", new Uint8Array(1), { contentType: "audio/webm" })).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(always.calls()).toBe(3);
+
+    const denied = flaky([() => new Response("<Error><Code>AccessDenied</Code></Error>", { status: 403 })]);
+    const refused = createS3BlobStore(settings, { fetch: denied.fetch, retryMs: [0, 0] });
+    await expect(refused.put("v/y", new Uint8Array(1), { contentType: "audio/webm" })).rejects.toMatchObject({
+      code: "permission",
+    });
+    expect(denied.calls()).toBe(1);
   });
 });
 
@@ -249,6 +288,35 @@ describe("org storage", () => {
     await startMigration(f.storage, f.owner.id, f.org.id);
     await drainOutbox(f.db, f.handlers);
     expect(await getMigration(f.db, f.owner.id, f.org.id)).toMatchObject({ status: "done", copied: 0, total: 0 });
+  });
+
+  test("a big file is copied in parts, never read whole", async () => {
+    f = await setup();
+    const bytes = new Uint8Array(UPLOAD_PART_BYTES * 2 + 3).map((_, i) => i % 251);
+    const input = { title: "Filme", name: "filme.bin", bytes };
+    const file = await createFileArtifact(f.artifactDeps, person(f.owner.id), f.org.id, input);
+    await testStorage(f.storage, f.owner.id, f.org.id, bucket());
+    await saveStorage(f.storage, f.owner.id, f.org.id, { kind: "s3", s3: bucket() });
+    const { get } = f.platformBlobs;
+    const asked: number[] = [];
+    f.platformBlobs.stream = async (key, range) => {
+      const whole = (await get(key))?.body;
+      const part = whole?.subarray(range?.start ?? 0, (range?.end ?? whole.length) + 1);
+      asked.push(part?.length ?? 0);
+      return part ? new Blob([new Uint8Array(part)]).stream() : null;
+    };
+    f.platformBlobs.get = () => Promise.reject(new Error("read whole"));
+    await startMigration(f.storage, f.owner.id, f.org.id);
+    await drainOutbox(f.db, f.handlers);
+    expect(await getMigration(f.db, f.owner.id, f.org.id)).toMatchObject({ status: "done", copied: 1 });
+    expect(asked).toEqual([UPLOAD_PART_BYTES, UPLOAD_PART_BYTES, 3]);
+    const [v] = await f.db
+      .select()
+      .from(schema.artifactVersions)
+      .where(eq(schema.artifactVersions.artifactId, file.id));
+    const copy = f.s3.buckets.get("acme-files")?.get(v?.blobKey ?? "");
+    expect(Buffer.compare(copy?.body ?? new Uint8Array(), bytes)).toBe(0);
+    expect(f.s3.uploads.size).toBe(0);
   });
 
   test("the migration deletes the source copy and skips trashed artifacts", async () => {

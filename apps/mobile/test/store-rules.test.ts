@@ -1,28 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import { lookUpStep } from "../src/features/auth/human-check";
-import { saysWhereToPay, signUpInApp, webPathOpens } from "../src/lib/store-rules";
+import { planNextKey, webPathOpens } from "../src/lib/store-rules";
 
 describe("what the iPhone app leaves out for the App Store", () => {
-  test("where the plan is paid is said only off iOS, and only to who may pay", () => {
-    expect(saysWhereToPay(true, "android")).toBe(true);
-    expect(saysWhereToPay(false, "android")).toBe(false);
-    expect(saysWhereToPay(true, "ios")).toBe(false);
+  test("whoever pays the plan is never sent to an admin: on iOS their email has the rest, with no place to pay said", () => {
+    expect(planNextKey(true, "payment", "android")).toBe("connectAi.billingWeb");
+    expect(planNextKey(true, "payment", "ios")).toBe("connectAi.billingEmail");
+    // No email is promised past the first plan, and still nobody else to wait for.
+    expect(planNextKey(true, "unpaid", "ios")).toBeNull();
+    expect(planNextKey(true, "ended", "ios")).toBeNull();
+    for (const os of ["ios", "android"]) expect(planNextKey(false, "payment", os)).toBe("standing.billing.askAdmin");
   });
 
-  test("accounts are not made on iOS on agentes.chat's own servers, and are anywhere else", () => {
-    expect(signUpInApp("ios", true)).toBe(false);
-    expect(signUpInApp("ios", false)).toBe(true);
-    expect(signUpInApp("ios", undefined)).toBe(true);
-    expect(signUpInApp("android", true)).toBe(true);
-  });
-
-  test("a new e-mail reads as sign-up closed where the phone makes no account", () => {
+  test("a new e-mail makes its account on every system, the Cloud included", () => {
     const fresh = { account: false, password: false, providers: [], canSignUp: true } as never;
     expect(lookUpStep(fresh, false)).toBe("name");
-    expect(lookUpStep(fresh, false, false)).toBe("closed");
     // An account that exists signs in as always.
     const known = { account: true, password: true, providers: [], canSignUp: false } as never;
-    expect(lookUpStep(known, false, false)).toBe("password");
+    expect(lookUpStep(known, false)).toBe("password");
   });
 
   test("only the plan's page stays closed on iOS", () => {

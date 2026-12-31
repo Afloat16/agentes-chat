@@ -3,9 +3,10 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
+import { steerStore } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
-import { renderApp, screen, settle } from "./render";
+import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
+import { renderApp, saidIn, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -48,7 +49,7 @@ const typing = (ev: (event: Record<string, unknown>) => Promise<void>) =>
 const cancels = (state: ReturnType<typeof seedState>) => state.calls.filter((c) => c.method === "agents.cancelRun");
 
 describe("while it works the conversation's last row says it, as a reply on its way: no row of its own, writing or not", () => {
-  test("on a step: its face with its rings, what it does, its time and its stop; the bar above the composer is empty", async () => {
+  test("on a step: its face in its aura, what it does and its time, no stop; the bar above the composer is empty", async () => {
     const { state, ev } = await open();
     await thinking(ev);
     await act(() => new Promise((r) => setTimeout(r, 2100)));
@@ -57,9 +58,9 @@ describe("while it works the conversation's last row says it, as a reply on its 
     expect(document.querySelector(".ac-msg--waiting")).toBeNull();
     // The last thing in the conversation.
     expect(tail().parentElement?.lastElementChild).toBe(tail());
-    expect(tail().querySelector(".working-tail__face .ac-orbit .ac-avatar--agent")).not.toBeNull();
-    // Two rings, whole behind the face.
-    expect(tail().querySelectorAll(".ac-orbit__back circle.ac-orbit__path")).toHaveLength(2);
+    expect(tail().querySelector(".working-tail__face .ac-avatar--agent > .ac-aura")).not.toBeNull();
+    // One aura behind the face, its light inside it.
+    expect(tail().querySelectorAll(".ac-aura > .ac-aura__light")).toHaveLength(1);
     expect(line().querySelector(".ac-typing__text")?.textContent).toBe("Ada mexendo nos arquivos do PC · refresh.ts…");
     expect(line().querySelector(".ac-typing__step")?.getAttribute("title")).toBe(
       "mexendo nos arquivos do PC · refresh.ts…",
@@ -67,18 +68,18 @@ describe("while it works the conversation's last row says it, as a reply on its 
     expect(line().querySelector(".run-tail__clock")?.textContent).toBe("1 min");
     expect(bar().dataset.active).toBe("false");
     expect(bar().textContent).toBe("");
-    // Its stop is on its row, and the composer's still stops it too.
-    await act(async () => fireEvent.click(within(line()).getByRole("button", { name: "Parar" })));
+    // The row says only what it does: the composer's stop is the one.
+    expect(within(line()).queryByRole("button", { name: "Parar" })).toBeNull();
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Parar a Ada" })));
     await settle(2);
     expect(cancels(state)).toHaveLength(1);
   });
 
-  test("its first minute shows no time, and its stop is already in place", async () => {
+  test("its first minute shows no time", async () => {
     const { ev } = await open();
     await ev({ type: "agent.run", ...ids, status: "running", startedAt: new Date(Date.now() - 20_000).toISOString() });
     await settle(3);
     expect(line().querySelector(".run-tail__clock")?.textContent).toBe("");
-    expect(within(line()).getByRole("button", { name: "Parar" })).not.toBeNull();
   });
 
   test("writing: still no row and none of its words; the row says it writes and its time, the composer stops it", async () => {
@@ -93,7 +94,7 @@ describe("while it works the conversation's last row says it, as a reply on its 
     expect(cancels(state)).toHaveLength(1);
   });
 
-  test("someone typing beside it: 'Ada mexendo… · 1 min · João digitando…', the time hers", async () => {
+  test("someone typing beside it: her row stays hers, his words go above the composer, never his face in her row", async () => {
     const { ev } = await open();
     await thinking(ev);
     await typing(ev);
@@ -101,34 +102,156 @@ describe("while it works the conversation's last row says it, as a reply on its 
     expect(line().querySelector(".ac-typing__text")?.textContent).toBe("Ada mexendo nos arquivos do PC · refresh.ts…");
     const took = line().querySelector(".run-tail__clock") as HTMLElement;
     expect(took.textContent).toBe("1 min");
-    const also = took.closest(".run-tail")?.nextElementSibling as HTMLElement;
-    expect(also.classList.contains("ac-typing__also")).toBe(true);
-    expect(also.textContent).toBe("João digitando…");
-    expect(also.querySelector(".ac-typing__typers")?.textContent).toBe("João");
-    // Her face leads the row; his is the line's one small face, and who types ends the line.
-    expect(line().querySelectorAll(".ac-typing__tok")).toHaveLength(1);
-    expect(line().querySelector(".working-tail__words")?.lastElementChild).toBe(also);
+    // Her row holds her alone: no other face, nobody else's words.
+    expect(tail().querySelectorAll(".ac-avatar")).toHaveLength(1);
+    expect(tail().textContent).not.toContain("João");
+    expect(tail().querySelector(".ac-avatar--person, .ac-typing__dots")).toBeNull();
+    // He is the line above the composer: the dots, his face and his words.
+    expect(bar().dataset.typing).toBe("true");
+    expect(saidIn(bar().querySelector(".ac-typing__text"))).toBe("João está digitando…");
+    expect(bar().querySelector(":scope > .ac-typing__dots")).not.toBeNull();
   });
 
-  test("what it did so far under its line: its own words quoted, the app's line for each call, older ones folded", async () => {
+  test("reading the web: how many sites it reads, their names under the line, and both stay until it answers", async () => {
+    const { ev } = await open();
+    await started(ev);
+    const web = (first: string, second: string) =>
+      ev({
+        type: "agent.web",
+        ...ids,
+        toolUseId: "w1",
+        looks: [
+          { site: "www.guia.example", state: first },
+          { site: "blog.example", state: second },
+        ],
+      });
+    const names = () =>
+      within(within(tail()).getByRole("list", { name: "Sites que olhou" }))
+        .getAllByRole("listitem")
+        .map((li) => li.querySelector(".web-sites__name")?.textContent);
+    await ev({ type: "agent.tool", ...ids, tool: "web_fetch", toolUseId: "w1" });
+    await web("open", "open");
+    await settle(3);
+    expect(line().querySelector(".ac-typing__text")?.textContent).toBe("Ada lendo 2 sites…");
+    // One already read: the number is the call's, so the line doesn't turn at each page.
+    await web("done", "open");
+    await settle(3);
+    expect(line().querySelector(".ac-typing__text")?.textContent).toBe("Ada lendo 2 sites…");
+    await web("done", "failed");
+    await ev({ type: "agent.tool", ...ids, tool: null, toolUseId: "w1" });
+    await settle(3);
+    expect(line().querySelector(".ac-typing__text")?.textContent).not.toContain("lendo 2 sites");
+    expect(names()).toEqual(["guia.example", "blog.example"]);
+  });
+
+  test("only what it does now: no trail of what it did under its line, the line level with its face", async () => {
     const { ev } = await open();
     await started(ev);
     await ev({ type: "agent.tool", ...ids, tool: "read_file", toolUseId: "t1", said: "Primeiro o login" });
     await ev({ type: "agent.tool", ...ids, tool: "search_context", toolUseId: "t2" });
     await ev({ type: "agent.tool", ...ids, tool: "read_file", toolUseId: "t3" });
     await settle(3);
-    // What it had when the row first had lines shows at once (its words and their call); the next waits its turn
-    // (one every 3 s at most).
-    const trail = () => [...tail().querySelectorAll(".working-tail__trail > li")].map((li) => li.textContent);
-    expect(trail()).toHaveLength(2);
-    expect(trail()[0]).toBe("“Primeiro o login”");
-    expect(trail()[1]).not.toContain("“");
     await act(() => new Promise((r) => setTimeout(r, 3100)));
     await settle(2);
-    expect(trail()).toHaveLength(3);
-    // Its line now has its capitals at the face's top, the trail under it.
-    expect(line().classList.contains("ac-captop")).toBe(true);
+    // What it did is its reply's block once it posts; the row says what it does now, in one line.
+    expect(tail().querySelector(".working-tail__trail")).toBeNull();
+    expect(tail().querySelectorAll(".working-tail__line")).toHaveLength(1);
+    expect(line().classList.contains("ac-captop")).toBe(false);
   });
+});
+
+test("under my new message, work on somebody else's request says so, then that it reads mine next, then its step", async () => {
+  steerStore.reset();
+  const { ev } = await open();
+  await ev({
+    type: "agent.run",
+    ...ids,
+    status: "running",
+    triggerMessageId: "m-1",
+    startedAt: new Date(Date.now() - 20 * 60_000).toISOString(),
+  });
+  await ev({ type: "agent.tool", ...ids, tool: "read_file", toolUseId: "t1" });
+  await ev({
+    type: "message.created",
+    messageId: "mine",
+    message: {
+      id: "mine",
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "person", id: "u-walter" },
+      body: "Alguém revisa o texto da página de entregas?",
+      mentionedAgentIds: [],
+      agentRunId: null,
+      createdAt: new Date().toISOString(),
+    },
+  });
+  await settle(3);
+  const words = () => line().querySelector(".ac-typing__text")?.textContent;
+  const clock = () => line().querySelector(".run-tail__clock")?.textContent;
+  expect([words(), clock()]).toEqual(["Ada em outro pedido", "20 min"]);
+  await ev({ type: "agent.run.steered", ...ids, messageId: "mine" });
+  await settle(3);
+  expect([words(), clock()]).toEqual(["Ada lê na próxima pausa", ""]);
+  await ev({ type: "agent.run.read", ...ids, messageIds: ["mine"] });
+  await settle(3);
+  expect([words(), clock()]).toEqual(["Ada mexendo nos arquivos do PC…", ""]);
+});
+
+const arrives = (ev: (event: Record<string, unknown>) => Promise<void>, id: string, by: string) =>
+  ev({
+    type: "message.created",
+    messageId: id,
+    message: {
+      id,
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "person", id: by },
+      body: "",
+      mentionedAgentIds: [],
+      agentRunId: null,
+      createdAt: new Date().toISOString(),
+    },
+  });
+const sentence = () => line().querySelector(".ac-typing__text")?.textContent;
+
+test("my request, started by an agent's message, keeps its step while others write and after an aside of mine", async () => {
+  steerStore.reset();
+  const { ev } = await open();
+  await ev({
+    type: "agent.run",
+    ...ids,
+    status: "running",
+    triggerMessageId: "a-reply-not-loaded",
+    askedById: "u-walter",
+    startedAt: new Date(Date.now() - 20 * 60_000).toISOString(),
+  });
+  await ev({ type: "agent.tool", ...ids, tool: "read_file", toolUseId: "t1" });
+  await arrives(ev, "chat", "u-joao");
+  await settle(3);
+  expect(sentence()).toBe("Ada mexendo nos arquivos do PC…");
+  await arrives(ev, "aside", "u-walter");
+  await ev({ type: "agent.run.steered", ...ids, messageId: "aside" });
+  await ev({ type: "agent.run.released", ...ids, messageId: "aside" });
+  await settle(3);
+  expect(sentence()).toBe("Ada mexendo nos arquivos do PC…");
+});
+
+test("two agents on my request, both handed what I add: the row says both read it next", async () => {
+  steerStore.reset();
+  const { ev } = await open();
+  const runs = [ids, { threadId: null, runId: "r-atlas", agentId: ATLAS_ID }];
+  for (const run of runs)
+    await ev({
+      type: "agent.run",
+      ...run,
+      status: "running",
+      askedById: "u-walter",
+      startedAt: new Date(Date.now() - 20 * 60_000).toISOString(),
+    });
+  await arrives(ev, "more", "u-walter");
+  for (const run of runs) await ev({ type: "agent.run.steered", ...run, messageId: "more" });
+  await settle(3);
+  expect(sentence()).toBe("Ada e Atlas leem na próxima pausa…");
 });
 
 test("the composer's own stop is there too while the row speaks", async () => {

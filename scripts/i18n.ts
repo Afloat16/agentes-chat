@@ -74,7 +74,11 @@ export const SURFACES: Record<string, Surface> = {
 };
 
 /** Keys whose text must fit a narrow place: at most this many characters. */
-const MAX_CHARS: Record<string, number> = { "database.urlPlaceholder": 36 };
+const MAX_CHARS: Record<string, number> = {
+  "database.urlPlaceholder": 36,
+  "widgets.panel.askPlaceholder": 30,
+  "codeSessions.home.repoSearch": 36,
+};
 
 /**
  * The notes above each key of a Biome-formatted strings file (`/** … *\/` on the lines before `key:`), by key path.
@@ -111,7 +115,7 @@ export function notesOf(source: string): Map<string, string> {
 type Forms = string | Record<string, string>;
 
 /** Each source base key with its text (a string, or its plural forms) and its feminine variant. */
-function grouped(tree: LocaleStrings) {
+export function grouped(tree: LocaleStrings) {
   const out = new Map<string, { value: Forms; female?: Forms }>();
   for (const [key, value] of flatten(tree)) {
     const { base, context, plural } = splitKey(key);
@@ -160,6 +164,13 @@ export function outdatedKeys(
 
 const readSources = (target: string) => read(sourcesPath(target)) as unknown as Record<string, Source>;
 
+/**
+ * Whether to ask for a feminine variant: English or pt-BR has one, or the language already wrote one. Without the
+ * last, redoing a key whose feminine only this language needs would drop it: `apply` replaces every form of the key.
+ */
+export const asksFemale = (...entries: ({ female?: Forms } | undefined)[]) =>
+  entries.some((e) => e?.female !== undefined);
+
 const textsOf = (f: Forms | undefined) => (f === undefined ? [] : typeof f === "string" ? [f] : Object.values(f));
 
 function missing(code: AppLocale, only: { file?: string; group?: string }) {
@@ -196,7 +207,7 @@ function missing(code: AppLocale, only: { file?: string; group?: string }) {
         vars,
         tags,
         ...(typeof entry.value === "object" ? { plural: categories } : {}),
-        ...(entry.female || ptEntry?.female ? { context: ["female"] } : {}),
+        ...(asksFemale(entry, ptEntry, current.get(key)) ? { context: ["female"] } : {}),
         ...(MAX_CHARS[key] ? { maxChars: MAX_CHARS[key] } : {}),
       });
     }

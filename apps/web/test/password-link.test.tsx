@@ -21,7 +21,7 @@ async function members(state: ReturnType<typeof seedState>) {
   await settle(6);
 }
 
-const LINK_ITEM = "Gerar link de senha novaPara quando a pessoa esqueceu a senha";
+const LINK_ITEM = "Gerar link de senha nova";
 
 /** Radix opens the menu as the pointer goes down, never on the click. */
 async function openMenu(name: string) {
@@ -56,11 +56,7 @@ test("an owner makes the link for a member and copies it; their own row has none
     "https://agentes.example.com/reset-password?token=link-for-u-joao",
   );
   expect(state.calls.filter((c) => c.method === "orgs.passwordLink")).toHaveLength(1);
-  expect(
-    within(dialog)
-      .getByRole("button", { name: /Copiar link/ })
-      .hasAttribute("disabled"),
-  ).toBe(false);
+  expect(within(dialog).getByRole("button", { name: "Copiar" }).hasAttribute("disabled")).toBe(false);
 });
 
 test("not where the server emails the person their own link, nor for someone who isn't an owner", async () => {

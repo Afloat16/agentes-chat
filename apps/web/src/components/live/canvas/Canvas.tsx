@@ -1,23 +1,33 @@
 import { useApi, useFileFonts, useLivePeers, useLiveSelector, useRetryImages } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { type FontWeight, groupMembersOf, LOCAL, outermostGroup } from "@agenteschat/live";
+import { CLICK_SLOP } from "@agenteschat/client/lib/zoom";
+import { type FontWeight, LOCAL } from "@agenteschat/live";
 import type { Peer, PeerUser } from "@agenteschat/live/awareness";
 import {
   type ArrowEnd,
   type ArrowRoute,
   addShape,
   arrangeShapes,
+  arrowLine,
   type Box,
+  boundsOf,
+  type CanvasClip,
   type CanvasShapeKind,
   canvasBackground,
+  copyShapes,
+  cropFrom,
   defaultSize,
   deleteShapes,
   frameAt,
+  fullImageBox,
+  type HitPart,
+  hitShape,
+  movable,
   moveShapes,
   type NewShape,
   type Point,
-  readCanvasGroups,
+  pasteClip,
   rectsIntersect,
   resizeShape,
   SHAPE_TYPES,
@@ -25,14 +35,17 @@ import {
   type ShapeView,
   setCanvasBackground,
   setParent,
+  settleShapes,
   shapeBounds,
   shapeTextFragment,
   snapLines,
   strokePath,
+  topLevelOf,
   union,
   updateShape,
+  wholeOf,
 } from "@agenteschat/live/canvas";
-import { DetailsDialog, EmptyState, isApple, transferFiles } from "@agenteschat/ui";
+import { Button, DetailsDialog, EmptyState, isApple, PHONE_QUERY, transferFiles, useMatchMedia } from "@agenteschat/ui";
 import {
   type ClipboardEvent,
   type CSSProperties,
@@ -81,36 +94,20 @@ import {
   zoomCameraAt,
 } from "./camera";
 import { Dock, PenBar, type Tool, ZoomIsland } from "./chrome";
-import {
-  assetsToCopy,
-  type CanvasClip,
-  CLIP_TYPE,
-  clipBounds,
-  clipPayload,
-  copyShapes,
-  pasteClip,
-  readClip,
-  withAssets,
-} from "./clipboard";
+import { assetsToCopy, CLIP_TYPE, clipBounds, clipPayload, readClip, withAssets } from "./clipboard";
 import { CanvasContext, type CanvasEnv } from "./context";
 import { CropOverlay } from "./crop";
 import {
-  arrowLine,
-  boundsOf,
   boxFrom,
-  cropFrom,
-  fullImageBox,
   HANDLES,
   type Handle,
-  type HitPart,
-  hitShape,
+  HIT_SLOP,
   marqueeHits,
   resizeBox,
   rotationAt,
   scaleGroup,
   snapTargets,
   thinStroke,
-  topLevelOf,
 } from "./edit-math";
 import { ImageInspector } from "./inspector";
 import { LayersPanel } from "./layers";
@@ -140,6 +137,8 @@ const LAYERS_ROOM = 276;
  * line when thinned. */
 const PEN_STEP = 1.5;
 const PEN_TOLERANCE = 0.6;
+/** What a note leaves around its words (`.cnv-note`'s padding, `--space-4`). */
+const NOTE_PAD = 16;
 
 /**
  * The canvas ("Quadro", ADR 0196 §2, ADR 0197): an endless plane people and agents fill together with pictures,
@@ -168,8 +167,6 @@ export function CanvasSkeleton() {
   );
 }
 
-/** A press that moves less than this (screen pixels) is a click. */
-const CLICK_SLOP = 4;
 /** Snapping reaches this far (screen pixels). */
 const SNAP_PX = 6;
 /** The arrows nudge this far (world units); with Shift, ten times as far. */
@@ -301,6 +298,7 @@ function CanvasEditor({
   const peers = useLivePeers(room);
   const bg = useLiveSelector(room, canvasBackground) ?? "dots";
   const fileAgent = useFileAgentHere();
+  const phone = useMatchMedia(PHONE_QUERY);
   const retry = useRetryImages(orgId, fileId);
   // Who adds what this person draws (ADR 0196 §6): the app's own edits carry no author, so each new shape says it.
   const { me: account } = useOrg();
@@ -1049,6 +1047,9 @@ function CanvasEditor({
           setSelected((s) => s.filter((x) => x !== id));
         } else if (shape.type === "text" && box && box.h > 0 && Math.abs(box.h - shape.h) > 1) {
           updateShape(doc, id, { h: Math.max(24, box.h) }, LOCAL);
+        } else if (shape.type === "note" && box && box.h + 2 * NOTE_PAD > shape.h + 1) {
+          // A note keeps its size, and grows for words that have no room in it.
+          updateShape(doc, id, { h: Math.ceil(box.h + 2 * NOTE_PAD) }, LOCAL);
         }
         room.undo.stopCapturing();
       },
@@ -1075,7 +1076,7 @@ function CanvasEditor({
   const worldOf = (e: { clientX: number; clientY: number }) => toWorld(camRef.current, local(e));
   /** What the plane can press: hidden shapes (the layers' eye) aren't there to take. */
   const visibleNow = () => store.now().list.filter((s) => !s.hidden);
-  const hitAt = (p: Point) => hitShape(visibleNow(), store.now().byId, p, camRef.current.z);
+  const hitAt = (p: Point) => hitShape(visibleNow(), store.now().byId, p, { slop: HIT_SLOP / camRef.current.z });
 
   /** The crop as it is now, applied: the picture's box becomes the window, and its crop the part it shows. */
   const applyCrop = useCallback(() => {
@@ -1267,14 +1268,7 @@ function CanvasEditor({
     const wasSelected = sel.includes(hit.id);
     const frameRoom = hit.part === "frameInside" && !wasSelected;
     // A press picks the shape's whole group (ADR 0220 §3); a double click goes inside it.
-    const pick = (() => {
-      const group = store.now().byId.get(hit.id)?.group;
-      if (!group) return [hit.id];
-      const groups = readCanvasGroups(doc);
-      if (!groups.some((g) => g.id === group)) return [hit.id];
-      const members = groupMembersOf(store.now().list, groups, outermostGroup(groups, group));
-      return members.includes(hit.id) ? [hit.id, ...members.filter((m) => m !== hit.id)] : [hit.id];
-    })();
+    const pick = wholeOf(hit.id, store.now());
     if (!wasSelected && !frameRoom) setSelected(e.shiftKey ? [...sel, ...pick.filter((p) => !sel.includes(p))] : pick);
     gesture.current = {
       kind: "press",
@@ -1329,7 +1323,7 @@ function CanvasEditor({
           onPointerMove(e);
           return;
         }
-        let ids = topLevelOf(sel.includes(g.hit.id) ? sel : g.pick, now.list).filter((id) => !now.byId.get(id)?.locked);
+        let ids = movable(sel.includes(g.hit.id) ? sel : g.pick, now);
         if (!ids.length) {
           gesture.current = null;
           return;
@@ -1506,17 +1500,7 @@ function CanvasEditor({
       }
       case "move": {
         flushWrite();
-        // Each moved shape goes into the frame its middle landed on (or out of any).
-        const now = store.now();
-        const frames = g.ids.filter((id) => now.byId.get(id)?.type === "frame");
-        doc.transact(() => {
-          for (const id of g.ids) {
-            const s = now.byId.get(id);
-            if (!s || s.type === "arrow") continue;
-            const under = frameAt(doc, s.x + s.w / 2, s.y + s.h / 2, [id, ...frames]);
-            if ((under ?? undefined) !== s.parent) safely(() => setParent(doc, [id], under, LOCAL));
-          }
-        }, LOCAL);
+        settleShapes(doc, g.ids, LOCAL);
         endStep();
         return;
       }
@@ -2371,30 +2355,22 @@ function CanvasEditor({
               )}
               {empty && (
                 <div className="cnv__empty">
+                  {/* The dock under it holds the picture and the agent to ask: on a phone they sit past its edge, so
+                      they show here too. */}
                   <EmptyState
                     size="panel"
                     title={t("live.canvas.empty.title")}
                     actions={
-                      readOnly ? undefined : (
+                      phone &&
+                      !readOnly && (
                         <>
-                          <button
-                            type="button"
-                            className="ac-btn ac-btn--sm"
-                            onClick={() => createAt("note", viewCenter())}
-                          >
-                            {t("live.canvas.empty.note")}
-                          </button>
-                          <button
-                            type="button"
-                            className="ac-btn ac-btn--sm"
-                            onClick={() => fileInput.current?.click()}
-                          >
-                            {t("live.canvas.empty.upload")}
-                          </button>
+                          <Button size="sm" icon="image" onClick={() => fileInput.current?.click()}>
+                            {t("live.canvas.tools.image")}
+                          </Button>
                           {onAsk && fileAgent && (
-                            <button type="button" className="ac-btn ac-btn--agent ac-btn--sm" onClick={() => onAsk()}>
+                            <Button size="sm" variant="agent" onClick={() => onAsk()}>
                               {t("live.conversation.ask", agentGrammar(fileAgent.name))}
-                            </button>
+                            </Button>
                           )}
                         </>
                       )

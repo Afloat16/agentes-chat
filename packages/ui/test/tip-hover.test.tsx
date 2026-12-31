@@ -64,6 +64,25 @@ async function openOn(trigger: HTMLElement) {
 
 describe("a tip the pointer can enter", () => {
   for (const button of [false, true]) {
+    test(`${button ? "a button's" : "an element's"}: a right click puts it away, waiting or open`, async () => {
+      const trigger = view({ count: 0 }, button);
+      const right = () =>
+        step(() => {
+          fireEvent.pointerDown(trigger, { pointerType: "mouse", pointerId: 1, button: 2 });
+          fireEvent.contextMenu(trigger, { button: 2 });
+        });
+      await enter(trigger, 130, 210);
+      await tick(OPEN_MS - 50);
+      await right();
+      await tick(OPEN_MS * 3);
+      expect(tip()).toBeNull();
+      // Resting on it again later opens it as before.
+      await leave(trigger, 130, 400);
+      await openOn(trigger);
+      await right();
+      expect(tip()).toBeNull();
+    });
+
     test(`${button ? "a button's" : "an element's"}: it stays open across the gap and on it, and its link clicks`, async () => {
       const fixes = { count: 0 };
       const trigger = view(fixes, button);
@@ -84,6 +103,14 @@ describe("a tip the pointer can enter", () => {
       expect(fixes.count).toBe(1);
     });
   }
+
+  test("a right click on the tip itself, its link, keeps it", async () => {
+    const trigger = view({ count: 0 });
+    const bubble = await openOn(trigger);
+    await enter(bubble, 130, 180);
+    await step(() => fireEvent.contextMenu(bubble.querySelector("button") as HTMLButtonElement, { button: 2 }));
+    expect(tip()).not.toBeNull();
+  });
 
   test("toward the far end of the tip, over what lies in the triangle, it waits for the pointer", async () => {
     const trigger = view({ count: 0 });
@@ -136,4 +163,26 @@ describe("a tip the pointer can enter", () => {
     await step(() => fireEvent.blur(link, { relatedTarget: document.body }));
     expect(tip()).toBeNull();
   });
+});
+
+test("words that come back under a resting mouse wait for it to leave and return", async () => {
+  const view = (words: string | null) => (
+    <Tip tip={words} look="ac-msg__tip" delay={OPEN_MS} data-testid="event">
+      <span>Daily</span>
+    </Tip>
+  );
+  const { rerender } = render(view("Ada"));
+  const event = document.querySelector("[data-testid=event]") as HTMLElement;
+  place(event, PILL);
+  await enter(event, 130, 210);
+  // Its card opens on the press, so the tip has nothing to say, and closes again.
+  rerender(view(null));
+  await tick(OPEN_MS);
+  rerender(view("Ada"));
+  await tick(OPEN_MS);
+  expect(tip()).toBeNull();
+  await leave(event, 130, 400);
+  await enter(event, 130, 210);
+  await tick(OPEN_MS);
+  expect(tip()?.textContent).toBe("Ada");
 });

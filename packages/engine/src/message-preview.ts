@@ -1,16 +1,15 @@
+import { cutAtWord } from "@agenteschat/adapters/redact";
 import { plainLine } from "@agenteschat/ui/markdown";
-import { cutText } from "./format";
+import { forwardedOf } from "./forwarded";
 import { appAuthorOf } from "./integrations/author";
 import { type MessageMedia, mediaOf } from "./media";
 
 /** Length of a channel's last-message preview (plain text). */
 export const CHANNEL_PREVIEW_LENGTH = 140;
 
-/** Plain text for a card or a preview (`plainLine`), at most `max` chars. `@mentions` stay. */
+/** Plain text for a card or a preview (`plainLine`), at most `max` chars, cut at a word with "…". `@mentions` stay. */
 export function snippetOf(text: string | null | undefined, max: number): string {
-  if (!text) return "";
-  const plain = plainLine(text, max);
-  return plain.length > max ? `${cutText(plain, max - 1).trimEnd()}…` : plain;
+  return text ? cutAtWord(plainLine(text, max), max) : "";
 }
 
 /** `meta.voice` of a message (ADR 0100): all the apps need to draw and play it. */
@@ -53,16 +52,26 @@ export function voiceOf(meta: Record<string, unknown> | null | undefined): Messa
  * reply, another agent's own answer), else nothing, as the chat's `noticeView` does. What happened on GitHub lists as
  * its line with who wrote it (the apps word it by `previewMeta`): the words alone, under the agent's name, would read
  * as the agent's.
+ * A message that only passes another on (`meta.forwarded`, ADR 0337) lists by the words it passes on.
  */
 export const readableBody = (body: string, meta: Record<string, unknown> | null | undefined) => {
   const voice = voiceOf(meta);
   if (voice) return voice.text ?? "";
   const notice = meta?.notice as { kind?: unknown; refs?: { answer?: unknown } } | undefined;
-  if (!notice || typeof notice !== "object") return body;
+  if (!notice || typeof notice !== "object") {
+    const passed = body.trim() ? null : forwardedOf(meta);
+    return passed ? (passed.voice ? "" : passed.body) : body;
+  }
   if (notice.kind === "routine_handoff" || notice.kind === "talker_reply" || notice.kind === "github_event")
     return body;
   return notice.kind === "consult_reply" && typeof notice.refs?.answer === "string" ? notice.refs.answer : "";
 };
+
+/** The names of the files on a message (`meta.artifacts`), in order. */
+export const fileNamesOf = (meta: Record<string, unknown> | null | undefined): string[] =>
+  (Array.isArray(meta?.artifacts) ? (meta.artifacts as { title?: unknown }[]) : []).flatMap((f) =>
+    typeof f?.title === "string" ? [f.title] : [],
+  );
 
 /** What a GitHub event's line says (`chat.notice.github.*`): the refs the apps word it by. */
 const GITHUB_LINE_REFS = ["event", "item", "state", "who", "number", "repo", "agent", "asker", "answerFor"] as const;
@@ -82,7 +91,7 @@ export interface PreviewMeta {
   bodyCode?: string;
   bodyParams?: Record<string, unknown>;
   interrupted?: { text: string };
-  brainInterrupted?: { brain?: string; text: string; tools?: string[] };
+  brainInterrupted?: { brain?: string; code?: string; text: string; tools?: string[] };
   memoryUpdates?: { action: string; text: string }[];
   noAi?: { reason: string; own?: string; computer?: string; why?: string };
   /** What a computer brain's wait is on, and a usage wait's state: the chat's words depend on them. */
@@ -90,10 +99,14 @@ export interface PreviewMeta {
   usageWait?: Record<string, unknown>;
   /** A GIF or a sticker (ADR 0091), as `meta.media`: a message of only that has no text to preview. */
   media?: MessageMedia;
+  /** It only passes on a message that was deleted since (ADR 0336): there are no words to list. */
+  forwarded?: { deleted: true };
   /** A voice message with nothing typed beside it (ADR 0100): its length, never its words. */
   voice?: { durationMs: number };
   /** An integration app's message (ADR 0251): the line names the app, which no directory lists. */
   app?: { name: string };
+  /** A plain reminder (`meta.reminder`): the apps lead its words with their own "Reminder" label, not the server's. */
+  reminder?: true;
 }
 
 /**
@@ -118,8 +131,10 @@ export function previewMeta(meta: Record<string, unknown> | null | undefined): P
   // With typed text the list shows that text, in apps that predate it too.
   const voice = voiceOf(meta);
   if (voice && !voice.text) out.voice = { durationMs: voice.durationMs };
+  if (forwardedOf(meta)?.deleted) out.forwarded = { deleted: true };
   const app = appAuthorOf(meta);
   if (app) out.app = { name: app.name };
+  if (meta.reminder === true) out.reminder = true;
   if (meta.bodyParams && typeof meta.bodyParams === "object") {
     out.bodyParams = meta.bodyParams as Record<string, unknown>;
   }
@@ -142,12 +157,13 @@ export function previewMeta(meta: Record<string, unknown> | null | undefined): P
   const interrupted = meta.interrupted as { text?: unknown } | undefined;
   const iText = interrupted && typeof interrupted === "object" ? cut(interrupted.text) : null;
   if (iText !== null) out.interrupted = { text: iText };
-  const b = meta.brainInterrupted as { brain?: unknown; text?: unknown; tools?: unknown } | undefined;
+  const b = meta.brainInterrupted as { brain?: unknown; code?: unknown; text?: unknown; tools?: unknown } | undefined;
   const bText = b && typeof b === "object" ? cut(b.text) : null;
   if (b && bText !== null) {
     out.brainInterrupted = {
       text: bText,
       ...(typeof b.brain === "string" ? { brain: b.brain } : {}),
+      ...(typeof b.code === "string" ? { code: b.code } : {}),
       ...(Array.isArray(b.tools) ? { tools: b.tools.filter((x): x is string => typeof x === "string") } : {}),
     };
   }

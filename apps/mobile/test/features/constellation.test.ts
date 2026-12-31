@@ -17,7 +17,8 @@ import {
   strongest,
   wikiMap,
 } from "../../src/features/constellation/logic";
-import { agentFilters, justLearned, mostUsed, searchMemories } from "../../src/features/memory/logic";
+import { agentFilters, memoryGroups, memoryNote, searchMemories } from "../../src/features/memory/logic";
+import { firstOf } from "../../src/features/shared/logic";
 
 const NOW = Date.UTC(2026, 10, 1, 12);
 const agents = [
@@ -128,6 +129,56 @@ describe("drawing it", () => {
     expect(named.has("m1")).toBe(true);
   });
 
+  test("a name can move above a star to clear a nearby face or the bottom of a short card", () => {
+    const pair = { stars: map.stars.filter((s) => s.id === "ada" || s.id === "m0"), links: [] };
+    const at = new Map([
+      ["m0", { x: 130, y: 76 }],
+      ["ada", { x: 140, y: 116 }],
+    ]);
+    const box = { x0: 0, y0: 0, x1: 400, y1: 170 };
+    const layout = namedStars(pair, at, "m0", box);
+    expect(layout.get("m0")?.offset).toBeLessThan(0);
+    expect(layout.has("ada")).toBe(false);
+    at.set("m0", { x: 300, y: 140 });
+    expect(namedStars(pair, at, "m0", box).get("m0")?.offset).toBeLessThan(0);
+    at.set("m0", { x: 300, y: 28 });
+    expect(namedStars(pair, at, "m0", box).get("m0")?.offset).toBeGreaterThan(0);
+  });
+
+  test("a name never lies over an agent's body", () => {
+    // m0 sits 30 over Ada: its name, hanging under it, would cover Ada's face.
+    const at = new Map([
+      ["ada", { x: 100, y: 100 }],
+      ["m0", { x: 100, y: 70 }],
+      ["m1", { x: 260, y: 70 }],
+    ]);
+    const small = { stars: map.stars.filter((s) => at.has(s.id)), links: [] };
+    const named = namedStars(small, at, null);
+    expect(named.has("ada")).toBe(true);
+    expect(named.has("m0")).toBe(false);
+    expect(named.has("m1")).toBe(true);
+  });
+
+  test("an explored sky names only what its window shows whole, and the selected always", () => {
+    const at = new Map([
+      ["m0", { x: 200, y: 150 }],
+      // Over the window's top: its name would show its last line alone.
+      ["m1", { x: 300, y: 95 }],
+      // Its name past the window's side.
+      ["m2", { x: 380, y: 200 }],
+      ["m3", { x: 150, y: 280 }],
+    ]);
+    const small = { stars: map.stars.filter((s) => at.has(s.id)), links: [] };
+    expect([...namedStars(small, at, "m3").keys()].sort()).toEqual(["m0", "m1", "m2", "m3"]);
+    const view = { x0: 100, y0: 100, x1: 400, y1: 300 };
+    const visible = namedStars(small, at, "m3", view);
+    expect([...visible.keys()].sort()).toEqual(["m0", "m3"]);
+    expect(visible.get("m3")?.dx).toBe(6);
+    expect(visible.get("m3")?.offset).toBeLessThan(0);
+    expect(namedStars(small, at, "m2", view).get("m2")?.dx).toBe(-36);
+    expect(namedStars(small, at, "m1", view).has("m1")).toBe(false);
+  });
+
   test("a sky only to look at frames every star", () => {
     const at = new Map([
       ["a", { x: 56, y: 56 }],
@@ -151,7 +202,8 @@ describe("drawing it", () => {
   });
 });
 
-describe("the lists under the sky", () => {
+describe("what the agents learned", () => {
+  const nameOf = (id: string) => ({ ada: "Ada", atlas: "Atlas" })[id] ?? "";
   const list = [
     memory({ id: "m1", agentId: "ada", uses: 2, text: "Deploy depois das 18h", updatedAt: "2026-10-30T10:00:00.000Z" }),
     memory({ id: "m2", agentId: "ada", uses: 0, updatedAt: "2026-10-31T10:00:00.000Z" }),
@@ -166,20 +218,47 @@ describe("the lists under the sky", () => {
     ]);
   });
 
-  test("newest, most used (what was never used stays out), and search", () => {
-    expect(justLearned(list).map((m) => m.id)).toEqual(["m2", "m1", "m3"]);
-    expect(mostUsed(list).map((m) => m.id)).toEqual(["m3", "m1"]);
-    expect(searchMemories(list, "DEPLOY").map((m) => m.id)).toEqual(["m1"]);
+  test("each goes with what is of its kind, the newest first, and a page shows the first ones", () => {
+    const groups = memoryGroups([
+      ...list,
+      memory({ id: "r1", agentId: "ada", kind: "rule", updatedAt: "2026-10-01T10:00:00.000Z" }),
+      memory({ id: "p1", agentId: "ada", kind: "preference", updatedAt: "2026-10-02T10:00:00.000Z" }),
+      memory({ id: "s1", agentId: "ada", kind: "lesson", updatedAt: "2026-10-03T10:00:00.000Z" }),
+      memory({ id: "h1", agentId: "ada", kind: "lesson", howTo: true }),
+    ]);
+    const ids = (of: typeof groups) => of.map((g) => [g.key, ...g.items.map((m) => m.id)]);
+    expect(ids(groups)).toEqual([
+      ["rules", "r1"],
+      ["ways", "s1", "p1"],
+      ["facts", "m2", "m1", "m3"],
+      ["howTo", "h1"],
+    ]);
+    expect(ids(firstOf(groups, 4))).toEqual([
+      ["rules", "r1"],
+      ["ways", "s1", "p1"],
+      ["facts", "m2"],
+    ]);
   });
 
-  test("search finds a memory by its plain summary too", () => {
+  test("a row says who else sees it only where that isn't everyone", () => {
+    const origin = { by: "agent" as const, name: null, channel: "vendas", at: "2026-10-30T10:00:00.000Z" };
+    const note = (agentId: string, more: Partial<Memory>) => memoryNote(memory({ id: "m", agentId, ...more }), "lodi");
+    expect(note("lodi", { onlyYou: true, origin })).toBe("onlyYou");
+    expect(note("lodi", { origin })).toEqual({ channel: "vendas" });
+    expect(note("ada", { origin })).toBeNull();
+    expect(note("ada", { disputed: true, onlyYou: true })).toBe("disputed");
+  });
+
+  test("search finds a memory by its words, its agent's name and its plain summary", () => {
+    expect(searchMemories(list, "DEPLOY", nameOf).map((m) => m.id)).toEqual(["m1"]);
+    expect(searchMemories(list, "atlas", nameOf).map((m) => m.id)).toEqual(["m3"]);
     const summed = memory({
       id: "m9",
       agentId: "ada",
       text: "supabase secrets set KEY",
       summary: "Gravar senhas sem expô-las",
     });
-    expect(searchMemories([...list, summed], "senhas").map((m) => m.id)).toEqual(["m9"]);
+    expect(searchMemories([...list, summed], "senhas", nameOf).map((m) => m.id)).toEqual(["m9"]);
   });
 });
 
@@ -233,7 +312,7 @@ describe("the wiki's graph, as the web draws it", () => {
       220,
     );
     expect(at.get("a")).toEqual({ x: 60, y: 28 });
-    expect(at.get("b")).toEqual({ x: 300, y: 180 });
-    expect(fitStars(new Map([["a", { x: 7, y: 7 }]]), 360, 220).get("a")).toEqual({ x: 180, y: 104 });
+    expect(at.get("b")).toEqual({ x: 300, y: 172 });
+    expect(fitStars(new Map([["a", { x: 7, y: 7 }]]), 360, 220).get("a")).toEqual({ x: 180, y: 100 });
   });
 });

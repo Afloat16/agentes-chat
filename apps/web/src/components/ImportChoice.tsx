@@ -1,17 +1,39 @@
 import type { BundleRoutine, ImportItemKind, ImportItemResult, ImportSkipReason } from "@agenteschat/client";
 import { formatBytes } from "@agenteschat/client/lib/files";
 import { joinNames, toYmd } from "@agenteschat/client/lib/format";
-import { cronRule } from "@agenteschat/client/lib/routine-view";
-import { Alert, Button, Checkbox, DialogFooter, Icon, type IconName, normalizeAppearance } from "@agenteschat/ui";
+import { agentGrammar } from "@agenteschat/client/lib/grammar";
+import {
+  Alert,
+  Button,
+  Checkbox,
+  codeAndBold,
+  DialogFooter,
+  Icon,
+  type IconName,
+  normalizeAppearance,
+  Radio,
+  RadioGroup,
+} from "@agenteschat/ui";
 import type { TFunction } from "i18next";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { failedOffline } from "@/chat/offline";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { accessOf, ImportAccess, WhoUses } from "@/components/ImportAccess";
 import type { ImportFlowState } from "@/components/ImportFlow";
+import { SectorChip } from "@/components/SectorSelect";
 import type { FlowStep, ImportWorkflow } from "@/lib/import";
-import { blockedItems, choosable, importApplyErrorText, itemId, picksOf } from "@/lib/import-flow";
-import { fromApiRule, ruleSentence } from "@/lib/recurrence";
+import {
+  agentOwn,
+  blockedItems,
+  choosable,
+  comesByDefault,
+  importApplyErrorText,
+  itemId,
+  kindIds,
+  picksOf,
+} from "@/lib/import-flow";
+import { fromApiRule, ruleSentence, scheduleSentence } from "@/lib/recurrence";
 
 /** What comes with the agents, a row each in the second step, in this order. */
 const GROUPS = ["routine", "skill", "note", "channel"] as const;
@@ -36,37 +58,59 @@ export interface ChoiceSheet {
   foot: ReactNode;
   /** How far along the crossing the team stands. */
   at: number;
+  /** The onboarding's one agent (`one`): the one picked, and the others that can come, for later. */
+  one?: { chosen: string; others: string[] };
 }
+
+/** Up to this many of the others are named in the line under the choice; more are counted. */
+const NAMED_OTHERS = 3;
 
 /**
  * Choosing what comes, one thing at a time on the sheet (ADR 0055, addendum 2026-11-16): who comes, then what comes
  * with them by kind (a box for each kind, its list a tap away), then the workflows and what each becomes, with what
  * to set up afterwards. Every row is a title and a line under it. Nothing is made before the last step's button. Null
  * until there is a plan to choose from, and once it was applied.
+ *
+ * `one`, the onboarding's (ADR 0264 addendum of 2026-11-29): a single step, a round choice among the agents that can
+ * come, each with what is its own on its line (`agentOwn`), the first picked; only that comes, and the others wait.
  */
 export function useChoiceSheet({
   flow,
-  standalone,
+  orgId,
   todos,
   apply,
   onClose,
+  one = false,
 }: {
   flow: ImportFlowState;
-  standalone: boolean;
+  orgId: string;
   todos: ReactNode;
   apply: { mutate: () => void; isPending: boolean; isError: boolean; error: unknown };
   onClose: () => void;
+  one?: boolean;
 }): ChoiceSheet | null {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const planned = flow.planned;
   const [view, setView] = useState<View>(START);
+  // The onboarding's one agent, by its key; the first that comes by default until the person picks another.
+  const [chosen, setChosen] = useState<string | null>(null);
   // A new read starts over at the first step.
   const [of, setOf] = useState(planned);
   if (planned !== of) {
     setOf(planned);
     setView(START);
+    setChosen(null);
   }
+  const canCome = (planned?.items ?? []).filter((i) => i.kind === "agent" && choosable(i));
+  const chosenKey = one ? ((canCome.find((i) => i.key === chosen) ?? canCome.find(comesByDefault))?.key ?? null) : null;
+  // Only the one picked comes, with what is its own: the pick follows the choice.
+  const { only } = flow;
+  useEffect(() => {
+    if (!planned || !chosenKey) return;
+    const own = agentOwn(planned.bundle, chosenKey);
+    only(planned.items.filter((i) => choosable(i) && own.has(itemId(i))).map(itemId));
+  }, [planned, chosenKey, only]);
   const blocked = useMemo(
     () => (planned ? blockedItems(planned.bundle, planned.items, flow.pick) : new Map<string, ImportSkipReason>()),
     [planned, flow.pick],
@@ -115,10 +159,7 @@ export function useChoiceSheet({
     }
     const today = toYmd(new Date());
     if ("rule" in trigger) return ruleSentence(t, lang, fromApiRule(trigger.rule, today), new Date(), false);
-    const rule = cronRule(trigger.cron, trigger.timezone ?? "");
-    if (rule) return ruleSentence(t, lang, fromApiRule(rule, today), new Date(), false);
-    const every = /^\*\/(\d+) \* \* \* \*$/.exec(trigger.cron)?.[1];
-    return every ? t("recurrence.s.minutely", { count: Number(every) }) : trigger.cron;
+    return scheduleSentence(t, lang, { cron: trigger.cron, timezone: trigger.timezone ?? "" }, new Date(), false);
   };
 
   /** An item's own line in a list: whose it is, when it runs, where it posts. */
@@ -163,6 +204,8 @@ export function useChoiceSheet({
     if (a) return <AgentAvatar name={a.name} appearance={normalizeAppearance(a.appearance)} size="sm" />;
     return <Icon name={i.kind === "agent" ? "agent" : GROUP_ICON[i.kind]} size={16} />;
   };
+  const sectorOf = (i: ImportItemResult) =>
+    i.department && <SectorChip orgId={orgId} name={i.department} className="imp-row__chip ac-tail" />;
   const row = (i: ImportItemResult) => (
     <PickRow
       key={itemId(i)}
@@ -172,6 +215,7 @@ export function useChoiceSheet({
       lead={leadOf(i)}
       title={titleOf(i)}
       line={lineOf(i)}
+      sector={sectorOf(i)}
     />
   );
 
@@ -229,11 +273,88 @@ export function useChoiceSheet({
                 : "indeterminate"
         }
         disabled={can.length === 0}
-        onCheckedChange={(next) => flow.toggle(can.map(itemId), next)}
+        onCheckedChange={(next) => flow.toggle(kindIds(rows, next), next)}
         onOpen={() => setView({ step, open: { group: g } })}
       />
     );
   };
+
+  if (chosenKey) {
+    const pickable = agents.filter(free);
+    const others = pickable.map((i) => i.key).filter((k) => k !== chosenKey);
+    /** An agent's line: its role, then how many of each thing are its own (not the memories about everyone). */
+    const ownLine = (key: string) => {
+      const own = [...agentOwn(bundle, key)];
+      const counts = GROUPS.flatMap((g) => {
+        const ids = own.filter((id) => id.startsWith(`${g}:`));
+        const mine = g === "note" ? ids.filter((id) => noteOf.get(id.slice("note:".length))?.agent === key) : ids;
+        return mine.length > 0 ? [t(`onboarding.import.sheet.${GROUP_COUNT[g]}`, { count: mine.length })] : [];
+      });
+      return [agentOf.get(key)?.role || t("onboarding.import.choose.agentOnly"), ...counts].join(" · ");
+    };
+    const choiceTitle = pickable.length > 1 ? t("onboarding.import.one.who") : t("onboarding.import.choose.who");
+    const rows = pickable.map((i) => (
+      <OneRow
+        key={itemId(i)}
+        value={i.key}
+        radio={pickable.length > 1}
+        lead={leadOf(i)}
+        title={titleOf(i)}
+        line={ownLine(i.key)}
+        who={accessOf(flow, i, t)}
+        sector={sectorOf(i)}
+      />
+    ));
+    return {
+      title: choiceTitle,
+      body: (
+        <>
+          {pickable.length > 1 ? (
+            <RadioGroup
+              value={chosenKey}
+              onValueChange={setChosen}
+              aria-label={choiceTitle}
+              className="imp-rows imp-choice"
+            >
+              {rows}
+            </RadioGroup>
+          ) : (
+            <div className="imp-rows imp-choice">{rows}</div>
+          )}
+          <ImportAccess flow={flow} />
+          {others.length > 0 && (
+            <p className="imp-sheet__text">
+              {others.length > NAMED_OTHERS
+                ? t("onboarding.import.one.laterMany", { count: others.length })
+                : t("onboarding.import.one.later", { count: others.length, names: names(others) })}
+            </p>
+          )}
+          {apply.isError && <Alert>{importApplyErrorText(t, apply.error, failedOffline)}</Alert>}
+          {flow.progress && (
+            <p className="imp-apply__progress" role="status">
+              {t("onboarding.import.applying", flow.progress)}
+            </p>
+          )}
+        </>
+      ),
+      foot: (
+        <DialogFooter>
+          <Button
+            variant="primary"
+            size="lg"
+            block
+            disabled={picks.length === 0 || apply.isPending}
+            loading={apply.isPending}
+            onClick={() => apply.mutate()}
+          >
+            {t("onboarding.import.one.bring", agentGrammar(nameOf(chosenKey)))}
+          </Button>
+        </DialogFooter>
+      ),
+      at: atStep(0, 1),
+      one: { chosen: chosenKey, others },
+    };
+  }
 
   // A pushed list: one kind's items, each with its box.
   const open = view.open;
@@ -279,7 +400,12 @@ export function useChoiceSheet({
   let body: ReactNode;
   if (steps[step] === "who") {
     title = nothing ? t("onboarding.import.nothingNew") : t("onboarding.import.choose.who");
-    body = <ul className="imp-rows imp-choice">{agents.map(row)}</ul>;
+    body = (
+      <>
+        <ul className="imp-rows imp-choice">{agents.map(row)}</ul>
+        <ImportAccess flow={flow} />
+      </>
+    );
   } else if (steps[step] === "with") {
     title = t("onboarding.import.choose.with");
     body = (
@@ -371,9 +497,9 @@ export function useChoiceSheet({
         <Button variant="primary" size="lg" block onClick={() => setView({ step: step + 1, open: null })}>
           {t("common.continue")}
         </Button>
-      ) : nothing || !standalone ? (
+      ) : nothing ? (
         <Button variant="primary" size="lg" block onClick={onClose}>
-          {nothing ? t("common.close") : t("common.continue")}
+          {t("common.close")}
         </Button>
       ) : (
         <Button
@@ -423,6 +549,7 @@ function PickRow({
   lead,
   title,
   line,
+  sector,
 }: {
   item: ImportItemResult;
   flow: ImportFlowState;
@@ -430,6 +557,8 @@ function PickRow({
   lead: ReactNode;
   title: string;
   line: string;
+  /** The department an agent comes to, at the row's end. */
+  sector: ReactNode;
 }) {
   const { t } = useTranslation();
   const rowId = useId();
@@ -438,7 +567,7 @@ function PickRow({
   const checked = can ? flow.pick.has(id) : item.action === "unchanged";
   const why = can ? null : item.action === "unchanged" ? t("onboarding.import.choose.same") : whyText(t, item, reason);
   return (
-    <li className="imp-row" data-off={!checked || undefined}>
+    <li className="imp-row ac-actrow ac-tailrow" data-off={!checked || undefined}>
       <Checkbox
         id={rowId}
         checked={checked}
@@ -449,11 +578,56 @@ function PickRow({
       <span className="imp-row__lead" aria-hidden="true">
         {lead}
       </span>
-      <label htmlFor={rowId} className="imp-row__text">
+      <label htmlFor={rowId} className="imp-row__text ac-actrow__text">
         <span className="imp-row__title">{title}</span>
-        <span className="imp-row__line">{why ?? line}</span>
+        <span className="imp-row__line">{why ?? codeAndBold(line)}</span>
+        {!why && <WhoUses who={accessOf(flow, item, t)} />}
       </label>
+      {can && sector}
     </li>
+  );
+}
+
+/** An agent the onboarding may bring: its round choice when there are several, its face, its name and its line. */
+function OneRow({
+  value,
+  radio,
+  lead,
+  title,
+  line,
+  who,
+  sector,
+}: {
+  value: string;
+  radio: boolean;
+  lead: ReactNode;
+  title: string;
+  line: string;
+  who: ComponentProps<typeof WhoUses>["who"];
+  sector: ReactNode;
+}) {
+  const rowId = useId();
+  return (
+    <div className="imp-row ac-actrow ac-tailrow">
+      {radio && <Radio value={value} id={rowId} />}
+      <span className="imp-row__lead" aria-hidden="true">
+        {lead}
+      </span>
+      {radio ? (
+        <label htmlFor={rowId} className="imp-row__text ac-actrow__text">
+          <span className="imp-row__title">{title}</span>
+          <span className="imp-row__line">{codeAndBold(line)}</span>
+          <WhoUses who={who} />
+        </label>
+      ) : (
+        <span className="imp-row__text ac-actrow__text">
+          <span className="imp-row__title">{title}</span>
+          <span className="imp-row__line">{codeAndBold(line)}</span>
+          <WhoUses who={who} />
+        </span>
+      )}
+      {sector}
+    </div>
   );
 }
 
@@ -496,7 +670,7 @@ function GroupRow({
       </span>
       <span className="imp-row__text">
         <span className="imp-row__title">{title}</span>
-        <span className="imp-row__line">{line}</span>
+        <span className="imp-row__line">{codeAndBold(line)}</span>
       </span>
     </>
   );
@@ -601,7 +775,7 @@ function FlowSteps({
         <span>
           {when ? (
             <>
-              <b>{when}</b> · {t("onboarding.import.choose.step.when")}
+              <b>{codeAndBold(when)}</b> · {t("onboarding.import.choose.step.when")}
             </>
           ) : (
             <b>{t("onboarding.import.choose.step.asked")}</b>

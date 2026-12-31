@@ -4,9 +4,9 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { ApiError, type Message } from "@agenteschat/client";
-import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { stepAt } from "@/components/Loading";
-import { createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
+import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -91,6 +91,34 @@ describe("loading states", () => {
     expect(screen().queryByRole("button", { name: "Tentar de novo" })).toBeNull();
   });
 
+  // The page, the read that never answers there, and the words that need its answer.
+  type Api = ReturnType<typeof createFakeApi>;
+  const unknown: [string, string, (api: Api) => object, string, RegExp][] = [
+    ["Tarefas", "issues", (api) => api.issues, "list", /em aberto/],
+    ["Equipe", "team", (api) => api.agentGroups, "list", /\d setor/],
+    ["an agent's budget", `agents/${ADA_ID}?tab=settings&sec=budget`, (api) => api.agents, "detail", /0 execuç/],
+    ["an agent's memory", `agents/${ADA_ID}?tab=memory`, (api) => api.memory, "list", /0 verificado/],
+    [
+      "a role's channels",
+      "settings/roles/everyone?tab=channels",
+      (api) => api.chat,
+      "channels",
+      /Só existe o #general/,
+    ],
+  ];
+  test.each(unknown)("%s: no zero and no nothing-here before the answer", async (_name, path, part, method, words) => {
+    const never = () => new Promise(() => {});
+    const refused = () => Promise.reject(new ApiError(500, "internal", "Down"));
+    for (const read of [never, refused]) {
+      const api = createFakeApi(seedState());
+      Object.assign(part(api), { [method]: read });
+      await renderApp(`/org/${ORG_ID}/${path}`, { api });
+      await settle(10);
+      expect(document.body.textContent).not.toMatch(words);
+      cleanup();
+    }
+  });
+
   test("long actions: the step follows the clock (fake time)", () => {
     expect(stepAt(0, 0, 3)).toBe(0);
     expect(stepAt(0, 2499, 3)).toBe(0);
@@ -140,7 +168,7 @@ describe("a thread opening in the panel", () => {
     await click(within(bar).getByRole("button", { name: "Responder" }));
     await settle(2);
     const panel = screen().getByRole("complementary", { name: "Thread" });
-    expect(within(panel).getByRole("button", { name: "Fechar a thread" })).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "Fechar painel" })).toBeTruthy();
     expect(panel.querySelector('article[data-message-id="m-1"]')?.textContent).toContain("o login está devolvendo 401");
     const composer = within(panel).getByRole("combobox", { name: "Responder na thread" });
     expect(within(panel).queryByRole("status", { name: "Carregando mensagens" })).toBeNull();
@@ -187,20 +215,17 @@ describe("a thread opening in the panel", () => {
     expect(within(panel).queryByRole("status", { name: "Carregando mensagens" })).toBeNull();
   });
 
-  test("a thread no list holds yet: one skeleton shaped like it, the composer's box with no bar in it", async () => {
+  test("a thread no list holds yet: its link waits to know where it lives, then opens it beside its channel", async () => {
     const api = createFakeApi(seedState());
     const release = holdThread(api);
-    await renderApp(`/org/${ORG_ID}/threads/m-1`, { api });
+    const { router } = await renderApp(`/org/${ORG_ID}/threads/m-1`, { api });
     await settle(6);
-    const skeleton = document.querySelector(".channel__skeleton") as HTMLElement;
-    expect(skeleton.querySelector(".thread-head")).toBeTruthy();
-    expect(skeleton.querySelectorAll(".ac-skeleton-msg")).toHaveLength(6);
-    const box = skeleton.querySelector(".channel__composer-skeleton") as HTMLElement;
-    expect(box.querySelectorAll(".ac-skeleton")).toHaveLength(1);
-    expect(box.querySelector(".ac-composer__tools .channel__composer-skeleton-send")).toBeTruthy();
+    // No page of the thread's own on the way: no thread skeleton to swap for the channel.
+    expect(document.querySelector(".thread-head")).toBeNull();
     await release();
-    await settle(8);
-    expect(document.querySelector(".channel__skeleton")).toBeNull();
-    expect(screen().getByRole("combobox", { name: "Responder na thread" })).toBeTruthy();
+    const panel = await waitFor(() => screen().getByRole("complementary", { name: "Thread" }));
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
+    await settle(6);
+    expect(within(panel).getByRole("combobox", { name: "Responder na thread" })).toBeTruthy();
   });
 });

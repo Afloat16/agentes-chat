@@ -5,6 +5,7 @@ setupDom();
 
 import type { LiveWork, Run, RunStep } from "@agenteschat/client";
 import { agentStateIn, agentStateOfRun, type LiveRun } from "@agenteschat/client";
+import { serverIconPath } from "@agenteschat/client/lib/connected";
 import { workFromSteps, workHeader } from "@agenteschat/client/lib/work";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { LiveTools, SavedTools } from "@/components/ToolCalls";
@@ -103,16 +104,17 @@ describe("work summary", () => {
       };
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(8);
-    const head = screen().getAllByRole("button", { name: /Usou 2 ferramentas/ })[0] as HTMLElement;
+    // A quiet line on the reply's name line says what it did and opens it.
+    const head = screen().getAllByRole("button", { name: /O que ela fez/ })[0] as HTMLElement;
     expect(asked).toEqual([]);
     await click(head);
     await settle(4);
     expect(asked).toEqual(["r-1"]);
     expect(head.getAttribute("aria-expanded")).toBe("true");
-    // Once loaded, the block's line says how many tools and how long.
-    expect(head.textContent).toContain("Usou 2 ferramentas");
-    expect(head.textContent).toContain("12 s");
-    const work = head.closest(".ac-tools") as HTMLElement;
+    // Once loaded, what a screen reader hears of it says how many tools and how long.
+    expect(head.getAttribute("aria-description")).toContain("Usou 2 ferramentas");
+    expect(head.getAttribute("aria-description")).toContain("12 s");
+    const work = document.getElementById(head.getAttribute("aria-controls") ?? "") as HTMLElement;
     expect(within(work).getByText("Consultou o Himetrica")).toBeTruthy();
     // The one that failed says so, and doesn't read as done.
     expect(within(work).getByText("Deu erro escrevendo no Drive")).toBeTruthy();
@@ -133,7 +135,7 @@ describe("work summary", () => {
     const head = screen().getAllByRole("button", { name: /O que ela fez/ })[0] as HTMLElement;
     await click(head);
     await settle(4);
-    expect(head.textContent).toContain("Usou 2 ferramentas");
+    expect(head.getAttribute("aria-description")).toContain("Usou 2 ferramentas");
     cleanup();
 
     runSteps = [steps[0], steps[steps.length - 1]].filter((s) => s !== undefined);
@@ -274,12 +276,14 @@ describe("the block's logos are the services' own", () => {
     // One call: its line's logo.
     const logos = document.querySelector(".ac-tools__row .ac-tools__logo") as HTMLElement;
     const img = logos.querySelector(".connector-icon__img") as HTMLImageElement;
-    expect(img.getAttribute("src")).toBe(icon);
+    expect(img.getAttribute("src")).toBe(serverIconPath(icon, "light") as string);
     await act(async () => {
       img.dispatchEvent(new Event("error"));
     });
     expect(logos.querySelector(".connector-icon__img")).toBeNull();
-    expect(logos.querySelector(".connector-icon--initial")?.textContent).toBe("AT");
+    // The plug on a neutral tile, never the server's initials.
+    const plain = logos.querySelector(".connector-icon--initial");
+    expect([plain?.textContent, Boolean(plain?.querySelector(".ac-icon"))]).toEqual(["", true]);
   });
 
   test("a saved reply's closed head shows its services' logos from meta.work, before any step loads", async () => {
@@ -324,12 +328,23 @@ describe("⌘K palette", () => {
     await settle(6);
     await press();
     const input = screen().getByRole("combobox", { name: "Ir para, ou pedir a um agente" });
-    await type(input, "conectores");
+    await type(input, "aplicativos");
     const list = screen().getByRole("listbox", { name: "Resultados" });
-    expect(within(list).getAllByRole("option")[0]?.textContent).toContain("Conectores");
+    expect(within(list).getAllByRole("option")[0]?.textContent).toContain("Aplicativos");
     await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
     await settle(6);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/connectors`);
+  });
+
+  test("the inbox is a destination and Agent improvements is only one of its filters", async () => {
+    await renderApp(`/org/${ORG_ID}/issues`, { api: createFakeApi(seedState()) });
+    await settle(6);
+    await press();
+    const input = screen().getByRole("combobox", { name: "Ir para, ou pedir a um agente" });
+    await type(input, "caixa de entrada");
+    expect(screen().getByRole("option", { name: /Caixa de entrada.*página/ })).toBeTruthy();
+    await type(input, "melhorias");
+    expect(screen().queryByRole("option", { name: /Melhorias dos agentes.*página/ })).toBeNull();
   });
 
   test("ask an agent: opens its DM with the text in the composer", async () => {
@@ -339,7 +354,7 @@ describe("⌘K palette", () => {
     const input = screen().getByRole("combobox", { name: "Ir para, ou pedir a um agente" });
     await type(input, "Ada, resume a semana");
     const ask = within(screen().getByRole("listbox", { name: "Resultados" })).getByRole("option", {
-      name: /Ada, resume a semana/,
+      name: /Pedir a Ada: resume a semana/,
     });
     await click(ask);
     await settle(8);
@@ -369,7 +384,8 @@ describe("composer in a DM", () => {
       expect.stringContaining("/relatório"),
       expect.stringContaining("/rotina"),
       expect.stringContaining("/pc"),
-      expect.stringContaining("/mission"),
+      // The skills Ada has on, after the commands.
+      expect.stringContaining("/Revisão de PR"),
     ]);
     await act(async () => fireEvent.keyDown(composer, { key: "Enter" }));
     expect(composer.value).toBe("monte um relatório sobre ");

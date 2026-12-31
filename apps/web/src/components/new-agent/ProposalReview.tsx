@@ -1,6 +1,6 @@
-import type { AgentProposalCard, Channel, ProposedRoutine } from "@agenteschat/client";
+import type { AgentAudience, AgentProposalCard, Channel, ProposedRoutine } from "@agenteschat/client";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { Button, Dialog, DialogBody, DialogFooter, Icon } from "@agenteschat/ui";
+import { Button, codeAndBold, Dialog, DialogBody, DialogFooter, Icon } from "@agenteschat/ui";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -24,6 +24,8 @@ export interface ProposalReview {
   proposerName: string;
   /** What "Create and try it" puts in the composer of the person's DM with it: only for the person it was written for. */
   firstTask?: string;
+  /** Who talks to it, as already chosen on its card; unset, as the proposal says. */
+  audience?: AgentAudience;
 }
 
 /** One thing the person changed from the proposal, with its way back. */
@@ -173,7 +175,7 @@ export function ChannelDialog({
         agentName ? t("newAgentCard.proposal.channel.lead", g) : t("newAgentCard.proposal.channel.leadBlank")
       }
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
       className="nac-app"
     >
       <DialogBody>
@@ -232,13 +234,13 @@ export function RoutineDialog({
           <Icon name="routines" size={18} />
         </span>
       }
-      description={
+      description={codeAndBold(
         where
           ? t("newAgentCard.proposal.routine.lead", { when, channel: `#${where}` })
-          : t("newAgentCard.proposal.routine.leadDm", { when })
-      }
+          : t("newAgentCard.proposal.routine.leadDm", { when }),
+      )}
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
       className="nac-app"
     >
       <DialogBody>

@@ -8,6 +8,8 @@ import { type AuditEntry, recordAudit } from "./audit";
 import { caches } from "./cache";
 import { NotFoundError, ValidationError } from "./errors";
 import { publishOrgEvent } from "./events";
+import { base64Bytes } from "./format";
+import { publishMachineAgentsChanged } from "./machines";
 import { decodePng } from "./office/pdf-images";
 import { getMembership, invitedOrgId, requirePermission } from "./organizations";
 
@@ -115,9 +117,8 @@ export const PORTRAIT_CODE = /^1(\.[A-Za-z0-9]{1,24}){1,48}$/;
  * bytes, without metadata; named by a hash of its content.
  */
 export function readImage(input: { imageBase64: string; contentType: string }, code: "avatar" | "logo" | "wallpaper") {
-  const clean = input.imageBase64.replace(/^data:[^;]+;base64,/, "").replace(/\s+/g, "");
-  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(clean)) throw new ValidationError("The image isn't base64", `${code}.not_base64`);
-  const bytes = new Uint8Array(Buffer.from(clean, "base64"));
+  const bytes = base64Bytes(input.imageBase64);
+  if (!bytes) throw new ValidationError("The image isn't base64", `${code}.not_base64`);
   if (bytes.length === 0) throw new ValidationError("The image is empty", `${code}.empty`);
   if (bytes.length > AVATAR_LIMITS.maxBytes)
     throw new ValidationError("The image can be up to 2 MB", `${code}.too_large`, { maxMb: 2 });
@@ -321,6 +322,7 @@ export async function setOrgAccent(
     details: { from: before.accent, to: next },
   });
   await announceLook(deps.pubsub, orgId);
+  await publishMachineAgentsChanged(deps.pubsub, orgId);
   return { accent: next };
 }
 

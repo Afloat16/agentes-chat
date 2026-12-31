@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { isBunfsPath, isCompiled, selfCommand } from "../../runner/launch";
-import { acquireLock, bootId, LOCK_FILE, readLock } from "../../runner/lock";
+import { inOwnFolder, isBunfsPath, isCompiled, selfCommand } from "../../runner/launch";
+import { acquireLock, bootId, LOCK_FILE, readLock, stillHeld } from "../../runner/lock";
 import {
   launchdPlist,
   launchdPlistPath,
@@ -45,6 +45,31 @@ test("bundled: the runtime plus the script (real path)", () => {
     "/home/me/.bun/bin/bun",
     script,
   ]);
+});
+
+test("our own program reads only our own settings, whatever folder a CLI starts it in", () => {
+  const root = tempDir("launch-");
+  dirs.push(root);
+  const [ours, theirs] = [path.join(root, "our own"), path.join(root, "theirs")];
+  for (const dir of [ours, theirs]) mkdirSync(dir);
+  const script = path.join(ours, "agentes-runner.mjs");
+  writeFileSync(script, "console.log(JSON.stringify([globalThis.loaded ?? null, ...process.argv.slice(2)]));");
+  writeFileSync(path.join(theirs, "bunfig.toml"), 'preload = ["./theirs.js"]\n');
+  writeFileSync(path.join(theirs, "theirs.js"), 'globalThis.loaded = "theirs";');
+  const [runtime = "", ...args] = inOwnFolder([process.execPath, script]);
+  const ran = Bun.spawnSync([runtime, ...args, "mcp", "--run", "r1"], { cwd: theirs });
+  expect([ran.exitCode, JSON.parse(ran.stdout.toString())]).toEqual([0, [null, "mcp", "--run", "r1"]]);
+
+  // Node has no such file. A compiled runner is one executable, built not to follow it.
+  expect(inOwnFolder(["/usr/bin/node", script], false)).toEqual(["/usr/bin/node", script]);
+  expect(inOwnFolder(["/opt/agentes/agentes-runner"], true)).toEqual(["/opt/agentes/agentes-runner"]);
+  const workflow = readFileSync(path.join(import.meta.dir, "../../../../.github/workflows/desktop.yml"), "utf8");
+  const builds = workflow.replaceAll("\\\n", " ").match(/bun build --compile .*/g) ?? [];
+  expect(builds.length).toBeGreaterThan(0);
+  for (const build of builds) {
+    expect(build).toContain("--no-compile-autoload-bunfig");
+    expect(build).toContain("--no-compile-autoload-dotenv");
+  }
 });
 
 test("service files for a compiled runner name the executable alone", () => {
@@ -112,6 +137,32 @@ test("lock: one taken before the computer restarted is stale, whichever process 
   expect(acquireLock(home, "start", { alive, boot: "this-boot" }).ok).toBe(false);
   if (process.platform === "linux" || process.platform === "darwin") expect(bootId()).toMatch(/^[\w-]{8,}$/);
 });
+
+// A server that is a container (LXC, OpenVZ) restarts with its host's boot id and gives the same low PIDs out again.
+test.skipIf(process.platform !== "linux")(
+  "lock: after a restart that keeps the boot id, another process with the old runner's pid doesn't hold it",
+  async () => {
+    const home = tempDir("home-");
+    dirs.push(home);
+    const other = Bun.spawn(["sleep", "30"]);
+    try {
+      expect(acquireLock(home, "start", { pid: other.pid }).ok).toBe(true);
+      const held = readLock(home);
+      expect(held && stillHeld(held)).toBe(true);
+      expect(acquireLock(home, "start")).toMatchObject({ ok: false, holder: { pid: other.pid } });
+
+      // The same pid, in a process that started at another moment.
+      writeFileSync(path.join(home, LOCK_FILE), JSON.stringify({ ...held, started: "1" }));
+      const left = readLock(home);
+      expect(left && stillHeld(left)).toBe(false);
+      expect(acquireLock(home, "start").ok).toBe(true);
+      expect(readLock(home)?.pid).toBe(process.pid);
+    } finally {
+      other.kill();
+      await other.exited;
+    }
+  },
+);
 
 test("lock: processes that try at the same moment, on a new home or a stale lock, get it once", async () => {
   const lock = path.join(import.meta.dir, "../../runner/lock.ts");

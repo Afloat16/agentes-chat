@@ -133,7 +133,10 @@ test("only the right hand has them, and its prompt offers them instead of refusi
     triggerMessageId: trigger.id,
   });
   expect(dev.map((t) => t.name)).not.toContain(OFFER_APPROVALS_TOOL);
-  expect(dev.map((t) => t.name)).not.toContain(WORKSPACE_ACTION_TOOL);
+  // Of the catalog, any other agent has one entry: making a department.
+  expect(dev.find((t) => t.name === WORKSPACE_ACTION_TOOL)?.inputSchema).toMatchObject({
+    properties: { action: { enum: ["department"] }, input: { properties: { op: { enum: ["create"] } } } },
+  });
   const prompt = await rightHandPrompt(
     { db: f.db },
     { orgId: f.org.id, agent: lodi, personId: f.owner.id, inDm: true },
@@ -342,8 +345,40 @@ describe("offer_open_page", () => {
     const bad = await call(f, ctx, OFFER_OPEN_PAGE_TOOL, { page: "nowhere", why: "x" });
     expect(bad.isError).toBe(true);
     expect(Object.keys(APP_PAGES)).toContain("ai_accounts");
+    // Linking WhatsApp or another outside app is its own page, not Notifications.
+    expect(Object.keys(APP_PAGES)).toContain("linked_accounts");
+    const sectors = await call(f, ctx, OFFER_OPEN_PAGE_TOOL, {
+      page: "sectors",
+      why: "Junte os dois setores Financeiro.",
+    });
+    expect(sectors.isError).toBeFalsy();
+    expect((await lastCard(f, "open_page")).card.params).toMatchObject({ page: "sectors" });
     const tasks = await call(f, ctx, OFFER_OPEN_PAGE_TOOL, { page: "task_manager", why: "O que está rodando." });
     expect(tasks.content).toContain("Task manager");
+  });
+
+  test("its why is the step the person takes on that screen, said to them: the card leads with it", async () => {
+    f = await setup({ rightHand: true });
+    const tools = await gatewayOf(f).granted(await lodiRun(f, f.owner.id, "oi"));
+    const schema = tools.find((t) => t.name === OFFER_OPEN_PAGE_TOOL)?.inputSchema as {
+      properties: Record<string, { description?: string }>;
+    };
+    const why = schema.properties.why?.description ?? "";
+    expect(why).toContain("the step this person takes there");
+    expect(why).toContain("one sentence addressed to them");
+    expect(why).toContain("never the screen's name alone");
+  });
+
+  test("a card never says what the text above it says: no why, its button alone; with one, the result says not to", async () => {
+    f = await setup({ rightHand: true });
+    const ctx = await lodiRun(f, f.owner.id, "where do I turn off sounds?");
+    const bare = await call(f, ctx, OFFER_OPEN_PAGE_TOOL, { page: "appearance" });
+    expect(bare.isError).toBeFalsy();
+    expect(bare.content).toContain("It is its button alone");
+    expect((await lastCard(f, "open_page")).card.params).toEqual({ page: "appearance", why: "" });
+    const why = "Add a payment method so your plan renews.";
+    const said = await call(f, ctx, OFFER_OPEN_PAGE_TOOL, { page: "billing", why });
+    expect(said.content).toContain(`It reads "${why}": don't say that again in your text.`);
   });
 
   test("the right hand's card cap holds across every kind", async () => {

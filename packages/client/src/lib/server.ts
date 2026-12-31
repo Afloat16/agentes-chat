@@ -76,6 +76,30 @@ export function normalizeServer(input: string, opts: { allowHttp?: boolean | "lo
   return allowed?.test(url.hostname) ? url.origin : null;
 }
 
+/**
+ * The host of a plain http address that `normalizeServer` refused for its http alone (`opts` as there), read from a
+ * typed address or from a connect link's server, so the apps can say the server needs https instead of "check the
+ * address". Null for anything else, an address it takes included.
+ */
+export function refusedHttpHost(input: string, opts: { allowHttp?: boolean | "loopback" } = {}): string | null {
+  const raw = input.trim();
+  if (raw.length > MAX_LINK) return null;
+  const link = CONNECT_LINK.exec(raw);
+  const address = (link ? (new URLSearchParams(link[1] ?? "").get("server") ?? "") : raw).trim();
+  if (!/^http:\/\//i.test(address) || normalizeServer(address, opts)) return null;
+  const asHttps = normalizeServer(`https://${address.slice("http://".length)}`);
+  return asHttps ? serverHost(asHttps) : null;
+}
+
+/** On the local network (a private IPv4 address, `.local`, this device): no public certificate, so no https there. */
+export function isLocalNetwork(server: string): boolean {
+  try {
+    return LOCAL_HOST.test(new URL(server).hostname);
+  } catch {
+    return false;
+  }
+}
+
 /** A server on this computer itself (`http://127.0.0.1:4310`, `localhost`, `[::1]`). */
 export function isLoopback(server: string): boolean {
   try {
@@ -128,6 +152,19 @@ export function connectLink(server: string, { token, claim }: Omit<ConnectLink, 
   if (claim) query.set("claim", claim);
   return `agenteschat://connect?${query}`;
 }
+
+/** A typed sign-in code's letters and digits (`ABCD-EFGH`). */
+export const SIGN_IN_CODE_LENGTH = 8;
+
+/**
+ * A one-time sign-in of `server` as a link any browser opens (`/desktop/handover`): the token rides in the fragment,
+ * which no server, proxy log or link preview ever receives.
+ */
+export const signInLink = (server: string, token: string) =>
+  `${server.replace(/\/+$/, "")}/desktop/handover#token=${encodeURIComponent(token)}`;
+
+/** Where a computer gets the desktop app: `server`'s own page, public on every server (ADR 0036 §10). */
+export const downloadLink = (server: string) => `${server.replace(/\/+$/, "")}/download`;
 
 /**
  * The desktop app connects this computer with a connect link (`link`, as `ABCD-EFGH`) of `server`, after the
@@ -186,7 +223,29 @@ export function readInstance(server: string, body: unknown): ServerCheck {
 // told apart by its words and everything else, a name not found included, reads as "unreachable".
 const CERTIFICATE = /certific|zertifikat|ssl|tls|trust anchor/i;
 
-async function askInstance(server: string, fetchFn: FetchLike, timeoutMs: number): Promise<ServerCheck> {
+/**
+ * The address a server on this computer answers at now, from its 421 `{ code: "server.moved", url }` at an older port
+ * of the same name (apps/server native-hosts.ts): https and that same host name only, else null.
+ */
+export function movedServer(server: string, body: unknown): string | null {
+  const { code, url } = (body ?? {}) as { code?: unknown; url?: unknown };
+  if (code !== "server.moved" || typeof url !== "string") return null;
+  const to = normalizeServer(url);
+  return to && isPortMove(server, to) ? to : null;
+}
+
+/** Whether `to` is another https port of `from`'s own host name: the only move a saved address follows by itself. */
+export function isPortMove(from: string, to: string): boolean {
+  try {
+    const a = new URL(from);
+    const b = new URL(to);
+    return a.protocol === "https:" && b.protocol === "https:" && a.origin !== b.origin && a.hostname === b.hostname;
+  } catch {
+    return false;
+  }
+}
+
+async function askInstance(server: string, fetchFn: FetchLike, timeoutMs: number, follow = true): Promise<ServerCheck> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), timeoutMs);
   try {
@@ -194,6 +253,8 @@ async function askInstance(server: string, fetchFn: FetchLike, timeoutMs: number
       headers: { accept: "application/json" },
       signal: abort.signal,
     });
+    const moved = follow && res.status === 421 ? movedServer(server, await res.json().catch(() => null)) : null;
+    if (moved) return askInstance(moved, fetchFn, timeoutMs, false);
     if (res.status >= 500) return { ok: false, server, problem: "unreachable" };
     return readInstance(server, res.ok ? await res.json().catch(() => null) : null);
   } catch (error) {
@@ -205,16 +266,17 @@ async function askInstance(server: string, fetchFn: FetchLike, timeoutMs: number
 }
 
 /**
- * Asks a server (an origin from `normalizeServer`) whether these apps can use it. A server that names
- * another address as its own (`PUBLIC_URL`) is used there or not at all: its sign-in, realtime and
+ * Asks a server (an origin from `normalizeServer`) whether these apps can use it. A server that moved to another port
+ * of its name (`movedServer`) is asked there. A server that names another address as its own (`PUBLIC_URL`) is used
+ * there or not at all: its sign-in, realtime and
  * computer-pairing page accept only that address. That is an https address, or, for a server on this
  * computer, its own name for this computer (`http://localhost:3000` asked at `http://127.0.0.1:3000`).
  */
 export async function checkServer(server: string, fetchFn: FetchLike = fetch, timeoutMs = 8000): Promise<ServerCheck> {
   const here = await askInstance(server, fetchFn, timeoutMs);
   if (!here.ok) return here;
-  const own = normalizeServer(here.instance.url ?? "", { allowHttp: isLoopback(server) ? "loopback" : false });
-  return own && own !== server ? askInstance(own, fetchFn, timeoutMs) : here;
+  const own = normalizeServer(here.instance.url ?? "", { allowHttp: isLoopback(here.server) ? "loopback" : false });
+  return own && own !== here.server ? askInstance(own, fetchFn, timeoutMs) : here;
 }
 
 /** Where a workspace lives, said before its counts: the Cloud, the server the desktop app runs here, or one's own. */
@@ -243,6 +305,3 @@ export const HOSTING_POINTS = {
     ["hosting.own.off", "power"],
   ],
 } as const;
-
-/** The quiet line under the chosen card's points. */
-export const HOSTING_FOOT = { cloud: "hosting.cloud.price", own: "hosting.own.license" } as const;

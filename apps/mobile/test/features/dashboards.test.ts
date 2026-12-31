@@ -1,73 +1,74 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type DashboardList, type DashboardSummary, frozenBoard } from "@agenteschat/client";
 import { type OpenTarget, targetPath } from "@agenteschat/client/lib/notifications";
+import { LOCALES } from "@agenteschat/i18n/locale";
 import { chartAreaTones, chartInk } from "@agenteschat/ui/sky/chart";
-import { agentPickNow, chooseAgent, closeAgentPick, openAgentPick } from "../../src/features/dashboards/agent-pick";
+import type { CustomWidgetSpec } from "@agenteschat/ui/widgets/custom";
 import {
-  AGENT_SEARCH_FROM,
-  accessPerson,
+  groundTones,
+  isDarkGround,
+  restTone,
+  WIDGET_GROUNDS,
+  WIDGET_VOICES,
+  type WidgetLook,
+} from "@agenteschat/ui/widgets/look";
+import { exampleWidgetSpec } from "@agenteschat/ui/widgets/spec";
+import {
   agentsMatching,
   asksInCard,
-  audienceChanged,
-  audienceDraftOf,
-  audienceReady,
   barValueText,
   barWords,
   bleedPoints,
   bleedSeries,
+  bleedTip,
+  boardAfter,
+  boardChoices,
+  boardKeeper,
   boardMenuKeys,
+  boardToOpen,
   confirmTitle,
   dashboardWaitingCard,
   destinationsOf,
   ditherCells,
-  editorsChoices,
+  dotsFigure,
   exampleWordsOf,
+  footprint,
   formatWidgetNumber,
   formatWithUnit,
   goalShare,
   HOME,
+  hasTape,
   isDashboardNotice,
   isTall,
   layoutChanged,
+  lookChoices,
+  lookColors,
+  lookShade,
   mixHex,
-  moveWidgetItem,
   newWidgetAction,
   newWidgetBarLabel,
   phoneRows,
-  pickMenuLabel,
-  pinDraftNow,
   previewKind,
   realBoardId,
   roleNamesOf,
   roundRectPath,
-  setPinDraft,
-  shareInputOf,
+  shownButtons,
   shownWidgetTitle,
   sizeFor,
   softCardColor,
+  stripCardHeight,
+  tapeStripes,
   testKeyOf,
   testPhase,
-  thumbRects,
-  toggledEditRoles,
   topRoundedPath,
-  widgetPlace,
+  voiceNameInFullInk,
   widgetPreview,
   widgetsInOrder,
   widgetTones,
-  withAudience,
-  withEditors,
-  withRoles,
 } from "../../src/features/dashboards/logic";
-import {
-  chooseOption,
-  closeOptionPick,
-  openOptionPick,
-  optionPickNow,
-  PICK_SEARCH_FROM,
-  pickText,
-} from "../../src/features/dashboards/option-pick";
+import { FEATURES } from "../../src/features/i18n/locales";
 import { appLinkFromUrl } from "../../src/features/links/app-links";
 import {
   boardHref,
@@ -78,8 +79,6 @@ import {
   widgetHref,
 } from "../../src/features/links/logic";
 import { routineTitle, targetIcon } from "../../src/features/routines/logic";
-import { TAB_GLYPHS } from "../../src/ui/tabGlyphs";
-import { pushedByDefault } from "../main-stack";
 import { notification } from "./fixtures";
 
 const board = (over: Partial<DashboardSummary> & { id: string }): DashboardSummary => ({
@@ -186,40 +185,17 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(roundRectPath(0, 0, 4, 4, 9)).not.toContain("-");
   });
 
-  test("the 2-column board: 2-wide widgets take a row, 1-wide ones pair up in order", () => {
-    const item = (id: string, w: 1 | 2) => ({ id, w });
-    const rows = phoneRows([item("a", 1), item("b", 1), item("c", 2), item("d", 1), item("e", 2), item("f", 1)]);
+  test("the 2-column board: widgets half the board wide or more take a row, quarter ones pair up in order", () => {
+    const item = (id: string, w: 2 | 4 | 8) => ({ id, w });
+    const rows = phoneRows([item("a", 2), item("b", 2), item("c", 4), item("d", 2), item("e", 8), item("f", 2)]);
     expect(rows.map((r) => r.map((x) => x.id))).toEqual([["a", "b"], ["c"], ["d"], ["e"], ["f"]]);
     expect(phoneRows([])).toEqual([]);
-    expect(phoneRows([item("a", 1), item("b", 1), item("c", 1)]).map((r) => r.length)).toEqual([2, 1]);
+    expect(phoneRows([item("a", 2), item("b", 2), item("c", 2)]).map((r) => r.length)).toEqual([2, 1]);
   });
 
   test("widgets in their board's order", () => {
     const w = (id: string, position: number) => ({ id, layout: { position } });
     expect(widgetsInOrder([w("b", 2), w("a", 0), w("c", 1)]).map((x) => x.id)).toEqual(["a", "c", "b"]);
-  });
-
-  test("a thumbnail's tiles: two columns, wide ones on a row of their own, cut at the box", () => {
-    const rects = thumbRects(
-      [
-        { agentId: "a1", w: 1 },
-        { agentId: "a2", w: 1 },
-        { agentId: "a3", w: 2 },
-        { agentId: "a4", w: 1 },
-        { agentId: "a5", w: 1 },
-      ],
-      56,
-      44,
-    );
-    expect(rects.map((r) => r.agentId)).toEqual(["a1", "a2", "a3", "a4", "a5"]);
-    expect(rects[0]).toEqual({ x: 5, y: 5, w: 21.5, h: 12, agentId: "a1" });
-    expect(rects[1]?.x).toBe(29.5);
-    expect(rects[2]).toMatchObject({ x: 5, y: 20, w: 46 });
-    // The third row is cut to fit the box.
-    expect(rects[3]).toMatchObject({ y: 35, h: 4 });
-    // Past the box: left out.
-    const wide = ["a", "b", "c", "d"].map((agentId) => ({ agentId, w: 2 }));
-    expect(thumbRects(wide, 56, 44)).toHaveLength(3);
   });
 
   test("numbers as people read them, with a unit where a chart puts it", () => {
@@ -230,16 +206,6 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(formatWithUnit(42, "%", "en")).toBe("42%");
     expect(formatWithUnit(6, "min", "en")).toBe("6 min");
     expect(formatWithUnit(6, undefined, "en")).toBe("6");
-  });
-
-  test("a number's prefix is a text of its own on the number's baseline, so Android never cuts the digits", () => {
-    const view = readFileSync(join(import.meta.dir, "../../src/features/dashboards/WidgetView.tsx"), "utf8");
-    // As the first, smaller part of the number's own text, the line took its height and cut the digits' tops.
-    expect(view).not.toMatch(/\$\{spec\.prefix\}/);
-    expect(view).toContain(
-      "{spec.prefix ? <Text style={[styles.affix, { color: c.muted }]}>{spec.prefix}</Text> : null}",
-    );
-    expect(view).toContain('figure: { flexDirection: "row", alignItems: "baseline", gap: 4 },');
   });
 
   test("bars keep every label while there's room, else every n-th; values only with room", () => {
@@ -261,12 +227,12 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(previewKind("auto", "bars")).toBe("bars");
     expect(previewKind("line", "bars")).toBe("line");
     const kpi = widgetPreview("today's sales vs. yesterday", "auto", null, words);
-    expect(kpi).toMatchObject({ kind: "kpi", w: 1 });
+    expect(kpi).toMatchObject({ kind: "kpi", w: 2 });
     // The ask is never the title: the screen names the preview (a suggestion's title, else the kind's word).
     expect(kpi).not.toHaveProperty("title");
     expect(kpi?.spec).toMatchObject({ kind: "kpi", note: "vsYesterday" });
     const line = widgetPreview("visits", "line", null, words);
-    expect(line).toMatchObject({ kind: "line", w: 2 });
+    expect(line).toMatchObject({ kind: "line", w: 4 });
     const days = [1, 2, 3, 4, 5, 6, 7].map((i) => `days.d${i}`);
     expect(line?.spec.kind === "line" ? line.spec.labels : []).toEqual(days);
   });
@@ -315,12 +281,6 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(confirmTitle(" Site visits ", "Visits on the site")).toBe("Site visits");
   });
 
-  test("a pick menu's item on one line: the name, then its role", () => {
-    expect(pickMenuLabel("Theo", "Sales analyst")).toBe("Theo · Sales analyst");
-    expect(pickMenuLabel("Theo", null)).toBe("Theo");
-    expect(pickMenuLabel("Theo", "")).toBe("Theo");
-  });
-
   test("where a new widget goes: My Home first, then the boards the person edits", () => {
     const list: DashboardList = {
       home: null,
@@ -334,80 +294,13 @@ describe("dashboards on the phone (ADR 0135)", () => {
       homeDashboardId: null,
     };
     expect(destinationsOf(list).map((d) => d.id)).toEqual([HOME, "p", "a", "b"]);
-    expect(destinationsOf(undefined)).toEqual([{ id: HOME, title: null, home: true }]);
+    expect(destinationsOf(undefined).map((d) => d.id)).toEqual([HOME]);
     expect(realBoardId(HOME, "home-1")).toBe("home-1");
     expect(realBoardId(HOME, undefined)).toBeNull();
     expect(realBoardId("b", "home-1")).toBe("b");
   });
 
-  test("Share's draft: roles need one picked, only a roles audience sends them, and what changed", () => {
-    const fresh = audienceDraftOf(null);
-    expect(fresh).toEqual({ audience: "workspace", roleIds: [], editPolicy: "viewers", editRoleIds: [] });
-    const roles = { ...fresh, audience: "roles" as const };
-    expect(audienceReady(roles)).toBe(false);
-    const picked = withRoles(roles, ["r1"]);
-    expect(audienceReady(picked)).toBe(true);
-    expect(withRoles(picked, []).roleIds).toEqual([]);
-    expect(shareInputOf(picked)).toEqual({
-      audience: "roles",
-      roleIds: ["r1"],
-      editPolicy: "viewers",
-      editRoleIds: [],
-    });
-    expect(shareInputOf({ ...picked, audience: "private" })).toEqual({
-      audience: "private",
-      roleIds: [],
-      editPolicy: "viewers",
-      editRoleIds: [],
-    });
-    const saved = board({ id: "b", audience: "roles", roleIds: ["r2", "r1"], editPolicy: "owner" });
-    expect(audienceChanged(saved, audienceDraftOf(saved))).toBe(false);
-    expect(audienceChanged(saved, { ...audienceDraftOf(saved), roleIds: ["r1", "r2"] })).toBe(false);
-    expect(audienceChanged(saved, { ...audienceDraftOf(saved), roleIds: ["r1"] })).toBe(true);
-    expect(audienceChanged(saved, { ...audienceDraftOf(saved), editPolicy: "viewers" })).toBe(true);
-  });
-
-  test("Who edits: its menu, some roles checked on their screen, and roles that stop seeing it leave", () => {
-    expect(editorsChoices(0)).toEqual(["viewers", "owner"]);
-    expect(editorsChoices(2)).toEqual(["viewers", "owner", "roles"]);
-    expect(toggledEditRoles([], "r1")).toEqual(["r1"]);
-    expect(toggledEditRoles(["r1", "r2"], "r1")).toEqual(["r2"]);
-
-    const saved = board({
-      id: "b",
-      audience: "roles",
-      roleIds: ["r1", "r2"],
-      editPolicy: "roles",
-      editRoleIds: ["r2"],
-    });
-    const draft = audienceDraftOf(saved);
-    expect(draft).toEqual({ audience: "roles", roleIds: ["r1", "r2"], editPolicy: "roles", editRoleIds: ["r2"] });
-    expect(audienceChanged(saved, draft)).toBe(false);
-    expect(audienceChanged(saved, { ...draft, editRoleIds: ["r1"] })).toBe(true);
-    expect(shareInputOf(draft)).toEqual({
-      audience: "roles",
-      roleIds: ["r1", "r2"],
-      editPolicy: "roles",
-      editRoleIds: ["r2"],
-    });
-    // A role out of who sees it leaves who edits; none left: only you and admins.
-    expect(withRoles(draft, ["r1"])).toMatchObject({ roleIds: ["r1"], editPolicy: "owner", editRoleIds: [] });
-    expect(withRoles(draft, ["r2"])).toMatchObject({ roleIds: ["r2"], editPolicy: "roles", editRoleIds: ["r2"] });
-    expect(withAudience(draft, "private")).toMatchObject({ editPolicy: "owner", editRoleIds: [] });
-    expect(withAudience(draft, "workspace")).toMatchObject({ editPolicy: "roles", editRoleIds: ["r2"] });
-    expect(withEditors(draft, "viewers")).toMatchObject({ editPolicy: "viewers", editRoleIds: [] });
-    // Another policy's leftover roles are never read as edit roles.
-    expect(audienceDraftOf({ ...saved, editPolicy: "owner" }).editRoleIds).toEqual([]);
-  });
-
-  test("who is an admin for Share's access list: an owner or someone with an administrator role", () => {
-    const roles = [
-      { id: "admin", permissions: ["administrator"] },
-      { id: "sales", permissions: ["post"] },
-    ];
-    expect(accessPerson({ userId: "u1", role: "owner" }, roles)).toEqual({ userId: "u1", roleIds: [], admin: true });
-    expect(accessPerson({ userId: "u2", role: "member", roleIds: ["admin"] }, roles).admin).toBe(true);
-    expect(accessPerson({ userId: "u3", role: "member", roleIds: ["sales"] }, roles).admin).toBe(false);
+  test("a board's roles by name, one gone left out", () => {
     expect(
       roleNamesOf(
         ["b", "x"],
@@ -419,29 +312,65 @@ describe("dashboards on the phone (ADR 0135)", () => {
     ).toEqual(["Board"]);
   });
 
-  test("Organize: a widget trades places with the next widget; a home board's tiles keep theirs", () => {
-    const tile = (id: string) => ({ id, type: "tile" as const, w: 2, h: 1 });
-    const widget = (id: string) => ({ id, type: "widget" as const, w: 1, h: 1 });
-    const items = [tile("waiting"), widget("a"), tile("working"), widget("b"), widget("c")];
-    const ids = (list: { id: string }[]) => list.map((x) => x.id);
-    expect(ids(moveWidgetItem(items, "b", -1))).toEqual(["waiting", "b", "working", "a", "c"]);
-    expect(ids(moveWidgetItem(items, "a", 1))).toEqual(["waiting", "b", "working", "a", "c"]);
-    expect(ids(moveWidgetItem(items, "c", 1))).toEqual(ids(items));
-    expect(ids(moveWidgetItem(items, "a", -1))).toEqual(ids(items));
-    expect(ids(moveWidgetItem(items, "zzz", 1))).toEqual(ids(items));
-    expect(widgetPlace(items, "b")).toEqual({ at: 2, count: 3 });
-    expect(widgetPlace(items, "waiting")).toEqual({ at: 0, count: 3 });
+  test("a size is drawn as the room it takes on the board: its share of the columns and of the tallest's rows", () => {
+    expect(footprint("2x2")).toEqual({ wide: 0.25, tall: 0.5 });
+    expect(footprint("4x3")).toEqual({ wide: 0.5, tall: 0.75 });
+    expect(footprint("8x4")).toEqual({ wide: 1, tall: 1 });
   });
 
   test("Organize saves only a change: the order or a size", () => {
-    const a = { id: "a", w: 1, h: 1 };
-    const b = { id: "b", w: 2, h: 1 };
+    const a = { id: "a", w: 2, h: 2 };
+    const b = { id: "b", w: 4, h: 2 };
     expect(layoutChanged([a, b], [a, b])).toBe(false);
     expect(layoutChanged([a, b], [b, a])).toBe(true);
-    expect(layoutChanged([a, b], [{ ...a, w: 2, h: 2 }, b])).toBe(true);
+    expect(layoutChanged([a, b], [{ ...a, h: 3 }, b])).toBe(true);
     expect(layoutChanged([a, b], [a])).toBe(true);
-    expect(isTall(2)).toBe(true);
-    expect(isTall(1)).toBe(false);
+    // Only a widget 4 rows tall draws its data big on the phone.
+    expect([isTall(2), isTall(3), isTall(4)]).toEqual([false, false, true]);
+  });
+
+  test("Dashboards opens on the board last looked at, else on the one Home shows", () => {
+    const list = { dashboards: [board({ id: "a" }), board({ id: "b" })], homeDashboardId: "b" };
+    expect(boardToOpen(list, "a")).toBe("a");
+    expect(boardToOpen(list, null)).toBe("b");
+    // One deleted, or no longer shown to them.
+    expect(boardToOpen(list, "gone")).toBe("b");
+    expect(boardToOpen({ ...list, homeDashboardId: null }, "gone")).toBe(HOME);
+    // My Home needs no list, and one looked at before opens while the list is on its way.
+    expect(boardToOpen(undefined, HOME)).toBe(HOME);
+    expect(boardToOpen(undefined, "a")).toBe("a");
+    expect(boardToOpen(undefined, null)).toBeNull();
+    // With no list to say so, there is always My Home.
+    expect(boardToOpen(undefined, null, true)).toBe(HOME);
+  });
+
+  test("a board deleted from its own page gives way to the one on Home, else to the workspace's", () => {
+    expect(boardAfter({ homeDashboardId: "h", defaultDashboardId: "d" }, "x")).toBe("h");
+    expect(boardAfter({ homeDashboardId: "x", defaultDashboardId: "d" }, "x")).toBe("d");
+    expect(boardAfter({ homeDashboardId: "x", defaultDashboardId: "x" }, "x")).toBe(HOME);
+    expect(boardAfter(undefined, "x")).toBe(HOME);
+  });
+
+  test("the boards one may look at: My Home, everyone's, their roles', then theirs alone, pinned ones first", () => {
+    const boards = [
+      board({ id: "mine", audience: "private" }),
+      board({ id: "roles", audience: "roles" }),
+      board({ id: "all" }),
+      board({ id: "top", pinned: true, position: 9 }),
+    ];
+    expect(boardChoices(boards).map(({ id, seen }) => [id, seen])).toEqual([
+      [HOME, "home"],
+      ["top", "workspace"],
+      ["all", "workspace"],
+      ["roles", "roles"],
+      ["mine", "mine"],
+    ]);
+  });
+
+  test("the agent asked about the numbers is the one who keeps every widget, and nobody in particular when several do", () => {
+    expect(boardKeeper([{ agentId: "a" }, { agentId: "a" }])).toBe("a");
+    expect(boardKeeper([{ agentId: "a" }, { agentId: "b" }])).toBeNull();
+    expect(boardKeeper([])).toBeNull();
   });
 
   test("a board's menu offers only what the viewer may do; My Home is only organized", () => {
@@ -473,10 +402,6 @@ describe("dashboards on the phone (ADR 0135)", () => {
       [],
     );
     expect(frozenBoard({ ...manager, pinned: false }, { deletion: undefined })).toMatchObject({ canEdit: true });
-    // The board's screen and the home's strip read it through this, so "+", Share and a card's long press go too.
-    const read = (path: string) => readFileSync(join(import.meta.dir, "../../src/features", path), "utf8");
-    expect(read("dashboards/hooks.ts")).toContain("board: q.data && frozenBoard(q.data, org)");
-    expect(read("chats/HomeWidgets.tsx")).toContain("const board = home.board && frozenBoard(home.board, org);");
   });
 
   test("Use on Home: any board seen; on Início it offers Remove; My Home brings Início back", () => {
@@ -486,20 +411,15 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(boardMenuKeys(home, false)).toEqual(["home", "organize"]);
   });
 
-  test("a new widget's size: the one picked, else S for a number or a goal and M otherwise", () => {
-    expect(sizeFor("kpi", null)).toBe("s");
-    expect(sizeFor("goal", null)).toBe("s");
-    expect(sizeFor("bars", null)).toBe("m");
-    expect(sizeFor("kpi", "l")).toBe("l");
-    expect(widgetPreview("sales", "kpi", null, words, "l")).toMatchObject({ size: "l", w: 2, h: 2 });
-    expect(widgetPreview("sales", "line", null, words)).toMatchObject({ size: "m", w: 2, h: 1 });
-  });
-
-  test("a message's charts reach Pin to a dashboard through its draft", () => {
-    setPinDraft({ messageId: "m1", agentId: "a1", blocks: ['{"type":"number","title":"Sales","value":3}'] });
-    expect(pinDraftNow()?.messageId).toBe("m1");
-    setPinDraft(null);
-    expect(pinDraftNow()).toBeNull();
+  test("a new widget's size: the one picked, else its kind's (ADR 0135 §23)", () => {
+    expect(sizeFor("kpi", null)).toBe("2x2");
+    expect(sizeFor("goal", null)).toBe("2x2");
+    expect(sizeFor("bars", null)).toBe("4x2");
+    expect(sizeFor("list", null)).toBe("4x3");
+    expect(sizeFor("days", null)).toBe("4x3");
+    expect(sizeFor("kpi", "8x4")).toBe("8x4");
+    expect(widgetPreview("sales", "kpi", null, words, "8x4")).toMatchObject({ size: "8x4", w: 8, h: 4 });
+    expect(widgetPreview("sales", "line", null, words)).toMatchObject({ size: "4x2", w: 4, h: 2 });
   });
 });
 
@@ -548,15 +468,6 @@ describe("dashboards in links, notifications and routines", () => {
     expect(
       screen({ to: "/org/$orgId/dashboards/$dashboardId", params: { dashboardId: "d1" }, search: { widget: "w1" } }),
     ).toBe("/widget/w1");
-  });
-
-  test("Dashboards is a screen pushed from the home, never a tab; the tab bar stays as it was", () => {
-    const app = join(import.meta.dir, "..", "..", "app", "(app)", "(main)");
-    expect(existsSync(join(app, "dashboards.tsx"))).toBe(true);
-    expect(existsSync(join(app, "(tabs)", "dashboards"))).toBe(false);
-    expect(pushedByDefault("dashboards")).toBe(true);
-    expect(readFileSync(join(app, "(tabs)", "_layout.tsx"), "utf8")).not.toContain("dashboards");
-    expect([...TAB_GLYPHS]).toEqual(["chats", "threads", "agents", "activity", "search"]);
   });
 
   test("an alert or a failure opens its widget; a request to publish, its board", () => {
@@ -609,6 +520,23 @@ describe("the widget card", () => {
     expect(bleedSeries(null, false)).toBeNull();
   });
 
+  test("a tapped point of the trend says its date and the value with the number's unit, as the chat's points do", () => {
+    const kpi = bleedTip(
+      { kind: "kpi", value: 3, prefix: "R$", spark: [1200, 1800], sparkLabels: ["1 nov", "8 nov"] },
+      "pt-BR",
+    );
+    expect(kpi?.(1)).toBe("8 nov · R$ 1.800");
+    // No labels: the value alone; a suffix reads after it.
+    expect(bleedTip({ kind: "kpi", value: 3, suffix: "%", spark: [4, 5] }, "en")?.(0)).toBe("4%");
+    // A prefix and a suffix both read: a value in thousands never loses its "k".
+    expect(bleedTip({ kind: "kpi", value: 3, prefix: "$", suffix: "k", spark: [41.5, 45.3] }, "en")?.(1)).toBe(
+      "$ 45.3 k",
+    );
+    expect(bleedTip({ kind: "line", labels: ["a", "b"], values: [1, 2.5], unit: "ms" }, "en")?.(1)).toBe("b · 2.5 ms");
+    expect(bleedTip({ kind: "bars", labels: ["a"], values: [1] }, "en")).toBeNull();
+    expect(bleedTip(null, "en")).toBeNull();
+  });
+
   test("the edge-to-edge line starts at the left edge, leaves room for its square and for the fade", () => {
     const points = bleedPoints([0, 5, 10], 206, 50);
     expect(points[0]?.[0]).toBe(0);
@@ -630,6 +558,15 @@ describe("the widget card", () => {
     expect(barValueText(18420, "en", 30)).toBe("18.4K");
     expect(barValueText(1250000, "en", 20)).toBe("1.3M");
     expect(barValueText(48, "en", 30)).not.toContain("…");
+  });
+
+  test("a card on the home's strip grows with the words in it, and stops where they do", () => {
+    expect(stripCardHeight(1)).toBe(176);
+    // Smaller words leave the cards their height, or the strip would have less room for the charts.
+    expect(stripCardHeight(0.8)).toBe(176);
+    expect(stripCardHeight(1.15)).toBe(202);
+    expect(stripCardHeight(1.3)).toBe(229);
+    expect(stripCardHeight(3.1)).toBe(229);
   });
 });
 
@@ -667,145 +604,120 @@ describe("Who looks after it", () => {
     expect(agentsMatching(agents, "atendímento").map((a) => a.id)).toEqual(["a2"]);
     expect(agentsMatching(agents, "zzz")).toEqual([]);
   });
-
-  test("the search shows only past a handful of agents", () => {
-    expect(AGENT_SEARCH_FROM).toBeGreaterThan(6);
-  });
-
-  test("the picked agent goes back to the card at once, and nothing goes back once it closed", () => {
-    const applied: string[] = [];
-    openAgentPick({ agentId: "a1", apply: (id) => applied.push(id) });
-    chooseAgent("a2");
-    expect(applied).toEqual(["a2"]);
-    expect(agentPickNow()?.agentId).toBe("a2");
-    closeAgentPick();
-    chooseAgent("a3");
-    expect(applied).toEqual(["a2"]);
-    expect(agentPickNow()).toBeNull();
-  });
 });
 
-describe("one of many, on a pushed screen", () => {
+test("a board's screens: no bare spinner", () => {
   const src = (path: string) => readFileSync(join(import.meta.dir, "../../src/features", path), "utf8");
-
-  test("the pick goes back to the form at once, and nothing goes back once the form closed", () => {
-    const applied: string[] = [];
-    openOptionPick({
-      title: "Onde entrega",
-      value: "c1",
-      options: [
-        { key: "c1", label: "#geral" },
-        { key: "dm", label: "DM", sub: "Só você vê" },
-      ],
-      apply: (key) => applied.push(key),
+  for (const name of ["Board", "Organize", "Widget", "WidgetEdit"])
+    expect({ name, spinner: src(`dashboards/${name}Screen.tsx`).includes("ActivityIndicator") }).toEqual({
+      name,
+      spinner: false,
     });
-    chooseOption("dm");
-    expect(applied).toEqual(["dm"]);
-    expect(optionPickNow()?.value).toBe("dm");
-    closeOptionPick();
-    chooseOption("c1");
-    expect(applied).toEqual(["dm"]);
-    expect(optionPickNow()).toBeNull();
+});
+
+describe("a widget's look (ADR 0324)", () => {
+  const night: WidgetLook = { ground: "night", voice: "sans", texture: "plain" };
+
+  test("at rest its charts keep the ground's rest tone on the reader's card; lit, its accent on its own ground", () => {
+    const rest = lookShade(night, false, false);
+    expect(rest.tones).toEqual(groundTones("night", false));
+    expect(rest.chart).toEqual([restTone("night", false), restTone("night", false)]);
+    expect(rest.dark).toBe(false);
+    const lit = lookShade(night, true, false);
+    expect(lit.chart).toEqual([groundTones("night", false).accent, groundTones("night", false).accent]);
+    // The night ground is dark in a light theme: what is drawn on it draws as on a dark card.
+    expect(isDarkGround("night", false)).toBe(true);
+    expect(lit.dark).toBe(true);
+    // A light ground in the dark theme draws as on a light card once lit.
+    expect(lookShade({ ...night, ground: "paper" }, true, true).dark).toBe(isDarkGround("paper", true));
   });
 
-  test("a pick of several checks and unchecks, and the form follows each tap", () => {
-    const applied: string[][] = [];
-    openOptionPick({
-      many: true,
-      title: "Cargos",
-      values: ["r1"],
-      options: [
-        { key: "r1", label: "Vendas" },
-        { key: "r2", label: "Suporte" },
+  test("a lit ground takes the card's colors: ground, words, lines, plates, status and the main button", () => {
+    const t = groundTones("sea", false);
+    const colors = lookColors({ bg: "#ffffff", ink: "#000000", action: "#0000ff", amber: "#ff8800" }, t);
+    expect(colors).toMatchObject({ bg: t.ground, surfaceRaised: t.ground, ink: t.ink, muted: t.muted, line: t.line });
+    expect(colors).toMatchObject({ plate: t.plate, ok: t.good, danger: t.bad, action: t.go, onAction: t.goInk });
+    expect(colors).toMatchObject({ tonal: mixHex(t.ink, t.ground, 0.11) });
+    // A color the look has no say on stays the app's.
+    expect(colors.amber).toBe("#ff8800");
+  });
+
+  test("a big number in dots: every separator its round dot, the digits as written", () => {
+    expect(dotsFigure("1,234.5")).toBe("1.234.5");
+    expect(dotsFigure("12\u00a0480")).toBe("12.480");
+    expect(dotsFigure("42")).toBe("42");
+    expect(dotsFigure("12\u202f480,5")).toBe("12.480.5");
+  });
+
+  test("the picker: Standard first, then every ground, the last row kept as wide as the others", () => {
+    const rows = lookChoices(6);
+    expect(rows.every((row) => row.length === 6)).toBe(true);
+    expect(rows.flat().filter(Boolean)).toEqual(["standard", ...WIDGET_GROUNDS]);
+    expect(rows.at(-1)?.at(-1)).toBeNull();
+  });
+
+  test("the picker's dots name stays in full ink while it isn't taken, and steps back only when the row is off", () => {
+    expect(voiceNameInFullInk("dots", "sans", false)).toBe(true);
+    expect(voiceNameInFullInk("dots", "dots", false)).toBe(false);
+    expect(voiceNameInFullInk("dots", "sans", true)).toBe(false);
+    expect(WIDGET_VOICES.filter((v) => v !== "dots").some((v) => voiceNameInFullInk(v, "dots", false))).toBe(false);
+  });
+
+  test("the tape is the custom kind's own, drawn along the card's foot", () => {
+    expect(hasTape({ kind: "custom", parts: [{ type: "number", value: 3 }, { type: "tape" }] })).toBe(true);
+    expect(hasTape({ kind: "custom", parts: [{ type: "number", value: 3 }] })).toBe(false);
+    expect(hasTape({ kind: "kpi", value: 3 })).toBe(false);
+    expect(hasTape(null)).toBe(false);
+  });
+
+  test("a button this person can't carry out isn't drawn, and the rest keep their place in the widget's list", () => {
+    const spec: CustomWidgetSpec = {
+      kind: "custom",
+      parts: [{ type: "number", key: "days" }],
+      buttons: [
+        { label: "Docs", action: { open: "https://example.com" } },
+        { label: "Reset", action: { set: { days: 0 } } },
       ],
-      apply: (keys) => applied.push(keys),
+    };
+    expect(shownButtons(spec).map((b) => b.index)).toEqual([0, 1]);
+    const shown = shownButtons(spec, (action) => !("open" in action));
+    expect(shown).toEqual([{ button: { label: "Reset", action: { set: { days: 0 } } }, index: 1 }]);
+  });
+
+  test("the tape's stripes slant as the web's, 7 wide every 14, from past its left edge to its right", () => {
+    expect(tapeStripes(0, 10)).toBe("");
+    const d = tapeStripes(100, 10);
+    const stripes = d.split("Z").filter(Boolean);
+    // The first starts left of the band, so the corner is striped too.
+    expect(stripes[0]?.startsWith("M-10 10")).toBe(true);
+    // A stripe is 7 wide across its slant: 7√2 along the band's edge.
+    expect(stripes[0]).toContain(`L${Number((-10 + 7 * Math.SQRT2).toFixed(2))} 10`);
+    // Stripes every 14 across, so 14√2 along the edge, until the band's end.
+    expect(stripes.length).toBe(Math.ceil(110 / (14 * Math.SQRT2)));
+  });
+
+  test("New widget's custom example: a count, its record in the caption and a button that zeroes it", () => {
+    const say = (key: string) =>
+      ({
+        "mobile.dashboards.example.customUnit": "days",
+        "mobile.dashboards.example.customCaption": "Record: {record} days",
+        "mobile.dashboards.example.customButton": "Reset",
+      })[key] ?? key;
+    const spec = exampleWidgetSpec("custom", exampleWordsOf(say));
+    expect(spec).toMatchObject({
+      kind: "custom",
+      parts: [
+        { type: "number", key: "days", unit: "days" },
+        { type: "caption", text: "Record: {record} days" },
+      ],
+      buttons: [{ label: "Reset", action: { set: { days: 0 } } }],
     });
-    chooseOption("r2");
-    chooseOption("r1");
-    expect(applied).toEqual([["r1", "r2"], ["r2"]]);
-    const now = optionPickNow();
-    expect(now?.many ? now.values : null).toEqual(["r2"]);
-    closeOptionPick();
   });
 
-  test("a search reads an option's words, its line, its group and its keywords, from the picker sheet's count", () => {
-    expect(pickText({ key: "k", label: "Resumo", sub: "Toda manhã", group: "Equipe", keywords: "daily" })).toBe(
-      "Resumo Toda manhã Equipe daily",
-    );
-    expect(pickText({ key: "k", label: "#geral" })).toBe("#geral");
-    expect(PICK_SEARCH_FROM).toBe(9);
-  });
-
-  test("the screen is the kit's grouped list, as the agent picker, and it leaves when no form opened it", () => {
-    const screen = src("dashboards/OptionPickScreen.tsx");
-    expect(screen).toContain("<GroupedRow");
-    expect(screen).toContain("checked={checked(o.key)}");
-    expect(screen).toContain("if (!pick) goBack();");
-    expect(screen).toContain('t("filters.clearSearch")');
-    expect(existsSync(join(import.meta.dir, "../../app/(app)/(main)/option-pick.tsx"))).toBe(true);
-  });
-
-  test("New widget's board, a widget's title and alert: pushed screens, never opened in place in a card", () => {
-    const create = src("dashboards/NewWidgetScreen.tsx");
-    expect(create).toContain("openOptionPick({");
-    expect(create).not.toContain("pickDest");
-    expect(create).not.toContain("SheetHostProvider");
-    const widget = src("dashboards/WidgetScreen.tsx");
-    expect(widget).toContain('router.push(widgetEditHref(w.id, "title"))');
-    expect(widget).toContain('router.push(widgetEditHref(w.id, "alert"))');
-    expect(widget).toContain("onPress: pickSchedule");
-    expect(widget).not.toContain('open === "');
-    expect(existsSync(join(import.meta.dir, "../../app/(app)/(main)/widget-edit/[id].tsx"))).toBe(true);
-  });
-
-  test("New widget: the card shows the widget, its settings are rows under it, the action at the page's foot", () => {
-    const create = src("dashboards/NewWidgetScreen.tsx");
-    // Nothing but the title and the ask in the card: no bell, no size switch, no footer of tiny picks.
-    expect(create).toContain("footer={null}");
-    expect(create).not.toContain('accessibilityRole="switch"');
-    expect(create).not.toContain("<PushedHeader");
-    for (const row of [
-      'label={t("dashboards.newWidget.who")}',
-      'label={t("dashboards.newWidget.format")}',
-      '<SizeRow key="size" value={sized} onChange={setSize} />',
-      'label={t("dashboards.newWidget.updates")}',
-      "toggle={alert}",
-      '<GroupedField key="condition" label={t("widgets.alert.condition")}>',
-    ])
-      expect(create).toContain(row);
-    expect(create).toContain('t("mobile.dashboards.newWidget.testReal")');
-    expect(create).toContain('t("mobile.dashboards.newWidget.addHome")');
-    // The home's strip ends on "Add" (who edits the board) beside "See all".
-    const strip = src("chats/HomeWidgets.tsx");
-    expect(strip).toMatch(/\{canAdd \? \(\s*<StripButton icon="plus" label=\{t\("widgets\.add\.word"\)\}/);
-    expect(strip).toContain('<StripButton icon="right" label={t("dashboards.seeAll")}');
-  });
-
-  test("a board's screens: no bare spinner, a way to retry, and the menu in the app's sheet", () => {
-    for (const file of [
-      "dashboards/BoardScreen.tsx",
-      "dashboards/BoardEditScreen.tsx",
-      "dashboards/ShareScreen.tsx",
-      "dashboards/OrganizeScreen.tsx",
-      "dashboards/WidgetScreen.tsx",
-      "dashboards/WidgetEditScreen.tsx",
-    ]) {
-      const code = src(file);
-      expect({ file, spinner: code.includes("ActivityIndicator"), missing: code.includes("<MissingScreen") }).toEqual({
-        file,
-        spinner: false,
-        missing: true,
-      });
+  test("every language's custom caption keeps {record} as written, for the card to fill", () => {
+    for (const { code } of LOCALES) {
+      const example = (FEATURES[code] as { dashboards?: { example?: Record<string, string> } }).dashboards?.example;
+      expect(`${code}: ${example?.customCaption ?? ""}`).toContain("{record}");
     }
-    const menu = src("dashboards/menu.tsx");
-    expect(menu).toContain("menu: items,");
-    expect(menu).toContain("chooseAction(");
-    expect(menu).not.toContain("useSheet");
-  });
-
-  test("Organize's rows move on the UI thread with the compiler-safe accessors and a settling spring", () => {
-    const organize = src("dashboards/OrganizeScreen.tsx");
-    expect(organize).not.toMatch(/\.value\b(?!s)/);
-    expect(organize).toContain("const SPRING = { duration: 400, dampingRatio: 0.8 };");
   });
 });

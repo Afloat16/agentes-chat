@@ -1,23 +1,25 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, desc, eq, gte, isNull, schema, sql } from "@agenteschat/db";
+import { and, type Database, desc, eq, gte, inArray, isNotNull, isNull, schema, sql } from "@agenteschat/db";
 import { getAgent } from "../agents";
 import { audienceError, canTalkTo, speakerOf } from "../audience";
 import { UUID } from "../authority";
 import { routineBriefOfRun } from "../background";
 import { requireChannelAccess } from "../channels";
-import { codeSessionOnBranch, recordCodeSessionPr } from "../code-sessions";
+import { codeSessionOnBranch, codeSessionPrMerged, recordCodeSessionPr } from "../code-sessions";
+import { attributeSubject, recordOutcome } from "../context/outcomes";
 import { deliverNotice, publishDelivery } from "../delivery";
 import { eligibleChannelAgents } from "../dispatch";
 import { isAgentOnlyDm, openPersonAgentDm } from "../dms";
 import { ConflictError, NotFoundError } from "../errors";
 import { cutText } from "../format";
+import { heldAtMerge, openOnTask, queueAfterMerged, settleLinkedPull } from "../issues";
 import { inMillisecondOf } from "../message-place";
 import { getMessage } from "../messages";
 import type { Notice } from "../notices";
 import { getMembership } from "../organizations";
 import { enqueue } from "../outbox";
 import { RIGHT_HAND } from "../right-hand";
-import { forPeople } from "../run-resume";
+import { deliverNoticeToRun, forPeople } from "../run-resume";
 import { replyThreadOf } from "../runs";
 import { closedRefusal, orgStanding } from "../standing";
 import type { ToolContext } from "../tools/types";
@@ -46,7 +48,8 @@ const {
  * sign-in wakes the agent with them behind the run; anyone else only leaves the notice, which a member may ask the
  * agent to answer (`answerGitHubNotice`). Bots, the app's own included, and what our agents wrote are never news.
  * What happens on an agent's own branch reaches the code session working on it (ADR 0215): a check that failed there
- * wakes its agent to fix it, and a pull request opened from it is kept on the session.
+ * wakes its agent to fix it, and a pull request opened from it is kept on the session, its opening and its merge told
+ * once in the conversation the session was opened from (ADR 0215 §8).
  */
 
 export const GITHUB_EVENT_JOB = "github_app.event";
@@ -112,7 +115,8 @@ export async function recordGitHubItem(ctx: ToolContext, item: GitHubItemRef) {
 /**
  * What happened to an item: a comment, a review, the app's review asked, an item opened naming the app, merged or
  * closed; or a pull request opened from an agent's own branch that isn't news (`pr_opened`: an agent opened it, or
- * nobody named the app), which only the code session working on that branch keeps (ADR 0215).
+ * nobody named the app), which only the code session working on that branch keeps (ADR 0215); or one opened again
+ * after a close, which only the tasks it is linked to keep.
  */
 export type GitHubEventAction =
   | "comment"
@@ -121,6 +125,7 @@ export type GitHubEventAction =
   | "opened"
   | "merged"
   | "closed"
+  | "reopened"
   | "pr_opened";
 
 /** One GitHub event on an item as its job reads it: the item, who did it, and their text (cut). */
@@ -139,6 +144,12 @@ export interface GitHubItemEvent {
   mentioned: boolean;
   /** A pull request's own events: its head branch (an agent's own is a code session's, ADR 0215). */
   branch?: string;
+  /** A merged pull request: who merged it, when GitHub says (a merge queue's bot is the event's sender). */
+  mergedBy?: { id: number; login: string };
+  /** A pull request closed or opened again: when, by GitHub's clock. One heard late never undoes a newer one. */
+  at?: string;
+  /** A pull request the app itself merged or closed: its tasks follow, and nobody is told, since an agent did it. */
+  own?: boolean;
   /** GitHub's `X-GitHub-Delivery`, set when queued: a job run twice brings it once. */
   delivery?: string;
 }
@@ -237,8 +248,10 @@ function failedCheckOf(
  * The event agents hear in what GitHub sent (`X-GitHub-Event` and its payload), null for any other: a comment, a
  * submitted review with something to read, the app's bot asked to review, a pull request, issue or discussion opened
  * naming the app, a pull request merged or closed, an issue closed. Bots' text and what our agents signed are left
- * out, and so is an item the app itself closed (an agent did it). On an agent's own branch (ADR 0215), also a check
- * that failed there and a pull request opened from it that isn't news (`pr_opened`, an agent's own included).
+ * out, and so is an issue the app itself closed (an agent did it); a pull request it merged or closed comes marked
+ * `own`, for its tasks only. On an agent's own branch (ADR 0215), also a check that failed there and a pull request
+ * opened from it that isn't news (`pr_opened`, an agent's own included). A pull request opened again (`reopened`,
+ * whoever did it) is for its tasks only.
  */
 export function githubAppEventOf(
   event: string | null,
@@ -276,6 +289,8 @@ export function githubAppEventOf(
     what = { action: "review", body: str(review.body), url: str(review.html_url), state };
   } else if ((event === "pull_request" || event === "issues") && action === "closed") {
     what = { action: pr.merged === true ? "merged" : "closed", body: "", url: str(target.html_url) };
+  } else if (event === "pull_request" && action === "reopened") {
+    what = { action: "reopened", body: "", url: str(pr.html_url) };
   } else if (event === "pull_request" && action === "review_requested") {
     if (!bot || str(obj(payload.requested_reviewer).login).toLowerCase() !== bot) return null;
     what = { action: "review_requested", body: "", url: str(pr.html_url) };
@@ -303,7 +318,12 @@ export function githubAppEventOf(
   // Opened from an agent's own branch, and not news: only the code session working on that branch keeps it.
   if (what.action === "opened" && event === "pull_request" && isAgentBranch(branch) && !mentioned)
     return { ...found, action: "pr_opened", body: "", state: null, mentioned: false, branch };
-  if (own || (what.action === "opened" && !mentioned)) return null;
+  const at = str(pr.closed_at) || str(pr.updated_at);
+  if (what.action === "reopened")
+    return { ...found, action: "reopened", body: "", state: null, mentioned: false, ...(at ? { at } : {}) };
+  const ownPull = own && closing && event === "pull_request";
+  if ((own && !ownPull) || (what.action === "opened" && !mentioned)) return null;
+  const merger = obj(pr.merged_by);
   return {
     ...found,
     action: what.action,
@@ -311,26 +331,64 @@ export function githubAppEventOf(
     state: what.state ?? null,
     mentioned,
     ...(branch ? { branch } : {}),
+    ...(what.action === "merged" && typeof merger.id === "number"
+      ? { mergedBy: { id: merger.id, login: cutText(str(merger.login), 100) } }
+      : {}),
+    ...(what.action === "closed" && at ? { at } : {}),
+    ...(ownPull ? { own: true } : {}),
   };
 }
 
 /**
- * Queues what GitHub sent for an installation bound here (true), once per delivery (`X-GitHub-Delivery`: GitHub's
- * Redeliver sends the same id): the webhook answers at once and the job does the rest. False when it isn't an event
- * agents hear, or no workspace installed the app there.
+ * What happened, by GitHub's own ids: the same for the webhook's delivery and the poller's read of it (`github-poll.ts`),
+ * so whichever comes second is a duplicate. Null when the payload carries none (the delivery id is used then).
+ */
+function eventIdentity(event: string, payload: Record<string, unknown>, e: GitHubAppEvent): string | null {
+  if (e.action === "check_failed") return null;
+  const idOf = (v: unknown) => {
+    const id = obj(v).id;
+    return typeof id === "number" ? String(id) : null;
+  };
+  const item = `${e.repo.toLowerCase()}#${e.number}`;
+  switch (e.action) {
+    case "comment": {
+      const id = idOf(payload.comment);
+      return id && `${event}:${id}`;
+    }
+    case "review": {
+      const id = idOf(payload.review);
+      return id && `review:${id}`;
+    }
+    case "merged":
+    case "closed": {
+      const at = Date.parse(str(obj(payload.pull_request).closed_at) || str(obj(payload.issue).closed_at));
+      return Number.isNaN(at) ? null : `closed:${item}:${at}`;
+    }
+    case "opened":
+    case "pr_opened":
+      return `opened:${item}`;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Queues what GitHub sent for an installation bound here (true), once per event (by GitHub's ids, else its
+ * `X-GitHub-Delivery`: Redeliver sends the same one): the webhook answers at once and the job does the rest. False
+ * when it isn't an event agents hear, or no workspace installed the app there.
  */
 export async function queueGitHubAppEvent(
   db: Database,
   input: { event: string | null; delivery: string | null; payload: Record<string, unknown>; slug?: string },
 ): Promise<boolean> {
   const event = githubAppEventOf(input.event, input.payload, input.slug);
-  if (!event) return false;
+  if (!event || !input.event) return false;
   const [bound] = await db
     .select({ orgId: githubAppInstallations.orgId })
     .from(githubAppInstallations)
     .where(eq(githubAppInstallations.installationId, event.installationId));
   if (!bound) return false;
-  const delivery = input.delivery?.trim().slice(0, 100);
+  const delivery = (eventIdentity(input.event, input.payload, event) ?? input.delivery?.trim())?.slice(0, 100);
   await enqueue(db, {
     orgId: bound.orgId,
     kind: GITHUB_EVENT_JOB,
@@ -365,6 +423,8 @@ function eventLine(e: GitHubItemEvent, who: string) {
       return `${who} merged ${item} on GitHub`;
     case "closed":
       return `${who} closed ${item} on GitHub`;
+    case "reopened":
+      return `${who} reopened ${item} on GitHub`;
   }
 }
 
@@ -386,7 +446,7 @@ function checkLine(e: GitHubCheckEvent, pr: number | null) {
 }
 
 /** The member whose GitHub sign-in is this GitHub account, while they belong to the workspace. */
-async function linkedMember(db: Database, orgId: string, githubId: number) {
+export async function linkedMember(db: Database, orgId: string, githubId: number) {
   const [row] = await db
     .select({ id: users.id, name: users.name })
     .from(accounts)
@@ -427,13 +487,45 @@ async function rightHandConversation(db: Database, orgId: string, userId: string
 }
 
 /**
+ * What a merged, closed or reopened pull request changes in the tasks it is linked to. The app's own merge is the
+ * agent's whose tool call it was (its `pr_merged` outcome); one no call accounts for keeps the app's name, and is kept
+ * as an outcome too, before its tasks are read: one linked from then on finds it there.
+ */
+async function settlePullTasks(deps: { db: Database; pubsub?: PubSub }, orgId: string, e: GitHubItemEvent) {
+  if (e.action !== "merged")
+    return settleLinkedPull(deps, orgId, { url: e.url, state: e.action === "closed" ? "closed" : "open", at: e.at });
+  const who = e.mergedBy ?? e.sender;
+  const subject = `${e.repo}#${e.number}`;
+  const outcome = await attributeSubject(deps.db, orgId, subject, "pr_merged");
+  const member = e.own ? null : await linkedMember(deps.db, orgId, who.id);
+  if (!outcome)
+    await recordOutcome(deps.db, {
+      orgId,
+      kind: "pr_merged",
+      subject,
+      source: "webhook",
+      details: { login: who.login, ...(member ? { userId: member.id } : {}) },
+    });
+  const actor = member
+    ? { type: "person" as const, id: member.id }
+    : e.own && outcome?.agentId
+      ? { type: "agent" as const, id: outcome.agentId }
+      : null;
+  await settleLinkedPull(deps, orgId, { url: e.url, state: "merged" }, { actor, login: who.login });
+  // A merge counts as its tasks done for the ones waiting on them ("Depois de"), also where one stays in review.
+  await queueAfterMerged(deps.db, orgId, e.url);
+}
+
+/**
  * Brings one GitHub event to its agent (job `github_app.event`): the item's agent in the conversation it came from
  * (a merge or a close only of an item the agent opened), else a mention of the app to the right hand, to hand on: in
  * the DM of the member who wrote it, or of whoever connected that GitHub account here for anyone else. A member who
  * may read that conversation and talk to the agent wakes it, behind the run; anyone else leaves a notice only
- * (`refs.outside`). A merge or a close wakes the agent whoever did it. A workspace closed to changes (suspended, or
- * being deleted) takes none. On an agent's own branch, a failed check goes to its code session (`deliverFailedCheck`)
- * and a pull request opened from it is kept there (ADR 0215).
+ * (`refs.outside`). A merge or a close wakes the agent whoever did it, but the app's own (`own`), which only moves the
+ * tasks its pull request is linked to, as any other does first (`settlePullTasks`). A workspace closed to changes
+ * (suspended, or being deleted) takes none. On an agent's own branch, a failed check goes to its code session
+ * (`deliverFailedCheck`) and a pull request opened from it is kept there (ADR 0215), its opening and its merge told
+ * where the session was opened from (`recordCodeSessionPr`, `codeSessionPrMerged`, ADR 0215 §8).
  */
 export async function handleGitHubAppEvent(
   deps: { db: Database; pubsub?: PubSub },
@@ -443,11 +535,19 @@ export async function handleGitHubAppEvent(
   const { db } = deps;
   if (closedRefusal(await orgStanding(db, orgId))) return "ignored";
   if (e.action === "check_failed") return deliverFailedCheck(deps, orgId, e);
+  const closing = e.action === "merged" || e.action === "closed";
+  if ((closing || e.action === "reopened") && e.item === "pull_request") await settlePullTasks(deps, orgId, e);
+  if (e.own || e.action === "reopened") return "recorded";
   // A pull request from an agent's own branch: the code session working on that branch keeps it (ADR 0215). Not its
-  // state: a merge only fills in one whose opening went unheard.
+  // state: a merge only fills in one whose opening went unheard. The conversation the session was opened from is told
+  // the opening and the merge, each once (ADR 0215 §8): an opening that went unheard is told as the merge.
   const opening = e.action === "pr_opened" || e.action === "opened" || e.action === "merged";
-  if (opening && e.item === "pull_request" && e.branch && isAgentBranch(e.branch))
-    await recordCodeSessionPr(deps, orgId, e.repo, e.branch, { number: e.number, url: e.url || null });
+  if (opening && e.item === "pull_request" && e.branch && isAgentBranch(e.branch)) {
+    const pr = { number: e.number, url: e.url || null };
+    await recordCodeSessionPr(deps, orgId, e.repo, e.branch, pr, { tell: e.action !== "merged" });
+    // A closed session's too (people merge after closing); never what holds the event up.
+    if (e.action === "merged") await codeSessionPrMerged(deps, orgId, e.repo, e.branch, pr).catch(() => false);
+  }
   if (e.action === "pr_opened") return "recorded";
   const [item] = await db
     .select()
@@ -455,7 +555,6 @@ export async function handleGitHubAppEvent(
     .where(
       and(eq(githubItems.orgId, orgId), eq(githubItems.repo, e.repo.toLowerCase()), eq(githubItems.number, e.number)),
     );
-  const closing = e.action === "merged" || e.action === "closed";
   if (closing ? !item?.authored : !item && !e.mentioned) return "ignored";
   const member = await linkedMember(db, orgId, e.sender.id);
   const dmWith = item ? null : (member?.id ?? (await installerOf(db, orgId, e.installationId)));
@@ -499,14 +598,17 @@ export async function handleGitHubAppEvent(
       : ((await requireChannelAccess(db, member.id, orgId, target.channelId).catch(() => null))?.membership ?? null);
   const behind = member && membership && canTalkTo(agent, member.id, speakerOf(membership)) ? member : null;
   // The task the agent worked on when it wrote there: what a merge or a close changes.
-  const [task] =
+  const [worked] =
     closing && item?.runId
       ? await db
-          .select({ number: issues.number, title: issues.title })
+          .select({ issue: issues })
           .from(agentRuns)
           .innerJoin(issues, and(eq(issues.id, agentRuns.issueId), eq(issues.orgId, agentRuns.orgId)))
           .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, item.runId)))
       : [];
+  const task = worked?.issue;
+  const open = task && e.action === "merged" ? await openOnTask(db, task) : null;
+  const closesItself = Boolean(task && open?.going && (await heldAtMerge(db, task.id)));
   const who = member?.name || e.sender.login;
   const notice: Notice = {
     kind: "github_event",
@@ -524,26 +626,49 @@ export async function handleGitHubAppEvent(
       agent: agent.name,
       ...(e.delivery ? { delivery: e.delivery } : {}),
       ...(e.state ? { state: e.state } : {}),
-      ...(task ? { task: `#${task.number} «${cutText(task.title, 200)}»` } : {}),
+      ...(task ? { task: `#${task.number} «${cutText(task.title, 200)}»`, taskState: task.status } : {}),
+      ...(closesItself ? { taskGoing: "1" } : open ? { taskOpen: open.what } : {}),
       ...(behind ? { personId: behind.id } : closing ? {} : { outside: "1" }),
       ...(item ? {} : { unowned: "1" }),
     },
   };
+  const wakes = Boolean(behind) || closing;
+  // GitHub text is outside content, a member's too (ADR 0117): the runs that read it post and learn as such.
+  const readOutside = Boolean(e.body.trim());
+  // The agent's long work that opened the item is still at it: what happened reaches that work at its next step, not a
+  // second run beside it acting on the same item while the work goes on as if nothing had.
+  const [working] =
+    wakes && item?.runId
+      ? await db
+          .select()
+          .from(agentRuns)
+          .where(
+            and(
+              eq(agentRuns.orgId, orgId),
+              eq(agentRuns.id, item.runId),
+              eq(agentRuns.agentId, agent.id),
+              eq(agentRuns.channelId, target.channelId),
+              isNotNull(agentRuns.workId),
+              inArray(agentRuns.status, ["queued", "running", "waiting_approval", "waiting_input"]),
+            ),
+          )
+      : [];
   const delivered = await db.transaction((tx) =>
-    deliverNotice(tx, {
-      orgId,
-      agentId: agent.id,
-      channelId: target.channelId,
-      threadId: target.threadId,
-      hop: 0,
-      stretchId: null,
-      notice,
-      body: forPeople(notice),
-      wake: Boolean(behind) || closing,
-      trigger: channel.kind === "dm" ? "dm" : "mention",
-      // GitHub text is outside content, a member's too (ADR 0117): the runs that read it post and learn as such.
-      readOutside: Boolean(e.body.trim()),
-    }),
+    working
+      ? deliverNoticeToRun(tx, working, notice, { readOutside })
+      : deliverNotice(tx, {
+          orgId,
+          agentId: agent.id,
+          channelId: target.channelId,
+          threadId: target.threadId,
+          hop: 0,
+          stretchId: null,
+          notice,
+          body: forPeople(notice),
+          wake: wakes,
+          trigger: channel.kind === "dm" ? "dm" : "mention",
+          readOutside,
+        }),
   );
   await publishDelivery(deps.pubsub, delivered);
   return "delivered";
@@ -551,10 +676,11 @@ export async function handleGitHubAppEvent(
 
 /**
  * A check that failed on an agent's own branch, to the code session working on that branch (ADR 0215): a notice in
- * its conversation that wakes its agent to read why and fix it, once per check and commit (GitHub's Redeliver, or the
- * same check run again on that commit, adds nothing). Its run goes on from the session's last one, for whoever is
- * behind that (`refs.runId`, which `messageRoot` follows): the check is that work's. Nothing when no open session
- * works on that branch, or its agent was taken out of it.
+ * the conversation whose turn last pushed the branch (`push_thread_id`, ADR 0215 §16; the first one before any push)
+ * that wakes its agent to read why and fix it, once per check and commit across the session's conversations
+ * (GitHub's Redeliver, or the same check run again on that commit, adds nothing). Its run goes on from that
+ * conversation's last one, for whoever is behind that (`refs.runId`, which `messageRoot` follows): the check is that
+ * work's. Nothing when no open session works on that branch, or its agent was taken out of it.
  */
 async function deliverFailedCheck(
   deps: { db: Database; pubsub?: PubSub },
@@ -567,6 +693,7 @@ async function deliverFailedCheck(
   const agent = await getAgent(db, orgId, session.agentId);
   if (!agent || agent.archivedAt) return "ignored";
   if ((await eligibleChannelAgents(db, orgId, session.channelId, [agent.id])).length === 0) return "ignored";
+  const thread = session.pushThreadId ?? session.rootMessageId;
   const [told] = await db
     .select({ id: messages.id })
     .from(messages)
@@ -574,7 +701,6 @@ async function deliverFailedCheck(
       and(
         eq(messages.orgId, orgId),
         eq(messages.channelId, session.channelId),
-        eq(messages.threadId, session.rootMessageId),
         gte(messages.createdAt, session.createdAt),
         eq(messages.authorAgentId, agent.id),
         sql`${messages.meta}->'notice'->>'kind' = 'github_check'`,
@@ -591,7 +717,7 @@ async function deliverFailedCheck(
       and(
         eq(agentRuns.orgId, orgId),
         eq(agentRuns.channelId, session.channelId),
-        eq(agentRuns.threadRootId, session.rootMessageId),
+        eq(agentRuns.threadRootId, thread),
         eq(agentRuns.agentId, agent.id),
         eq(agentRuns.background, false),
       ),
@@ -619,7 +745,7 @@ async function deliverFailedCheck(
       orgId,
       agentId: agent.id,
       channelId: session.channelId,
-      threadId: session.rootMessageId,
+      threadId: thread,
       hop: 0,
       stretchId: null,
       notice,

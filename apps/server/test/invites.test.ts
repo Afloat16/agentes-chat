@@ -22,7 +22,6 @@ type Request = {
   email: string;
   note: string | null;
   verified: boolean;
-  confirmed: boolean;
 };
 const DAY = 86_400_000;
 
@@ -134,7 +133,6 @@ test("a link only asks: the same link every time, no sign-up from it, and an app
     email: "ana@example.com",
     note: "Paula's new designer",
     verified: true,
-    confirmed: false,
   });
 
   await t.drain();
@@ -197,7 +195,7 @@ test("a server without email keeps the typed ask: no code, and the same answer w
   expect(await requests(owner, orgId)).toEqual([]);
   await t.drain();
   expect(await requests(owner, orgId)).toEqual([
-    expect.objectContaining({ email: "ana@example.com", verified: false, confirmed: false }),
+    expect.objectContaining({ email: "ana@example.com", verified: false }),
   ]);
 });
 
@@ -310,7 +308,7 @@ test("signed in: a confirmed address joins at approval; an unconfirmed one gets 
   expect((await ask(bia, token, {})).status).toBe(200);
   expect(await preview(bia)).toMatchObject({ request: { status: "pending", reason: null } });
   const [request] = await requests(owner, orgId);
-  expect(request).toMatchObject({ email: "bia@example.com", confirmed: true });
+  expect(request).toMatchObject({ email: "bia@example.com", verified: true });
 
   const admin = await adminRole(owner, orgId);
   const res = await owner(`/api/app/organizations/${orgId}/join-requests/${request?.id}/approve`, {
@@ -347,7 +345,7 @@ test("signed in: a confirmed address joins at approval; an unconfirmed one gets 
   expect(mailTo("cris@example.com").filter((m) => m.subject.startsWith(code))).toHaveLength(1);
   expect((await ask(cris, token, { code })).status).toBe(201);
   const [unconfirmed] = await requests(owner, orgId);
-  expect(unconfirmed).toMatchObject({ email: "cris@example.com", verified: true, confirmed: false });
+  expect(unconfirmed).toMatchObject({ email: "cris@example.com", verified: true });
   const [account] = await t.db.select().from(schema.users).where(eq(schema.users.email, "cris@example.com"));
   expect(account?.emailVerified).toBe(false);
   const invited = await owner(`/api/app/organizations/${orgId}/join-requests/${unconfirmed?.id}/approve`, {
@@ -464,10 +462,9 @@ test("a link turned off: its requests close quietly, its page says it no longer 
     204,
   );
   expect(await requests(owner, orgId)).toEqual([]);
-  expect(await (await browser(t)(`/api/app/invitations/${token}`)).json()).toMatchObject({
-    kind: "link",
-    closed: true,
-  });
+  const closed = await (await browser(t)(`/api/app/invitations/${token}`)).json();
+  expect(closed).toMatchObject({ kind: "link", closed: true });
+  expect(closed).not.toHaveProperty("paused");
   const refused = await ask(browser(t), token, { name: "Bia", email: "bia@example.com" });
   expect(refused.status).toBe(404);
   expect(await errorCode(refused)).toBe("join.link_closed");
@@ -508,6 +505,33 @@ test("request a new invitation: the inviter is emailed once; valid or unknown to
   // The address as typed, with the hair spaces that keep mail clients from linking it.
   expect(t.email.sent[0]?.text).toContain("ana@\u200aexample.\u200acom abriu um convite vencido da Acme");
   expect(t.email.sent[0]?.text).toContain(`/org/${orgId}/settings/members`);
+});
+
+test("a full workspace, or a full link: whoever invited is told once a day, and asking makes no account", async () => {
+  const { owner, orgId, token: link } = await start();
+  const { url } = (await (
+    await owner(`/api/app/organizations/${orgId}/invitations`, { json: { email: "ana@example.com", role: "member" } })
+  ).json()) as { url: string };
+  const token = url.split("/invite/")[1] ?? "";
+  const anon = browser(t);
+  const tell = async (to: string) => (await anon(`/api/app/invitations/${to}/request-new`, { json: {} })).status;
+  // Both still work: nothing to tell anyone.
+  expect([await tell(token), await tell(link)]).toEqual([409, 409]);
+
+  await t.db.update(schema.organizations).set({ limitMembers: 1 }).where(eq(schema.organizations.id, orgId));
+  await t.db.update(schema.organizationInviteLinks).set({ maxUses: 3, uses: 3 });
+  await t.drain();
+  t.email.sent.length = 0;
+  expect([await tell(token), await tell(token), await tell(link), await tell(link)]).toEqual([204, 204, 204, 204]);
+  await t.drain();
+  expect(t.email.sent.map((m) => `${m.to} ${m.subject}`).sort()).toEqual([
+    "owner@example.com Alguém espera uma vaga",
+    "owner@example.com Um link de convite chegou ao limite",
+  ]);
+  expect(t.email.sent.map((m) => m.text).join()).toContain("ana@\u200aexample.\u200acom");
+  // Both open the invitations, where the page says who can make room and where the link's limit is.
+  for (const m of t.email.sent) expect(m.text).toContain(`/org/${orgId}/settings/invites`);
+  expect(await t.db.select().from(schema.users).where(eq(schema.users.email, "ana@example.com"))).toEqual([]);
 });
 
 test("an ask with a password: approval makes the account, and the asking page signs in once (ADR 0090)", async () => {

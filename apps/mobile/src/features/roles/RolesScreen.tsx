@@ -10,6 +10,7 @@ import { StyleSheet, View } from "react-native";
 import { Button, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, SearchField, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { SettingsPage } from "../settings/parts";
+import { NoMatch } from "../shared/FirstUse";
 import { successHaptic } from "../shared/parts";
 import { moveRole, OWNER_ROLE, orderChanged, orderSteps, ROLES_MAX, ROLES_SEARCH_FROM, reachLine } from "./logic";
 import { CargoMark, rolesHref, useFail, useRolesData, Waiting } from "./parts";
@@ -100,7 +101,7 @@ export function RolesScreen() {
     return (
       <GroupedRow
         key={role.id}
-        leading={<CargoMark role={role} size={30} />}
+        leading={<CargoMark role={role} />}
         label={name}
         labelLines={0}
         sub={reachLine(t, role, everyone, data.areas)}
@@ -127,6 +128,8 @@ export function RolesScreen() {
             }
           : {
               value: formatInt(i18n.language, peopleWith(role, people).length),
+              // How many hold it, at the row's end: a bare number on its own line read as a broken one.
+              figure: true,
               chevron: true,
               onPress: () => router.push(rolesHref.role(role.id)),
             })}
@@ -135,18 +138,24 @@ export function RolesScreen() {
   };
 
   return (
-    <SettingsPage title={title} locked={reorder.isPending}>
-      {manages ? (
-        <GroupedList>
-          <GroupedRow
-            icon="plus"
-            label={t("rolesPage.create")}
-            disabled={full || ordering}
-            onPress={() => router.push(rolesHref.create)}
-          />
-        </GroupedList>
-      ) : null}
-      {full && manages ? <GroupedFooter>{t("mobile.roles.tooMany")}</GroupedFooter> : null}
+    <SettingsPage
+      title={title}
+      locked={reorder.isPending}
+      // Creating lives in the bar, as every list's "+".
+      {...(manages
+        ? {
+            actions: [
+              {
+                icon: "plus" as const,
+                sf: "plus" as const,
+                label: t("rolesPage.create"),
+                disabled: full || ordering,
+                onPress: () => router.push(rolesHref.create),
+              },
+            ],
+          }
+        : {})}
+    >
       {list.length > ROLES_SEARCH_FROM && !ordering ? (
         <View style={styles.search}>
           <SearchField
@@ -167,12 +176,13 @@ export function RolesScreen() {
           </GroupedHeader>
           <GroupedList>
             <GroupedRow
-              leading={<CargoMark role={everyone} size={30} />}
+              leading={<CargoMark role={everyone} />}
               label={roleName(t, everyone)}
               sub={reachLine(t, everyone, everyone, data.areas)}
               subLines={2}
               media
               value={formatInt(i18n.language, people.length)}
+              figure
               chevron={!ordering}
               disabled={ordering}
               onPress={() => router.push(rolesHref.role(everyone.id))}
@@ -181,20 +191,22 @@ export function RolesScreen() {
         </>
       ) : null}
       <GroupedHeader
+        note={String(list.length + 1)}
         hint={{ name: t("common.about", { label: title }), text: t("mobile.roles.orderHint") }}
         aside={headerWord}
       >
-        {`${title} · ${list.length + 1}`}
+        {title}
       </GroupedHeader>
       <GroupedList>
         {showOwner ? (
           <GroupedRow
-            leading={<CargoMark role={OWNER_ROLE} size={30} />}
+            leading={<CargoMark role={OWNER_ROLE} />}
             label={ownerName}
             sub={t("mobile.roles.reach.owner")}
             subLines={2}
             media
             value={formatInt(i18n.language, owners.length)}
+            figure
             chevron={!ordering}
             disabled={ordering}
             onPress={() => router.push(rolesHref.role(OWNER_ROLE))}
@@ -202,15 +214,10 @@ export function RolesScreen() {
         ) : null}
         {shown.map(row)}
       </GroupedList>
+      {/* Why the bar's + is off, under the list it counts. */}
+      {full && manages ? <GroupedFooter>{t("mobile.roles.tooMany")}</GroupedFooter> : null}
       {list.length === 0 ? <GroupedFooter>{t("mobile.roles.none")}</GroupedFooter> : null}
-      {query.trim() && shown.length === 0 && !showOwner ? (
-        <>
-          <GroupedFooter>{t("mobile.roles.noMatch", { q: query.trim() })}</GroupedFooter>
-          <GroupedList>
-            <GroupedRow icon="x" label={t("filters.clearSearch")} onPress={() => setQuery("")} />
-          </GroupedList>
-        </>
-      ) : null}
+      {query.trim() && shown.length === 0 && !showOwner ? <NoMatch q={query} onClear={() => setQuery("")} /> : null}
     </SettingsPage>
   );
 }

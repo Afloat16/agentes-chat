@@ -14,14 +14,16 @@ import { artifactPlace } from "@agenteschat/client/lib/drive";
 import { joinNames } from "@agenteschat/client/lib/format";
 import type { OpenTarget } from "@agenteschat/client/lib/notifications";
 import { Icon } from "@agenteschat/ui";
-import { Link, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
+import { ActorWho } from "@/components/AgentAvatar";
 import { useMaybeArtifactViewer } from "@/components/artifacts/viewer-context";
 import { useOrg } from "@/components/org-context";
+import { PlaceLink } from "@/components/PlaceLink";
 import { useDirectory } from "@/hooks/useDirectory";
 import { TYPED_VALUES } from "@/i18n";
-import { openLivePage } from "./open";
+import { Trans } from "@/i18n/Trans";
+import { useOpenLive } from "./open";
 import { aboutParts, aboutWords, revealOnOpen, useFileTalk } from "./talk";
 import "./talk.css";
 
@@ -30,9 +32,17 @@ import "./talk.css";
  * a message about part of a file, and where the file was made. Light on purpose: every conversation loads them.
  */
 
-/** A file's icon by what its conversation is about: a live kind's, or a picture's, a video's or a PDF's (ADR 0208). */
+/** A file's icon by what its conversation is about: a live kind's, or a picture's, a video's, a PDF's or a page's. */
 export const talkIcon = (kind: TalkKind) =>
-  kind === "image" ? "image" : kind === "video" ? "video" : kind === "pdf" ? "file" : KIND_ICON[kind];
+  kind === "image"
+    ? "image"
+    : kind === "video"
+      ? "video"
+      : kind === "pdf"
+        ? "file"
+        : kind === "page"
+          ? "page"
+          : KIND_ICON[kind];
 
 /**
  * The app's picture of a comment's place, small (ADR 0208): over the composer while it is written (`src`), on the
@@ -61,7 +71,7 @@ export function LiveQuoteBar({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="composer-quote lf-quote" role="note">
+    <div className="composer-quote lf-quote ac-iconline" role="note">
       {thumb ? <MarkThumb src={thumb} /> : <Icon name={talkIcon(kind)} size={16} />}
       <span className="composer-quote__who">{aboutWords(t, kind, selection)}</span>
       <button type="button" className="composer-reply__close" aria-label={t("live.conversation.drop")} onClick={onDrop}>
@@ -78,7 +88,7 @@ export function LiveQuoteBar({
 export function LiveRefLine({ liveRef }: { liveRef: LiveRef }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const navigate = useNavigate();
+  const openLive = useOpenLive();
   const api = useApi();
   const talk = useFileTalk();
   const viewer = useMaybeArtifactViewer();
@@ -90,9 +100,9 @@ export function LiveRefLine({ liveRef }: { liveRef: LiveRef }) {
       return;
     }
     if (liveRef.selection) revealOnOpen(liveRef.artifactId, liveRef.selection);
-    // A picture, a video or a PDF opens in the viewer with its comments, at this one (ADR 0208).
+    // A picture, a video, a PDF or a page opens in the viewer with its comments, at this one (ADR 0208).
     if (viewer && isMediaKind(liveRef.kind)) viewer.open(liveRef.artifactId, undefined, undefined, {});
-    else openLivePage(navigate, org.id, liveRef.artifactId);
+    else openLive(liveRef.artifactId);
   };
   return (
     <button
@@ -165,21 +175,6 @@ export function useMadeFrom(artifact: Artifact | null | undefined): MadeFrom | n
   return { by, name, place, link: place ? artifactPlace(artifact) : null, imported: importedFrom(artifact) };
 }
 
-/** A link to a conversation (`OpenTarget`), in the house link style; its words come from `Trans`. */
-function PlaceLink({ target, children }: { target: OpenTarget; children?: ReactNode }) {
-  const { org } = useOrg();
-  return (
-    <Link
-      to={target.to as never}
-      params={{ orgId: org.id, ...("params" in target ? target.params : {}) } as never}
-      search={(("search" in target && target.search) || {}) as never}
-      className="ac-link"
-    >
-      {children}
-    </Link>
-  );
-}
-
 /**
  * "<b>Atlas</b> criou a partir da <a>conversa com Ana</a>", or "<b>Walter</b> imported it from <b>Plano.docx</b>": the
  * meta row's and the origin line's words.
@@ -190,20 +185,26 @@ function MadeWords({
   plainKey,
   importedKey,
   what,
+  faced = false,
 }: {
   made: MadeFrom;
+  faced?: boolean;
   i18nKey: string;
   plainKey: string;
   importedKey: string;
   what?: string;
 }) {
   const place: ReactNode = made.link ? <PlaceLink target={made.link} /> : <span />;
+  // `Trans` hands it the interpolated name; it draws its own, after their face where nothing else shows it.
+  const { by } = made;
+  const who =
+    faced && by.id ? <ActorWho key="who" actor={{ type: by.type, id: by.id }} name={made.name} /> : <b key="who" />;
   if (made.imported) {
     return (
       <Trans
         i18nKey={importedKey as never}
         values={{ name: made.name, file: made.imported }}
-        components={[<b key="name" />, <b key="file" />]}
+        components={[who, <b key="file" />]}
         {...TYPED_VALUES}
       />
     );
@@ -212,16 +213,11 @@ function MadeWords({
     <Trans
       i18nKey={i18nKey as never}
       values={{ name: made.name, place: made.place, what }}
-      components={[<b key="b" />, place]}
+      components={[who, place]}
       {...TYPED_VALUES}
     />
   ) : (
-    <Trans
-      i18nKey={plainKey as never}
-      values={{ name: made.name, what }}
-      components={[<b key="b" />]}
-      {...TYPED_VALUES}
-    />
+    <Trans i18nKey={plainKey as never} values={{ name: made.name, what }} components={[who]} {...TYPED_VALUES} />
   );
 }
 
@@ -255,6 +251,7 @@ export function FileOrigin({ artifactId, kind }: { artifactId: string; kind: Tal
       <span>
         <MadeWords
           made={made}
+          faced
           i18nKey={sent ? "live.conversation.origin.sentIn" : "live.conversation.origin.from"}
           plainKey={sent ? "live.conversation.origin.sent" : "live.conversation.origin.made"}
           importedKey="live.conversation.origin.imported"

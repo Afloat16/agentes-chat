@@ -1,21 +1,23 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { Artifact } from "@agenteschat/client";
 import {
   DRIVE_TYPES,
+  driveBare,
   driveFilters,
   driveKinds,
-  driveView,
+  driveListFilters,
+  driveShows,
+  folderSteps,
+  foldersShown,
   keepsLooking,
   matchesType,
+  typesInMenu,
 } from "../../src/features/drive/logic";
 
-const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 const item = (kind: Artifact["kind"], title: string) => ({ kind, title });
 
-describe("the Drive's type chips", () => {
-  test("each chip narrows the list on the server to the kinds that can hold its type", () => {
+describe("the Drive's types", () => {
+  test("each one narrows the list on the server to the kinds that can hold it", () => {
     expect(driveKinds("all")).toBeUndefined();
     expect(driveKinds("documents")).toEqual(["document", "file"]);
     expect(driveKinds("images")).toEqual(["file"]);
@@ -26,7 +28,26 @@ describe("the Drive's type chips", () => {
     expect(driveFilters("plano", "documents")).toEqual({ q: "plano", kinds: ["document", "file"] });
   });
 
-  test("whatever the server sends for a chip, the phone keeps only the files its name says are of the type", () => {
+  test("a screen lists its folder while browsing; words or a type look through the whole Drive", () => {
+    expect(driveListFilters("", "all", "f1")).toEqual({ folderId: "f1" });
+    expect(driveListFilters("plano", "all", "f1")).toEqual({ q: "plano" });
+    expect(driveListFilters("", "documents", "f1")).toEqual({ kinds: ["document", "file"] });
+    // The top level, as the Drive opens.
+    expect(driveListFilters("", "all", null)).toEqual({ folderId: null });
+  });
+
+  test("the menu holds the types with no word over the list, only those the Drive has files of, and the one chosen", () => {
+    expect(typesInMenu({ document: 3, slides: 2, diff: 0 }, "all")).toEqual(["presentations"]);
+    // Uploaded files are one kind whatever they hold: any of them may be a deck or a table.
+    expect(typesInMenu({ file: 1 }, "all")).toEqual(["presentations", "tables"]);
+    // Its last file deleted, the one chosen stays there to be left.
+    expect(typesInMenu({}, "diffs")).toEqual(["diffs"]);
+    expect(typesInMenu({}, "images")).toEqual([]);
+    // With the counts not in yet, all of them.
+    expect(typesInMenu(null, "all")).toEqual(["presentations", "canvases", "tables", "diffs"]);
+  });
+
+  test("whatever the server sends for a type, the phone keeps only the files whose name says they are of it", () => {
     for (const type of DRIVE_TYPES) {
       const kinds = driveKinds(type);
       // Every match is of a kind the server was asked for.
@@ -57,51 +78,41 @@ describe("the Drive's type chips", () => {
     expect(keepsLooking({ ...at, failed: true })).toBe(false);
   });
 
-  test("a chip with nothing found yet shows the rows' shape while it looks, then says nothing matched", () => {
+  test("a type with nothing found yet shows the rows' shape while it looks, then says nothing matched", () => {
     const at = { loading: false, failed: false, matched: 0, hasNextPage: true, placeholder: false, filtered: true };
-    expect(driveView(at)).toBe("loading");
-    expect(driveView({ ...at, hasNextPage: false, placeholder: true })).toBe("loading");
-    expect(driveView({ ...at, hasNextPage: false })).toBe("noMatch");
-    expect(driveView({ ...at, hasNextPage: false, filtered: false })).toBe("empty");
-    expect(driveView({ ...at, matched: 2 })).toBe("grid");
-    expect(driveView({ ...at, loading: true })).toBe("loading");
-    expect(driveView({ ...at, failed: true })).toBe("failed");
+    expect(driveShows(at)).toBe("loading");
+    expect(driveShows({ ...at, hasNextPage: false, placeholder: true })).toBe("loading");
+    expect(driveShows({ ...at, hasNextPage: false })).toBe("noMatch");
+    expect(driveShows({ ...at, hasNextPage: false, filtered: false })).toBe("empty");
+    expect(driveShows({ ...at, matched: 2 })).toBe("files");
+    expect(driveShows({ ...at, loading: true })).toBe("loading");
+    expect(driveShows({ ...at, failed: true })).toBe("failed");
+  });
+});
+
+describe("a Drive with nothing and a folder's path", () => {
+  test("search and filters only where there is something to sift: a search that finds nothing keeps them", () => {
+    expect(driveBare("empty", 0)).toBe(true);
+    expect(driveBare("empty", 2)).toBe(false);
+    expect(driveBare("noMatch", 0)).toBe(false);
+    expect(driveBare("loading", 0)).toBe(false);
+    expect(driveBare("files", 0)).toBe(false);
   });
 
-  test("the screen asks the server with the chip, refines on the phone, and says why when nothing matches", () => {
-    const screen = src("features/drive/DriveScreen.tsx");
-    // Browsing a folder adds it; a search or a chip looks through the whole Drive.
-    expect(screen).toContain("() => ({ ...driveFilters(search, type), ...(browsing ? { folderId } : {}) }),");
-    expect(screen).toContain('const browsing = search === "" && type === "all";');
-    expect(screen).toContain("(list.artifacts ?? []).filter((a) => matchesType(a, type))");
-    expect(screen).toContain("failed: list.isFetchNextPageError,");
-    expect(screen).toContain('view === "loading" ? (');
-    expect(screen).toContain("<LoadFailed");
-    expect(screen).toContain('label={t("filters.clearAll")} onPress={clear}');
+  test("many folders open with the first ones, and never leave only one or two behind the line that shows the rest", () => {
+    const folders = (many: number) => Array.from({ length: many }, (_, i) => i);
+    expect(foldersShown(folders(8))).toHaveLength(8);
+    expect(foldersShown(folders(9))).toEqual([0, 1, 2, 3, 4, 5]);
   });
 
-  test("Mostrar mais sits in the middle of the screen, inside its margins", () => {
-    const screen = src("features/drive/DriveScreen.tsx");
-    expect(screen).toContain(
-      'more: { flexDirection: "row", justifyContent: "center", paddingHorizontal: SCREEN_X, paddingTop: 20 },',
-    );
-    expect(screen).not.toContain("paddingHorizontal: 16");
-  });
-
-  test("every other show-more and retry button here is centred by a row of its own, never by the column's alignment", () => {
-    // A button keeps to its own width at its row's start (`alignSelf: "flex-start"`), whatever its column centres.
-    for (const file of ["features/blocks/LiveBlock.tsx", "features/blocks/SpecBlock.tsx"])
-      expect({
-        file,
-        more: src(file).includes('more: { flexDirection: "row", justifyContent: "center", paddingBottom: 8 },'),
-      }).toEqual({
-        file,
-        more: true,
-      });
-    const zoom = src("features/files/ZoomPicture.tsx");
-    expect(zoom).toMatch(
-      /<View style=\{styles\.retry\}>\s*<Button\s+variant="secondary"\s+size="sm"\s+label=\{t\("mobile\.common\.retry"\)\}/,
-    );
-    expect(zoom).toContain('retry: { flexDirection: "row" },');
+  test("the path names the folders above, never the folder its title names, and nothing right under the Drive", () => {
+    const reports = { id: "f1", name: "Reports" };
+    const year = { id: "f2", name: "2026" };
+    expect(folderSteps([], "Drive")).toEqual([]);
+    expect(folderSteps([reports], "Drive")).toEqual([]);
+    expect(folderSteps([reports, year], "Drive")).toEqual([
+      { id: null, name: "Drive" },
+      { id: "f1", name: "Reports" },
+    ]);
   });
 });

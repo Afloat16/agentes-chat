@@ -1,19 +1,21 @@
-import { useAgentDetail } from "@agenteschat/client";
-import { opensDm } from "@agenteschat/client/lib/audience";
+import { useAgentDetail, useAiStatus } from "@agenteschat/client";
+import { startsDm } from "@agenteschat/client/lib/audience";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { type AgentColor, Button, Icon, Menu, MenuItem } from "@agenteschat/ui";
+import { type AgentColor, Button, Icon, MenuItem, MenuSeparator, MoreMenu } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { useAgentCopy } from "@/components/entity-menus";
 import { NoAiChip } from "@/components/NoAi";
 import { useOrg } from "@/components/org-context";
 import { AgentCover } from "@/components/Sky";
 import { UsageQueueChip } from "@/components/UsageQueue";
-import { ownsOrManages } from "@/lib/agent-edit";
+import { type AgentTab, ownsOrManages } from "@/lib/agent-edit";
 import { useToast } from "@/lib/toast";
 import { useStreams } from "@/realtime/context";
 import { useAgentEdit } from "./context";
+import { HandleLine } from "./pieces";
 
 const LIVE = new Set(["running", "queued", "thinking", "waiting_approval"]);
 
@@ -49,10 +51,12 @@ function useLiveRun(agentId: string) {
 
 /** `panel` / `onExpand`: in the panel beside its DM, where "Conversar" is the conversation next to it (its × is the panel's). */
 export function AgentHero({
+  tab,
   onArchive,
   panel,
   onExpand,
 }: {
+  tab: AgentTab;
   onArchive: () => void;
   panel?: boolean;
   onExpand?: () => void;
@@ -64,8 +68,12 @@ export function AgentHero({
   const { agent, draft, viewer, goTo, saved } = useAgentEdit();
   const detail = useAgentDetail(org.id, agent.id);
   const live = useLiveRun(agent.id);
+  const copy = useAgentCopy();
+  const stopped = useAiStatus(org.id).data?.agents.find((a) => a.agentId === agent.id)?.signedOut;
   const busy = Boolean(live && live.status !== "waiting_approval");
   const name = draft.name.trim() || agent.name;
+  const role = draft.role.trim() || agent.role;
+  const handleLine = `@${draft.handle || agent.handle}${role ? ` · ${role}` : ""}`;
   const channelNames = (detail.data?.channels ?? []).filter((c) => saved.channels?.includes(c.id) ?? true);
   const home = channelNames[0];
   const g = agentGrammar(agent.name);
@@ -80,7 +88,7 @@ export function AgentHero({
           <div className="agp-cover__acts" ref={acts}>
             {/* Its DM, where the server opens it: someone its "Who can edit" names reaches its page from Team without
                 talking to it (ADR 0085 addendum of 2026-11-17). */}
-            {!panel && opensDm(agent) && (
+            {!panel && startsDm(org, agent) && (
               // The same glass as "…" beside it: a solid button on the light cover read as a washed-out slab.
               <Button asChild size="sm" className="agp-chat agp-glass">
                 <Link to="/org/$orgId/dm/agent/$agentId" params={{ orgId: org.id, agentId: agent.id }}>
@@ -89,13 +97,7 @@ export function AgentHero({
                 </Link>
               </Button>
             )}
-            <Menu
-              align="end"
-              label={t("agent.moreActions")}
-              trigger={
-                <Button size="sm" iconOnly icon="more" className="agp-glass" aria-label={t("agent.moreActions")} />
-              }
-            >
+            <MoreMenu label={t("agent.moreActions")} className="agp-glass">
               {home && (
                 <MenuItem
                   icon="channel"
@@ -117,6 +119,11 @@ export function AgentHero({
                   {t("agent.editIdentity")}
                 </MenuItem>
               )}
+              {copy.allowed(agent) && (
+                <MenuItem icon="copy" disabled={copy.pending} onSelect={() => copy.run(agent)}>
+                  {t("agentPage.duplicate", g)}
+                </MenuItem>
+              )}
               <MenuItem icon="book" onSelect={() => goTo("memory")}>
                 {t("agent.viewMemory")}
               </MenuItem>
@@ -135,11 +142,15 @@ export function AgentHero({
                 {t("agentPage.copyHandle", { handle: agent.handle })}
               </MenuItem>
               {viewer === "admin" && (
-                <MenuItem icon="archive" danger onSelect={onArchive}>
-                  {t("agentPage.archive.action", g)}
-                </MenuItem>
+                <>
+                  {/* Archive stands apart from the everyday actions above it. */}
+                  <MenuSeparator />
+                  <MenuItem icon="archiveBox" danger onSelect={onArchive}>
+                    {t("agentPage.archive.action", g)}
+                  </MenuItem>
+                </>
               )}
-            </Menu>
+            </MoreMenu>
             {onExpand && (
               <Button
                 size="sm"
@@ -156,15 +167,14 @@ export function AgentHero({
         {/* The face over the cover's bottom edge, cut out by a ring of the page; who it is beside it. */}
         <div className="agp-idrow">
           <span className="agp-face" ref={face}>
-            <AgentAvatar agentId={agent.id} appearance={draft.look} size="xl" name={name} />
+            {/* At work, in its aura (ADR 0084 §26), as its cover's sky moves. */}
+            <AgentAvatar agentId={agent.id} appearance={draft.look} size="xl" name={name} running={busy} />
           </span>
           <div className="agp-ident">
             <h1 className="agp-name">{name}</h1>
-            <span className="agp-handle">
-              @{draft.handle || agent.handle}
-              {(draft.role.trim() || agent.role) && ` · ${draft.role.trim() || agent.role}`}
-            </span>
-            <NoAiChip agentId={agent.id} />
+            <HandleLine>{handleLine}</HandleLine>
+            {/* Its account signed out or on hold is the line over the overview, with its way back. */}
+            {!(tab === "overview" && stopped) && <NoAiChip agentId={agent.id} />}
             <UsageQueueChip agentId={agent.id} />
           </div>
         </div>

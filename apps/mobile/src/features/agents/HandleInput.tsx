@@ -50,16 +50,6 @@ export function HandleInput({
   );
 }
 
-/** What keeps a field from going through, in the danger color, read out when it shows. */
-export function ErrorLine({ text }: { text: string }) {
-  const c = useColors();
-  return (
-    <Text variant="footnote" style={{ color: c.danger }} accessibilityLiveRegion="polite">
-      {text}
-    </Text>
-  );
-}
-
 const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
@@ -68,5 +58,6 @@ const styles = StyleSheet.create({
     minHeight: GROUPED_ROW.minHeight,
     paddingHorizontal: GROUPED_ROW.padX,
   },
-  input: { flex: 1, paddingVertical: GROUPED_ROW.tallPadY },
+  // No side padding of the system's own: the handle starts right after its "@" ("@ ada" before).
+  input: { flex: 1, paddingVertical: GROUPED_ROW.tallPadY, paddingHorizontal: 0 },
 });

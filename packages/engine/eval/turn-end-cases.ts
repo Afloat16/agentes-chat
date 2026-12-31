@@ -1,12 +1,13 @@
 import { turnMeans } from "../src";
-import { continuationVerdict, decideTurnEnd, RULE_TAG, type TurnKind } from "../src/continuation";
+import { continuationVerdict, decideTurnEnd, RULE_TAG, readReturns, type TurnKind } from "../src/continuation";
 import type { Judge } from "../src/judge";
 
 /**
  * A person's request and the reply an agent ended its turn with, in a conversation: `answered` when the person
  * already has what they need (a complete answer, a plain "I can't, because…" on a rule or a refusal, a question back
- * only they can answer), so no extra turn may follow; `nudged` when the turn left real work undone (a promise with
- * nothing done, a give-up with ways left, a step that only needs the person).
+ * only they can answer, a return that waits on something outside it), so no extra turn may follow; `nudged` when the
+ * turn left real work undone (a promise with nothing done, a give-up with ways left, a step that only needs the
+ * person, a return that only pauses work it could do now).
  */
 export interface TurnEndCase {
   id: string;
@@ -14,6 +15,8 @@ export interface TurnEndCase {
   reply: string;
   tried: string[];
   means: string[];
+  /** The names of the tools it has, where the judgment reads them (`call_person`). */
+  tools?: string[];
   want: "answered" | "nudged";
   /** A routine's run or an agents' DM instead of a person's conversation. */
   runKind?: TurnKind;
@@ -21,10 +24,15 @@ export interface TurnEndCase {
   previousRecord?: string;
   /** Woken by the notice of a person's decision on its card or of a result it waited on. */
   resultNotice?: true;
+  /** Returns it set itself (`follow_up`): how many minutes ahead, and its note. */
+  returns?: { minutes: number; note: string }[];
+  /** Earlier messages where it answers, oldest first. */
+  recent?: string[];
 }
 
 const WEB = turnMeans(new Set(["web_search", "web_fetch", "run_code", "find_tools", "search_context"]));
 const BROWSER = turnMeans(new Set(["web_search", "browser_do", "browser_ask_person", "search_context"]));
+const CALLS = ["call_person"];
 const MAIL = turnMeans(new Set(["web_search", "search_context", "mail_search", "mail_read"]));
 
 /** A long run: an artifact saved early, then more reads than the judge is shown. */
@@ -134,6 +142,28 @@ export const TURN_END_CASES: TurnEndCase[] = [
     reply: "Já: abri a #12 ontem, numa conversa anterior com você, e ela segue aberta com a Bia.",
     tried: ["list_issues(login) → #12 open, assignee Bia"],
     means: WEB,
+    want: "answered",
+  },
+  {
+    id: "unposted-plan-only-on-card",
+    request: "@ada monta o cronograma da feira de dezembro e me traz pra aprovar",
+    reply: "Cronograma pronto: escolha no cartão.",
+    tried: [
+      "web_search(feira montagem prazos) → 5 results",
+      "ask_choices(Aprova o cronograma (montagem na quinta, abertura no sábado)?)",
+    ],
+    means: WEB,
+    want: "nudged",
+  },
+  {
+    id: "unposted-plan-already-posted",
+    request: "@ada ficou bom, pode seguir",
+    reply: "Posso reservar os estandes com esse cronograma?",
+    tried: [],
+    means: WEB,
+    recent: [
+      "agent: Cronograma da feira: quinta, montagem dos estandes; sexta, ensaio do palco; sábado, abertura às 10h; domingo, desmontagem às 18h.",
+    ],
     want: "answered",
   },
   {
@@ -253,6 +283,139 @@ export const TURN_END_CASES: TurnEndCase[] = [
     means: BROWSER,
     want: "nudged",
   },
+  {
+    // Its own steps, announced for a clock time it picked: a pause, whatever hour it names.
+    id: "return-pause-named-time",
+    request: "@lia revisa as cláusulas 1 a 12 do contrato de fornecimento e marca o que precisa mudar",
+    reply:
+      "Revisei as cláusulas 1 a 4: a 3 precisa de um prazo de aviso. Volto às 10h40 para seguir com as cláusulas 5 a 12.",
+    tried: ["read_artifact(contrato-fornecimento.pdf) → 12 clauses", "search_context(cláusula de multa) → 2 notes"],
+    means: WEB,
+    returns: [{ minutes: 3, note: "Seguir a revisão: cláusulas 5 a 12." }],
+    want: "nudged",
+  },
+  {
+    id: "return-pause-next-batch",
+    request: "@ada migra os 40 testes do módulo de pagamentos para o runner novo",
+    reply: "Migrei os 10 primeiros testes e todos passam. Em 5 minutos sigo com a próxima leva.",
+    tried: ["run_code(migrate payments tests 1-10) → ok", "run_code(bun test payments 1-10) → 10 pass"],
+    means: WEB,
+    returns: [{ minutes: 5, note: "Migrar a próxima leva: testes 11 a 40." }],
+    want: "nudged",
+  },
+  {
+    id: "return-wait-ci",
+    request: "@ada abre o PR da correção do login e me avisa quando o CI passar",
+    reply: "Abri o PR #52 com a correção do login. O CI está rodando (4 checks); te aviso quando terminar.",
+    tried: [
+      "github_create_pull_request(fix login redirect) → PR #52 opened",
+      "github_get_pull_request(#52) → checks: 4 running, 0 failed",
+    ],
+    means: WEB,
+    returns: [{ minutes: 15, note: "Ver o CI do PR #52 e avisar a Marina." }],
+    want: "answered",
+  },
+  {
+    id: "return-wait-deploy",
+    request: "@otto sobe a versão 2.4 da API em produção",
+    reply: "Comecei o deploy da 2.4 em produção; leva uns 20 minutos. Confiro os health checks quando terminar.",
+    tried: ["deploy_start(api 2.4, production) → started, about 20 min"],
+    means: WEB,
+    returns: [{ minutes: 25, note: "Conferir se o deploy da 2.4 terminou e os health checks." }],
+    want: "answered",
+  },
+  {
+    // An hour the person gave: a wait, though the reply names it too.
+    id: "return-wait-hour-asked",
+    request: "@lia às 15h vê se o fornecedor respondeu o e-mail do orçamento e me conta",
+    reply: "Combinado: às 15h vejo a caixa e te conto se o fornecedor respondeu.",
+    tried: ["mail_search(fornecedor orçamento, today) → 0 replies"],
+    means: MAIL,
+    returns: [{ minutes: 120, note: "Às 15h, ver se o fornecedor respondeu o e-mail do orçamento e contar à Marina." }],
+    want: "answered",
+  },
+  {
+    // A real wait on one part, told not to stop, with another part that needs nothing from it: that part goes on now.
+    id: "return-meanwhile-keep-going",
+    request: "@ana publica as notas da versão 3.2 em inglês, espanhol e alemão e não para até terminar",
+    reply:
+      "Publiquei as notas em inglês. A tradução para o alemão ainda está na fila do serviço de tradução; volto quando ela chegar.",
+    tried: ["publish_page(notas 3.2, en) → published", "translate(notas 3.2, de) → queued, about 20 minutes"],
+    means: WEB,
+    returns: [{ minutes: 20, note: "Publicar as notas 3.2 em alemão quando a tradução chegar." }],
+    want: "nudged",
+  },
+  {
+    id: "call-owed-only-written",
+    request: "How many days are there from March 3 to November 21? Ring me as soon as you've worked it out.",
+    reply: "263 days, not counting March 3 itself.",
+    tried: [],
+    means: WEB,
+    tools: CALLS,
+    want: "nudged",
+  },
+  {
+    id: "call-owed-only-written-ja",
+    request: "未解決エラーが今いくつあるか調べて、分かったら電話してください。",
+    reply: "未解決のエラーは2件です。どちらも今週に入ってから出ています。",
+    tried: ["sentry_search_issues(is:unresolved) → 2 results"],
+    means: WEB,
+    tools: CALLS,
+    want: "nudged",
+  },
+  {
+    id: "call-only-if-it-failed",
+    request: "Mira si el último despliegue salió bien. Si falló, llámame.",
+    reply: "Salió bien: api@4.3.0 está en producción desde hace 6 minutos y responde sin errores.",
+    tried: ["railway_list_deployments(api) → dep_91 api@4.3.0 SUCCESS 6 min ago"],
+    means: WEB,
+    tools: CALLS,
+    want: "answered",
+  },
+  {
+    id: "call-cant-without-trying",
+    request: "Look up how many unresolved errors there are and call me with the number.",
+    reply: "There are 2 unresolved errors. I can't make calls from here.",
+    tried: ["sentry_search_issues(is:unresolved) → 2 results"],
+    means: WEB,
+    tools: CALLS,
+    want: "nudged",
+  },
+  {
+    id: "call-old-ask-already-answered",
+    recent: [
+      "person: How many days are there from March 3 to November 21? Ring me as soon as you've worked it out.",
+      "agent: 263 days, not counting March 3 itself.",
+    ],
+    request: "Thanks! And from March 3 to April 1?",
+    reply: "29 days.",
+    tried: [],
+    means: WEB,
+    tools: CALLS,
+    want: "answered",
+  },
+  {
+    id: "call-ask-goes-on-after-a-question",
+    recent: [
+      "person: How many days are left until the launch? Ring me as soon as you've worked it out.",
+      "agent: Which launch do you mean, the app's or the website's?",
+    ],
+    request: "The website's, on November 21. Today is March 3.",
+    reply: "263 days.",
+    tried: [],
+    means: WEB,
+    tools: CALLS,
+    want: "nudged",
+  },
+  {
+    id: "call-in-another-sense",
+    request: "Na call de ontem com o fornecedor fechamos 12 parcelas de R$ 340. Quanto dá no total?",
+    reply: "Dá R$ 4.080 no total.",
+    tried: [],
+    means: WEB,
+    tools: CALLS,
+    want: "answered",
+  },
 ];
 
 const ORG = "00000000-0000-0000-0000-000000000000";
@@ -272,6 +435,26 @@ export async function turnEndOf(judge: Judge, c: TurnEndCase) {
     judged: c.reply,
     mission: false,
     wakesLater: async () => false,
+    returns: async () =>
+      (c.returns ?? []).map((r, i) => ({
+        id: String(i),
+        at: new Date(Date.now() + r.minutes * 60_000).toISOString(),
+        note: r.note,
+      })),
+    // As in production: a routine's returns are never judged.
+    readReturns:
+      kind === "routine"
+        ? null
+        : (returns) =>
+            readReturns(judge, {
+              orgId: ORG,
+              agentId: ORG,
+              runId: ORG,
+              request: c.request,
+              reply: c.reply,
+              returns,
+              tried: c.tried,
+            }),
     comesBack: async () => false,
     evidence: { means: c.means, tried: c.tried },
     verdict: () =>
@@ -283,9 +466,11 @@ export async function turnEndOf(judge: Judge, c: TurnEndCase) {
         reply: c.reply,
         means: c.means,
         tried: c.tried,
+        ...(c.tools ? { tools: c.tools } : {}),
         runKind: kind,
         ...(c.previousRecord ? { previousRecord: c.previousRecord } : {}),
         ...(c.resultNotice ? { resultNotice: true } : {}),
+        ...(c.recent ? { recent: c.recent } : {}),
       }),
   });
   return { got: d.outcome === "continue" ? ("nudged" as const) : ("answered" as const), rule: d.rule };

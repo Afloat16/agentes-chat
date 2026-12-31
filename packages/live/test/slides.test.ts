@@ -10,6 +10,7 @@ import {
   addSlide,
   arrange,
   type DeckData,
+  deckReader,
   deleteElements,
   deleteSlides,
   duplicateSlide,
@@ -24,6 +25,7 @@ import {
   SLIDE_LAYOUTS,
   SLIDE_W,
   setBackground,
+  setDeckFonts,
   setHidden,
   setLayout,
   setNotes,
@@ -41,7 +43,7 @@ import {
   updateElement,
   validateSlides,
 } from "../src/slides";
-import { deckMapOf, slideMapOf, slideOrderOf, slidesMapOf } from "../src/slides/store";
+import { cleanChart, deckMapOf, slideMapOf, slideOrderOf, slidesMapOf } from "../src/slides/store";
 
 function deck(): Y.Doc {
   const doc = new Y.Doc();
@@ -480,6 +482,9 @@ describe("office data", () => {
     const out = slidesToData(doc);
     expect(out.w).toBe(1920);
     expect(out.media.pic).toEqual({ type: "", asset: "pic" });
+    expect(out.fonts).toBeUndefined();
+    setDeckFonts(doc, { heading: "inter" }, LOCAL);
+    expect(slidesToData(doc).fonts).toEqual({ heading: "inter" });
     const copy = new Y.Doc();
     slidesFromData(copy, out, SYSTEM);
     const strip = (doc: Y.Doc) =>
@@ -552,6 +557,56 @@ describe("preview, text and rules of shape", () => {
   });
 });
 
+describe("a deck read as it changes", () => {
+  test("a slide nobody touched stays the same one, and a moved one keeps what is on it", () => {
+    const doc = deck();
+    const [a = ""] = slideIdsOf(doc);
+    const b = addSlide(doc, { layout: "title-body" }, LOCAL);
+    const c = addSlide(doc, { layout: "quote" }, LOCAL);
+    const reader = deckReader(doc);
+    const first = reader.read();
+    expect(first).toEqual(readDeck(doc));
+    expect(reader.read()).toBe(first);
+
+    setNotes(doc, b, "Say hello", LOCAL);
+    const second = reader.read();
+    expect(second.slides[1]?.notes).toBe("Say hello");
+    expect(second.slides[0]).toBe(first.slides[0] as never);
+    expect(second.slides[2]).toBe(first.slides[2] as never);
+
+    moveSlide(doc, c, 0, LOCAL);
+    const third = reader.read();
+    expect(third).toEqual(readDeck(doc));
+    expect(third.slides[0]?.elements).toBe(second.slides[2]?.elements as never);
+
+    deleteSlides(doc, [b], LOCAL);
+    duplicateSlide(doc, a, LOCAL);
+    expect(reader.read()).toEqual(readDeck(doc));
+    setTheme(doc, "night", LOCAL);
+    expect(reader.read()).toEqual(readDeck(doc));
+
+    // Stopped, it hears of nothing more, and what it is asked for next is read whole.
+    reader.stop();
+    setHidden(doc, a, true, LOCAL);
+    expect(reader.read()).toEqual(readDeck(doc));
+    setHidden(doc, a, false, LOCAL);
+    expect(reader.read()).toEqual(readDeck(doc));
+  });
+
+  test("its own fonts, which every slide is drawn in, are other ones only once someone picks others", () => {
+    const doc = deck();
+    const [a = ""] = slideIdsOf(doc);
+    setDeckFonts(doc, { heading: "inter" }, LOCAL);
+    const reader = deckReader(doc);
+    const { fonts } = reader.read();
+    expect(fonts).toEqual({ heading: "inter" });
+    setNotes(doc, a, "Say hello", LOCAL);
+    expect(reader.read().fonts).toBe(fonts as never);
+    setDeckFonts(doc, { heading: "fraunces" }, LOCAL);
+    expect(reader.read().fonts).toEqual({ heading: "fraunces" });
+  });
+});
+
 describe("restoring a version", () => {
   test("the old content comes back as one change, and what didn't change keeps its identity", () => {
     const doc = deck();
@@ -573,5 +628,27 @@ describe("restoring a version", () => {
     expect(readDeck(doc)).toEqual(readDeck(old));
     expect(slidesMapOf(doc).get(keep)).toBe(keptMap);
     expect(validateSlides(doc)).toEqual([]);
+  });
+});
+
+describe("slide charts", () => {
+  const two = [
+    { name: "Online", values: [6, 3] },
+    { name: "In store", values: [2, 1] },
+  ];
+  test("a bar keeps columns and a stack of several series; a negative part sits side by side; a line keeps neither", () => {
+    const bar = { type: "bar", title: "Orders", labels: ["a", "b"], series: two };
+    expect(cleanChart({ ...bar, vertical: true, stacked: true })).toMatchObject({ vertical: true, stacked: true });
+    const negative = cleanChart({ ...bar, stacked: true, series: [two[0], { name: "Out", values: [-1, 2] }] });
+    expect(negative?.stacked).toBeUndefined();
+    const line = cleanChart({ ...bar, type: "line", vertical: true, stacked: true });
+    expect(line?.vertical).toBeUndefined();
+    expect(line?.stacked).toBeUndefined();
+  });
+
+  test("a unit too long to be a symbol or suffix is dropped, never cut", () => {
+    const bar = { type: "bar", title: "Orders", labels: ["a", "b"], series: two };
+    expect(cleanChart({ ...bar, unit: "downloads" })?.unit).toBeUndefined();
+    expect(cleanChart({ ...bar, unit: "ms" })?.unit).toBe("ms");
   });
 });

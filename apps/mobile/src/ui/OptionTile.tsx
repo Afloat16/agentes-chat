@@ -1,12 +1,19 @@
 import type { ReactNode } from "react";
-import { Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
+import { Platform, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { haptics } from "./haptics";
 import { Icon } from "./Icon";
+import { Pressable } from "./Pressable";
+import { SOFT_RADIUS } from "./radius";
+import { rippleOf } from "./ripple";
 import { useTheme } from "./theme";
 
+const ANDROID = Platform.OS === "android";
+
 /**
- * The web's `OptionCard` (`.ac-option`): a raised choice that, chosen, sinks into the page in both themes (the sunken
- * face and an inner shadow, the web's `--chosen-*`), with the ink check in its corner, never a thick ring.
+ * A choice as a tile (the web's `OptionCard`): a soft card (`SOFT_RADIUS`); chosen, an ink ring around it and the ink
+ * check in its corner, its fill as it was, so nothing in it moves or changes tone. A new choice ticks as the system's
+ * pickers do (`haptics.selection`); the one already chosen gives nothing. On Android Material's ripple over it in place
+ * of the scale, and no tick (Material's cards play none).
  */
 export function OptionTile({
   pressed,
@@ -22,25 +29,27 @@ export function OptionTile({
   label: string;
   style?: StyleProp<ViewStyle>;
 }) {
-  const { colors, shadows } = useTheme();
-  const face = pressed
-    ? {
-        backgroundColor: colors.sunken,
-        boxShadow: `inset 0px 2px 5px rgba(0, 0, 0, 0.16), inset 0px 1px 1.5px rgba(0, 0, 0, 0.12), inset 0px 0px 0px 1px ${colors.line}`,
-      }
-    : { backgroundColor: colors.raised, boxShadow: `${shadows.e1}, ${shadows.top}` };
+  const { colors } = useTheme();
   return (
     <Pressable
       onPress={() => {
-        haptics.light();
+        if (!pressed && !ANDROID) haptics.selection();
         onPress();
       }}
       accessibilityRole="button"
       accessibilityState={{ selected: pressed }}
       accessibilityLabel={label}
-      style={({ pressed: down }) => [styles.tile, face, down && !pressed && styles.down, style]}
+      // Over the content, so the tile's own clip keeps it in its corners.
+      android_ripple={rippleOf(colors.ripple, { foreground: true })}
+      style={({ pressed: down }) => [
+        styles.tile,
+        { backgroundColor: colors.raised },
+        !ANDROID && down && !pressed ? styles.down : null,
+        style,
+      ]}
     >
       {children}
+      {pressed ? <View pointerEvents="none" style={[styles.ring, { borderColor: colors.ink }]} /> : null}
       {pressed ? (
         <View style={[styles.check, { backgroundColor: colors.ink }]}>
           <Icon name="check" size={12} color={colors.bg} />
@@ -51,7 +60,8 @@ export function OptionTile({
 }
 
 const styles = StyleSheet.create({
-  tile: { borderRadius: 14, padding: 12 },
+  tile: { borderRadius: SOFT_RADIUS, borderCurve: "continuous", padding: 12, overflow: "hidden" },
+  ring: { ...StyleSheet.absoluteFill, borderRadius: SOFT_RADIUS, borderCurve: "continuous", borderWidth: 2 },
   down: { transform: [{ scale: 0.98 }] },
   check: {
     position: "absolute",

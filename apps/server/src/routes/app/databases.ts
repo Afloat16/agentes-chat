@@ -24,7 +24,7 @@ import {
 
 const tags = ["Databases"];
 
-const DbTestError = z
+export const DbTestError = z
   .enum(["auth", "unreachable", "blocked_host", "tls", "no_databases", "unknown"])
   .openapi("DatabaseTestError");
 const DbAction = z.enum(["list_tables", "describe_table", "query"]).openapi("DatabaseAction");
@@ -97,21 +97,24 @@ const ConnectionInput = z.object({
 const testFailed = { 422: json(z.object({ error: DbTestError }), "The connection test failed") };
 const ConnectionParams = OrgParams.extend({ connectionId: z.uuid() });
 
+/** What connecting and reading a database takes on this server. */
+export const databaseDepsOf = (deps: AppDeps): DatabaseDeps => ({
+  db: deps.db,
+  keyWrappers: [deps.adapters.keyWrapper],
+  databases: deps.adapters.databases,
+  resolveHost: deps.extras?.resolveHost,
+});
+
 /**
  * People's Postgres databases for agents (ADR 0039): the org connects a
  * database once (tested, password sealed); each agent gets "read" and its
  * rules (tables, hidden columns, daily cap, time limit) per database.
  */
 export function databaseRoutes(deps: AppDeps) {
-  const { db, adapters } = deps;
+  const { db } = deps;
   const app = createAppRouter(deps);
   app.use("/organizations/*", requireSession(deps.auth));
-  const dbDeps: DatabaseDeps = {
-    db,
-    keyWrappers: [adapters.keyWrapper, ...adapters.legacyKeyWrappers],
-    databases: adapters.databases,
-    resolveHost: deps.extras?.resolveHost,
-  };
+  const dbDeps = databaseDepsOf(deps);
 
   app.openapi(
     createRoute({
@@ -139,7 +142,19 @@ export function databaseRoutes(deps: AppDeps) {
       description:
         "Give `url` (postgres://user:password@host:5432/database) or the fields; fields win. 409 when databases are off on this server.",
       request: { params: OrgParams, body: body(ConnectionInput) },
-      responses: { 201: json(z.object({ connection: DatabaseConnection }), "Connected"), ...testFailed, ...errors },
+      responses: {
+        201: json(
+          z.object({
+            connection: DatabaseConnection,
+            otherDatabases: z.number().openapi({
+              description: "Other databases of the server this user can open, besides the server's own `postgres`.",
+            }),
+          }),
+          "Connected",
+        ),
+        ...testFailed,
+        ...errors,
+      },
     }),
     async (c) => {
       const r = await createDatabaseConnection(
@@ -149,7 +164,7 @@ export function databaseRoutes(deps: AppDeps) {
         c.req.valid("json"),
       );
       if (!r.ok) return c.json({ error: r.error }, 422);
-      return c.json({ connection: r.connection }, 201);
+      return c.json({ connection: r.connection, otherDatabases: r.otherDatabases }, 201);
     },
   );
 

@@ -4,7 +4,7 @@
 - Date: 2026-11-20
 - Extends: 0032 ("One reply placement": `replyThreadOf`), 0112 (the floor and one active run per conversation),
   0190 (a run asked in the main timeline that answers under its trigger)
-- Code: db `channels.reply_in_threads`, `agent_runs.reply_in_thread` (migration 0314; on by default since 0325);
+- Code: db `channels.reply_in_threads`, `agent_runs.reply_in_thread` (migration 0314; on by default from 0325, off again from 0387);
   engine `runs.ts`
   (`replyThreadOf`), `run-scope.ts` (`inChannelRun`, `joinsRun`, `askedBy`, `placeAfter`, `repliesInThreadSql`),
   `messages.ts` (the `floor_runs`, `active`, `runs` and `opened` parts of `insertMessageWithRuns`,
@@ -75,7 +75,8 @@ in the thread under the message that made it, as bots do in other chat apps (iss
    each thread is its own conversation, so an agent called again by a message with others answers it in a second run,
    in that message's thread, beside the one it already works on.
 6. **Posts that aren't answers stay in the main timeline.** A routine's report and `post_message` to another channel
-   are new top-level messages; a run started on one of them answers in its thread.
+   are new top-level messages; a run started on one of them answers in its thread. `post_message` with `reply_to` (a
+   message of that channel) posts in that message's thread instead.
 7. **`move_here` is refused** for a run whose copy is on, and into a channel that replies in threads: either would put
    the run back in a main timeline the channel keeps clear.
 8. **Before the first reply.** The live events go to the thread, so the main timeline would look idle. Under the
@@ -132,3 +133,17 @@ Agents change it with the workspace action `update_channel` (`reply_in_threads`,
 same `manage_channels` as the rest of the action); its card says "Agents reply in threads" or "Agents reply in the
 channel".
 
+## Addendum (2026-12-02): off by default
+
+The setting is off by default again, and migration 0387 turns it off for every existing channel, so a short answer
+lands in the channel. Long work still gets a thread under the agent's first line (ADR 0261), and a turn's thread
+closes itself when its run ends with nothing waiting (ADR 0261, addendum of 2026-12-02). The defaults by who a channel
+starts with (addendum of 2026-11-25) are gone with it: every channel starts off, and the switch or `update_channel`
+turns it on.
+
+## Addendum (2026-12-14): never under a message of one picture, video, PDF or page
+
+Such a message talks in the file's comments (ADR 0199, addendum of 2026-12-14), so a run it asks is never placed in a
+thread under it: `repliesInThreadSql` reads the message's `meta` and copies `reply_in_thread = false` when its one file
+is a picture, a video, a PDF or a page (`isMediaFileSql`). The agent answers in the channel. A person's first reply in
+that thread goes to the file's comments, where the run it starts answers. Everything else here is unchanged.

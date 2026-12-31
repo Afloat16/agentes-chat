@@ -8,6 +8,8 @@ import {
   describeRule,
   describeWhen,
   duplicateRoutine,
+  getRoutineModel,
+  getRoutineScript,
   getRoutineView,
   HOOK_METHODS,
   HOOK_OUTCOMES,
@@ -24,7 +26,6 @@ import {
   ROUTINE_ACCESS,
   ROUTINE_EVENTS,
   ROUTINE_REPORT,
-  type RoutineDeps,
   readSchedule,
   removeRoutineHookSecret,
   requirePermission,
@@ -39,6 +40,7 @@ import {
   sendRoutineHookTest,
   stopRoutineRun,
   takeOverRoutine,
+  undoRoutineScript,
   updateRoutine,
 } from "@agenteschat/engine";
 import { ROUTINE_PROMPT_MAX } from "@agenteschat/tokens/routines";
@@ -54,10 +56,11 @@ import {
   noContent,
   OrgParams,
   requireSession,
-  routineConnectorDeps,
+  routineDepsOf,
   routineHookDeps,
   security,
 } from "./context";
+import { BrainKind, BrainOption } from "./schemas";
 
 const tags = ["Routines"];
 const Event = z.enum(ROUTINE_EVENTS);
@@ -70,6 +73,24 @@ const MailFilterSchema = z
     text: z.string().max(200).optional(),
   })
   .openapi("MailFilter");
+/** Which pull requests and comments fire a GitHub pull request routine; the defaults fill what's left out. */
+const GitHubFilterSchema = z
+  .object({
+    repos: z
+      .array(z.string().max(300))
+      .max(50)
+      .openapi({ description: "`owner/name` or `owner/*`; empty: the agent's." }),
+    byOurAgents: z.boolean().openapi({ description: "Pull requests our agents opened." }),
+    prAuthors: z.array(z.string().max(60)).max(50).openapi({ description: "GitHub usernames; empty: anyone." }),
+    commentAuthors: z.array(z.string().max(100)).max(50).openapi({
+      description: "Members (user ids) whose comments count, by their GitHub sign-in; empty: people with write access.",
+    }),
+    paths: z.array(z.string().max(200)).max(50).openapi({ description: "At least one changed file matches." }),
+    ignorePaths: z.array(z.string().max(200)).max(50).openapi({ description: "Changed files that don't count." }),
+    sameRepoOnly: z.boolean().openapi({ description: "A fork's pull requests are left out." }),
+    maxRunsPerPr: z.number().int().min(1).max(50).openapi({ description: "Runs per pull request a day, at most." }),
+  })
+  .openapi("GitHubRoutineFilter");
 const Reminder = z
   .object({
     id: z.uuid().openapi({ description: "A one-off routine: also listed in Routines." }),
@@ -156,6 +177,22 @@ const OwnActions = z.array(z.string().min(1).max(128)).max(MAX_OWN_ACTIONS).open
     "Connected-app actions its runs do without asking (tool names, or a Composio action's slug): the job its creator set it up for. Any other write to a connected app asks a person; merge, deploy, rollback and the like are refused here and always ask.",
 });
 
+const RunScriptMark = z
+  .object({
+    mode: z.enum(["shadow", "recheck", "active"]).openapi({
+      description:
+        "`active`: the script did the firing in the agent's place (or handed it over); `shadow` and `recheck`: it ran beside the agent, its message held back.",
+    }),
+    outcome: z.enum(["report", "silent", "escalate", "error"]),
+    choices: z.number().int().positive().optional().openapi({
+      description: "Questions this habit asked the AI while running. Omitted when zero.",
+    }),
+    verdict: z.enum(["agreed", "disagreed"]).optional().openapi({
+      description: "Shadow or recheck: whether its ending matched the agent's. Unset for an escalation or a failure.",
+    }),
+  })
+  .openapi("RoutineRunScript");
+
 const RoutineRun = z
   .object({
     id: z.uuid(),
@@ -181,7 +218,9 @@ const RoutineRun = z
       description:
         "Why it was skipped, missed, failed or stopped (`previous_running`, `waiting_computer`, `stopped`, `budget_exceeded`…): the app translates it.",
     }),
-    codeParams: z.record(z.string(), z.string()).optional().openapi({ description: "`stopped`: `by` (a name)." }),
+    codeParams: z.record(z.string(), z.string()).optional().openapi({
+      description: "`stopped`: `by` (a name). `cli_failed`: `brain`, `error` and `detail` (what it said).",
+    }),
     summary: z.string().openapi({
       description: "Its record or report, cut in a routine's `recentRuns`; empty when you may not read it.",
     }),
@@ -192,6 +231,9 @@ const RoutineRun = z
       .optional()
       .openapi({ description: "Recent runs only: cost (tokens on a plan) as a share of the priciest recent run." }),
     brain: z.string().nullable().openapi({ description: "The brain that ran it: `model`, `claude_code` or `codex`." }),
+    models: z.array(z.string()).optional().openapi({
+      description: "Actual agent models recorded for this run, only with current model and record access.",
+    }),
     link: z
       .object({ channelId: z.uuid(), threadId: z.uuid().nullable(), messageId: z.uuid() })
       .nullable()
@@ -204,9 +246,51 @@ const RoutineRun = z
     calls: z.number().int().optional().openapi({
       description: "A webhook routine's run: how many calls it carried (`/runs/{runId}/calls` reads them).",
     }),
+    script: RunScriptMark.optional().openapi({ description: "What its script did (ADR 0317)." }),
+    aiBack: z.literal(true).optional().openapi({
+      description:
+        "The newest run failed, and the routine's agent has answered with its AI since (its runs' list only).",
+    }),
     finishedAt: z.string().nullable(),
   })
   .openapi("RoutineRun");
+
+const RoutineScriptFields = {
+  id: z.uuid(),
+  status: z.enum(["shadow", "active", "retired"]).openapi({
+    description:
+      "`shadow`: proving itself beside the agent on the scheduled firings; `active`: does them in its place; `retired`: runs no more (shown for 7 days, with why).",
+  }),
+  summary: z
+    .string()
+    .nullable()
+    .openapi({ description: "What it does, in its agent's words; null when you may not read the routine's prompt." }),
+  agreements: z.number().int().openapi({ description: "Firings it agreed with the agent on in shadow, of `needed`." }),
+  needed: z.number().int(),
+  finished: z.number().int().openapi({ description: "While active: firings it finished alone." }),
+  escalated: z.number().int().openapi({ description: "While active: firings it handed to the agent." }),
+  createdAt: z.string(),
+  promotedAt: z.string().nullable(),
+  lastRunAt: z.string().nullable(),
+  retired: z
+    .object({
+      reason: z.string().openapi({
+        description:
+          "`failing`, `disagreed`, `edited`, `agent_changed`, `replaced`, `undone` (a person sent the routine back to its agent) or `off` (its people turned habits off; never shown on the routine): the app translates it.",
+      }),
+      at: z.string(),
+      byUserId: z.string().nullable(),
+    })
+    .nullable(),
+};
+const RoutineScript = z.object(RoutineScriptFields).openapi("RoutineScript");
+const RoutineScriptDetail = z
+  .object({
+    ...RoutineScriptFields,
+    code: z.string().openapi({ description: "The JavaScript module its agent wrote." }),
+    tools: z.array(z.string()).openapi({ description: "The reads its code names: the only tools it may call." }),
+  })
+  .openapi("RoutineScriptDetail");
 
 const RoutineRunCall = z
   .object({
@@ -236,6 +320,24 @@ const ConnectorFilterSchema = z
   })
   .openapi("RoutineConnectorFilter");
 
+/** What a routine may think with (ADR 0331). */
+const RoutineModel = z
+  .object({
+    brain: BrainKind.openapi({ description: "Its agent's brain, which a routine never changes." }),
+    agentModel: z.string().nullable().openapi({
+      description:
+        "Its agent's model, used while the routine has none: `auto`, a model, or null for its brain's default.",
+    }),
+    options: z.array(BrainOption).openapi({ description: "Its computer brain with its models; empty on the API." }),
+    provider: z.string().nullable().openapi({
+      description: "The coding plan of its agent's account; on the API, the provider whose models its key calls.",
+    }),
+    endpointKey: z.string().nullable().openapi({
+      description: "On the API through an endpoint of the workspace: the key its models belong to.",
+    }),
+  })
+  .openapi("RoutineModel");
+
 const Routine = z
   .object({
     id: z.uuid(),
@@ -254,7 +356,15 @@ const Routine = z
         description: z.string(),
         rule: ScheduleRuleSchema.nullable(),
       }),
-      z.object({ type: z.literal("event"), event: Event }),
+      z.object({
+        type: z.literal("event"),
+        event: Event,
+        github: GitHubFilterSchema.optional(),
+        lacks: z.enum(["bot", "access"]).nullish().openapi({
+          description:
+            "`telegram.message`: what keeps it from starting. `bot`: its creator has no Telegram bot here. `access`: its agent can't read the bot's messages.",
+        }),
+      }),
       z.object({
         type: z.literal("once"),
         at: z.string(),
@@ -282,6 +392,10 @@ const Routine = z
         groupBy: z.string().nullable().openapi({
           description: "A dot path into each call's data: calls with the same value run in order, others side by side.",
         }),
+        trusted: z.boolean().openapi({
+          description:
+            "The workspace's own systems call it: its runs act as any routine's, not for nobody as a webhook's do.",
+        }),
       }),
       z.object({
         type: z.literal("connector"),
@@ -304,9 +418,13 @@ const Routine = z
     access: Access,
     report: Report,
     ownActions: OwnActions,
+    toldThere: z.object({ name: z.string() }).nullable().openapi({
+      description:
+        "Your own linked outside chat its report also goes to, as you asked the assistant (ADR 0187 §17); null for anyone else's routine.",
+    }),
     pausedReason: z.string().nullable().openapi({
       description:
-        "Why it paused itself (`creator_left`, `creator_no_access`, `agent_archived`, `agent_not_in_channel`, `audience`, `failing`); null when a person paused it.",
+        "Why it paused itself (`creator_left`, `creator_no_access`, `agent_archived`, `agent_not_in_channel`, `audience`, `failing`, `done`: its agent ended it, what it waited for happened); null when a person paused it.",
     }),
     failuresInRow: z.number().int(),
     state: z
@@ -325,9 +443,12 @@ const Routine = z
           "`needs_webhook`: its event comes through a webhook this workspace doesn't have yet. `usage_paused`: its run waits on its plan or budget, paused near the limit or stopped at it (`usagePause`).",
       }),
     waitingFor: z
-      .object({ machineId: z.uuid(), machineName: z.string(), since: z.string() })
+      .object({ machineId: z.uuid(), machineName: z.string(), since: z.string(), ai: z.boolean() })
       .nullable()
-      .openapi({ description: "Its run waits for the agent's computer since then." }),
+      .openapi({
+        description:
+          "Its run waits for the agent's computer since then. `ai`: the computer is there and the agent's AI can't run on it (signed out, turned off or out of date).",
+      }),
     usagePause: z
       .object({
         source: z.enum(["plan", "budget"]),
@@ -354,6 +475,13 @@ const Routine = z
       kind: z.enum(["model", "claude_code", "codex", "cursor", "opencode", "grok", "antigravity", "devin"]),
       machineName: z.string().nullable().openapi({ description: "The computer a computer brain runs on." }),
     }),
+    model: z
+      .object({
+        value: z.string(),
+        label: z.string().nullable().openapi({ description: "Its name; null on `auto`." }),
+      })
+      .nullable()
+      .openapi({ description: "The model its runs think with (ADR 0331); null: its agent's." }),
     health: z
       .object({
         ok: z.number().int(),
@@ -378,6 +506,18 @@ const Routine = z
       .nullable()
       .optional()
       .openapi({ description: "A widget's own routine (ADR 0135 §4): the widget it redoes, which opens it." }),
+    script: RoutineScript.nullable().openapi({
+      description:
+        "The agent's proven script can handle scheduled runs and ask a model for individual choices (ADR 0317). Null without one.",
+    }),
+    scriptsAllowed: z.boolean().openapi({
+      description:
+        "Its agent may make it a habit, a script: off by default while habits are tried out, a person turns it on. Off: no habit (one it had retires at once), and its agent does every firing and is never asked for one.",
+    }),
+    scriptable: z.boolean().openapi({
+      description:
+        "A habit fits it, allowed or not: on a schedule that fires 5 times a week or more, reporting in a conversation or redoing a widget a script may redo.",
+    }),
     lastRun: RoutineRun.nullable(),
     recentRuns: z.array(RoutineRun).openapi({ description: "The last runs, newest first (at most 14)." }),
     usage: z
@@ -417,7 +557,7 @@ const TriggerInput = z.union([
       timezone: z.string().max(64).optional(),
     })
     .openapi({ description: "A phrase (`weekdays at 9am`, or pt `dias úteis às 9h`) or a `rule` from the picker." }),
-  z.object({ type: z.literal("event"), event: Event }),
+  z.object({ type: z.literal("event"), event: Event, github: GitHubFilterSchema.partial().optional() }),
   z.object({
     type: z.literal("once"),
     at: z.iso.datetime({ offset: true }),
@@ -440,6 +580,10 @@ const TriggerInput = z.union([
       groupBy: z.string().max(200).nullable().optional().openapi({
         description:
           "Group calls by a dot path into each call's data (`conversation.id`): the same value runs in order, different ones side by side. Null or blank: one line; left out on a change, what it had.",
+      }),
+      trusted: z.boolean().optional().openapi({
+        description:
+          "The workspace's own systems call it (default false; left out on a change, what it had): its runs act as any routine's, with its creator's authority, instead of for nobody. Only its creator turns it on.",
       }),
     })
     .openapi({ description: "A call to an address of its own (`GET …/hook` gives it to who manages the routine)." }),
@@ -477,6 +621,7 @@ const Hook = z
     signed: z.boolean(),
     methods: z.array(HookMethodSchema),
     groupBy: z.string().nullable().openapi({ description: "Group calls by (null: one line for every call)." }),
+    trusted: z.boolean().openapi({ description: "The workspace's own systems call it." }),
     calls: z.array(HookCall).openapi({ description: "The latest calls, newest first (at most 20)." }),
   })
   .openapi("RoutineHook");
@@ -485,18 +630,11 @@ const RoutineParams = OrgParams.extend({ routineId: z.uuid() });
 
 /** Routines: an agent does something on a schedule (in the workspace time zone) or when an event happens. */
 export function routineRoutes(deps: AppDeps) {
-  const { db, adapters } = deps;
+  const { db } = deps;
   const app = createAppRouter(deps);
   app.use("/organizations/*", requireSession(deps.auth));
   const hooks = hookConfig(deps.config);
-  const routines: RoutineDeps = {
-    db,
-    pubsub: adapters.pubsub,
-    context: deps.extras?.context,
-    mail: adapters.mail,
-    hooks,
-    connectors: routineConnectorDeps(deps),
-  };
+  const routines = routineDepsOf(deps);
   const hookDeps = routineHookDeps(deps);
 
   app.openapi(
@@ -768,6 +906,18 @@ export function routineRoutes(deps: AppDeps) {
               description:
                 "Replaces the list. Adding an action takes its creator, when they decide the agent's approvals; any of its editors may take actions away.",
             }),
+            scriptsAllowed: z.boolean().optional().openapi({
+              description:
+                "Whether its agent may make it a habit (ADR 0317), a widget's routine's too (off by default): `true` lets its next firing ask for one, `false` retires its habit at once.",
+            }),
+            toldThere: z.boolean().optional().openapi({
+              description:
+                "`false` stops sending its report to your linked outside chat (ADR 0187 §17); `true` takes that back. It never starts one: that is asked of the assistant.",
+            }),
+            model: z.string().max(200).nullable().optional().openapi({
+              description:
+                "The model its runs think with (ADR 0331), a widget's routine's too: `auto` or one of `GET …/model`; null: its agent's. Moving it to another agent clears it.",
+            }),
           }),
         ),
       },
@@ -922,6 +1072,58 @@ export function routineRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, routineId } = c.req.valid("param");
       return c.json({ runs: await listRoutineRuns(db, c.get("user").id, orgId, routineId) }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/organizations/{orgId}/routines/{routineId}/script",
+      tags,
+      security,
+      summary: "Its script with its code (ADR 0317), for who reads the routine's prompt",
+      description:
+        "Null without one (or once retired more than 7 days ago). Who may not read the routine's prompt gets 403 `routine.script_hidden`.",
+      request: { params: RoutineParams },
+      responses: { 200: json(z.object({ script: RoutineScriptDetail.nullable() })), ...errors },
+    }),
+    async (c) => {
+      const { orgId, routineId } = c.req.valid("param");
+      return c.json({ script: await getRoutineScript(db, c.get("user").id, orgId, routineId) }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/organizations/{orgId}/routines/{routineId}/model",
+      tags,
+      security,
+      summary: "What it may think with (its creator or who manages the agent's routines), set with `model` in PATCH",
+      request: { params: RoutineParams },
+      responses: { 200: json(RoutineModel), ...errors },
+    }),
+    async (c) => {
+      const { orgId, routineId } = c.req.valid("param");
+      return c.json(await getRoutineModel(routines, c.get("user").id, orgId, routineId), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "delete",
+      path: "/organizations/{orgId}/routines/{routineId}/script",
+      tags,
+      security,
+      summary: "Send the routine back to its agent (its creator or who manages the agent's routines)",
+      description:
+        "Retires its script, in shadow or active (ADR 0317 §4): its agent does every firing again. Without a live script, the routine as it is.",
+      request: { params: RoutineParams },
+      responses: { 200: json(Routine), ...errors },
+    }),
+    async (c) => {
+      const { orgId, routineId } = c.req.valid("param");
+      return c.json(await undoRoutineScript(routines, c.get("user").id, orgId, routineId), 200);
     },
   );
 

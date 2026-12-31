@@ -1,11 +1,10 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, eq, rowsOf, schema, sql } from "@agenteschat/db";
+import { type Database, type Executor, eq, rowsOf, schema, sql } from "@agenteschat/db";
 import { deliverNotice, publishDelivery } from "./delivery";
-import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
-import { publishMessageCreated } from "./events";
-import { messageView, replyExcerpt } from "./messages";
+import { ValidationError } from "./errors";
+import { replyExcerpt } from "./messages";
 import type { Notice } from "./notices";
-import { requireActiveMembership } from "./organizations";
+import { threadLabel } from "./notifications";
 import { type AgentRun, computerWaitOf, type RunStatus, replyThreadOf } from "./runs";
 
 /**
@@ -68,7 +67,7 @@ const cleanReason = (reason: string | undefined) => {
 };
 
 /** What a run was about: its long work's title, its thread's title, else its first message. */
-async function labelOfRun(db: Database, run: AgentRun): Promise<string> {
+async function labelOfRun(db: Executor, run: AgentRun): Promise<string> {
   const [row] = rowsOf<{ label: string | null }>(
     await db.execute(sql`select coalesce(nullif(w.title, ''), nullif(t.title, ''), root.body) as label
       from (select 1) one
@@ -80,6 +79,14 @@ async function labelOfRun(db: Database, run: AgentRun): Promise<string> {
       ) root on true`),
   );
   return replyExcerpt(row?.label ?? "", 80);
+}
+
+/** The notice with its task called what it is called now; null when it says so already. */
+export async function renamedStop(db: Executor, notice: Notice): Promise<Notice | null> {
+  const refs = notice.refs as unknown as StoppedRefs;
+  const [run] = await db.select().from(agentRuns).where(eq(agentRuns.id, refs.runId));
+  const now = { ...refs, label: run ? await labelOfRun(db, run) : "" };
+  return now.label === refs.label ? null : { ...notice, text: stoppedText(now), refs: refsOf(now) };
 }
 
 /**
@@ -98,78 +105,30 @@ export async function tellAgentStopped(
   const { db } = deps;
   const [person] = await db.select({ name: users.name }).from(users).where(eq(users.id, byUserId));
   const [agent] = byAgentId ? await db.select({ name: agents.name }).from(agents).where(eq(agents.id, byAgentId)) : [];
-  const refs: StoppedRefs = {
+  const stopped = async (tx: Executor): Promise<StoppedRefs> => ({
     runId: run.id,
     byUserId,
     byName: person?.name ?? "",
     ...(byAgentId ? { byAgentId, byAgentName: agent?.name ?? "" } : {}),
-    label: await labelOfRun(db, run),
+    label: await labelOfRun(tx, run),
     was: computerWaitOf(run) ? "waiting" : wasOf(previous),
     ...(cleanReason(reason) ? { reason: cleanReason(reason) } : {}),
     ...(helpers.length ? { helpers: helpers.join(", ") } : {}),
-  };
-  const notice: Notice = { kind: "run_stopped", text: stoppedText(refs), refs: refsOf(refs) };
-  const delivered = await db.transaction((tx) =>
-    deliverNotice(tx, {
+  });
+  const delivered = await db.transaction(async (tx) => {
+    // What it is called is held, so an edit or a delete that comes now finds the note (`renamedStop`).
+    await threadLabel(tx, run.orgId, run.threadRootId, { hold: true });
+    const refs = await stopped(tx);
+    return deliverNotice(tx, {
       orgId: run.orgId,
       agentId: run.agentId,
       channelId: run.channelId,
       threadId: replyThreadOf(run),
       hop: run.hop,
       stretchId: run.stretchId,
-      notice,
+      notice: { kind: "run_stopped", text: stoppedText(refs), refs: refsOf(refs) },
       wake: false,
-    }),
-  );
+    });
+  });
   await publishDelivery(deps.pubsub, delivered);
-}
-
-/**
- * The reason, said after the stop ("Dizer por quê"): only who stopped it, once. The notice the agent reads changes;
- * an agent that already read it reads the reason on its next turn.
- */
-export async function setStopReason(
-  deps: { db: Database; pubsub?: PubSub },
-  userId: string,
-  orgId: string,
-  runId: string,
-  reason: string,
-): Promise<{ messageId: string }> {
-  const { db } = deps;
-  await requireActiveMembership(db, userId, orgId);
-  const text = cleanReason(reason);
-  if (!text) throw new ValidationError("Say why, or leave it");
-  const [run] = await db
-    .select({ channelId: agentRuns.channelId })
-    .from(agentRuns)
-    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)));
-  if (!run) throw new NotFoundError("Run not found");
-  const [message] = await db
-    .select()
-    .from(messages)
-    .where(
-      and(
-        eq(messages.orgId, orgId),
-        eq(messages.channelId, run.channelId),
-        sql`${messages.meta}->'notice'->>'kind' = 'run_stopped'`,
-        sql`${messages.meta}->'notice'->'refs'->>'runId' = ${runId}`,
-      ),
-    )
-    .limit(1);
-  if (!message) throw new NotFoundError("This task wasn't stopped by a person");
-  const notice = message.meta.notice as Notice;
-  const refs = notice.refs as unknown as StoppedRefs;
-  if (refs.byUserId !== userId) {
-    throw new ForbiddenError("Only who stopped it can say why", "run.stop_reason_forbidden");
-  }
-  if (refs.reason) throw new ValidationError("The reason was already sent");
-  const next: StoppedRefs = { ...refs, reason: text };
-  const meta = { ...message.meta, notice: { ...notice, text: stoppedText(next), refs: refsOf(next) } };
-  const [updated] = await db
-    .update(messages)
-    .set({ meta, body: stoppedText(next) })
-    .where(and(eq(messages.orgId, orgId), eq(messages.id, message.id)))
-    .returning();
-  if (updated && deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(updated));
-  return { messageId: message.id };
 }

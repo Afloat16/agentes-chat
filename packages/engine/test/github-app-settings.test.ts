@@ -7,10 +7,14 @@ import {
   convertGitHubAppManifest,
   createGitHubAppSettings,
   createLocalKeyWrapper,
+  GITHUB_APP_EVENTS,
   type GitHubAppConfig,
   githubAppManifest,
+  issueGitHubLinkState,
   issueManifestState,
+  linkRedirectUri,
   missingGitHubAppEvents,
+  readGitHubLinkState,
   readManifestState,
   startGitHubAppInstall,
 } from "../src";
@@ -49,6 +53,45 @@ const settingsOf = (fx: Fixture, extra: { env?: GitHubAppConfig | null; now?: ()
   });
 
 describe("the server's GitHub App (ADR 0156)", () => {
+  test("its callback URLs: the owner's additions are kept beside the manifest's, and another process reads them", async () => {
+    f = await setup();
+    const settings = settingsOf(f);
+    await settings.ready();
+    expect(await settings.addCallbacks(["https://chat.example.com/api/app/github-app/callback"], f.owner.id)).toBe(
+      false,
+    );
+    const old = "https://agentes-mini.tail1234.ts.net:8443/api/app/github-app/callback";
+    const now = "https://agentes-mini.tail1234.ts.net/api/app/github-app/callback";
+    await settings.save({ ...MADE, callbackUrls: [old] }, f.owner.id);
+    expect(await settings.addCallbacks([now, old], f.owner.id)).toBe(true);
+    expect(settings.current()?.callbackUrls).toEqual([old, now]);
+    const elsewhere = settingsOf(f);
+    await elsewhere.ready();
+    expect(elsewhere.current()).toMatchObject({ appId: MADE.appId, callbackUrls: [old, now] });
+    await expect(settingsOf(f, { env: MADE }).addCallbacks([now], f.owner.id)).rejects.toMatchObject({
+      code: "github_app_env",
+    });
+  });
+
+  test("where linking sends a person back: here when GitHub has it or nobody knows, else another port of this name on a native server", () => {
+    const site = "https://agentes-mini.tail1234.ts.net";
+    const here = `${site}/api/app/github-app/callback`;
+    const port = `${site}:8443/api/app/github-app/callback`;
+    const native = (publicUrl: string, registered: string[] | null) => linkRedirectUri(publicUrl, registered, true);
+    expect(native(site, null)).toBe(here);
+    expect(native(`${site}/`, [port, here])).toBe(here);
+    expect(native(site, [port])).toBe(port);
+    expect(native(`${site}:8443`, [here])).toBe(here);
+    expect(native(site, ["https://other.tail1234.ts.net/api/app/github-app/callback"])).toBeNull();
+    expect(native(site, ["http://agentes-mini.tail1234.ts.net:3000/api/app/github-app/callback"])).toBeNull();
+    expect(native("http://localhost:3001", ["http://localhost:3000/api/app/github-app/callback"])).toBeNull();
+    expect(native(site, ["not a url"])).toBeNull();
+    // Elsewhere nothing sends another port here: it may be another service, which would get the code.
+    expect(linkRedirectUri(site, [port], false)).toBeNull();
+    expect(linkRedirectUri(site, [port, here], false)).toBe(here);
+    expect(linkRedirectUri(site, null, false)).toBe(here);
+  });
+
   test("env wins: it is the app, and nothing is saved over it", async () => {
     f = await setup();
     const env = { ...MADE, appId: "1", slug: "env-app" };
@@ -205,8 +248,12 @@ describe("GitHub's manifest flow", () => {
       "discussion_comment",
       "check_run",
     ]);
-    // GitHub can't deliver to plain http; a long host keeps the name within GitHub's 34 characters.
-    expect(githubAppManifest("http://192.168.0.10:3000").hook_attributes.active).toBe(false);
+    // Where GitHub can't reach the server, no webhook and no events: GitHub refuses the app over either.
+    const local = githubAppManifest("http://localhost:3000", undefined, false);
+    expect(local).not.toHaveProperty("hook_attributes");
+    expect(local).not.toHaveProperty("default_events");
+    expect(local.default_permissions).toEqual(manifest.default_permissions);
+    // A long host keeps the name within GitHub's 34 characters.
     expect(githubAppManifest("https://agents.a-very-long-company-name.example").name.length).toBeLessThanOrEqual(34);
   });
 
@@ -215,7 +262,7 @@ describe("GitHub's manifest flow", () => {
       fetch: (async () => Response.json({ slug: SLUG, events, owner })) as unknown as typeof fetch,
       apiUrl: API,
     });
-    const all = githubAppManifest("https://chat.example.com").default_events;
+    const all = [...GITHUB_APP_EVENTS];
     expect(await missingGitHubAppEvents(MADE, answers([]))).toEqual({
       missing: all,
       url: `https://github.com/organizations/acme/settings/apps/${SLUG}/permissions`,
@@ -242,6 +289,18 @@ describe("GitHub's manifest flow", () => {
     expect(readManifestState(SECRET, `${forged}.${mac}`, now)).toBeNull();
     expect(readManifestState(SECRET, `${body}.`, now)).toBeNull();
     expect(readManifestState(SECRET, "garbage", now)).toBeNull();
+  });
+
+  test("its state carries the organization that owns the app and its name; a link's state is never a manifest's", () => {
+    const now = Date.now();
+    const claims = { userId: "u1", returnTo: "/settings/connectors", org: "acme-labs", name: "Acme agents" };
+    expect(readManifestState(SECRET, issueManifestState(SECRET, claims, now), now)).toEqual(claims);
+    expect(githubAppManifest("https://chat.example.com", "Acme agents").name).toBe("Acme agents");
+    const link = issueGitHubLinkState(SECRET, { userId: "u1", returnTo: "/" }, now);
+    expect(readGitHubLinkState(SECRET, link, now)).toEqual({ userId: "u1", returnTo: "/" });
+    expect(readGitHubLinkState(SECRET, link, now + 601_000)).toBeNull();
+    expect(readManifestState(SECRET, link, now)).toBeNull();
+    expect(readGitHubLinkState(SECRET, issueManifestState(SECRET, claims, now), now)).toBeNull();
   });
 
   test("GitHub's conversion gives the app; a refused code is a clear failure", async () => {

@@ -25,8 +25,16 @@ export type KeyPurpose =
   | "routine-hooks"
   | "human-pass"
   | "github-app-manifest"
+  | "github-account-link"
   | "operator-input-digest"
-  | "connector-media";
+  | "browser-device-calls"
+  | "connector-media"
+  | "drive-public-link"
+  | "surface-sign-up"
+  | "app-files"
+  | "access-records"
+  | "access-records-iv"
+  | "home-widget";
 
 function deriveKey(masterSecret: string, purpose: KeyPurpose): Buffer {
   return Buffer.from(hkdfSync("sha256", masterSecret, "agentes.chat", `agentes.chat/${purpose}/v1`, 32));
@@ -43,8 +51,12 @@ export function deriveSecret(masterSecret: string, purpose: KeyPurpose): string 
  * `aad` is authenticated but not stored: decrypting with a different `aad`
  * (e.g. another org's id) fails.
  */
-export function aesGcmEncrypt(key: Uint8Array, plaintext: Uint8Array, aad: string): string {
-  const iv = randomBytes(12);
+export function aesGcmEncrypt(
+  key: Uint8Array,
+  plaintext: Uint8Array,
+  aad: string,
+  iv: Uint8Array = randomBytes(12),
+): string {
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(Buffer.from(aad, "utf8"));
   const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
@@ -128,6 +140,33 @@ export async function openSecret(wrappers: KeyWrapper[], sealed: SealedSecret, a
 }
 
 /**
+ * A `SealedSecret` kept as JSON in one column, or `null` when the installation's key can never open it (another
+ * `AGENTES_SECRET`, a damaged value). Throws when it can't tell now: a key service that doesn't answer, a wrapper this
+ * process lacks.
+ */
+export async function openStoredSecret(wrappers: KeyWrapper[], stored: string, aad: string): Promise<string | null> {
+  let sealed: SealedSecret;
+  try {
+    sealed = JSON.parse(stored) as SealedSecret;
+  } catch {
+    return null;
+  }
+  if (
+    typeof sealed?.kekId !== "string" ||
+    typeof sealed.ciphertext !== "string" ||
+    typeof sealed.wrappedDataKey !== "string"
+  ) {
+    return null;
+  }
+  try {
+    return await openSecret(wrappers, sealed, aad);
+  } catch (error) {
+    if (error instanceof SealedValueError) return null;
+    throw error;
+  }
+}
+
+/**
  * The token of a workspace's invitation link (ADR 0068): an HMAC of the link's id, so the same link can be shown
  * again while only its hash is stored. A new `AGENTES_SECRET` gives every link a token that no longer matches.
  */
@@ -135,9 +174,23 @@ export function inviteLinkToken(masterSecret: string, linkId: string): string {
   return createHmac("sha256", deriveKey(masterSecret, "invite-links")).update(linkId).digest("base64url");
 }
 
+/** A revocable Drive link: the database holds only its hash, and its managers can copy it again. */
+export function driveLinkToken(masterSecret: string, linkId: string): string {
+  return createHmac("sha256", deriveKey(masterSecret, "drive-public-link"))
+    .update(linkId)
+    .digest()
+    .subarray(0, 16)
+    .toString("base64url");
+}
+
 /** The signature of a link a vendor fetches a Drive file from for an hour (ADR 0170: Threads' and TikTok's media). */
 export function connectorMediaSignature(masterSecret: string, payload: string): string {
   return createHmac("sha256", deriveKey(masterSecret, "connector-media")).update(payload).digest("base64url");
+}
+
+/** What proves the key of a phone's Home Screen widget (ADR 0307, `home-team/key.ts`): an HMAC of its session's id. */
+export function homeWidgetProof(masterSecret: string, sessionId: string): string {
+  return createHmac("sha256", deriveKey(masterSecret, "home-widget")).update(sessionId).digest("base64url");
 }
 
 /**
@@ -174,6 +227,25 @@ export function operatorInputDigest(masterSecret: string, orgId: string, inputHa
     .slice(0, 16);
 }
 
+/**
+ * The id of an outside chat's link request (ADR 0187 §11): the address typed there, sealed for this sender with this
+ * server's key, so the service hands it back with the emailed code and keeps nothing it can read.
+ */
+export function sealSurfaceAddress(masterSecret: string, externalId: string, email: string): string {
+  return aesGcmEncrypt(deriveKey(masterSecret, "surface-sign-up"), Buffer.from(email), `surface-sign-up|${externalId}`);
+}
+
+/** The address a request id holds, or null when it is another sender's, another server's or damaged. */
+export function openSurfaceAddress(masterSecret: string, externalId: string, requestId: string): string | null {
+  try {
+    const key = deriveKey(masterSecret, "surface-sign-up");
+    return aesGcmDecrypt(key, requestId, `surface-sign-up|${externalId}`).toString("utf8");
+  } catch (error) {
+    if (error instanceof SealedValueError) return null;
+    throw error;
+  }
+}
+
 /** A compact JWS (RFC 7515) of `claims` as a JWT, signed HS256 with the secret's UTF-8 bytes. */
 export function signJwtHs256(claims: Record<string, unknown>, secret: string): string {
   const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -194,4 +266,26 @@ export function safeEqual(a: string, b: string): boolean {
   const ab = Buffer.from(a);
   const bb = Buffer.from(b);
   return ab.length === bb.length && timingSafeEqual(ab, bb);
+}
+
+/**
+ * An access record's network address (ADR 0353), sealed for its account. The nonce comes from the address itself, so one
+ * address of one account always seals the same and its day's row is found again; no two addresses share one.
+ */
+export function sealAccessAddress(masterSecret: string, userId: string, address: string): string {
+  const iv = createHmac("sha256", deriveKey(masterSecret, "access-records-iv"))
+    .update(`${userId}|${address}`)
+    .digest()
+    .subarray(0, 12);
+  return aesGcmEncrypt(deriveKey(masterSecret, "access-records"), Buffer.from(address), userId, iv);
+}
+
+/** The address `sealAccessAddress` sealed, or null when another `AGENTES_SECRET` sealed it. */
+export function openAccessAddress(masterSecret: string, userId: string, sealed: string): string | null {
+  try {
+    return aesGcmDecrypt(deriveKey(masterSecret, "access-records"), sealed, userId).toString("utf8");
+  } catch (error) {
+    if (error instanceof SealedValueError) return null;
+    throw error;
+  }
 }

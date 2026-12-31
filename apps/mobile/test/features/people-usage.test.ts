@@ -1,14 +1,35 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import type { PersonUsage } from "@agenteschat/client";
 import { waitingCardOf } from "@agenteschat/client/lib/notifications";
-import { personAmount, usageLimitLine } from "@agenteschat/client/lib/person-usage";
+import { peopleMonthLine, usageLimitLine } from "@agenteschat/client/lib/person-usage";
 import { notificationHref } from "../../src/features/links/logic";
-import { peopleMonthLine } from "../../src/features/usage/logic";
+import { hasPeopleUsage, personMonthLine, personUse } from "../../src/features/usage/logic";
 import { notification, translator } from "./fixtures";
 
 // The words as keys with their values, so the line's pieces show without the strings loaded.
 const t = ((key: string, o?: Record<string, unknown>) => `${key}${o ? JSON.stringify(o) : ""}`) as never;
+
+test("the first request prompt never replaces a person's spend, usage, limit or live work", () => {
+  const idle = { runs: 0, monthUsd: 0, limitUsd: null, now: null };
+  expect(hasPeopleUsage([])).toBe(false);
+  expect(hasPeopleUsage([idle, idle])).toBe(false);
+  expect(hasPeopleUsage([idle, { ...idle, runs: 1 }])).toBe(true);
+  expect(hasPeopleUsage([{ ...idle, monthUsd: 0.001 }])).toBe(true);
+  expect(hasPeopleUsage([{ ...idle, limitUsd: 0 }])).toBe(true);
+  expect(
+    hasPeopleUsage([
+      {
+        ...idle,
+        now: {
+          agentId: "ada",
+          place: { kind: "hidden" },
+          title: null,
+          startedAt: "2026-11-14T23:43:00Z",
+        },
+      },
+    ]),
+  ).toBe(true);
+});
 
 describe("a person's limit in Atividade (ADR 0141)", () => {
   const request = notification({
@@ -28,9 +49,9 @@ describe("a person's limit in Atividade (ADR 0141)", () => {
     },
   });
 
-  test("a request for more waits as a limit card, answered there, and opens Uso", () => {
+  test("a request for more waits as a limit card, answered there, and opens the people's months", () => {
     expect(waitingCardOf(request)).toMatchObject({ kind: "limit", action: "review" });
-    expect(notificationHref(request)).toBe("/usage");
+    expect(notificationHref(request)).toBe("/usage?view=people");
   });
 
   test("who decides reads the requests, the agent most used and where the limit comes from; the person, nothing more", () => {
@@ -48,58 +69,62 @@ describe("a person's limit in Atividade (ADR 0141)", () => {
   });
 });
 
-describe("Uso por pessoa's amounts on plans (#24)", () => {
-  const month = { month: "2026-11", totalUsd: 12.51, people: [{}, {}] };
+describe("Uso por pessoa: an amount only where the API keys charged it", () => {
   const plain = (s: string) => s.replace(/\s/g, " ");
+  const person = {
+    estimated: true,
+    percent: null as number | null,
+    costUsd: 25.2,
+    monthUsd: 25.2,
+    paidUsd: 0,
+    limitUsd: null as number | null,
+  };
+  const month = { plansOnly: false, totalUsd: 40 };
 
-  test("on plans only, the month says once that it is the API's price and a person's row is its estimate", async () => {
+  test("the month says what was charged, and only how many people when plans covered it", async () => {
     const pt = await translator("pt-BR");
-    const line = plain(peopleMonthLine(pt, "pt-BR", { ...month, plansOnly: true }));
-    expect(line).toBe("Novembro · 2 pessoas · ≈ US$ 12,51 pelo preço da API");
-    expect(line).not.toContain("de IA");
-    expect(plain(personAmount(pt, "pt-BR", true, 3.1))).toBe("≈ US$ 3,10");
+    const line = (plans: boolean, paid: { totalPaidUsd?: number }) =>
+      plain(
+        peopleMonthLine(pt, "pt-BR", {
+          month: "2026-11",
+          totalUsd: 40,
+          people: [{ estimated: plans }, { estimated: false }],
+          ...paid,
+        }),
+      );
+    expect(line(true, { totalPaidUsd: 12.51 })).toBe("Novembro · 2 pessoas · US$ 12,51 de IA");
+    expect(line(true, { totalPaidUsd: 0 })).toBe("Novembro · 2 pessoas");
+    // An older server doesn't say what was charged: all of it when nobody used a plan, else no amount is a sure one.
+    expect(line(false, {})).toBe("Novembro · 2 pessoas · US$ 40,00 de IA");
+    expect(line(true, {})).toBe("Novembro · 2 pessoas");
+  });
+
+  test("a row on a plan is a part of the limit, or of everyone's use, with what was charged beside it", async () => {
     const en = await translator("en");
-    expect(plain(peopleMonthLine(en, "en", { ...month, plansOnly: true }))).toBe(
-      "November · 2 people · ≈ $12.51 at API prices",
+    expect(personUse(en, "en", person, month)).toBe("63% of the total");
+    expect(personUse(en, "en", { ...person, percent: 87, limitUsd: 29, paidUsd: 4 }, month)).toBe(
+      "87% of the limit · $4.00 paid",
     );
+    expect(personUse(en, "en", { ...person, costUsd: 0.1 }, month)).toBe("<1% of the total");
+    // Paid by the API keys alone: its amount, against the limit.
+    const paid = { ...person, estimated: false, monthUsd: 3.1 };
+    expect(personUse(en, "en", paid, month)).toBe("$3.10 · no limit");
+    expect(personUse(en, "en", { ...paid, limitUsd: 20, percent: 15.5 }, month)).toBe("$3.10 of 20");
   });
 
-  test("use paid through the API keeps its amount, with no estimate", async () => {
-    const pt = await translator("pt-BR");
-    expect(plain(peopleMonthLine(pt, "pt-BR", { ...month, plansOnly: false }))).toBe(
-      "Novembro · 2 pessoas · US$ 12,51 de IA",
-    );
-    expect(plain(personAmount(pt, "pt-BR", false, 3.1))).toBe("US$ 3,10");
-  });
-
-  test("with plans and API keys in one month, each person's amount is marked by their own use, the ⓘ by anyone's", () => {
-    const list = readFileSync(join(import.meta.dir, "../../src/features/usage/people.tsx"), "utf8");
-    expect(list).toContain("personAmount(t, i18n.language, p.estimated, p.monthUsd)");
-    expect(list).toContain("data.people.some((p) => p.estimated) ? (");
-    expect(list).not.toContain("data.plansOnly");
-  });
-});
-
-describe("an account's use by kind on the phone (the web's KindShares)", () => {
-  // The account's agents and its kinds are on its own pushed screen, opened from its row on Uso.
-  const screen = readFileSync(join(import.meta.dir, "../../src/features/usage/UsageAccountScreen.tsx"), "utf8");
-
-  test("the kind rows sit under the agents, inside Detalhes, from the shared order and whole cells", () => {
-    const detail = screen.slice(screen.indexOf("function Detail("), screen.indexOf("function HandoffNudge("));
-    expect(detail.indexOf('<GroupedHeader>{t("usage.kinds.label")}</GroupedHeader>')).toBeGreaterThan(
-      detail.indexOf('<GroupedHeader>{t("shell.agents")}</GroupedHeader>'),
-    );
-    expect(detail.indexOf('<GroupedHeader>{t("shell.agents")}</GroupedHeader>')).toBeGreaterThan(
-      detail.indexOf("{details ? ("),
-    );
-    expect(screen).toContain("accountKinds(account)");
-    expect(screen).toContain("shareCells(t, i18n.language, window, { share: k.percent, tokens: k.tokens })");
-  });
-
-  test("near the limit only, the hint says why and its row opens the DM with that agent, ready to type", () => {
-    expect(screen).toContain("{near ? <HandoffNudge account={account} /> : null}");
-    expect(screen).toContain('<GroupedFooter>{t("usage.hint.handoffs")}</GroupedFooter>');
-    expect(screen).toContain("openDm({ agentId: target.id }, { compose: true })");
-    expect(screen).toContain('t("usage.hint.message", { name: target.name })');
+  test("a person's month is their part of the limit, no share of itself without one, or what it cost", async () => {
+    const en = await translator("en");
+    const data = {
+      since: "2026-11-01T00:00:00.000Z",
+      money: true,
+      estimated: true,
+      paidUsd: 4,
+      total: 26,
+      limit: { percent: 87, limitUsd: 30 },
+    } as PersonUsage;
+    const line = (over: Partial<PersonUsage>) => personMonthLine(en, "en", { ...data, ...over });
+    expect(line({})).toBe("November · 87% of the limit · $4.00 paid");
+    expect(line({ limit: { ...data.limit, percent: null, limitUsd: null }, paidUsd: 0 })).toBe("November");
+    expect(line({ estimated: false })).toBe("November · $26.00");
   });
 });

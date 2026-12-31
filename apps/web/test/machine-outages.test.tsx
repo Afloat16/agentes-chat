@@ -5,7 +5,17 @@ setupDom();
 
 import type { MachineOutages } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, fakeMachinesOf, ORG_ID, seedDm, seedState } from "./fake-api";
+import {
+  ADA_ID,
+  ATLAS_ID,
+  createFakeApi,
+  ENG_ID,
+  fakeMachinesOf,
+  ORG_ID,
+  seedDm,
+  seedState,
+  withChatPrefs,
+} from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 const MAC = "00000000-0000-4000-8000-0000000009aa";
@@ -86,10 +96,29 @@ describe("an offline computer: the notice", () => {
     await click(within(notice).getByRole("button", { name: "Trocar computador" }));
     await settle(2);
     const dialog = screen().getByRole("dialog", { name: "Trocar o computador" });
-    expect(dialog.textContent).toContain(
-      "O MacBook Air está desconectado. Escolha onde Ada e Atlas passam a trabalhar.",
+    // The notice under it already says the computer is off: no line repeating it.
+    expect(dialog.textContent).not.toContain("Escolha onde");
+    // Each thing said once: what happens to what waits is behind "Quem troca"'s ⓘ, no line under the list or in the
+    // footer says it again.
+    const about = within(dialog).getByRole("button", { name: "Sobre Quem troca" });
+    expect(document.getElementById(about.getAttribute("aria-describedby") ?? "")?.textContent).toContain(
+      "O que estava esperando continua no novo computador.",
     );
-    expect(dialog.textContent).toContain("Dá para voltar ao MacBook Air depois.");
+    expect(dialog.querySelector(".outage-dialog__hint")).toBeNull();
+    expect(dialog.textContent).not.toContain("Dá para voltar");
+  });
+
+  test("many agents wait: two by name and how many more, with four faces", async () => {
+    const data = outages();
+    const [first] = data.outages[0]?.agents ?? [];
+    for (const name of ["Bento", "Dora", "Enzo", "Gil", "Hugo", "Iris", "Joel"])
+      if (first) data.outages[0]?.agents.push({ ...first, agentId: `a-${name}`, name });
+    const { api } = setup(data);
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(8);
+    const notice = screen().getByRole("region", { name: "Computadores desconectados" });
+    expect(notice.textContent).toContain("Ada, Atlas e mais 7 esperam por ele");
+    expect(notice.querySelectorAll(".outage__crew > *")).toHaveLength(4);
   });
 
   test("the Cloud's computer stopped answering: it is looked after, and there is no other computer to switch to", async () => {
@@ -110,44 +139,23 @@ describe("an offline computer: the notice", () => {
     expect(within(notice).queryByRole("button", { name: "Trocar computador" })).toBeNull();
   });
 
-  test("the Cloud's computer moving to another server: the notice says so, never that it stopped answering", async () => {
+  test("work we do on a computer (a move, a restart, an update) has no notice: it comes back by itself", async () => {
     const data = outages();
     const first = data.outages[0];
     if (!first) throw new Error("no outage");
-    data.outages = [{ ...first, name: "Computador da Acme", platform: "other", managed: true, moving: true }];
-    const { api } = setup(data);
-    fakeMachinesOf.get(api)?.setSetup({ state: "ready" });
-    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
-    await settle(8);
-    const notice = screen().getByRole("region", { name: "Computadores desconectados" });
-    expect(notice.textContent).toContain("Mudando de servidor… volta em alguns minutos");
-    expect(notice.textContent).toContain("Ada e Atlas esperam por ele");
-    expect(notice.textContent).not.toContain("parou de responder");
-    expect(notice.textContent).not.toContain("Já estamos cuidando");
-  });
-
-  test("the Cloud's computer restarted because it stopped answering: the notice says so, with about when it is back", async () => {
-    const data = outages();
-    const first = data.outages[0];
-    if (!first) throw new Error("no outage");
-    const maintenance = {
-      kind: "restarting",
-      since: new Date(Date.now() - 60_000).toISOString(),
-      eta: new Date(Date.now() + 3 * 60_000 + 10_000).toISOString(),
-      detail: "unresponsive",
-      away: true,
-    };
-    data.outages = [
-      { ...first, name: "Computador da Acme", platform: "other", managed: true, moving: true, maintenance },
-    ];
-    const { api } = setup(data);
-    fakeMachinesOf.get(api)?.setSetup({ state: "ready" });
-    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
-    await settle(8);
-    const notice = screen().getByRole("region", { name: "Computadores desconectados" });
-    expect(notice.textContent).toContain("Reiniciando… volta em cerca de 3 min");
-    expect(notice.textContent).not.toContain("parou de responder há");
-    expect(notice.textContent).not.toContain("Mudando de servidor");
+    const eta = new Date(Date.now() + 3 * 60_000 + 10_000).toISOString();
+    for (const kind of ["moving", "restarting", "updating"]) {
+      const maintenance = { kind, since: new Date(Date.now() - 60_000).toISOString(), eta, detail: null, away: true };
+      data.outages = [
+        { ...first, name: "Computador da Acme", platform: "other", managed: true, moving: true, maintenance },
+      ];
+      const { api } = setup(data);
+      fakeMachinesOf.get(api)?.setSetup({ state: "ready" });
+      await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+      await settle(8);
+      expect(screen().queryByRole("region", { name: "Computadores desconectados" })).toBeNull();
+      cleanup();
+    }
   });
 
   test("closing it is remembered until that computer comes back", async () => {
@@ -187,6 +195,8 @@ describe("Trocar o computador", () => {
     await settle(2);
     const dialog = screen().getByRole("dialog", { name: "Trocar o computador" });
     const group = within(dialog).getByRole("radiogroup", { name: "Novo computador" });
+    // Cards, whose chosen one has its outline: the plain list marks it by a faint fill alone.
+    expect(group.classList.contains("ac-optlist--list")).toBe(false);
     const rows = within(group).getAllByRole("radio");
     const row = (name: string) => rows.find((r) => r.textContent?.includes(name)) as HTMLElement;
     expect(row("MacBook Pro do Walter").getAttribute("aria-checked")).toBe("true");
@@ -287,15 +297,28 @@ describe("in the chat and the sidebar", () => {
     expect(within(shown).getByRole("button", { name: "Trocar computador" })).toBeTruthy();
   });
 
-  test("a waiting agent's sidebar row says 'esperando', not working", async () => {
+  test("a waiting agent's sidebar row says what it waits for, not working", async () => {
     const { api, state } = setup();
     seedDm(state, { type: "agent", id: ADA_ID });
     seedDm(state, { type: "agent", id: ATLAS_ID });
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(8);
-    const rows = [...document.querySelectorAll(".sidebar__waiting")];
-    expect(rows).toHaveLength(2);
-    expect(rows[0]?.textContent).toBe("esperando");
-    expect(rows[0]?.getAttribute("title")).toBe("Esperando o MacBook Air");
+    // The detailed list (the default): the wait in place of the last message, and no aura.
+    const lines = [ADA_ID, ATLAS_ID].map((id) => document.querySelector(`[data-agent-row="${id}"] .sidebar__preview`));
+    expect(lines[0]?.textContent).toBe("Esperando o MacBook Air");
+    expect(lines[1]?.textContent).toStartWith("Esperando o ");
+    expect(document.querySelector(`[data-agent-row="${ADA_ID}"] .ac-aura`)).toBeNull();
+  });
+
+  test("in the compact list the row's title says what it waits for, and nothing marks the row's end", async () => {
+    const { api, state } = setup();
+    withChatPrefs(state, { listStyle: "compact" });
+    seedDm(state, { type: "agent", id: ADA_ID });
+    seedDm(state, { type: "agent", id: ATLAS_ID });
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(8);
+    const row = document.querySelector(`[data-agent-row="${ADA_ID}"] .sidebar__item`);
+    expect(row?.getAttribute("title")).toBe("Esperando o MacBook Air");
+    expect(row?.querySelector(".ac-icon")).toBeNull();
   });
 });

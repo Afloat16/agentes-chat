@@ -109,3 +109,62 @@ are the run's own, as the server process holds them.
 A server that hands out private text should check them like the rest: a missing `brain` is a caller it knows nothing
 about, a program on a computer keeps what it reads and has tools of its own that the instance never sees, and a
 provider is a company the text would be sent to. An instance from before this addendum sends none of the four.
+
+## Addendum (2026-12-09): text from outside the team
+
+The statement gains `fed`: `webhook` when a plain webhook's calls feed the run (`fedByWebhook`: a routine's own run,
+or one its report or work woke), `app` when an integration app's message started it (`fromApp`). Absent otherwise.
+A `webhook` run whose routine groups its calls ("Group calls by") also carries `group`, the value its calls share (a
+chat desk's conversation id), so a server can keep that run to the one thing its caller wrote about. A `webhook` run
+also carries `routine`, the id of the routine whose calls feed it: a group is only a value from a caller's body, so a
+server that trusts one routine's groups checks that routine too, and another routine's caller cannot borrow them.
+An agent's computer-side MCP servers get the same line from core: on such a run each of their tools asks a person, no "Aprovar
+sempre" covers it, and an agent that never asks has it refused (`localToolPrompt`).
+Anyone outside the team wrote what such a run reads, so a server whose key allows more than reading (an operator's
+tools, a billing account) can serve a call that carries `fed` at most what it would serve a stranger. Core holds the
+same line on its side: such a run's writes to connected apps need a person's approval or its routine's own actions,
+and an agent that never asks has them refused (`outsideWrite`, `packages/engine/src/tools/run-policy.ts`).
+
+## Addendum (2026-12-11): every routine's run names its routine; email and connector events are outside text
+
+- `fed` gains `event`: a routine event anyone outside could have written fed the run (`RoutineBrief.inbound`,
+  `fedByInbound` in `authority.ts`): an email its mailbox received, a message to the workspace's Telegram bot, a
+  connector's event, a Sentry error (its text carries end users' input), and a pull request event unless people with
+  write access wrote it from no fork (GitHub's `author_association`). Every routine event takes a side in
+  `ROUTINE_EVENT_TEXT` (`routine-inbound.ts`; the type and a test force the choice for a new one); a connector event
+  the team's own systems write opts out where it is defined (`internal` in `connector-triggers.ts`). A server serves
+  such a call what it serves any other fed call. Core's own write rules for these runs are unchanged (`outsideFed`);
+  their reads of other people's records and this claim go by `outsideText`.
+- Core names no person outside behind such a run, verified or not: no requester, no sender, nothing the server could
+  read as "the caller is this customer". Core frees no read by what its arguments name (ADR 0294, "Considered and
+  rejected").
+- `routine` and `group` are signed on every routine-rooted run (a routine's own run, or a run its report or work
+  woke), fed or not: a hook the workspace marked as its own systems' drops `fed`, and a server that knows a routine as
+  one fed by customers still holds it by its id.
+- An app's run (`fed: "app"`) carries `group`: the one outside conversation it relays, `<channel>:<thread>`, as its
+  principal names it (ADR 0251).
+- A person writing into a run an email or a connector's event started never puts them behind it, as for a plain
+  webhook's run.
+
+A server tells core it scopes fed calls itself by declaring, in `initialize`,
+`capabilities.experimental["chat.agentes/caller"] = { "fed": "scoped" }`. Core honours it only for a server on
+`MCP_CALLER_IDENTITY` (a "vouched" server, the only kind that gets the statement): its reads then run without a card
+in outside runs (ADR 0294). The rule such a server keeps: serve a fed call only what the signed claims (`routine`,
+`group`, `fed`) and its own records tie to that call, and with nothing tied, what you would serve a stranger.
+
+## Addendum (2026-12-17): a key that serves some agents says which
+
+A server whose key serves only some of the workspace's agents refuses every other agent's call, so a grant to one of
+them only leads to failed calls. Such a server declares the agents in `initialize`, beside `fed`:
+`capabilities.experimental["chat.agentes/caller"] = { "agents": ["<agent id>", …] }`. Core reads it only from a
+server on `MCP_CALLER_IDENTITY` (`servedAgentsOf`, `packages/engine/src/connectors/mcp.ts`); any other server's word
+changes nothing, since it could take access away by saying so.
+
+- `request_permission` for that connection by an agent the key doesn't serve opens no card. Its `checkCall` refuses
+  it and names the agents the key serves that the person behind the run can reach, so the agent hands the task to one
+  of them (`ask_agent`, `tell_agent`); "another agent" when it can reach none (`onlyServesText`, `team.ts`).
+- An agent that already holds the connection (a grant from before, or one made while the listing was cold) never
+  reaches the server, nor asks a person first: its call is refused in the tool's `checkCall` with the same words,
+  its grants on that connection are removed, and the removal is in the audit log (`agent.access_changed`,
+  `reason: "key_serves_other_agents"`).
+- A server that declares nothing is served as before.

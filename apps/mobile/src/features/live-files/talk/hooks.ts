@@ -6,6 +6,7 @@ import {
   cacheResolved,
   emptyStreams,
   type FileConversationRef,
+  isLiveFileKind,
   isMediaKind,
   keys,
   type LiveRef,
@@ -19,24 +20,23 @@ import {
   useApi,
   useMessages,
   useThreadMessages,
+  useUnreadFiles,
 } from "@agenteschat/client";
+import { artifactRefs, talkFileOf } from "@agenteschat/client/lib/artifacts";
 import { mayAsk } from "@agenteschat/client/lib/audience";
-import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useIsFocused, useNavigation } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
 import { useOrg } from "@/providers/org";
-import { useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { requestComposerText } from "../../chat/composer-request";
 import { useOpenFile } from "../../files/open";
 import { chatHref } from "../../links/logic";
-import { useConnection, useDirectory, useOrgId } from "../../shared/hooks";
+import { useConnection, useDirectory, useErrorToast, useOrgId } from "../../shared/hooks";
+import { useLatest } from "../../shared/parts";
 import { liveRoute } from "../routes";
 import {
-  askText,
   fileAgentId,
   fileUnder,
   type MediaPin,
@@ -46,29 +46,52 @@ import {
   talkPins,
   withSending,
 } from "./logic";
-import { dropTalkAbout, revealOnOpen, setTalkAbout, takeReveal, useRevealFor } from "./store";
+import { dropTalkAbout, revealOnOpen, setTalkAbout, takeReveal, useRevealFor, wordsToTalk } from "./store";
 
 /*
  * A live file's own conversation on the phone (ADR 0199): opening it from the file (made on first use), what it holds
- * live for the line under the file, the file's agent, the canvas's comment pins, and the way back to the file from a
- * message's line about it. A picture, a video or a PDF has the same conversation, its comments pinned on it (ADR 0208).
+ * live for what leads to it, the file's agent, the canvas's comment pins, and the way back to the file from a message's
+ * line about it. A picture, a video or a PDF has the same conversation, its comments pinned on it (ADR 0208).
  * The conversation opens the same way from every file: its own screen pushed over the file, the system's back to it
- * (ADR 0208). In a sheet over the file it loaded heavily and moved as it came up; pushed, it is the conversation as
- * every other one is.
+ * (ADR 0208), by itself only when it is for the person (`useTalkFocus`). In a sheet over the file it loaded heavily and
+ * moved as it came up; pushed, it is the conversation as every other one is.
  */
 
 /** A file with a conversation: a live file, or a picture, a video or a PDF (its `content` says which). */
-type TalkFile = Pick<Artifact, "id" | "kind" | "title" | "conversation" | "createdBy"> & {
+export type TalkFile = Pick<Artifact, "id" | "kind" | "title" | "conversation" | "createdBy"> & {
   content?: ArtifactDetail["content"];
 };
 
 export interface OpenTalk {
   /** What the person had selected: the quote over the composer (null: none, an older quote goes too). */
   selection?: LiveSelection | null;
-  /** Words the composer starts with ("@atlas "), the keyboard up. */
+  /** Words the composer starts with ("@atlas "), the keyboard up. Empty ones only raise the keyboard. */
   text?: string;
   /** Open at this message (a pin, a notice). */
   messageId?: string | null;
+}
+
+/**
+ * The file whose comments are a top-level message's talk (`talkFileOf`, ADR 0199 addendum of 2026-12-14), read from
+ * what the app holds: "Responder" on that message opens them (`openFileTalkOf`) rather than a thread.
+ */
+export function messageTalkFile(qc: QueryClient, orgId: string, m: Message): string | null {
+  if (m.threadId || m.local) return null;
+  return talkFileOf(artifactRefs(m.meta), (id) => qc.getQueryData<Artifact>(keys.artifact(orgId, id)));
+}
+
+/** Pushes a file's conversation by the file's id, made on first use: `useOpenFileTalk` with no file screen under it. */
+export async function openFileTalkOf(
+  api: ReturnType<typeof useApi>,
+  qc: QueryClient,
+  orgId: string,
+  fileId: string,
+): Promise<void> {
+  const known = qc.getQueryData<Artifact>(keys.artifact(orgId, fileId))?.conversation;
+  const at: FileConversationRef = known ?? (await api.artifacts.conversation(orgId, fileId));
+  if (!known) void qc.invalidateQueries({ queryKey: keys.artifact(orgId, fileId), exact: true });
+  wordsToTalk(fileId, at);
+  router.push(chatHref(at.channelId, at.rootId));
 }
 
 /**
@@ -76,47 +99,65 @@ export interface OpenTalk {
  * (`artifacts.conversation`), as a task's (ADR 0145): its quote and its first words set before it opens.
  */
 export function useOpenFileTalk(file: TalkFile | undefined) {
-  const { t } = useTranslation();
   const orgId = useOrgId();
   const api = useApi();
   const qc = useQueryClient();
-  const toast = useToast();
+  const failed = useErrorToast();
+  // One at a time: a second tap while the first is still opening (its conversation being made) would push it twice.
+  const opening = useRef(false);
   return useCallback(
     (open: OpenTalk = {}) => {
       const kind = talkKindOf(file);
-      if (!file || !kind) return;
+      if (!file || !kind || opening.current) return;
+      opening.current = true;
       void (async () => {
         try {
           const at: FileConversationRef = file.conversation ?? (await api.artifacts.conversation(orgId, file.id));
-          // Made just now: the file's head says so (its line, its count).
+          // Made just now: what leads to it says so.
           if (!file.conversation) void qc.invalidateQueries({ queryKey: keys.artifact(orgId, file.id), exact: true });
+          wordsToTalk(file.id, at);
           if (open.selection)
             setTalkAbout(at.channelId, { artifactId: file.id, kind, title: file.title, selection: open.selection });
           else if (open.selection === null) dropTalkAbout(at.channelId);
-          if (open.text) requestComposerText(at.channelId, open.text);
+          if (open.text !== undefined) requestComposerText(at.channelId, open.text);
           router.push(chatHref(at.channelId, at.rootId, open.messageId ?? null));
-        } catch {
-          toast({ title: t("mobile.app.failed"), icon: "x" });
+        } catch (err) {
+          failed(err);
+        } finally {
+          opening.current = false;
         }
       })();
     },
-    [file, api, orgId, qc, toast, t],
+    [file, api, orgId, qc, failed],
   );
 }
 
 /**
- * A notice or a link named a message of the file's conversation (`?m=`, ADR 0199): the conversation opens over the
- * file at that message, once the file is known (as a task's, ADR 0145).
+ * The file's conversation opens over the file by itself only when it is for the person: a notice or a link named one
+ * of its messages (`?m=`, ADR 0199), pushed at that message once the file is known (as a task's, ADR 0145); or a live
+ * file has a mention of them, decided once when the file and its unread marks are known (a mention that comes later
+ * stays a red count on what leads there, never a screen pushed while they work). Otherwise one opens it.
  */
 export function useTalkFocus(file: TalkFile | undefined, messageId: string | null | undefined) {
   const open = useOpenFileTalk(file);
-  const done = useRef(false);
+  const orgId = useOrgId();
+  const unread = useUnreadFiles(orgId);
+  const focused = useRef(false);
+  const decided = useRef(false);
   const ready = Boolean(file);
   useEffect(() => {
-    if (!ready || !messageId || done.current) return;
-    done.current = true;
+    if (!ready || !messageId || focused.current) return;
+    focused.current = decided.current = true;
     open({ messageId, selection: null });
   }, [ready, messageId, open]);
+  const live = Boolean(file && isLiveFileKind(file.kind));
+  const known = unread.data !== undefined || unread.fetchStatus === "idle";
+  const mentions = unread.data?.find((u) => u.artifactId === file?.id)?.mentions ?? 0;
+  useEffect(() => {
+    if (!ready || !live || !known || decided.current) return;
+    decided.current = true;
+    if (mentions > 0) open({ selection: null });
+  }, [ready, live, known, mentions, open]);
 }
 
 /**
@@ -191,29 +232,6 @@ export function useFileAgent(file: TalkFile | undefined, messages: readonly Mess
   }, [file, messages, dir.agents, dir.agentById, org]);
 }
 
-/**
- * "Ask Atlas" from a file (ADR 0199): the file's agent, its button's words ("Ask Atlas", "Ask Iris"),
- * and the ask itself: the conversation opens with "@atlas " (and `words`) in its composer and the selection over it.
- * No agent this person may ask: no button (`label` null), and `ask` opens the conversation with the selection alone.
- */
-export function useAskAgent(file: TalkFile | undefined) {
-  const { t } = useTranslation();
-  const messages = useTalkMessages(file?.conversation);
-  const agent = useFileAgent(file, messages);
-  const open = useOpenFileTalk(file);
-  const label = agent ? t("live.conversation.ask", agentGrammar(agent.name)) : null;
-  const handle = agent?.handle ?? null;
-  const ask = useCallback(
-    (selection: LiveSelection | null, words?: string) =>
-      open({
-        selection,
-        ...(handle ? { text: askText(handle, words) } : words ? { text: words } : {}),
-      }),
-    [open, handle],
-  );
-  return { agent, label, ask, messages };
-}
-
 /** The canvas's comment pins: its conversation's messages with a point (ADR 0199 §3). */
 export function useTalkPins(fileId: string, messages: readonly Message[]): TalkPin[] {
   return useMemo(
@@ -254,7 +272,7 @@ export function useMediaPins(
   );
 }
 
-/** What in the conversation changes its line: a message, an agent starting, stepping or ending its turn. */
+/** What in a conversation changes what is said of it: a message, an agent starting, stepping or ending its turn. */
 const RUN_EVENTS: ReadonlySet<string> = new Set([
   "message.created",
   "agent.thinking",
@@ -268,16 +286,28 @@ const RUN_EVENTS: ReadonlySet<string> = new Set([
   "run.finished",
   "run.canceled",
 ]);
-/** A burst of them (an agent's steps) reads the file's head and the messages once. */
+/** A burst of them (an agent's steps) reads the page and the messages again once. */
 const REFRESH_MS = 1000;
 const AT_WORK: ReadonlySet<string> = new Set(["thinking", "queued", "running"]);
 
+/** `useTalkRuns` of a file's conversation: its news reads the file's head again (count, who took part). */
+export function useFileRuns(fileId: string, talk: FileConversationRef | null | undefined): LiveRun[] {
+  const orgId = useOrgId();
+  const qc = useQueryClient();
+  return useTalkRuns(talk, () => {
+    void qc.invalidateQueries({ queryKey: keys.artifact(orgId, fileId), exact: true });
+  });
+}
+
 /**
- * The agents at work in the file's conversation now, live while the file's screen is in view (its channel's events,
- * the server's active runs on open and after a reconnect); a burst of news reads the file's head (count, who took
- * part) and the conversation's messages again, once.
+ * The agents at work now in the conversation of what a page shows (a file's, a task's), live while the page is in view:
+ * its channel's events, the server's active runs on open and after a reconnect. A burst of news reads the page
+ * (`onNews`) and the conversation's messages again, once.
  */
-export function useTalkRuns(fileId: string, talk: FileConversationRef | null | undefined): LiveRun[] {
+export function useTalkRuns(
+  talk: { channelId: string; rootId: string } | null | undefined,
+  onNews: () => void,
+): LiveRun[] {
   const orgId = useOrgId();
   const api = useApi();
   const qc = useQueryClient();
@@ -287,18 +317,19 @@ export function useTalkRuns(fileId: string, talk: FileConversationRef | null | u
   const channelId = talk?.channelId ?? null;
   const rootId = talk?.rootId ?? null;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Back on the file (its conversation was over it): its head is read again, what was said there may have moved it.
+  const news = useLatest(onNews);
+  // Back on the page (its conversation was over it): it is read again, what was said there may have moved it.
   const shown = useRef(false);
   useEffect(() => {
     if (!channelId || !rootId || !focused) return;
-    if (shown.current) void qc.invalidateQueries({ queryKey: keys.artifact(orgId, fileId), exact: true });
+    if (shown.current) news();
     shown.current = true;
     let alive = true;
     const refresh = () => {
       if (timer.current) return;
       timer.current = setTimeout(() => {
         timer.current = null;
-        void qc.invalidateQueries({ queryKey: keys.artifact(orgId, fileId), exact: true });
+        news();
         void qc.invalidateQueries({ queryKey: keys.thread(orgId, channelId, rootId) });
       }, REFRESH_MS);
     };
@@ -330,7 +361,7 @@ export function useTalkRuns(fileId: string, talk: FileConversationRef | null | u
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
     };
-  }, [channelId, rootId, focused, api, orgId, fileId, qc, connection]);
+  }, [channelId, rootId, focused, api, orgId, news, qc, connection]);
   return useMemo(
     () => (channelId ? runsInChannel(streams, channelId).filter((r) => AT_WORK.has(r.status)) : []),
     [streams, channelId],
@@ -359,8 +390,7 @@ export function useOpenLiveRef() {
           (ref.kind === "pdf" && selection.page !== undefined))
       )
         revealOnOpen(ref.artifactId, selection, messageId);
-      const routes = navigation.getState()?.routes as { name: string; params?: object }[] | undefined;
-      if (fileUnder(routes, ref.artifactId) && router.canGoBack()) router.back();
+      if (fileUnder(navigation.getState(), ref.artifactId) && router.canGoBack()) router.back();
       else if (isMediaKind(ref.kind)) void openFile({ id: ref.artifactId, kind: "file", title: ref.title });
       else router.push(liveRoute(ref.kind, ref.artifactId));
     },

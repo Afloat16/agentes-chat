@@ -5,6 +5,8 @@
  * again when what it shows changes).
  */
 
+import { outOfSight } from "../sight";
+import { motionHeld, onMotionHeld } from "../sky/engine";
 import { onThemeChange } from "../theme";
 import { type BrainAgentLook, type BrainPortraitKind, type BrainPortraitState, drawBrain } from "./portrait.js";
 
@@ -24,7 +26,7 @@ let observer: IntersectionObserver | null = null;
 let themeWatched = false;
 
 const reduced = () =>
-  typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches === true;
+  motionHeld() || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches === true);
 const now = () => (typeof performance === "object" ? performance.now() : Date.now()) / 1000;
 const isDark = (el: Element) => el.closest("[data-theme]")?.getAttribute("data-theme") === "dark";
 
@@ -48,9 +50,9 @@ export function drawLiveBrain(b: LiveBrain, t = now()) {
 
 function tick() {
   timer = 0;
+  if (reduced()) return;
   const t = now();
-  if (typeof document === "undefined" || !document.hidden)
-    for (const b of brains) if (visible.has(b.canvas)) drawLiveBrain(b, t);
+  if (!outOfSight()) for (const b of brains) if (visible.has(b.canvas)) drawLiveBrain(b, t);
   schedule();
 }
 
@@ -79,6 +81,10 @@ export function addLiveBrain(b: LiveBrain): () => void {
     themeWatched = true;
     onThemeChange(() => {
       for (const one of brains) drawLiveBrain(one);
+    });
+    onMotionHeld(() => {
+      if (reduced()) for (const one of brains) drawLiveBrain(one);
+      else schedule();
     });
   }
   drawLiveBrain(b);

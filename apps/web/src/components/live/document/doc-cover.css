@@ -76,8 +76,9 @@
   display: flex;
   flex-direction: column;
   gap: 1.4cqw;
-  padding-left: 2.6cqw;
-  border-left: 0.8cqw solid var(--line2);
+  padding: 2cqw 2.6cqw;
+  border-radius: 1.6cqw;
+  background: var(--plate);
   color: var(--ink-muted);
 }
 .lf-doc-mini__code {
@@ -86,6 +87,7 @@
   border-radius: 1.6cqw;
   background: var(--surface-sunken);
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 2.8cqw;
   white-space: pre;
   overflow: hidden;

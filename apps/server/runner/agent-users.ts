@@ -12,14 +12,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { AGENT_WORKER_HOMES, GROK_ACCOUNT_HOMES } from "@agenteschat/adapters/command-policy";
+import { AGENT_WORKER_HOMES, GROK_ACCOUNT_HOMES, PLUGIN_BIN, PLUGIN_RUN } from "@agenteschat/adapters/command-policy";
 import { type AgentScope, isAccountId } from "@agenteschat/adapters/machine-protocol";
 import { agentTmpOnDisk, isAgentUid } from "./config";
 import { RunnerError } from "./errors";
 import { readJson, writeJson } from "./json-file";
+import { NO_MCP_RESULT_FILES_ENV } from "./mcp";
 import { validateNetworkMark } from "./network-mark";
 import { agentId8 } from "./paths";
 import {
+  AGENT_CLIS,
   AGENT_DISK_TMP_ROOT,
   AGENT_RAM_ROOT,
   AGENT_TMP_POOL,
@@ -34,7 +36,7 @@ import {
   scopeOomPolicy,
   systemdBooted,
 } from "./service";
-import { joinShared, SHARED_BIN_ENV, SHARED_LINK, SHARED_ROOT, type SharedSpec } from "./shared-folder";
+import { joinShared, SHARED_BIN_ENV, SHARED_LINK, SHARED_ROOT, type SystemShared } from "./shared-folder";
 
 /**
  * System mode: every agent works as its own OS user, `ag-<first 8 of its id>`,
@@ -411,7 +413,9 @@ const AGENT_SHELL = "/bin/bash";
 export const AGENT_PATH = "/usr/local/bin:/usr/bin:/bin";
 
 export const agentUserName = (agentId: string) => `ag-${agentId8(agentId)}`;
-export const agentHome = (user: string) => `/home/${user}`;
+/** Where each agent's user has its home, and in it its folder: what the agents keep is on this folder's disk. */
+export const AGENT_HOMES = "/home";
+export const agentHome = (user: string) => `${AGENT_HOMES}/${user}`;
 
 /** passwd's comment field: useradd refuses `:` (its separator) and newlines, and breaks on other control characters. */
 const passwdComment = (name: string | undefined) =>
@@ -451,6 +455,17 @@ const parsePasswd = (text: string): PasswdEntry[] =>
     return name && /^\d+$/.test(uid) ? [{ name, uid: Number(uid), comment }] : [];
   });
 
+/**
+ * The listed users this computer has. A new system disk has none of them until each agent's next start (`ensure`):
+ * `agents.json` and the homes are kept, `/etc/passwd` isn't. All of them when the computer can't say.
+ */
+export function madeUsers(users: AgentUser[], run: RunCommand = runSync): AgentUser[] {
+  const passwd = run("getent", ["passwd"]);
+  if (passwd.code !== 0) return users;
+  const names = new Set(parsePasswd(passwd.output).map((e) => e.name));
+  return users.filter((u) => names.has(u.user));
+}
+
 function freeUid([first, last]: [number, number], used: Set<number>): number {
   for (let uid = first; uid <= last; uid++) if (!used.has(uid)) return uid;
   throw new RunnerError("internal", `No uid is left for a new agent user in ${first}-${last}`);
@@ -467,7 +482,7 @@ export class AgentUsers {
       run?: RunCommand;
       etc?: string;
       /** The computer's shared folder (ADR 0115), which every agent's user joins. */
-      shared?: Required<SharedSpec>;
+      shared?: SystemShared;
       log?: (line: string) => void;
     },
   ) {}
@@ -711,6 +726,10 @@ export function systemLauncher(
   const socket = podmanSocket(u.uid);
   const env = {
     ...agentEnv(u, containers),
+    // Its plugins' launchers ahead of their programs (its own home's too), so a plugin runs by its name. Here and not
+    // in `agentEnv`: the containers service's command is hashed (`ensureContainers`), and a new one restarts every
+    // agent's containers.
+    PATH: `${AGENT_CLIS}:${AGENT_PATH}:${home}/.local/bin:${home}/${PLUGIN_RUN}:${home}/${PLUGIN_BIN}`,
     ...(containers ? { CONTAINER_HOST: socket, DOCKER_HOST: docker ? dockerSocket(u.uid) : socket } : {}),
   };
   if (!systemd) return { prefix: command, env, home };
@@ -861,11 +880,18 @@ export function containersCommand(
  * The agent's containers service running as `containersCommand` says now: started when it isn't, and started again
  * when what it would run changed (its network hook above all: a namespace's containers live where the agent's other
  * processes do), which stops its containers. Its description carries that command's hash, its first step as
- * `hashedRamStep` names it. One its start limit stopped
- * stays down for that same command, which would fail the same way: started again once the command changes, the
- * computer restarts, or someone runs `systemctl reset-failed` on it. Returns why it doesn't run, or null.
+ * `hashedRamStep` names it. One its start limit stopped stays down for that same command, which would fail the same
+ * way: started again once the command changes, the files of subordinate ids change after it failed and give it its
+ * block, the computer restarts, or someone runs `systemctl reset-failed` on it. Returns why it doesn't run, or null.
  */
-export function ensureContainers(u: AgentUser, run: RunCommand = runSync): string | null {
+export function ensureContainers(u: AgentUser, run: RunCommand = runSync, etc = "/etc"): string | null {
+  // Its ids can go after its user was made (another tool rewrote the files): put back first, only read when they're there.
+  let block = false;
+  try {
+    block = ensureSubids(u, etc, run) === null;
+  } catch {
+    // Without them only its containers don't start, which their service then says.
+  }
   const tmpOnDisk = agentTmpOnDisk();
   const [file = "", ...args] = containersCommand(u, undefined, tmpOnDisk);
   const named = containersCommand(u, undefined, tmpOnDisk, undefined, hashedRamStep);
@@ -882,12 +908,16 @@ export function ensureContainers(u: AgentUser, run: RunCommand = runSync): strin
     // With Restart=always it fails only when systemd stops restarting it (its start limit, the last failure's result
     // kept) or when a stop timed out, which says nothing about its next start.
     const result = property("Result") ?? "";
-    if (same && result !== "timeout") return containersFailure(u.uid, result, run);
+    if (same && result !== "timeout" && !(block && subidsChangedSince(failedAt(unit, run), etc)))
+      return containersFailure(u.uid, result, run);
     // A failed unit stays loaded, and a new one can't take its name.
     run("systemctl", ["reset-failed", unit]);
-  } else if (["active", "activating", "reloading"].includes(state)) {
-    if (same) return null;
+  } else if (["active", "activating", "reloading", "deactivating"].includes(state)) {
+    if (same && state !== "deactivating") return null;
+    // It returns once the service has ended, one already told to end too: until then its name is taken.
     run("systemctl", ["stop", unit]);
+    // A stop that timed out leaves it failed, still holding the name.
+    run("systemctl", ["reset-failed", unit]);
   }
   const r = run(file, [`--description=${description}`, ...args]);
   return r.code === 0 ? null : `${file} failed (${r.code}): ${r.output.slice(0, 300)}`;
@@ -916,13 +946,33 @@ function containersFailure(uid: number, result: string, run: RunCommand) {
 export const stopContainers = (uid: number, run: RunCommand = runSync) =>
   run("systemctl", ["stop", "--no-block", containersUnit(uid)]);
 
+/** When the unit failed, in epoch ms, as systemd says it (whole seconds); NaN when it doesn't. */
+const failedAt = (unit: string, run: RunCommand) => {
+  // In UTC: the computer's own zone would come as an abbreviation (CET), which Date.parse doesn't know.
+  const shown = run("env", ["TZ=UTC", "systemctl", "show", "--property=StateChangeTimestamp", unit]).output;
+  return Date.parse(/^StateChangeTimestamp=\w+ (.+)$/m.exec(shown)?.[1] ?? "");
+};
+
+/**
+ * Whether the files of subordinate ids changed since then, whoever wrote them (the agent's first request of a runner
+ * process, `ensureContainers` or another tool): a service that failed before didn't start with the ids they have now.
+ */
+const subidsChangedSince = (ms: number, etc: string) =>
+  ["subuid", "subgid"].some((name) => {
+    try {
+      return statSync(path.join(etc, name)).mtimeMs >= ms;
+    } catch {
+      return false;
+    }
+  });
+
 /**
  * Its containers service as the agents frame says (`MachineAgent.containers`): kept as `ensureContainers` keeps it, or
  * stopped for an agent whose brain's shell runs in a sandbox of its CLI's own, which the service, outside it, would be
  * a way out of (ADR 0169).
  */
-export function keepContainers(u: AgentUser, allowed: boolean, run: RunCommand = runSync): string | null {
-  if (allowed) return ensureContainers(u, run);
+export function keepContainers(u: AgentUser, allowed: boolean, run: RunCommand = runSync, etc = "/etc"): string | null {
+  if (allowed) return ensureContainers(u, run, etc);
   stopContainers(u.uid, run);
   return null;
 }
@@ -1212,6 +1262,7 @@ export function accountLauncher(
       // Undocumented, so `neutralizeFileMentions` covers a CLI that ignores it.
       CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1",
       DISABLE_AUTOUPDATER: "1",
+      ...NO_MCP_RESULT_FILES_ENV,
     },
     home: run,
   };
@@ -1341,15 +1392,26 @@ export class AccountUsers {
     for (const key of this.rooms) if (key.startsWith(`${id}/`)) this.rooms.delete(key);
   }
 
-  /** The runner just started: no CLI of a sign-in survives it, and turns resume from their sessions. */
+  /**
+   * The runner just started: no CLI of a sign-in survives it, and turns resume from their sessions. Asked to end first
+   * (`SWEEP`): a CLI that ends on TERM gets to write a refresh token its provider just rotated, which a KILL in between
+   * would lose; one that doesn't handle TERM ends as with KILL. `remove` kills at once: its login goes anyway.
+   */
   sweep() {
-    for (const { uid } of readAccountUsers(this.opts.home)) this.kill(uid);
+    const uids = readAccountUsers(this.opts.home).map((r) => String(r.uid));
+    if (uids.length > 0) (this.opts.run ?? runSync)("/bin/sh", ["-c", SWEEP, "sh", ...uids]);
   }
 
   /** A session's transcript into another folder's project, as the sign-in's user: only it and root write there. */
   carry(user: AccountUser, from: string, to: string) {
     const id = [`--reuid=${user.uid}`, `--regid=${user.gid}`, "--clear-groups", "--"];
     this.run(SETPRIV, [...id, "/bin/sh", "-c", CARRY_SESSION, "sh", path.dirname(to), from, to]);
+  }
+
+  /** A transcript Claude Code refused to resume, renamed beside itself (kept), as the sign-in's user. */
+  setAside(user: AccountUser, file: string) {
+    const id = [`--reuid=${user.uid}`, `--regid=${user.gid}`, "--clear-groups", "--"];
+    this.run(SETPRIV, [...id, "/bin/mv", "-f", "--", file, `${file}.refused`]);
   }
 
   /** The agent's CLIs on every sign-in stop (`stopAccountScopes`); nothing runs where there are no sign-ins. */
@@ -1419,6 +1481,18 @@ export class AccountUsers {
     return r.output;
   }
 }
+
+/** Each sign-in's user (`$@`) has its processes asked to end, killed after 5 s if any is still there. */
+export const SWEEP = [
+  'for u; do pkill -TERM -U "$u"; done',
+  "i=0",
+  'while [ "$i" -lt 50 ]; do',
+  '  left=; for u; do pgrep -U "$u" >/dev/null && left=1; done',
+  '  [ -z "$left" ] && exit 0',
+  "  sleep 0.1; i=$((i + 1))",
+  "done",
+  'for u; do pkill -KILL -U "$u"; done',
+].join("\n");
 
 /**
  * Stops the CLIs root launched for this agent (`accountLauncher`). They run as a sign-in's user, so nothing that stops

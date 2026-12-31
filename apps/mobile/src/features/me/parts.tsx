@@ -3,26 +3,22 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import * as ImagePicker from "expo-image-picker";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, StyleSheet, View } from "react-native";
-import { KeyboardAvoidingView, KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import { StyleSheet } from "react-native";
 import { LayoutAnimationConfig } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
-import { Locked, useToast } from "@/ui";
+import { Locked, SCREEN_X, useToast } from "@/ui";
 import { chooseAction } from "../settings/parts";
-import { useColors, useDirectory, useMeId, usePullRefresh } from "../shared/hooks";
-import { type HeaderWordAction, PushedHeader } from "../shared/parts";
+import { useDirectory, useMeId, usePullRefresh } from "../shared/hooks";
+import { PaperScreen } from "../shared/PaperScreen";
+import { type HeaderWordAction, successHaptic } from "../shared/parts";
 import { type AccountDraft, PHOTO_MAX_BASE64, photoContentType } from "./logic";
 
 const NOTHING_TO_READ = () => Promise.resolve();
 
 /**
- * One screen of Você's (Conta, Membros, Notificações…), pushed with the platform's push: the native bar (its back
- * button and edge swipe, the title, a word that saves on the right) over the grouped gray, which scrolls under it.
- * A focused field scrolls clear of the keyboard on both systems (with the keyboard library's provider on, Android no
- * longer resizes the window by itself), and a drag down the page takes the keyboard with it. `footer`: a button that
- * stays at the bottom, over the keyboard, with the page scrolling above it (the page gives way to the keyboard there,
- * so the scroll view adds nothing of its own). `onRefresh`: a list read from the server is read again on a pull.
+ * One screen of Você's (Conta, Membros, Notificações…): a page (`PaperScreen`) whose rows and cards stand 16 in.
+ * `footer`: its one action, at its foot and over the keyboard. `onRefresh`: a list read from the server is read again on
+ * a pull.
  */
 export function Page({
   title,
@@ -41,40 +37,13 @@ export function Page({
   onRefresh?: () => Promise<unknown>;
   children?: ReactNode;
 }) {
-  const c = useColors();
-  const insets = useSafeAreaInsets();
   const pull = usePullRefresh(onRefresh ?? NOTHING_TO_READ);
-  const scroll = (
-    <KeyboardAwareScrollView
-      enabled={!footer}
-      bottomOffset={24}
-      style={styles.fill}
-      contentInsetAdjustmentBehavior="automatic"
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="interactive"
-      {...(onRefresh
-        ? { refreshControl: <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} /> }
-        : {})}
-      contentContainerStyle={[styles.body, { paddingBottom: footer ? 24 : 24 + insets.bottom }]}
-    >
-      {/* What is there as the screen opens doesn't fade in; what loads while it is watched does (`Loaded`). */}
-      <Locked when={locked}>
+  return (
+    <PaperScreen title={title} action={action} foot={footer} pull={onRefresh ? pull : undefined}>
+      <Locked when={locked} style={styles.body}>
         <LayoutAnimationConfig skipEntering>{children}</LayoutAnimationConfig>
       </Locked>
-    </KeyboardAwareScrollView>
-  );
-  return (
-    <View style={[styles.fill, { backgroundColor: c.grouped }]}>
-      <PushedHeader title={title} solid={false} grouped {...(action ? { action } : {})} />
-      {footer ? (
-        <KeyboardAvoidingView behavior="padding" style={styles.fill}>
-          {scroll}
-          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>{footer}</View>
-        </KeyboardAvoidingView>
-      ) : (
-        scroll
-      )}
-    </View>
+    </PaperScreen>
   );
 }
 
@@ -155,7 +124,7 @@ export function useChangePhoto() {
         contentType: photoContentType(a.mimeType, a.fileName, a.base64),
       });
       refreshProfile(qc, org.orgId);
-      toast({ title: t("mobile.me.account.photoSaved") });
+      successHaptic();
     } catch {
       toast({ title: t("mobile.me.account.photoFailed"), icon: "x" });
     } finally {
@@ -167,7 +136,7 @@ export function useChangePhoto() {
     try {
       await api.orgs.removeAvatar(org.orgId);
       refreshProfile(qc, org.orgId);
-      toast({ title: t("mobile.me.account.photoRemoved") });
+      successHaptic();
     } catch {
       toast({ title: t("mobile.app.failed"), icon: "x" });
     }
@@ -199,8 +168,4 @@ export function useChangePhoto() {
   return { changePhoto, uploading };
 }
 
-const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  body: { paddingHorizontal: 16, paddingTop: 4 },
-  footer: { paddingHorizontal: 16, paddingTop: 12 },
-});
+const styles = StyleSheet.create({ body: { paddingHorizontal: SCREEN_X } });

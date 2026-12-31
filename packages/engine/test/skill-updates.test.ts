@@ -1,14 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { and, eq, schema } from "@agenteschat/db";
+import { and, eq, isNull, schema } from "@agenteschat/db";
 import {
   actionsFor,
+  addChannelMember,
   addRunStep,
   approveSkillUpdate,
+  ConflictError,
+  changeSkillAccess,
   createFileArtifact,
   createSkillToolSource,
   createToolGateway,
   dismissSkillUpdate,
   enqueueSkillUpdates,
+  expireCardAsks,
   ForbiddenError,
   getSkill,
   importSkillFromUrl,
@@ -16,6 +20,7 @@ import {
   insertMessage,
   linkRunActions,
   listNotifications,
+  listWaiting,
   reopenSkillUpdate,
   runSkillUpdates,
   SKILL_UPDATES_JOB,
@@ -104,9 +109,29 @@ describe("updating a skill from its link", () => {
     });
   });
 
-  test("a new or changed script waits for who manages skills; applied as shown, refused once", async () => {
+  test("an in-flight fetch cannot recreate a team skill after its author made it personal", async () => {
     f = await setup();
-    const admin = await addMember(f.db, f.org.id, "admin");
+    const { gh, deps, skill } = await install(f, { "deploy/SKILL.md": skillMd("# v1") });
+    gh.state.files = { "deploy/SKILL.md": skillMd("# v2") };
+    const fetch = async (url: string) => {
+      if (url.startsWith("https://codeload.github.com/")) {
+        await f.db
+          .update(schema.skills)
+          .set({ ownerUserId: f.owner.id, version: 2, scopeVersion: 2, scopeChangedAt: new Date() })
+          .where(and(eq(schema.skills.orgId, f.org.id), eq(schema.skills.id, skill.id)));
+      }
+      return deps.fetch(url);
+    };
+    await expect(updateSkillFromSource({ ...deps, fetch }, f.owner.id, f.org.id, skill.id)).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    const rows = await f.db.select().from(schema.skills);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ ownerUserId: f.owner.id, body: "# v1", version: 2 });
+  });
+
+  test("a new or changed script waits for the person responsible; applied as shown, refused once", async () => {
+    f = await setup();
     const { gh, deps, skill } = await install(f, { "deploy/SKILL.md": skillMd("# v1"), "deploy/run.sh": "echo 1" });
 
     gh.state.files = {
@@ -121,7 +146,7 @@ describe("updating a skill from its link", () => {
       body: "# v1",
       pendingUpdate: { scripts: ["run.sh", "tool"], dismissed: false },
     });
-    expect(await inbox(f, admin.id)).toMatchObject([
+    expect(await inbox(f, f.owner.id)).toMatchObject([
       {
         waiting: true,
         source: { skillId: skill.id, label: "deploy" },
@@ -130,31 +155,51 @@ describe("updating a skill from its link", () => {
     ]);
     // Read again unchanged: still waiting, not told again.
     expect(await updateSkillFromSource(deps, f.owner.id, f.org.id, skill.id)).toMatchObject({ fresh: false });
-    expect(await inbox(f, admin.id)).toHaveLength(1);
+    expect(await inbox(f, f.owner.id)).toHaveLength(1);
 
     // Changed again before anyone approved: approving what was shown doesn't apply the new script.
     gh.state.files = { ...gh.state.files, "deploy/run.sh": "rm -rf /" };
-    expect(await approveSkillUpdate(deps, admin.id, f.org.id, skill.id)).toMatchObject({
+    expect(await approveSkillUpdate(deps, f.owner.id, f.org.id, skill.id)).toMatchObject({
       status: "waiting",
       fresh: true,
     });
     expect((await getSkill(f.db, f.owner.id, f.org.id, skill.id)).version).toBe(1);
 
-    expect(await approveSkillUpdate(deps, admin.id, f.org.id, skill.id)).toMatchObject({
+    expect(await approveSkillUpdate(deps, f.owner.id, f.org.id, skill.id)).toMatchObject({
       status: "updated",
       skill: { version: 2, pendingUpdate: null },
     });
-    expect((await inbox(f, admin.id)).every((n) => n.doneAt !== null)).toBe(true);
+    expect((await inbox(f, f.owner.id)).every((n) => n.doneAt !== null)).toBe(true);
 
     // Refused: the same content isn't raised again, new content is.
     gh.state.files = { ...gh.state.files, "deploy/run.sh": "echo 3" };
     await updateSkillFromSource(deps, f.owner.id, f.org.id, skill.id);
-    await dismissSkillUpdate(deps, admin.id, f.org.id, skill.id);
+    await dismissSkillUpdate(deps, f.owner.id, f.org.id, skill.id);
     expect(await updateSkillFromSource(deps, f.owner.id, f.org.id, skill.id)).toMatchObject({ fresh: false });
     expect((await getSkill(f.db, f.owner.id, f.org.id, skill.id)).pendingUpdate).toMatchObject({ dismissed: true });
     // A removed script needs nobody: nothing new runs.
     gh.state.files = { "deploy/SKILL.md": skillMd("# v4") };
     expect(await updateSkillFromSource(deps, f.owner.id, f.org.id, skill.id)).toMatchObject({ status: "updated" });
+  });
+
+  test("read by someone else who manages agents, it waits for the person responsible, who alone lets it in", async () => {
+    f = await setup();
+    const admin = await addMember(f.db, f.org.id, "admin");
+    const { gh, deps, skill } = await install(f, { "deploy/SKILL.md": skillMd("# v1") });
+    gh.state.files = { "deploy/SKILL.md": skillMd("# v2") };
+    expect(await updateSkillFromSource(deps, admin.id, f.org.id, skill.id)).toMatchObject({
+      status: "waiting",
+      scripts: [],
+      skill: { version: 1 },
+    });
+    expect(await inbox(f, f.owner.id)).toMatchObject([{ waiting: true, source: { skillId: skill.id } }]);
+    await expect(approveSkillUpdate(deps, admin.id, f.org.id, skill.id)).rejects.toMatchObject({
+      code: "skill.not_responsible",
+    });
+    expect(await approveSkillUpdate(deps, f.owner.id, f.org.id, skill.id)).toMatchObject({
+      status: "updated",
+      skill: { version: 2, body: "# v2" },
+    });
   });
 
   test("only who manages skills updates, approves or turns updating by itself on; only for a skill from a link", async () => {
@@ -247,7 +292,9 @@ describe("edge cases of updating from a link", () => {
     f = await setup();
     const admin = await addMember(f.db, f.org.id, "admin");
     const { gh, deps, skill } = await install(f, { "deploy/SKILL.md": skillMd("# v1") });
-    await setSkillAutoUpdate(f.db, admin.id, f.org.id, skill.id, true);
+    // Turned on by who answered for it then, who has left since.
+    await setSkillAutoUpdate(f.db, f.owner.id, f.org.id, skill.id, true);
+    await f.db.update(schema.skills).set({ autoUpdateUserId: admin.id }).where(eq(schema.skills.id, skill.id));
     await f.db
       .delete(schema.organizationMembers)
       .where(and(eq(schema.organizationMembers.orgId, f.org.id), eq(schema.organizationMembers.userId, admin.id)));
@@ -267,7 +314,6 @@ describe("edge cases of updating from a link", () => {
 describe("an agent's change and its link's next update", () => {
   test("an update that would replace what agents changed waits for a person; the same link keeps their change", async () => {
     f = await setup();
-    const admin = await addMember(f.db, f.org.id, "admin");
     const { gh, deps, skill } = await install(f, { "deploy/SKILL.md": skillMd("# v1"), "deploy/notes.md": "a" });
     await setSkillAutoUpdate(f.db, f.owner.id, f.org.id, skill.id, true);
     await f.db.insert(schema.agentSkills).values({ orgId: f.org.id, agentId: f.agent.id, skillId: skill.id });
@@ -283,7 +329,7 @@ describe("an agent's change and its link's next update", () => {
     expect(await runSkillUpdates(deps, f.org.id)).toEqual({ updated: 0, waiting: 0, failed: 0 });
     expect((await getSkill(f.db, f.owner.id, f.org.id, skill.id)).body).toBe("# v1\nWarm the cache.");
 
-    // Its link changed: the update waits, told to who manages skills as replacing the agents' change.
+    // Its link changed: the update waits, told to the person responsible as replacing the agents' change.
     gh.state.files = { "deploy/SKILL.md": skillMd("# v2"), "deploy/notes.md": "a" };
     expect(await runSkillUpdates(deps, f.org.id)).toEqual({ updated: 0, waiting: 1, failed: 0 });
     expect(await getSkill(f.db, f.owner.id, f.org.id, skill.id)).toMatchObject({
@@ -291,7 +337,8 @@ describe("an agent's change and its link's next update", () => {
       body: "# v1\nWarm the cache.",
       pendingUpdate: { scripts: [], edited: true, dismissed: false },
     });
-    expect((await inbox(f, admin.id)).map((n) => n.latest)).toMatchObject([{ statusTo: "waiting", reason: "edited" }]);
+    const waits = (await inbox(f, f.owner.id)).filter((n) => n.waiting);
+    expect(waits.map((n) => n.latest)).toMatchObject([{ statusTo: "waiting", reason: "edited" }]);
 
     // Applied by a person: the link's version, with Desfazer back to the agent's.
     expect((await approveSkillUpdate(deps, f.owner.id, f.org.id, skill.id)).status).toBe("updated");
@@ -403,7 +450,7 @@ async function runFor(fx: Fixture, userId: string): Promise<ToolContext> {
       triggerMessageId: trigger.id,
       trigger: "mention",
       hop: 1,
-      status: "running",
+      status: "queued",
     })
     .returning();
   if (!run) throw new Error("no run");
@@ -439,6 +486,7 @@ describe("agents installing and updating skills", () => {
   test("offer_install_skill posts the install card for who may confirm; only GitHub links, never one installed", async () => {
     f = await setup();
     const member = await addMember(f.db, f.org.id, "member");
+    await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: member.id });
     const { deps } = depsOf(f, { "deploy/SKILL.md": skillMd("# v1") });
     const ctx = await runFor(f, member.id);
     const bad = await call(deps, ctx, "offer_install_skill", { url: "https://gitlab.com/acme/skills", why: "Deploys" });
@@ -453,8 +501,19 @@ describe("agents installing and updating skills", () => {
     ]);
     // Nothing installed by the card itself.
     expect(await f.db.select().from(schema.skills).where(eq(schema.skills.orgId, f.org.id))).toHaveLength(0);
+    // It waits on who may install it, never on who can't.
+    const waits = async (userId: string) => (await listWaiting({ db: f.db }, userId, f.org.id)).items;
+    expect(await waits(member.id)).toEqual([]);
+    expect(await waits(f.owner.id)).toMatchObject([
+      { kind: "change_request", question: "Faz deploys", source: { action: "install_skill", label: "deploy" } },
+    ]);
 
+    // Installed as someone else's own skill, it still waits; from Settings, with no card behind it, it is answered.
+    const other = await addMember(f.db, f.org.id, "member");
+    await importSkillFromUrl(deps, other.id, f.org.id, LINK, { personal: true });
+    expect(await waits(f.owner.id)).toHaveLength(1);
     await importSkillFromUrl(deps, f.owner.id, f.org.id, LINK);
+    expect(await waits(f.owner.id)).toEqual([]);
     const again = await call(deps, await runFor(f, f.owner.id), "offer_install_skill", { url: LINK, why: "x" });
     expect(again.content).toContain("already installed as the skill deploy");
     // Installed but off for this agent: it asks on its own settings card, never another install card.
@@ -463,10 +522,82 @@ describe("agents installing and updating skills", () => {
     const load = await call(deps, await runFor(f, f.owner.id), "load_skill", { name: "deploy" });
     expect(load.isError).toBeFalsy();
     expect(load.content).toContain("to use it yourself, ask for it with request_settings_change");
+    // Who only uses it has nothing to read it for but the agent's own work.
+    const [team] = await f.db.select().from(schema.skills).where(isNull(schema.skills.ownerUserId));
+    await changeSkillAccess(f.db, f.owner.id, f.org.id, team?.id as string, { everyone: "use" });
     const theirs = await call(deps, await runFor(f, member.id), "load_skill", { name: "deploy" });
     expect(theirs).toMatchObject({ isError: true });
     expect(theirs.content).toContain("The skill deploy is installed here but not on for you: ask for it with");
     expect(await cardsOf(f)).toHaveLength(1);
+  });
+
+  test("two skills with one short name both wait, and a long name is cut", async () => {
+    f = await setup();
+    const { deps } = depsOf(f, {});
+    const offer = async (url: string) =>
+      expect(
+        (await call(deps, await runFor(f, f.owner.id), "offer_install_skill", { url, why: "x" })).isError,
+      ).toBeFalsy();
+    const labels = async () =>
+      (await listWaiting({ db: f.db }, f.owner.id, f.org.id)).items.map((w) => w.source.label ?? "");
+    await offer("https://github.com/acme/skills");
+    await offer("https://github.com/globex/skills");
+    expect(await labels()).toEqual(["skills", "skills"]);
+    await offer("https://github.com/acme/skills");
+    expect(await labels()).toEqual(["skills", "skills"]);
+    await offer(`https://github.com/acme/skills/tree/main/${"a".repeat(1800)}`);
+    expect((await labels()).find((l) => l.startsWith("a"))).toBe(`${"a".repeat(79)}…`);
+  });
+
+  test("who asked installs it as their own: nobody else is left to", async () => {
+    f = await setup();
+    const member = await addMember(f.db, f.org.id, "member");
+    await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: member.id });
+    const { deps } = depsOf(f, { "deploy/SKILL.md": skillMd("# v1") });
+    await call(deps, await runFor(f, member.id), "offer_install_skill", { url: LINK, why: "x" });
+    expect((await listWaiting({ db: f.db }, f.owner.id, f.org.id)).count).toBe(1);
+    await importSkillFromUrl(deps, member.id, f.org.id, LINK, { personal: true, forAgentId: f.agent.id });
+    expect((await listWaiting({ db: f.db }, f.owner.id, f.org.id)).count).toBe(0);
+  });
+
+  test("a skill that got here another way takes its card out of the inbox, as the card itself then reads", async () => {
+    f = await setup();
+    const { deps } = depsOf(f, {});
+    const kit = await createFileArtifact(f.artifactDeps, { type: "person", userId: f.owner.id }, f.org.id, {
+      title: "kit.zip",
+      name: "kit.zip",
+      bytes: zip([
+        ["a/SKILL.md", skillMd("# A").replace("name: deploy", "name: alpha")],
+        ["b/SKILL.md", skillMd("# B").replace("name: deploy", "name: beta")],
+      ]),
+      channelId: f.general.id,
+    });
+    await call(deps, await runFor(f, f.owner.id), "offer_install_skill", { url: LINK, why: "x" });
+    await call(deps, await runFor(f, f.owner.id), "offer_install_skill", { file: kit.id, why: "x" });
+    const labels = async () =>
+      (await listWaiting({ db: f.db }, f.owner.id, f.org.id)).items.map((w) => w.source.label).sort();
+    expect(await labels()).toEqual(["deploy", "kit.zip"]);
+    const add = (name: string, more: { sourceUrl?: string; ownerUserId?: string } = {}) =>
+      f.db.insert(schema.skills).values({
+        orgId: f.org.id,
+        slug: name,
+        name,
+        description: name,
+        body: name,
+        source: "manual" as const,
+        ...more,
+      });
+    const other = await addMember(f.db, f.org.id, "member");
+    // One of the .zip's two, and someone else's own skill from the link: nobody has what the cards offer yet.
+    await add("alpha");
+    await add("theirs", { sourceUrl: LINK, ownerUserId: other.id });
+    expect(await expireCardAsks({ db: f.db })).toBe(0);
+    await add("beta");
+    expect(await expireCardAsks({ db: f.db })).toBe(1);
+    expect(await labels()).toEqual(["deploy"]);
+    await add("deploy", { sourceUrl: LINK });
+    expect(await expireCardAsks({ db: f.db })).toBe(1);
+    expect(await labels()).toEqual([]);
   });
 
   test("offer_install_skill takes a .zip sent in the conversation: the card installs it whole from Drive, on for its agent", async () => {
@@ -512,6 +643,9 @@ describe("agents installing and updating skills", () => {
     // Nothing installed by the card itself.
     expect(await f.db.select().from(schema.skills).where(eq(schema.skills.orgId, f.org.id))).toHaveLength(0);
 
+    const waits = async () => (await listWaiting({ db: f.db }, f.owner.id, f.org.id)).items;
+    expect(await waits()).toMatchObject([{ source: { action: "install_skill", label: "kit-main.zip" } }]);
+
     // The card's dialog: the .zip read from Drive and listed, then the pick installed with its files, on for the agent.
     const listed = await importSkillsFromFile(deps, f.owner.id, f.org.id, kit.id, { list: true });
     if (Array.isArray(listed) || !("choices" in listed)) throw new Error("not listed");
@@ -523,6 +657,7 @@ describe("agents installing and updating skills", () => {
     if (!Array.isArray(installed)) throw new Error("not installed");
     const [skill] = installed;
     if (!skill) throw new Error("nothing installed");
+    expect(await waits()).toEqual([]);
     expect(skill.name).toBe("deploy");
     expect(skill.files.map((x) => x.path)).toContain("references/steps.md");
     const on = await f.db
@@ -530,6 +665,18 @@ describe("agents installing and updating skills", () => {
       .from(schema.agentSkills)
       .where(and(eq(schema.agentSkills.orgId, f.org.id), eq(schema.agentSkills.agentId, f.agent.id)));
     expect(on.map((r) => [r.skillId, r.enabled])).toEqual([[skill.id, true]]);
+    // The agent whose card it was hears it, in the run that posted it.
+    const told = async () =>
+      (await f.db.select({ meta: schema.messages.meta }).from(schema.messages)).flatMap((m) =>
+        m.meta.notice ? [m.meta.notice as { kind: string; text: string; refs: Record<string, string> }] : [],
+      );
+    expect(await told()).toMatchObject([
+      {
+        kind: "proposal_result",
+        text: expect.stringMatching(/ installed it: deploy\. On for you now\.$/),
+        refs: { messageId: (await cardsOf(f))[0]?.id, runId: ctx.runId },
+      },
+    ]);
 
     // A member reads the file but doesn't install for the team.
     const member = await addMember(f.db, f.org.id, "member");
@@ -539,6 +686,23 @@ describe("agents installing and updating skills", () => {
     const again = await call(deps, ctx, "offer_install_skill", { file: kit.id, why: "x" });
     expect(again.content).toContain("kit-main.zip is already installed here (deploy)");
     expect(await cardsOf(f)).toHaveLength(1);
+  });
+
+  test("every skill at once reads the ones the person sees, however many others there are", async () => {
+    f = await setup();
+    const member = await addMember(f.db, f.org.id, "member");
+    const { deps, skill } = await install(f, { "deploy/SKILL.md": skillMd("# v1") });
+    const { id: _, ...row } = (await f.db.select().from(schema.skills).where(eq(schema.skills.id, skill.id)))[0] ?? {};
+    await f.db.insert(schema.skills).values(
+      Array.from({ length: 10 }, (_, i) => ({
+        ...(row as typeof schema.skills.$inferInsert),
+        name: `a-closed-${i}`,
+        slug: `a-closed-${i}`,
+        everyoneLevel: "none" as const,
+      })),
+    );
+    await call(deps, await runFor(f, member.id), "update_skill_from_source", { name: "all" });
+    expect((await cardsOf(f)).map((m) => m.meta.actionCard)).toMatchObject([{ params: { skillIds: [skill.id] } }]);
   });
 
   test("update_skill_from_source: text applies with Undo, a script waits on a card, and who can't gets a card for who can", async () => {

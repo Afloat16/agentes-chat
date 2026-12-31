@@ -1,5 +1,6 @@
 import type { VaultAccess, VaultOverview, VaultScope } from "@agenteschat/client";
 import {
+  defaultAccess,
   ENV_MAX_BYTES,
   ENV_MAX_KEYS,
   type EnvFile,
@@ -29,7 +30,6 @@ import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { useToast } from "@/lib/toast";
 import { useVaultKeysImport } from "./data";
-import { defaultAccess } from "./lib";
 import { AccessBlock } from "./VaultAccess";
 import "./vault.css";
 
@@ -172,7 +172,6 @@ export function VaultEnvDialog({
       title={t("vault.env.title")}
       description={file ? undefined : t("vault.env.text")}
       closeLabel={t("common.close")}
-      width={560}
     >
       <Locked when={importer.busy}>
         <DialogBody className="vlt-import">
@@ -267,8 +266,8 @@ export function VaultEnvDialog({
                     value={scope}
                     onValueChange={pickScope}
                     options={[
-                      { value: "personal", label: t("vault.scope.personal") },
                       { value: "team", label: t(modeKey(org, "vault.scope.team")) },
+                      { value: "personal", label: t("vault.scope.personal") },
                     ]}
                   />
                 </div>

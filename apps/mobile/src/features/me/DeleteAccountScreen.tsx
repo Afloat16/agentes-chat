@@ -12,14 +12,12 @@ import {
   workspaceOpens,
 } from "@agenteschat/client/lib/deletion";
 import { errorCode, errorText } from "@agenteschat/client/lib/errors";
-import { formatShortDate, joinNames } from "@agenteschat/client/lib/format";
+import { formatShortDate } from "@agenteschat/client/lib/format";
 import { settingUp } from "@agenteschat/client/lib/guards";
 import { typedCode } from "@agenteschat/client/lib/join-requests";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { deleteAccount } from "@/features/account";
 import {
   Button,
@@ -37,11 +35,10 @@ import {
 import { AuthField } from "@/ui/auth/AuthField";
 import { PasswordField } from "@/ui/auth/PasswordField";
 import { openWebPath } from "../links/open-web";
-import { ResendCode } from "../settings/parts";
+import { Lead, ResendCode } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors } from "../shared/hooks";
-import { PushedHeader } from "../shared/parts";
-import { preflightMissing } from "./logic";
+import { PaperScreen } from "../shared/PaperScreen";
 
 const LINE_ICON: Record<AccountDeletionLine["kind"], IconName> = {
   when: "clock",
@@ -58,18 +55,16 @@ const LINE_ICON: Record<AccountDeletionLine["kind"], IconName> = {
  * Apagar conta (App Store 5.1.1(v)), under the bar's title as every pushed screen (no heading drawn of its own). The
  * first line says it's the whole account, not one workspace, 7 days out with a way back until then. What goes and what stays, from the preflight (each workspace that closes with what it holds, what they leave, the computers
  * removed, what stays behind with where to disconnect it on the website, and where plans are billed that theirs stop
- * renewing), the way to delete just a workspace on the website, then a hold. A workspace that still needs this person
+ * renewing), the way to delete just a workspace on the website, then at the page's foot a hold. A workspace that still needs this person
  * as its only owner comes first, with its two ways out on the website (People, or deleting it; its onboarding, while
  * it's still being set up). Then the proof that it's them (ADR 0088 §2): a code emailed to them, or on a server that
- * sends no email their password, which the website adds first to an account without one. A server from before the
- * preflight gets the fixed lines and the hold, as it always did.
+ * sends no email their password, which the website adds first to an account without one.
  */
 export function DeleteAccountScreen() {
   const { t, i18n } = useTranslation();
   const c = useColors();
   const toast = useToast();
   const api = useApi();
-  const insets = useSafeAreaInsets();
   const plan = useAccountDeletionPlan();
   const meQuery = useMe();
   const me = meQuery.data;
@@ -84,10 +79,7 @@ export function DeleteAccountScreen() {
   // Why the proof was refused, under its field.
   const [refused, setRefused] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // An older server's own refusal: the workspaces it names.
-  const [blockedBy, setBlockedBy] = useState<string[]>([]);
-  const legacy = plan.isError && preflightMissing(plan.error);
-  const proof = legacy ? null : deletionProof(config, me?.user.hasPassword);
+  const proof = deletionProof(config, me?.user.hasPassword);
   const blockers = plan.data?.soleOwner ?? [];
   const toSend = proof ? proofToSend(proof, { sent: sent !== null, code, password }) : null;
   const ready = toSend === null || toSend.ready;
@@ -138,13 +130,10 @@ export function DeleteAccountScreen() {
     const result = await deleteAccount(toSend?.input);
     setBusy(false);
     // Scheduled: the session ends and the gate shows sign-in, which comes back to the waiting screen.
-    // An older server deletes at once: there is no date, and nothing to come back to.
     if (result.ok) {
-      if (!legacy)
-        toast({ title: t("mobile.account.deleted", { date: formatShortDate(i18n.language, deletionDueFrom()) }) });
+      toast({ title: t("mobile.account.deleted", { date: formatShortDate(i18n.language, deletionDueFrom()) }) });
     } else if (result.reason === "sole_owner") {
-      if (legacy) setBlockedBy(result.organizations);
-      else void plan.refetch();
+      void plan.refetch();
     } else if (result.reason === "proof") {
       setRefused(errorText(t, result.error));
       setCode("");
@@ -180,35 +169,27 @@ export function DeleteAccountScreen() {
     </View>
   );
 
+  // One step at a time: the code goes first, the hold comes once there is a code to type.
+  const step =
+    !plan.data || blockers.length > 0 || proof === "addPassword" ? undefined : proof === "code" && !sent ? (
+      <Button variant="primary" wide label={t("proof.send")} loading={sending} onPress={() => void sendCode()} />
+    ) : (
+      <HoldButton label={t("mobile.delete.hold")} disabled={!ready || busy} onConfirm={() => void confirm()} />
+    );
   return (
-    <View style={[styles.screen, { backgroundColor: c.bg }]}>
-      <PushedHeader title={t("mobile.me.deleteAccount")} solid={false} />
-      {/* The code or the password sits under the list of what goes: it scrolls clear of the keyboard on both systems. */}
-      <KeyboardAwareScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="interactive"
-        bottomOffset={24}
-        contentContainerStyle={[styles.in, { paddingBottom: insets.bottom + 24 }]}
-      >
-        <Text variant="body" tone="muted">
-          {t("deleteAccount.intro")} {t(legacy ? "mobile.delete.intro" : "mobile.delete.introGrace")}
-        </Text>
-        <Card>
-          <View style={styles.list}>
-            {line("account", "x", t("mobile.delete.goes.account"))}
-            {legacy ? (
-              <>
-                {line("orgs", "x", t("mobile.delete.goes.orgs"))}
-                {line("stays", "chat", t("mobile.delete.stays"))}
-              </>
-            ) : (
-              lines.map((l) => line(`${l.kind}:${l.text}`, LINE_ICON[l.kind], l.text, l.links))
-            )}
-            {line("phones", "x", t("mobile.delete.goes.phones"))}
-          </View>
-        </Card>
-        {own.length > 0 && blockers.length === 0 && blockedBy.length === 0 ? (
+    <PaperScreen title={t("mobile.me.deleteAccount")} foot={step}>
+      <View style={styles.in}>
+        <Lead>
+          {t("deleteAccount.intro")} {t("mobile.delete.introGrace")}
+        </Lead>
+        {lines.length > 0 ? (
+          <Card>
+            <View style={styles.list}>
+              {lines.map((l) => line(`${l.kind}:${l.text}`, LINE_ICON[l.kind], l.text, l.links))}
+            </View>
+          </Card>
+        ) : null}
+        {own.length > 0 && blockers.length === 0 ? (
           <Card>
             <View style={styles.list}>
               <Text variant="small" tone="ink2">
@@ -220,6 +201,7 @@ export function DeleteAccountScreen() {
                     key={o.id}
                     variant="secondary"
                     size="sm"
+                    wrap
                     label={t("deleteAccount.deleteOrg", { name: named(o) })}
                     onPress={() => web(soleOwnerWaysOut(o.id, settingUp(o)).delete)}
                   />
@@ -228,11 +210,11 @@ export function DeleteAccountScreen() {
             </View>
           </Card>
         ) : null}
-        {plan.isError && !legacy ? (
-          <LoadFailed onRetry={() => void plan.refetch()} />
-        ) : !plan.data && !legacy ? (
+        {plan.isError ? (
+          <LoadFailed error={plan.error} onRetry={() => void plan.refetch()} />
+        ) : !plan.data ? (
           <SkeletonList rows={2} />
-        ) : blockers.length > 0 || blockedBy.length > 0 ? (
+        ) : blockers.length > 0 ? (
           <Card>
             <View style={styles.list}>
               <Text variant="title">{t("deleteAccount.blockers")}</Text>
@@ -261,6 +243,7 @@ export function DeleteAccountScreen() {
                       <Button
                         variant="secondary"
                         size="sm"
+                        wrap
                         label={t("deleteAccount.deleteOrg", { name: named(o) })}
                         onPress={() => web(out.delete)}
                       />
@@ -268,23 +251,10 @@ export function DeleteAccountScreen() {
                   </View>
                 );
               })}
-              {blockedBy.length > 0 ? (
-                <Text variant="small" tone="ink2">
-                  {t("mobile.delete.blocked", { names: joinNames(blockedBy, t) })}
-                </Text>
-              ) : null}
             </View>
           </Card>
         ) : (
           <>
-            {proof === "code" && !sent ? (
-              <View style={styles.proof}>
-                <Text variant="body" tone="ink2">
-                  {t("proof.willSend", { email: me?.user.email ?? "" })}
-                </Text>
-                <Button variant="secondary" label={t("proof.send")} loading={sending} onPress={() => void sendCode()} />
-              </View>
-            ) : null}
             {proof === "code" && sent ? (
               <View style={styles.proof}>
                 <Locked when={busy || sending}>
@@ -349,17 +319,15 @@ export function DeleteAccountScreen() {
                 </View>
               )
             ) : null}
-            <HoldButton label={t("mobile.delete.hold")} disabled={!ready || busy} onConfirm={() => void confirm()} />
           </>
         )}
-      </KeyboardAwareScrollView>
-    </View>
+      </View>
+    </PaperScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  in: { paddingHorizontal: SCREEN_X, paddingTop: 8, gap: 16 },
+  in: { paddingHorizontal: SCREEN_X, gap: 16 },
   list: { padding: CARD_PAD, gap: 10 },
   line: { gap: 8 },
   // A line that wraps keeps its icon on the first.

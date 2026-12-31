@@ -5,20 +5,9 @@ import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, TextInput, View } from "react-native";
+import { StyleSheet, TextInput } from "react-native";
 import { useOrg } from "@/providers/org";
-import {
-  Button,
-  fieldText,
-  GROUPED_ROW,
-  GroupedFooter,
-  GroupedHeader,
-  GroupedList,
-  GroupedRow,
-  Text,
-  useToast,
-} from "@/ui";
-import { Note } from "../ai/parts";
+import { Button, fieldText, GROUPED_ROW, GroupedHeader, GroupedList, GroupedRow, useToast } from "@/ui";
 import { useColors } from "../shared/hooks";
 import { errorHaptic, goBack, successHaptic } from "../shared/parts";
 import { usePersonalView } from "./hooks";
@@ -77,7 +66,9 @@ export function ModeScreen() {
   return (
     <SettingsPage
       title={t(`personalMode.${words}.title`)}
+      subtitle={t(`personalMode.${words}.lead`)}
       locked={update.isPending}
+      readOnly={!editable}
       // The switch is the page's one action: docked under it, in reach however long the list above it.
       {...(editable
         ? {
@@ -94,22 +85,22 @@ export function ModeScreen() {
           }
         : {})}
     >
-      <Gap />
-      <Text variant="body" tone="ink2" style={styles.intro}>
-        {t(`personalMode.${words}.lead`)}
-      </Text>
-      <Gap />
-      <GroupedList>
-        {modeSwitchLines(to, others ?? 0).map((line) => (
-          <GroupedRow
-            key={line.key}
-            icon={MODE_LINE_ICON[line.icon]}
-            label={t(line.key, { count: line.count })}
-            labelLines={3}
-          />
-        ))}
-      </GroupedList>
-      <GroupedFooter>{t(`personalMode.${words}.stays`)}</GroupedFooter>
+      {/* What changes is for who can switch: a member reads what the page is for, the lock in the bar says why. */}
+      {editable ? (
+        <>
+          <Gap />
+          <GroupedList>
+            {modeSwitchLines(to, others ?? 0).map((line) => (
+              <GroupedRow
+                key={line.key}
+                icon={MODE_LINE_ICON[line.icon]}
+                label={t(line.key, { count: line.count })}
+                labelLines={3}
+              />
+            ))}
+          </GroupedList>
+        </>
+      ) : null}
       {team && editable ? (
         <>
           <GroupedHeader>{t("personalMode.toTeam.name")}</GroupedHeader>
@@ -125,26 +116,19 @@ export function ModeScreen() {
               returnKeyType="done"
               selectTextOnFocus
               accessibilityLabel={t("personalMode.toTeam.name")}
-              style={[styles.field, fieldText("body"), { color: c.ink }]}
+              style={[fieldText("body"), styles.field, { color: c.ink }]}
             />
           </GroupedList>
         </>
       ) : null}
-      {editable ? null : (
-        <View style={styles.action}>
-          <Note icon="lock">{t("settings.readOnly")}</Note>
-        </View>
-      )}
     </SettingsPage>
   );
 }
 
 const styles = StyleSheet.create({
-  intro: { paddingHorizontal: 16 },
   field: {
     minHeight: GROUPED_ROW.minHeight,
     paddingHorizontal: GROUPED_ROW.padX,
     paddingVertical: GROUPED_ROW.tallPadY,
   },
-  action: { paddingTop: 24 },
 });

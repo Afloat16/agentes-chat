@@ -1,3 +1,6 @@
+import type { BrowserRefusal } from "../browser/live";
+import { browserOffMessage } from "./machines";
+
 /** `example.com` or `*.example.com` (the server checks again). */
 export const SITE = /^(\*\.)?([a-z0-9-]+\.)+[a-z]{2,63}$/;
 
@@ -11,12 +14,16 @@ export function cleanSite(input: string): string {
 /** The site as people say it: "www.loja.exemplo" → "loja.exemplo" (its letter is L, not W). */
 export const siteName = (host: string) => host.replace(/^(www|web|m)\./, "");
 
-/** A page with nothing on it yet (`about:blank`): the person in control gets the address bar at once. */
+/**
+ * A page with no site on it yet (`about:blank`, a new tab, the agent's start page, whose file mirrors `START_FILE` in
+ * `@agenteschat/adapters`): the person in control gets the address bar at once.
+ */
 export const isBlankPage = (url: string | null | undefined) =>
   Boolean(
     url &&
       (/^about:/i.test(url) ||
-        url === "chrome://newtab/" ||
+        /^chrome:\/\/(newtab|new-tab-page)\/$/.test(url) ||
+        /^file:.*\/agentes-start\.html$/.test(url) ||
         url === "chrome-extension://mbgkclemiokgppkieijlfaoehgdjlhbl/start.html"),
   );
 
@@ -40,7 +47,26 @@ export function openRefusalKey(code: string | undefined, cloud = false) {
       return "browser.live.notInControl";
     case "machine.offline":
       return cloud ? "browser.inCard.offlineCloud" : "browser.inCard.offline";
+    // These name the computer (`{{computer}}`).
+    case "browser.chrome_missing":
+      return "browser.inCard.chromeMissing";
+    case "browser.chrome_missing_admin":
+      return cloud ? "browser.inCard.chromeMissingCloud" : "browser.inCard.chromeMissingAdmin";
+    case "browser.chrome_outdated":
+      return "browser.inCard.chromeOutdated";
     default:
       return "browser.live.actionFailed";
   }
 }
+
+/**
+ * Why the computer asked can't open an agent's browser, where waiting won't bring it: the browser is off there, or its
+ * Google Chrome is missing or too old. Its words name the agent and the computer (`{{computer}}`). Null: it may come.
+ */
+export function browserBlockedKey(refusal: BrowserRefusal | null | undefined, cloud = false) {
+  if (browserOffMessage(refusal?.message)) return "agentComputer.state.browserOff";
+  return refusal?.code?.startsWith("browser.chrome_") ? openRefusalKey(refusal.code, cloud) : null;
+}
+
+/** A refusal whose way out is getting Google Chrome (`CHROME_DOWNLOAD_URL`): the person can install it there. */
+export const refusalGetsChrome = (code: string | undefined) => code === "browser.chrome_missing";

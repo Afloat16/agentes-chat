@@ -5,6 +5,7 @@ import type { AppLocale } from "@agenteschat/i18n/locale";
 import { takenHandles } from "./agents";
 import { type AiStatusDeps, orgHasAi } from "./ai-status";
 import type { AgentAppearance } from "./appearance";
+import type { AudienceInput } from "./audience";
 import { addChannelMember, CHANNEL_NAME_PATTERN } from "./channels";
 import type { ContextDeps } from "./context/summaries";
 import { publishMessageCreated } from "./events";
@@ -245,8 +246,6 @@ function templateInput(id: TeamTemplateId, locale: AppLocale, org: string, taken
       agents: members.filter((m) => MEMBERS[m].skill === k).map((m) => handles.get(m)),
     })),
     approvals: t(personal ? "teamTemplates.approvalsPersonal" : "teamTemplates.approvals"),
-    // The right hand's weekly check reports on a team's work: one person's agents don't need it (ADR 0159).
-    weekly_check: !personal,
     template: id,
   };
 }
@@ -285,7 +284,7 @@ export async function listTeamTemplates(
       name: serverText(locale, `teamTemplates.${id}.name`),
       sub: serverText(locale, `teamTemplates.${id}.sub`),
       description: serverText(locale, `teamTemplates.${id}.desc`),
-      team: await checkTeam(deps, place, templateInput(id, locale, org, taken, blocked), locale),
+      team: await checkTeam(deps, place, templateInput(id, locale, org, taken, blocked)),
     })),
   );
 }
@@ -294,7 +293,7 @@ export async function listTeamTemplates(
  * "Create the team" from a template (`POST …/team-templates/{id}/use`, ADR 0155 §6): the template's team, made at once
  * as the right hand's card in the person's DM with it, which then reads created with Undo. No model call and no
  * question after, so it works on a billing hold too. A step that fails leaves the card open with its reason, as
- * `createTeam` does for any team card.
+ * `createTeam` does for any team card. `audience`: who talks to its agents, as the person chose.
  */
 export async function useTeamTemplate(
   deps: TeamDeps & { context?: ContextDeps },
@@ -302,6 +301,7 @@ export async function useTeamTemplate(
   orgId: string,
   id: TeamTemplateId,
   preferred?: string | null,
+  audience?: AudienceInput,
 ) {
   await requirePermission(deps.db, userId, orgId, "create_agents");
   const [locale, org, taken, { lodi, dm }] = await Promise.all([
@@ -315,9 +315,25 @@ export async function useTeamTemplate(
     deps,
     { orgId, channelId: dm.id, personId: userId },
     templateInput(id, locale, org, taken, blocked),
-    locale,
   );
-  const place = { orgId, channelId: dm.id, threadId: null, agentId: lodi.id, runId: null, hop: 0 };
+  const made = await createTeamNow(deps, userId, orgId, { lodi, dm }, audience ? { ...params, audience } : params);
+  return { channelId: dm.id, messageId: made.messageId, state: made.card.state, error: made.card.error ?? null };
+}
+
+/**
+ * A team made at once, as the right hand's card in the person's DM with it, which then reads created with Undo: a
+ * template's (`useTeamTemplate`) and a first agent picked on the onboarding (ADR 0264). A step that fails leaves the
+ * card open with its reason, as `createTeam` does for any team card. With no plan to wait for, the team says hi now; on
+ * a hold, once the first plan starts.
+ */
+export async function createTeamNow(
+  deps: TeamDeps,
+  userId: string,
+  orgId: string,
+  at: Awaited<ReturnType<typeof rightHandDm>>,
+  params: TeamParams,
+) {
+  const place = { orgId, channelId: at.dm.id, threadId: null, agentId: at.lodi.id, runId: null, hop: 0 };
   // The conversation hears of the card once it is made (or failed), so no device shows it open for a moment.
   const card = await postTeamCard(deps, place, params, userId, undefined, false);
   let made: Awaited<ReturnType<typeof createTeam>>;
@@ -335,7 +351,7 @@ export async function useTeamTemplate(
       payload: { how: "created", userId },
       dedupeKey: `${TEAM_HELLO_JOB}:${orgId}`,
     });
-  return { channelId: dm.id, messageId: card.id, state: made.card.state, error: made.card.error ?? null };
+  return { messageId: card.id, card: made.card, noAi: made.noAi };
 }
 
 /* ---------- The team's hello (ADR 0162) ---------- */
@@ -352,12 +368,13 @@ const memberOf = (handle: string): Member | null => {
 /**
  * `TEAM_HELLO_JOB` (ADR 0162): the team says hi in #general, one line each, with no model call, once the team can work
  * (the first plan started, or a template team was made where no plan is waited for). Its first job lines the
- * greeters up, the right hand first, then each template agent in the order it was made, `HELLO_GAP_MS` apart; a custom
- * agent says nothing. Each greeter's job: a template agent joins #general answering only when called (`autoReply`
- * off), the right hand speaks there from no channel as always, then its line, marked `meta.greeting`, starting no run
- * and notifying nobody, in the language of whoever paid or made the team. The computer clause only while the
- * workspace's computer is still on its way. The plan brings no AI: while nothing here thinks, the right hand's line
- * asks for one instead of starting the work (the bar under the lines connects it).
+ * greeters up, the right hand first, then each template agent in the order it was made, `HELLO_GAP_MS` apart; a
+ * custom agent says nothing, nor does one that doesn't answer everyone once other people are here. Each greeter's
+ * job: a template agent joins #general answering only when called (`autoReply` off), the right hand speaks there
+ * from no channel as always, then its line, marked `meta.greeting`, starting no run and notifying nobody, in the
+ * language of whoever paid or made the team. The computer clause only while the workspace's computer is still on its
+ * way. The plan brings no AI: while nothing here thinks, the right hand's line asks for one instead of starting the
+ * work (the bar under the lines connects it).
  */
 export async function sayTeamHello(
   deps: { db: Database; pubsub?: PubSub; workspaceComputer?: unknown } & Partial<
@@ -380,22 +397,31 @@ export async function sayTeamHello(
   if (!general) return;
   if (typeof payload.agentId !== "string") {
     // Paid: in the language of whoever made the workspace (#general's creator) while they own it, else an owner's.
-    const owners = await deps.db
-      .select({ userId: organizationMembers.userId })
+    const people = await deps.db
+      .select({ userId: organizationMembers.userId, role: organizationMembers.role })
       .from(organizationMembers)
-      .where(and(eq(organizationMembers.orgId, orgId), eq(organizationMembers.role, "owner")));
+      .where(eq(organizationMembers.orgId, orgId));
+    const owners = people.filter((p) => p.role === "owner");
     const userId =
       typeof payload.userId === "string"
         ? payload.userId
         : (owners.find((o) => o.userId === general.creator) ?? owners[0])?.userId;
     if (!userId) return;
     const rows = await deps.db
-      .select({ id: agents.id, handle: agents.handle, builtin: agents.builtin, createdAt: agents.createdAt })
+      .select({
+        id: agents.id,
+        handle: agents.handle,
+        builtin: agents.builtin,
+        createdAt: agents.createdAt,
+        audienceMode: agents.audienceMode,
+      })
       .from(agents)
       .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt)))
       .orderBy(asc(agents.createdAt));
     const made = rows.flatMap((a) => {
       const member = a.builtin ? null : memberOf(a.handle);
+      // One that doesn't answer everyone says nothing to a room with other people in it.
+      if (people.length > 1 && a.audienceMode !== "everyone") return [];
       return member ? [{ ...a, member, at: a.createdAt.getTime() }] : [];
     });
     // A team is made in one transaction, so its agents share a creation time: among them, their template's order.

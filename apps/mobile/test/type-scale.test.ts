@@ -3,18 +3,64 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   APP_TEXT_SCALE,
+  androidSp,
+  androidTracking,
   CHROME_MAX_SCALE,
+  cappedLine,
   capsMiddle,
+  capWithin,
   countBadge,
-  initialText,
+  countSide,
+  countStyle,
+  inlineFigure,
   leadBox,
+  listTextLayout,
+  ownTracking,
   readingMiddle,
   scaleMetrics,
+  stackSegmentCounts,
+  type TextVariant,
   type TypeStyle,
   typeScale,
   typeStyle,
+  variantMetrics,
+  type Weight,
+  weightOf,
+  weightOn,
   weights,
 } from "../src/ui/type-scale";
+
+/** Material 3's type roles (TypeScaleTokens): size and line (sp) and weight; our tracking (sp), `androidTracking`. */
+const M3 = {
+  headlineMedium: { fontSize: 28, lineHeight: 36, fontWeight: "400", letterSpacing: 0 },
+  titleLarge: { fontSize: 22, lineHeight: 28, fontWeight: "400", letterSpacing: 0 },
+  titleLargeEmphasized: { fontSize: 22, lineHeight: 28, fontWeight: "500", letterSpacing: 0 },
+  titleMedium: { fontSize: 16, lineHeight: 24, fontWeight: "500", letterSpacing: 0 },
+  titleSmall: { fontSize: 14, lineHeight: 20, fontWeight: "500", letterSpacing: 0 },
+  bodyLarge: { fontSize: 16, lineHeight: 24, fontWeight: "400", letterSpacing: 0 },
+  bodyMedium: { fontSize: 14, lineHeight: 20, fontWeight: "400", letterSpacing: 0 },
+  bodySmall: { fontSize: 12, lineHeight: 16, fontWeight: "400", letterSpacing: 0.1 },
+  labelLarge: { fontSize: 14, lineHeight: 20, fontWeight: "500", letterSpacing: 0 },
+  labelMedium: { fontSize: 12, lineHeight: 16, fontWeight: "500", letterSpacing: 0.1 },
+  labelSmall: { fontSize: 11, lineHeight: 16, fontWeight: "500", letterSpacing: 0.1 },
+} as const;
+
+const VARIANTS: TextVariant[] = [
+  "display",
+  "display2",
+  "title2",
+  "title3",
+  "title",
+  "body",
+  "callout",
+  "subhead",
+  "small",
+  "footnote",
+  "label",
+  "caption",
+  "cardTitle",
+  "cardKind",
+];
 
 const STYLES: TypeStyle[] = [
   "largeTitle",
@@ -31,31 +77,54 @@ const STYLES: TypeStyle[] = [
 ];
 
 describe("native type scale", () => {
-  test("iOS follows the HIG text styles at the default Dynamic Type size", () => {
-    const ios = typeScale("ios");
-    const sizes = Object.fromEntries(STYLES.map((s) => [s, [ios[s].fontSize, ios[s].lineHeight]]));
-    expect(sizes).toEqual({
-      largeTitle: [34, 41],
-      title1: [28, 34],
-      title2: [22, 28],
-      title3: [20, 25],
-      headline: [17, 22],
-      body: [17, 22],
-      callout: [16, 21],
-      subhead: [15, 20],
-      footnote: [13, 18],
-      caption: [12, 16],
-      caption2: [11, 13],
-    });
-    expect(ios.headline.fontWeight).toBe(weights.semibold);
-    expect(ios.body.fontWeight).toBe(weights.regular);
+  test("Android has no semibold: a weight over a style is the role of its size in that weight", () => {
+    expect(weightOn("android", weights.semibold)).toBe(weights.medium);
+    expect(weightOn("android", weights.bold)).toBe(weights.bold);
+    expect(weightOn("ios", weights.semibold)).toBe(weights.semibold);
+    // A button's, a chip's or a segment's words (subhead and footnote in semibold) are label large and label medium.
+    expect(typeStyle("android", "subhead", weights.semibold)).toEqual(M3.labelLarge);
+    expect(typeStyle("android", "footnote", weights.semibold)).toEqual(M3.labelMedium);
+    expect(typeStyle("android", "caption", weights.semibold)).toEqual(M3.labelMedium);
+    expect(typeStyle("android", "headline", weights.semibold)).toEqual(M3.titleMedium);
+    expect(typeStyle("android", "body", weights.medium)).toEqual(M3.titleMedium);
+    expect(typeStyle("android", "title3", weights.semibold)).toEqual(M3.titleLargeEmphasized);
+    // Bold stays for emphasis; regular is the body role again.
+    expect(typeStyle("android", "body", weights.bold)).toEqual({ ...M3.titleMedium, fontWeight: weights.bold });
+    expect(typeStyle("android", "headline", weights.regular)).toEqual(M3.bodyLarge);
+    for (const s of STYLES)
+      for (const w of Object.values(weights))
+        expect({ s, w, drawn: typeStyle("android", s, w).fontWeight }).not.toEqual({ s, w, drawn: weights.semibold });
   });
 
-  test("Android follows Material 3: body 16/24, title medium", () => {
-    const android = typeScale("android");
-    expect(android.body).toEqual({ fontSize: 16, lineHeight: 24, fontWeight: weights.regular });
-    expect(android.subhead).toEqual({ fontSize: 14, lineHeight: 20, fontWeight: weights.regular });
-    expect(android.headline.fontWeight).toBe(weights.medium);
+  test("Android follows Material 3: every style one of its roles, in the role's weight, its letters closer", () => {
+    expect(typeScale("android")).toEqual({
+      largeTitle: M3.headlineMedium,
+      title1: M3.headlineMedium,
+      title2: M3.titleLarge,
+      title3: M3.titleLarge,
+      headline: M3.titleMedium,
+      body: M3.bodyLarge,
+      callout: M3.bodyLarge,
+      subhead: M3.bodyMedium,
+      footnote: M3.bodySmall,
+      caption: M3.bodySmall,
+      caption2: M3.labelSmall,
+    });
+    // No room between the letters but a hair at 12 and under: a name, a placeholder and a conversation's words (17, a
+    // size Material never sets) read as one font.
+    expect([28, 22, 17, 16, 15, 14, 13, 12, 11].map(androidTracking)).toEqual([0, 0, 0, 0, 0, 0, 0, 0.1, 0.1]);
+    // iOS sets no tracking of its own.
+    for (const s of STYLES)
+      expect({ s, tracked: "letterSpacing" in typeScale("ios")[s] }).toEqual({ s, tracked: false });
+  });
+
+  test("a weight written any way React Native takes it reads as one of the scale's", () => {
+    for (const w of ["600", 600, "semibold"]) expect(weightOf(w)).toBe(weights.semibold);
+    for (const w of ["700", 700, "bold"]) expect(weightOf(w)).toBe(weights.bold);
+    for (const w of ["400", 400, "normal", "regular"]) expect(weightOf(w)).toBe(weights.regular);
+    for (const w of ["500", 500, "medium"]) expect(weightOf(w)).toBe(weights.medium);
+    expect(weightOf(undefined)).toBeUndefined();
+    expect(weightOf("300")).toBeUndefined();
   });
 
   test("every style leaves room for its glyphs and steps down in size", () => {
@@ -87,10 +156,143 @@ describe("native type scale", () => {
     expect(typeStyle("ios", "footnote")).toBe(typeScale("ios").footnote);
   });
 
-  test("dense chrome grows, but less than body text", () => {
-    expect(CHROME_MAX_SCALE).toBeGreaterThan(1);
-    expect(CHROME_MAX_SCALE).toBeLessThanOrEqual(1.5);
+  test("in a box of a fixed height every text stops growing at the box's cap, or sooner at its own", () => {
+    // Outside one, a text's own cap is all there is (0 and none are no cap).
+    expect(capWithin(undefined, undefined)).toBeUndefined();
+    expect(capWithin(null, undefined)).toBeUndefined();
+    expect(capWithin(2, undefined)).toBe(2);
+    expect(capWithin(undefined, 1.3)).toBe(1.3);
+    expect(capWithin(0, 1.3)).toBe(1.3);
+    expect(capWithin(2, 1.3)).toBe(1.3);
+    // Words that don't grow at all still don't.
+    expect(capWithin(1, 1.3)).toBe(1);
   });
+
+  test("a capped text's line stops with its letters on Android, which would let it go on growing", () => {
+    // What Android 14 draws a size at, at twice the text size: a tall line grows less than a low one.
+    const sizes = [8, 10, 12, 14, 18, 20, 24, 30];
+    const drawn = [16, 20, 24, 26, 30, 34, 36, 38];
+    const at = (size: number) => {
+      const i = Math.max(
+        1,
+        sizes.findIndex((s) => s >= size),
+      );
+      const [from = 0, to = 0, low = 0, high = 0] = [sizes[i - 1], sizes[i], drawn[i - 1], drawn[i]];
+      return low + ((size - from) / (to - from)) * (high - low);
+    };
+    for (const { lineHeight } of [M3.bodySmall, M3.titleSmall, M3.bodyLarge, M3.titleLarge])
+      for (const cap of [1, CHROME_MAX_SCALE])
+        expect(Math.abs(at(cappedLine(lineHeight, cap, 2)) - lineHeight * cap)).toBeLessThan(1.5);
+    expect(cappedLine(20, CHROME_MAX_SCALE, 1.15)).toBe(20);
+  });
+
+  test("a count is semibold on iOS and medium on Android", () => {
+    expect(countStyle(14, weights.semibold, "android").fontWeight).toBe(weights.medium);
+    expect(countStyle(14, undefined, "android").fontWeight).toBe(weights.medium);
+    expect(countStyle(14, weights.bold, "android").fontWeight).toBe(weights.bold);
+    expect(countStyle(14).fontWeight).toBe(weights.semibold);
+  });
+});
+
+describe("the text variants", () => {
+  const metrics = (os: "ios" | "android") => Object.fromEntries(VARIANTS.map((v) => [v, variantMetrics(os, v)]));
+
+  test("iOS keeps the HIG's sizes, with its bold large titles and semibold labels", () => {
+    const at = (fontSize: number, lineHeight: number, fontWeight: Weight) => ({ fontSize, lineHeight, fontWeight });
+    expect(metrics("ios")).toEqual({
+      display: at(34, 41, weights.bold),
+      display2: at(28, 34, weights.bold),
+      title2: at(22, 28, weights.semibold),
+      title3: at(20, 25, weights.semibold),
+      title: at(17, 22, weights.semibold),
+      body: at(17, 22, weights.regular),
+      callout: at(16, 21, weights.regular),
+      subhead: at(15, 20, weights.regular),
+      small: at(15, 20, weights.regular),
+      footnote: at(13, 18, weights.regular),
+      label: at(13, 18, weights.semibold),
+      caption: at(12, 16, weights.regular),
+      cardTitle: at(15, 20, weights.semibold),
+      cardKind: at(13, 18, weights.semibold),
+    });
+  });
+
+  test("Android: each variant one of Material 3's roles, the large titles bold as the iPhone's and the labels medium", () => {
+    expect(metrics("android")).toEqual({
+      display: { ...M3.headlineMedium, fontWeight: weights.bold },
+      display2: { ...M3.headlineMedium, fontWeight: weights.bold },
+      title2: M3.titleLarge,
+      // A list's section and a day's heading: Material 3 has nothing between the 22 of the bar's title and 16.
+      title3: M3.titleMedium,
+      title: M3.titleMedium,
+      body: M3.bodyLarge,
+      callout: M3.bodyLarge,
+      subhead: M3.bodyMedium,
+      small: M3.bodyMedium,
+      footnote: M3.bodySmall,
+      // An action said as a word.
+      label: M3.labelLarge,
+      caption: M3.bodySmall,
+      cardTitle: M3.titleSmall,
+      cardKind: M3.labelMedium,
+    });
+  });
+
+  test("a size of its own takes that size's tracking on Android; a font of its own, none", () => {
+    const body = variantMetrics("android", "body");
+    expect(ownTracking("android", body, { fontSize: 17 })).toEqual(M3.bodyLarge);
+    // Its own size's, whatever the variant.
+    expect(ownTracking("android", variantMetrics("android", "caption"), { fontSize: 16 }).letterSpacing).toBe(0);
+    expect(ownTracking("android", body, { fontSize: 12 }).letterSpacing).toBe(0.1);
+    expect(ownTracking("android", variantMetrics("android", "small", weights.medium), { fontSize: 14 })).toEqual(
+      M3.labelLarge,
+    );
+    // No size of its own: the variant's role as it is.
+    expect(ownTracking("android", body, {})).toBe(body);
+    expect(ownTracking("android", body, null)).toBe(body);
+    // A font of its own keeps that font's spacing, on both systems.
+    expect(ownTracking("android", body, { fontSize: 15, fontFamily: "mono" })).not.toHaveProperty("letterSpacing");
+    expect(ownTracking("ios", variantMetrics("ios", "body"), { fontFamily: "mono" })).not.toHaveProperty(
+      "letterSpacing",
+    );
+    // iOS's tracking is the system font's own at any size.
+    const iosBody = variantMetrics("ios", "body");
+    expect(ownTracking("ios", iosBody, { fontSize: 19 })).toBe(iosBody);
+  });
+
+  test("Android: a weight a text sets over its variant makes the variant that role in that weight", () => {
+    expect(variantMetrics("android", "body", weights.semibold)).toEqual(M3.titleMedium);
+    expect(variantMetrics("android", "small", weights.semibold)).toEqual(M3.labelLarge);
+    expect(variantMetrics("android", "caption", weights.medium)).toEqual(M3.labelMedium);
+    expect(variantMetrics("android", "title", weights.bold)).toEqual({ ...M3.titleMedium, fontWeight: weights.bold });
+    expect(variantMetrics("android", "body")).toBe(variantMetrics("android", "body"));
+  });
+});
+
+test("Android 14 and up grow large letters less than small ones, as the system's own tables say", () => {
+  // Body (16/24) at each step of the system's text size setting, and between two of them.
+  const body = [1, 1.15, 1.3, 1.5, 1.8, 2].map((k) => [androidSp(16, k), androidSp(24, k)].map((n) => +n.toFixed(2)));
+  expect(body).toEqual([
+    [16, 24],
+    [18.1, 25.2],
+    [20.2, 26.4],
+    [23, 28],
+    [26, 32.8],
+    [28, 36],
+  ]);
+  expect(androidSp(16, 1.4)).toBeCloseTo((20.2 + 23) / 2, 6);
+  // A size it lists, one under them all and one past them all; smaller letters than the default shrink in a straight line.
+  expect(androidSp(14, 2)).toBe(26);
+  expect(androidSp(4, 2)).toBeCloseTo(8, 6);
+  expect(androidSp(120, 2)).toBeCloseTo(120, 6);
+  expect(androidSp(16, 0.85)).toBeCloseTo(13.6, 6);
+  // A larger setting or a larger size never draws smaller.
+  const steps = [1, 1.05, 1.1, 1.17, 1.3, 1.4, 1.5, 1.7, 1.8, 2];
+  for (let sp = 8; sp <= 40; sp++) {
+    const drawn = steps.map((k) => androidSp(sp, k));
+    expect(drawn).toEqual([...drawn].sort((a, b) => a - b));
+    for (const k of steps) expect(androidSp(sp + 1, k)).toBeGreaterThan(androidSp(sp, k));
+  }
 });
 
 test("an icon beside text centers a hair under the line's middle, where the small letters are", () => {
@@ -112,32 +314,6 @@ test("a line's lead, an icon or a maker's mark in its place, centers on the firs
   expect(leadBox(line, 28)).toEqual({ paddingTop: 0, height: 28 });
 });
 
-test("a row's switch beside words that may wrap sits level with the label's line, the row no taller for it", () => {
-  // From the line's top (`leadBox`) the 28 pt switch hung 3 pt under a one-line label and made the row 58 tall.
-  const src = (f: string) => readFileSync(join(import.meta.dir, "../src", f), "utf8");
-  expect(src("ui/Grouped.tsx")).toContain(
-    "{ marginTop: line.middle - SWITCH_H / 2, marginBottom: line.height - line.middle - SWITCH_H / 2 }",
-  );
-  expect(src("ui/Grouped.tsx")).toContain("<View style={switchOnLine}>");
-  expect(src("features/shared/parts.tsx")).not.toContain("<View style={onLine(28)}>");
-});
-
-test("an icon's tile beside words that may wrap sits on the label's first line in every row, the row no taller for it", () => {
-  // Only tree rows did: elsewhere the 30 pt tile stood at the row's top, its middle 4 pt under a one-line label's, and
-  // the row was 60 tall instead of 52 (an agent's "Who can talk" row).
-  const grouped = readFileSync(join(import.meta.dir, "../src/ui/Grouped.tsx"), "utf8");
-  expect(grouped).toContain(
-    "const tileOnLine = line\n    ? { marginTop: line.middle - TILE / 2, marginBottom: line.height - line.middle - TILE / 2 }",
-  );
-  expect(grouped).not.toContain("depth > 0 && line");
-  // The tile's box takes the line's height: 15 above, the 22 pt line, 15 under, as a one-line row's 52.
-  const line = { height: 22, middle: readingMiddle(17, 22) };
-  const tile = 30;
-  const box = tile + (line.middle - tile / 2) + (line.height - line.middle - tile / 2);
-  expect(box).toBeCloseTo(line.height, 6);
-  expect(15 + box + 15).toBeCloseTo(52, 6);
-});
-
 test("a mark beside words (an orbit, the waiting mark) centres on the capitals, the line's middle, not lower", () => {
   // The work line (small: 15/20) with its 12 pt orbit: on the capitals it starts 4 pt down; where the eye reads the
   // small letters it sat 1.2 pt lower, and the words read higher than it.
@@ -157,8 +333,8 @@ test("a mark beside words (an orbit, the waiting mark) centres on the capitals, 
     "features/chat/ConsultationScreen.tsx",
     "features/chat/WorkLine.tsx",
     "features/auth/AskWaiting.tsx",
-    "features/auth/AuthFlow.tsx",
-    "features/issues/IssueScreen.tsx",
+    "features/auth/SignInScreen.tsx",
+    "features/issues/TaskWork.tsx",
     "features/task-manager/parts.tsx",
     "features/missions/MissionScreen.tsx",
     "features/computer/Cover.tsx",
@@ -190,29 +366,9 @@ describe("count badge", () => {
     }
   });
 
-  test("a face's initial is one line the tile's height, centred both ways, as a count sits in its pill", () => {
-    for (const size of [24, 32, 40]) {
-      const text = initialText(size);
-      expect(text).toEqual({
-        fontSize: size * 0.42,
-        lineHeight: size,
-        includeFontPadding: false,
-        textAlign: "center",
-        textAlignVertical: "center",
-      });
-    }
-    // A tile whose letter keeps its own size (a maker without a mark, a voter) is centred the same way.
-    expect(initialText(30, 13)).toMatchObject({ fontSize: 13, lineHeight: 30, includeFontPadding: false });
-  });
-
-  test("every tile with an initial on the phone draws it that way", () => {
-    const src = (path: string) => readFileSync(join(import.meta.dir, "../src", path), "utf8");
-    expect(src("agent/PersonAvatar.tsx")).toContain("...initialText(size)");
-    expect(src("ui/ProviderLogo.tsx")).toContain("...initialText(box, INITIAL_SIZE[size])");
-    // A vote's voters are their faces (the photo, else PersonAvatar's initial), never a letter of the poll's own.
-    const poll = src("features/blocks/PollCard.tsx");
-    expect(poll).toContain('<Face who={{ type: "person", id: v }} size={20} />');
-    expect(poll).not.toContain(".slice(0, 1)");
+  test("the pill grows both ways with the text size, as far as chrome does, so one digit stays in a circle", () => {
+    expect([0.85, 1, 1.15, 1.3, 2].map((scale) => countSide(20, scale))).toEqual([20, 20, 23, 26, 26]);
+    expect(countSide(16, 2)).toBe(21);
   });
 });
 
@@ -230,12 +386,38 @@ describe("the person's text size, for the whole app", () => {
     expect(scaleMetrics(17, 22, APP_TEXT_SCALE.lg)).toEqual({ fontSize: 19, lineHeight: 25 });
     expect(scaleMetrics(13, 18, APP_TEXT_SCALE.xl)).toEqual({ fontSize: 16, lineHeight: 22 });
   });
+});
 
-  test("Text grows its variant, never a size set on purpose, and a cap bounds both together", () => {
-    const src = (path: string) => readFileSync(join(import.meta.dir, "../src", path), "utf8");
-    const text = src("ui/Text.tsx");
-    expect(text).toContain("const fixed = own?.fontSize != null || (cap != null && cap > 0 && cap <= 1);");
-    expect(text).toContain("Math.max(1, cap / k)");
-    expect(src("providers/AppProviders.tsx")).toContain("<TextScaleProvider size={textSizeOf(org?.chatPrefs)}>");
+describe("grouped text at accessibility sizes", () => {
+  test("usage fits under the setting when the trailing column only has room for a count", () => {
+    expect(inlineFigure(false, "14% usado")).toBe(true);
+    expect(inlineFigure(true, "14% usado")).toBe(false);
+    expect(inlineFigure(true, "100%")).toBe(true);
+    expect(inlineFigure(true, "2")).toBe(true);
   });
+
+  test("a value stays at its row's end until the label would be squeezed", () => {
+    expect(listTextLayout(1).stacked).toBe(false);
+    expect(listTextLayout(CHROME_MAX_SCALE).stacked).toBe(false);
+    expect(listTextLayout(1.4).stacked).toBe(true);
+  });
+
+  test("allows room for names, as many words of a summary as at the default size, and unlimited lines", () => {
+    expect(listTextLayout(1)).toMatchObject({ labelLines: 1, subLines: 1, summaryLines: 2 });
+    expect(listTextLayout(2)).toMatchObject({ labelLines: 3, subLines: 3, summaryLines: 4, stacked: true });
+    expect(listTextLayout(2, 0, 3)).toMatchObject({ labelLines: 0, subLines: 6 });
+  });
+
+  test("a switch keeps its full description at every size, whether on or off", () => {
+    expect(listTextLayout(1, 2, 1, true).labelLines).toBe(0);
+    expect(listTextLayout(2, 2, 1, true)).toMatchObject({ labelLines: 0, subLines: 3 });
+  });
+});
+
+test("larger text leaves the full segment width for the words when three or more counters compete", () => {
+  const counted = [{ count: 2 }, { count: 123 }, { count: 0 }];
+  expect(stackSegmentCounts(1, counted)).toBe(false);
+  expect(stackSegmentCounts(1.15, counted)).toBe(true);
+  expect(stackSegmentCounts(2, counted.slice(0, 2))).toBe(false);
+  expect(stackSegmentCounts(2, [{}, {}, {}])).toBe(false);
 });

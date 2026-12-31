@@ -1,16 +1,20 @@
 import { type InvitationPreview, useAuthConfig } from "@agenteschat/client";
 import { joinNames } from "@agenteschat/client/lib/format";
+import { breaksAfterAt } from "@agenteschat/client/lib/text";
 import { useNavigation } from "expo-router";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Animated, { Easing, FadeInUp } from "react-native-reanimated";
+import { signOut } from "@/features/account";
 import { agentLook } from "@/features/shared/logic";
 import { useSession } from "@/providers/session";
-import { AgentAvatar, type AgentMode, Button, Icon, LineIcon, Text, useTheme } from "@/ui";
+import { AgentAvatar, type AgentMode, Button, confirmAction, FacePile, LineIcon, Text, useTheme } from "@/ui";
+import { AuthLink } from "@/ui/auth/AuthLink";
 import { CENTER } from "@/ui/auth/AuthScaffold";
 import { router } from "@/ui/navigation";
-import { Quiet, Terms } from "./AuthFlow";
 import { boldParts } from "./links";
+import { Quiet, Terms } from "./sign-in-parts";
 
 /** What an invitation's screens show of who works there. */
 export type InvitedAgents = NonNullable<InvitationPreview["agents"]>;
@@ -27,17 +31,49 @@ export function CloseIfFirst() {
   return <Quiet label={t("mobile.common.close")} onPress={() => router.replace(session.signedIn ? "/" : "/sign-in")} />;
 }
 
-/** Leaves an invitation that leads nowhere: home when signed in, else the sign-in. */
-export function LeaveButton() {
+/**
+ * The way on from an invitation that leads this person nowhere. Signed out: the sign-in, for who has an account (someone
+ * new who made one there would end up in a workspace of their own). Signed in: another account,
+ * which asks first because it signs this one out (`stay`: the invitation goes on from there, signed out), and apart
+ * from it the way back to the app (`CloseIfFirst`).
+ */
+export function LeaveButton({ stay = false }: { stay?: boolean }) {
   const { t } = useTranslation();
   const session = useSession();
+  const [leaving, setLeaving] = useState(false);
+  const leave = async () => {
+    setLeaving(true);
+    await signOut();
+    if (stay) setLeaving(false);
+    else router.replace("/sign-in");
+  };
+  if (!session.signedIn && !leaving)
+    return (
+      <Button
+        variant="secondary"
+        wide
+        label={t("invite.ask.haveAccountSignIn")}
+        onPress={() => router.replace("/sign-in")}
+      />
+    );
   return (
-    <Button
-      variant="ghost"
-      wide
-      label={t("mobile.invite.otherAccount")}
-      onPress={() => router.replace(session.signedIn ? "/" : "/sign-in")}
-    />
+    <>
+      <Button
+        variant="secondary"
+        wide
+        label={t("mobile.invite.otherAccount")}
+        loading={leaving}
+        onPress={() =>
+          confirmAction({
+            title: t("mobile.me.signOutConfirm"),
+            text: t("mobile.me.signOutConfirmText"),
+            action: t("mobile.me.signOut"),
+            onConfirm: () => void leave(),
+          })
+        }
+      />
+      {leaving ? null : <CloseIfFirst />}
+    </>
   );
 }
 
@@ -55,17 +91,16 @@ const FACE = 22;
 /** "Ada, Theo, Lia e mais 2 já trabalham lá", their faces leading the first line. */
 export function AgentsThere({ agents, more }: { agents: InvitedAgents; more: number }) {
   const line = useAgentsLine("invite.ask.agents", agents, more);
+  const { colors } = useTheme();
   if (!line) return null;
   return (
     <View style={styles.lead}>
       <LineIcon variant="small" size={FACE}>
-        <View style={styles.faces}>
-          {agents.map((a, i) => (
-            <View key={a.id} style={i > 0 ? styles.overlap : undefined}>
-              <AgentAvatar agent={{ ...agentLook(a), id: a.id }} size={FACE} live={false} />
-            </View>
+        <FacePile size={FACE} ground={colors.bg}>
+          {agents.map((a) => (
+            <AgentAvatar key={a.id} agent={{ ...agentLook(a), id: a.id }} size={FACE} live={false} />
           ))}
-        </View>
+        </FacePile>
       </LineIcon>
       <Text variant="small" tone="muted" style={styles.grow}>
         {line}
@@ -136,15 +171,18 @@ export function OrgLine({ agent, strong, text }: { agent?: InvitedAgents[number]
   );
 }
 
-/** The address an invitation is locked to: no field, nothing to change. */
+/**
+ * The address an invitation is locked to: no field, nothing to change. On a plate (the sunken gray was darker than the
+ * dark page) with the mail's mark, the field's words' inset.
+ */
 export function LockedEmail({ email }: { email: string }) {
   const { t } = useTranslation();
   const { colors: c } = useTheme();
   return (
-    <View style={[styles.locked, { backgroundColor: c.sunken }]} accessible accessibilityHint={t("invite.emailHelp")}>
-      <Icon name="lock" size={15} color={c.muted} />
-      <Text variant="subhead" tone="muted" numberOfLines={1} style={styles.grow}>
-        {email}
+    <View style={[styles.locked, { backgroundColor: c.plate }]} accessible accessibilityHint={t("invite.emailHelp")}>
+      <LineIcon variant="subhead" name="mail" size={15} color={c.muted} />
+      <Text variant="subhead" tone="muted" style={styles.grow}>
+        {breaksAfterAt(email)}
       </Text>
     </View>
   );
@@ -163,18 +201,7 @@ export function ErrorLine({ error }: { error: string | null }) {
 /** "Did you mean …?" under an address with a common typo. */
 export function DidYouMean({ fix, onFix }: { fix: string; onFix: (email: string) => void }) {
   const { t } = useTranslation();
-  return (
-    <Pressable
-      onPress={() => onFix(fix)}
-      accessibilityRole="button"
-      hitSlop={12}
-      style={({ pressed }) => (pressed ? styles.pressed : null)}
-    >
-      <Text variant="subhead" style={[CENTER, styles.link]}>
-        {t("auth.flow.didYouMean", { email: fix })}
-      </Text>
-    </Pressable>
-  );
+  return <AuthLink label={t("auth.flow.didYouMean", { email: fix })} onPress={() => onFix(fix)} />;
 }
 
 /** The Terms and the Privacy policy, where the server has both. */
@@ -192,7 +219,7 @@ export function Said({ reason }: { reason: string }) {
   const { t } = useTranslation();
   const { colors: c } = useTheme();
   return (
-    <View style={[styles.said, { backgroundColor: c.sunken }]}>
+    <View style={[styles.said, { backgroundColor: c.plate }]}>
       <Text variant="body">
         {boldParts(t("invite.ask.reasonSaid", { reason: WORDS })).map((part, i) =>
           part.bold ? (
@@ -213,19 +240,16 @@ const styles = StyleSheet.create({
   // The team side by side on the horizon, 12 apart, their feet on the sky's edge like the sign-in's agent.
   crew: { flexDirection: "row", alignItems: "flex-end", gap: 12 },
   lead: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
-  faces: { flexDirection: "row" },
-  overlap: { marginLeft: -6 },
   grow: { flex: 1, minWidth: 0 },
   org: { flexDirection: "row", alignItems: "center", gap: 10 },
   locked: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: 8,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingVertical: 12,
-    borderRadius: 14,
+    borderRadius: 15,
   },
   link: { fontWeight: "600" },
-  pressed: { opacity: 0.6 },
   said: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14 },
 });

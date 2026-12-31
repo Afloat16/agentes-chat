@@ -14,12 +14,18 @@ const tags = ["Agent desktop"];
 
 const AgentParams = OrgParams.extend({ agentId: z.uuid() });
 
-const DesktopStatus = z
+const PeekQuery = SeatQuery.extend({
+  peek: z.literal("1").optional().openapi({
+    description: "Said on a card, a header or a profile: a computer in standby isn't woken for it.",
+  }),
+});
+
+export const DesktopStatus = z
   .object({
     available: z.boolean(),
     reason: z.string().nullable().openapi({
       description:
-        "Why it can't be shown now: `no_desktop`, `no_computer`, `offline`, `runner_outdated`, `not_allowed` (its switch is off), `desktop_unavailable`, `browser_only` (this person's roles give them its browser, not its whole computer).",
+        "Why it can't be shown now: `no_desktop`, `no_computer`, `offline`, `runner_outdated`, `not_allowed` (its switch is off), `desktop_unavailable`, `browser_only` (this person's roles give them its browser, not its whole computer; with `available`, they see the screen only on the agent's tile in a call they are in), `busy_elsewhere` (seen only through a call, and hidden there while the agent works in a confidential thread).",
     }),
     detail: z.string().nullable().openapi({ description: "What the computer says it lacks (what to install)." }),
     running: z.boolean().openapi({
@@ -27,6 +33,9 @@ const DesktopStatus = z
     }),
     startedAt: z.string().nullable(),
     controllerUserId: z.string().nullable(),
+    controlShared: z.boolean().openapi({
+      description: "Someone else is in control, from a live call this person is in: they go on watching the desktop.",
+    }),
     handoff: BrowserHandoff.nullable().openapi({
       description:
         "The open handoff holding the desktop: its own, or the browser's when the agent's browser runs on its desktop (`screen`).",
@@ -41,6 +50,10 @@ const DesktopStatus = z
       description: "The agent is held, or its workspace is on hold: people may watch, nobody takes control.",
     }),
     browserOnDesktop: z.boolean().openapi({ description: "The agent's browser runs on this desktop (ADR 0058 §7)." }),
+    viaCall: z.literal(true).optional().openapi({
+      description:
+        "This person watches it only while the agent shares its screen in a call they are in: the live screen on its tile, and no other view of the computer.",
+    }),
   })
   .openapi("DesktopStatus");
 
@@ -52,6 +65,9 @@ const DesktopPicture = z
         width: z.number().int(),
         height: z.number().int(),
         capturedAt: z.string(),
+        kept: z.literal(true).optional().openapi({
+          description: "The last picture kept of the agent's browser, not its screen now.",
+        }),
       })
       .nullable(),
     reason: z.enum(["stopped", "hidden", "unavailable"]).nullable().openapi({
@@ -107,13 +123,14 @@ export function desktopRoutes(deps: AppDeps) {
       security,
       summary: "An agent's desktop: whether it can be shown and runs, who is in control, what this person may do",
       description: SEAT_NOTE,
-      request: { params: AgentParams, query: SeatQuery },
+      request: { params: AgentParams, query: PeekQuery },
       responses: { 200: json(DesktopStatus), ...errors },
     }),
     async (c) => {
       const { orgId, agentId } = c.req.valid("param");
-      const shared = c.req.valid("query").seat === SHARED_SEAT;
-      return c.json(await desktopStatus(desktopDeps(), c.get("user").id, orgId, agentId, shared), 200);
+      const { seat, peek } = c.req.valid("query");
+      const shared = seat === SHARED_SEAT;
+      return c.json(await desktopStatus(desktopDeps(), c.get("user").id, orgId, agentId, shared, peek === "1"), 200);
     },
   );
 
@@ -123,7 +140,8 @@ export function desktopRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/agents/{agentId}/desktop/picture",
       tags,
       security,
-      summary: "A recent picture of an agent's screen, for whoever may watch it; never starts a stopped one",
+      summary:
+        "A recent picture of an agent's screen, or the last kept of its browser, for whoever may watch it; never starts or wakes anything",
       description: SEAT_NOTE,
       request: { params: AgentParams, query: SeatQuery },
       responses: { 200: json(DesktopPicture), ...errors },
@@ -134,6 +152,7 @@ export function desktopRoutes(deps: AppDeps) {
       const limit = await deps.adapters.rateLimiter.consume(`desktop-picture:${userId}`, PICTURES_PER_MINUTE);
       if (!limit.allowed) throw new TooManyError("Slow down");
       const shared = c.req.valid("query").seat === SHARED_SEAT;
+      c.header("Cache-Control", "no-store");
       return c.json(await desktopPicture(desktopDeps(), userId, orgId, agentId, shared), 200);
     },
   );

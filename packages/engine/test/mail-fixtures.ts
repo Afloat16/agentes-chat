@@ -32,6 +32,17 @@ export const ICLOUD: MailPreset = {
   appPasswordUrl: "https://account.apple.com",
 };
 
+export const GMAIL: MailPreset = {
+  id: "gmail",
+  label: "Gmail",
+  imapHost: "imap.gmail.com",
+  imapPort: 993,
+  smtpHost: "smtp.gmail.com",
+  smtpPort: 587,
+  username: "address",
+  appPasswordUrl: "https://myaccount.google.com/apppasswords",
+};
+
 export const PUBLIC_URL = "http://localhost:3000";
 
 /**
@@ -39,7 +50,9 @@ export const PUBLIC_URL = "http://localhost:3000";
  * mailbox behind both), the mail tool source in the Tool Gateway, and
  * `MailDeps` for accounts and inbound mail. No network.
  */
-export async function mailSetup(options: { composio?: boolean; imap?: boolean; publicUrl?: string } = {}) {
+export async function mailSetup(
+  options: { composio?: boolean; imap?: boolean; publicUrl?: string; make?: typeof setup } = {},
+) {
   const box = createFakeMailConnector();
   const poller = createFakeMailPoller();
   const tester = createFakeMailTester();
@@ -49,11 +62,11 @@ export async function mailSetup(options: { composio?: boolean; imap?: boolean; p
     imap:
       options.imap === false
         ? null
-        : { connector: box.connector, poller: poller.poller, tester: tester.tester, presets: [ICLOUD] },
+        : { connector: box.connector, poller: poller.poller, tester: tester.tester, presets: [ICLOUD, GMAIL] },
   };
   const keyWrappers = [createLocalKeyWrapper(SECRET)];
   const toolDeps: MailToolDeps = { keyWrappers, mail, publicUrl: PUBLIC_URL };
-  const f = await setup({ toolSources: [createMailToolSource(toolDeps)] });
+  const f = await (options.make ?? setup)({ toolSources: [createMailToolSource(toolDeps)] });
   toolDeps.artifacts = f.artifactDeps;
   const deps: MailDeps = {
     db: f.db,
@@ -123,8 +136,8 @@ export async function giveMail(
 }
 
 /** A run of the agent in #general, as the Tool Gateway sees it. */
-export async function runContext(f: Fixture): Promise<ToolContext> {
-  const msg = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+export async function runContext(f: Fixture, personId = f.owner.id): Promise<ToolContext> {
+  const msg = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, personId, f.org.id, f.general.id, {
     body: "check the mail",
   });
   const [run] = await f.db

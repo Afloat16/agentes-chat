@@ -1,5 +1,6 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { AGENT_STATUS_ICONS, type AgentStatusIcon } from "@agenteschat/ui/presence/status-icons";
 import { type AgentWork, agentWorkFor, bareWork } from "./agent-work";
 import { caches, forgetOrgReads } from "./cache";
 import { publishOrgEvent } from "./events";
@@ -7,10 +8,11 @@ import { type PendingReturn, pendingReturns } from "./follow-through";
 import { type Judge, type JudgeGroup, startJudgmentState } from "./judge";
 import { queueLiveActivityRun } from "./live-activity-queue";
 import { requirePermission } from "./organizations";
-import { type OutOfOffice, outOfOffice } from "./out-of-office";
-import { rightHandId } from "./right-hand";
-import { routineSeer } from "./routines";
-import { runState } from "./run-state";
+import { type OutOfOffice, officeOf } from "./out-of-office";
+import { isRightHand, rightHandId } from "./right-hand";
+import { routineBriefOf } from "./routine-brief";
+import { agentSeer } from "./routines";
+import { AGENTS_PAUSED_WAIT, runState } from "./run-state";
 import { outageParkedSql } from "./runs";
 import { toolGroupKey } from "./tools/directory";
 import type { ToolContext, ToolDefinition, ToolSource } from "./tools/types";
@@ -68,7 +70,10 @@ export interface AgentStatusLine {
   text: string | null;
   kind: AgentStatusKind | null;
   subject: string | null;
+  /** Older apps read it: always null now (ADR 0084, addendum of 2026-12-13). */
   emoji: string | null;
+  /** The agent's own line's icon, one of `AGENT_STATUS_ICONS`; the apps draw a kind's icon themselves. */
+  icon?: string | null;
   until: string | null;
   /** Since when (a work's start). */
   since?: string;
@@ -123,7 +128,7 @@ const WAITING = ["waiting_approval", "waiting_input"] as const;
 
 /**
  * Every agent's presence and written status, for a member of the organization, with its work as they may read it
- * (`agentWorkFor`). An agent hidden from them (the agents list's rule, `routineSeer`) keeps its presence and its
+ * (`agentWorkFor`). An agent hidden from them (the agents list's rule, `agentSeer`) keeps its presence and its
  * work's state, but not its line or where it works, which can name a routine, task or channel.
  */
 export async function agentStatuses(
@@ -137,7 +142,7 @@ export async function agentStatuses(
     caches.orgReads.getOrLoad(`${orgId}:statuses`, () => loadAgentStatuses(db, orgId, now)) as Promise<
       AgentStatusView[]
     >,
-    routineSeer(db, orgId, actorId),
+    agentSeer(db, orgId, actorId),
     agentWorkFor(db, actorId, orgId, new Date(now.getTime() - AGENT_HEARTBEAT_FRESH_MS)),
     caches.orgReads.getOrLoad(`${orgId}:right-hand`, () => rightHandId(db, orgId)) as Promise<string | null>,
     pendingReturns(db, actorId, orgId),
@@ -146,9 +151,7 @@ export async function agentStatuses(
   return list.map((s) => {
     const w = work.get(s.agentId) ?? later.get(s.agentId) ?? null;
     const seen = s.agentId === rightHand ? rightHandFor(s, w) : s;
-    return sees({ agentId: s.agentId, createdByUserId: null })
-      ? { ...seen, work: w }
-      : { ...seen, status: null, work: w && bareWork(w) };
+    return sees(s.agentId) ? { ...seen, work: w } : { ...seen, status: null, work: w && bareWork(w) };
   });
 }
 
@@ -216,6 +219,7 @@ export async function loadAgentStatuses(
         brain: agents.brain,
         brainAccountId: agents.brainAccountId,
         brainAccountPinned: agents.brainAccountPinned,
+        brainAccountLentBy: agents.brainAccountLentBy,
         ownerUserId: agents.ownerUserId,
         machineId: agents.machineId,
         monthlyBudgetNanoUsd: agents.monthlyBudgetNanoUsd,
@@ -263,17 +267,19 @@ export async function loadAgentStatuses(
           and ${runState}->'waitingForBrain'->>'code' in ('plan_limit', 'budget')
           then ${runState}->'waitingForBrain'->>'code' end`,
         resetsAt: sql<string | null>`${runState}->'waitingForBrain'->>'resetsAt'`,
+        waitKey: sql<string | null>`${runState}->'waitingForBrain'->>'waitKey'`,
       })
       .from(agentRuns)
       .where(and(eq(agentRuns.orgId, orgId), inArray(agentRuns.status, [...ACTIVE, ...WAITING]), ...ofRuns)),
   ]);
-  const [works, outs] = await Promise.all([liveWorksByAgent(db, orgId, ids), outOfOffice(db, orgId, list, { now })]);
+  const [works, office] = await Promise.all([liveWorksByAgent(db, orgId, ids), officeOf(db, orgId, list, { now })]);
   const publicIds = await publicChannelIds(
     db,
     orgId,
     [...works.values()].flat().map((w) => w.channelId),
   );
   const ms = now.getTime();
+  const rightHands = new Set(list.filter(isRightHand).map((a) => a.id));
   // A running run without a recent heartbeat lost its worker: it doesn't count (recovery takes it within a minute).
   const alive = open
     .filter(
@@ -284,7 +290,17 @@ export async function loadAgentStatuses(
     // Asking its computer from the line it still waits (`computerWaitOf`): no "working" for the ask.
     .map((r) =>
       r.status === "running" && r.waitingMachineId ? { ...r, status: "waiting_input" as const, waitCode: "busy" } : r,
-    );
+    )
+    // Paused with every other agent, it says nothing of this one: the task manager says who paused them.
+    .filter((r) => r.waitCode !== AGENTS_PAUSED_WAIT)
+    // Parked on a sign-in's limit while its agent has room on another: it goes on there (`wakeLimitWaitsElsewhere`), so
+    // it says nothing of the agent, which answers meanwhile. Nor does the right hand's: its plans are each person's, so
+    // it still answers everyone else (its own plan at its limit is `office`'s).
+    .filter((r) => {
+      if (r.catchUp === "plan_limit" && rightHands.has(r.agentId)) return false;
+      const room = office.roomOn.get(r.agentId);
+      return !(room && r.catchUp === "plan_limit" && r.waitKey !== room);
+    });
   const runById = new Map(alive.map((r) => [r.id, r]));
   return list.map((a) => {
     // Long work (ADR 0121) speaks through its own line below, never through the wait lines.
@@ -308,7 +324,7 @@ export async function loadAgentStatuses(
       // Parked on a provider outage it waits on nobody: its line says the provider is down for as long as it is.
       status = waits.outage || ms - waits.updatedAt.getTime() < AGENT_WAIT_LINE_MS ? waitLine(waits) : null;
     }
-    const mine = works.get(a.id) ?? [];
+    const mine = (works.get(a.id) ?? []).filter((w) => w.state !== "agents_paused");
     // Precedence: its own words > its background works > a conversation run's line > what a run waits on.
     if (mine.length > 0 && stored?.line.by !== "self") status = workLine(mine, publicIds);
     const heavy =
@@ -320,7 +336,7 @@ export async function loadAgentStatuses(
     // stay. A conversation waiting on its plan or budget says so too (nothing could stand in for it), with how many
     // wait: one story for its status, its queue and its notes.
     const catchUps = runs.filter((r) => r.catchUp !== null && !r.background);
-    const out = outs.get(a.id) ?? catchUpOut(catchUps, now);
+    const out = office.out.get(a.id) ?? catchUpOut(catchUps, now);
     const thinking =
       working.some((r) => r.status === "running") ||
       mine.some((w) => w.status === "live" && (w.state === null || w.state === "working"));
@@ -457,7 +473,8 @@ function storedLine(a: StoredStatus, aliveRuns: Map<string, unknown>, now: Date)
           text: a.statusText,
           kind: null,
           subject: null,
-          emoji: a.statusEmoji,
+          emoji: null,
+          icon: statusIconOf(a.statusEmoji),
           until: a.statusUntil?.toISOString() ?? null,
         };
   return { line, busy: a.statusBusy };
@@ -608,7 +625,13 @@ export async function statusCandidates(
   ]);
   // A line is read by the whole workspace: a title or a name shows only where everyone may see it (a public channel;
   // a task with no channel is the workspace's).
-  const channelIds = [run.channelId, issue?.channelId, mission?.channelId].filter((id): id is string => Boolean(id));
+  const brief = routineBriefOf(trigger?.meta);
+  // A firing runs in the routine's own room, so what counts is where it reports. A message tagged with a routine
+  // outside a firing already sits there.
+  const reportsTo = brief?.deliverTo.channelId ?? run.channelId;
+  const channelIds = [run.channelId, issue?.channelId, mission?.channelId, reportsTo].filter((id): id is string =>
+    Boolean(id),
+  );
   const publicChannels = new Map(
     (
       await db
@@ -628,7 +651,10 @@ export async function statusCandidates(
     out.push({ kind: "mission", subject: mission.title, text: `Working on the mission "${mission.title}"` });
   }
   const routine = (trigger?.meta as { routine?: { name?: unknown } } | undefined)?.routine;
-  if (typeof routine?.name === "string" && routine.name) {
+  // A widget's routine carries the widget's title, and its board or draft may be closed to who reads the line: never
+  // named. A Drive file's reports to no conversation anyone chose: it is named as in Rotinas.
+  const named = !brief?.widget && (brief?.toDrive || publicChannels.has(reportsTo));
+  if (named && typeof routine?.name === "string" && routine.name) {
     out.push({ kind: "routine", subject: routine.name, text: `Running the routine "${routine.name}"` });
   }
   // Where it answers, only a public channel by name; a DM or a private channel says nothing worth a line.
@@ -684,7 +710,7 @@ export function statusQuestions(candidates: StatusCandidate[]) {
         "A quick answer from what it already knows, no tools",
         "A few short steps: one search, one file or one lookup",
         "Several minutes of work: research, code, a report or many steps",
-        "Long work that goes on in the background: a deploy, a big analysis, a mission",
+        "Long work that goes on in the background: a deploy, a big analysis, a long build",
       ],
     },
   };
@@ -913,6 +939,11 @@ async function stillFits(
 
 export const SET_STATUS_TOOL = "set_status";
 
+const STATUS_ICONS: ReadonlySet<string> = new Set(AGENT_STATUS_ICONS);
+/** One of our icons by name, else none (a line written before the icons holds an emoji). */
+const statusIconOf = (name: string | null): AgentStatusIcon | null =>
+  name && STATUS_ICONS.has(name) ? (name as AgentStatusIcon) : null;
+
 /**
  * The built-in `set_status`: the agent says what it is doing ("Revisando o PR #12"), shown next to its
  * name everywhere, and may ask not to be interrupted (`busy`). It clears when the run ends, or at
@@ -929,7 +960,11 @@ export function createSetStatusToolSource(deps: { pubsub?: PubSub } = {}): ToolS
       type: "object",
       properties: {
         text: { type: "string", maxLength: AGENT_STATUS_TEXT_MAX },
-        emoji: { type: "string", maxLength: 16, description: "One emoji, optional." },
+        icon: {
+          type: "string",
+          enum: [...AGENT_STATUS_ICONS],
+          description: "Optional: the icon shown before the line, by name (issue, code, globe, mail, chart, pen…).",
+        },
         busy: { type: "boolean", description: "Heavy work: people see you as busy." },
         minutes: {
           type: "integer",
@@ -947,8 +982,11 @@ export function createSetStatusToolSource(deps: { pubsub?: PubSub } = {}): ToolS
         .trim()
         .replace(/\s+/g, " ")
         .slice(0, AGENT_STATUS_TEXT_MAX);
-      const emoji = typeof input.emoji === "string" && input.emoji.trim() ? input.emoji.trim().slice(0, 16) : null;
+      const icon = statusIconOf(typeof input.icon === "string" ? input.icon : null);
       const minutes = typeof input.minutes === "number" ? Math.min(input.minutes, AGENT_STATUS_MAX_MS / 60_000) : null;
+      // Shown while its run lives or until its end: a background task has no run.
+      if (text && !minutes && !ctx.runId)
+        return { content: "Nothing shown: in a background task, give `minutes` too.", isError: true };
       const now = new Date();
       await ctx.db
         .update(agents)
@@ -957,7 +995,8 @@ export function createSetStatusToolSource(deps: { pubsub?: PubSub } = {}): ToolS
             ? {
                 statusSource: "self",
                 statusText: text,
-                statusEmoji: emoji,
+                // The column predates the icons: it holds the icon's name (ADR 0084, addendum of 2026-12-13).
+                statusEmoji: icon,
                 statusBusy: input.busy === true,
                 statusRunId: ctx.runId || null,
                 statusUntil: minutes ? new Date(now.getTime() + minutes * 60_000) : null,

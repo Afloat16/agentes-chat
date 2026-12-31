@@ -11,30 +11,34 @@ import {
   useRoster,
   useUpdateChannel,
 } from "@agenteschat/client";
-import { WORK_TICK_MS, workLine, workLineText } from "@agenteschat/client/lib/agent-work";
-import { managesAgent, opensDetails } from "@agenteschat/client/lib/audience";
+import { WORK_TICK_MS, workForConversation, workLine, workLineText } from "@agenteschat/client/lib/agent-work";
+import { listsAgent, managesAgent, opensDetails } from "@agenteschat/client/lib/audience";
+import { inCallWords } from "@agenteschat/client/lib/call-card";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { useHeldWhile } from "@agenteschat/client/lib/hold";
 import { isConnected, sheetGroups } from "@agenteschat/client/lib/member-groups";
 import { can, leavesChannel, makesAgents, managesChannel, setsAutoReply } from "@agenteschat/client/lib/permissions";
 import { agentMemberLine, agentStatusShort, agentWhyKey, isAgentOff, liveLine } from "@agenteschat/client/lib/presence";
-import { joinsChannels } from "@agenteschat/client/lib/right-hand";
-import { picksForMe, replyAloneKey } from "@agenteschat/client/lib/routing";
+import { isRightHand, joinsChannels } from "@agenteschat/client/lib/right-hand";
+import { leadTakesRoom, picksForMe, replyAloneKey } from "@agenteschat/client/lib/routing";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { LayoutAnimationConfig } from "react-native-reanimated";
 import { useOrg } from "@/providers/org";
 import {
   Button,
+  confirmAction,
   EmptyState,
+  GROUPED_ROW,
   GroupedFooter,
   GroupedHeader,
   GroupedList,
   GroupedRow,
+  type IconName,
   Locked,
   SCREEN_X,
   SearchField,
@@ -42,20 +46,28 @@ import {
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
-import { chooseAction, confirmAction, Gap, SettingsPage } from "../settings/parts";
+import { useCallPresence } from "../calls/queries";
+import { chatHref } from "../links/logic";
+import { chooseAction, Gap, SettingsPage } from "../settings/parts";
 import { AgentFace, Face, OpensAgent } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
-import { useColors, useDirectory, useMeId, useNow, useOrgId, useOwnsAgent, usePullRefresh } from "../shared/hooks";
-import { PushedLargeTitle } from "../shared/PushedLargeTitle";
+import {
+  useColors,
+  useDirectory,
+  useErrorToast,
+  useMeId,
+  useNow,
+  useOrgId,
+  useOwnsAgent,
+  usePullRefresh,
+} from "../shared/hooks";
+import { PaperScreen } from "../shared/PaperScreen";
 import { goBack, Loaded, successHaptic, tapHaptic, useLatest } from "../shared/parts";
 import { usePresenceOf } from "../status/hooks";
-import { lineText } from "../status/logic";
 import { addTargets, channelMembersHrefs } from "./members";
 
 /** Above this many members the list gets a search field (as the web's channel details). */
 const SEARCH_FROM = 8;
-/** A face in a members row: the lists' size, in GroupedRow's 36 column. */
-const FACE = 30;
 
 type Kind = "person" | "agent";
 interface Who {
@@ -97,7 +109,7 @@ const lineOf = (
       : t("channelMembers.aloneLine", agentGrammar(w.name));
   if (!lead) return line;
   const responsible = t("channelMembers.lead");
-  return w.autoReply && picksForMe(routing) ? responsible : [responsible, line].join(" · ");
+  return w.autoReply && leadTakesRoom(routing) ? responsible : [responsible, line].join(" · ");
 };
 
 /**
@@ -131,7 +143,6 @@ function useRemoveMember(channelId: string, channelName: string) {
         agentGrammar(w.name),
       ),
       action: t("channelMembers.removeConfirm"),
-      cancel: t("common.cancel"),
       onConfirm: () => remove.mutate(w, after ? { onSuccess: () => after() } : {}),
     });
   return { ask, pending: remove.isPending };
@@ -167,7 +178,7 @@ export function ChannelMembersScreen({ channelId }: { channelId: string }) {
     const line = workLine(
       t,
       i18n.language,
-      presence.agent(id)?.work,
+      workForConversation(presence.agent(id)?.work, channelId),
       {
         agentName: (x) => dir.agentById.get(x)?.name,
         channelName: (x) => channelsById.get(x)?.name,
@@ -176,6 +187,14 @@ export function ChannelMembersScreen({ channelId }: { channelId: string }) {
       now,
     );
     return line ? workLineText(line) : null;
+  };
+  // In a call, that is what the line says (the web's members column): which one only where I may see it.
+  const inCalls = useCallPresence();
+  const inCallText = (w: Pick<Who, "kind" | "id">) => {
+    const where = inCalls.get(`${w.kind}:${w.id}`);
+    return where
+      ? inCallWords(t, where, where.channelId ? channelsById.get(where.channelId)?.name : undefined, channelId)
+      : null;
   };
   const editable = managesChannel(channel, meId, org);
   const [q, setQ] = useState("");
@@ -206,17 +225,35 @@ export function ChannelMembersScreen({ channelId }: { channelId: string }) {
     people: t("channelMembers.people"),
     offline: t("presence.offline"),
   };
-  /** An off agent's line as the web's column (`agentMemberLine`), else its work and how it answers here. */
-  const subtitleOf = (w: Who) => {
-    if (w.kind === "person") return lineOf(t, w, routing);
-    const a = presence.agent(w.id);
+  // A person's email only where two people share a name: it tells them apart, else it is one more line.
+  const nameCount = new Map<string, number>();
+  for (const w of all) if (w.kind === "person") nameCount.set(w.name, (nameCount.get(w.name) ?? 0) + 1);
+  /** An off agent's line as the web's column (`agentMemberLine`); null for one that is on. */
+  const offLine = (agentId: string) => {
+    const a = presence.agent(agentId);
     const why = a ? agentWhyKey(a.presence, a.noAi) : null;
-    if (!a || !why)
-      return [workText(w.id), lineOf(t, w, routing, w.id === channel?.leadAgentId)].filter(Boolean).join("\n");
+    if (!a || !why) return null;
     const own = liveLine(a.noAi ? null : a.status?.status, now);
-    const under = agentMemberLine(workText(w.id), own && agentStatusShort(t, own, i18n.language), why);
-    return under?.work ?? (under?.line ? lineText(under.line) : t(`presence.agentWhy.${why}`));
+    return { why, under: agentMemberLine(workText(agentId), own && agentStatusShort(t, own, i18n.language), why) };
   };
+  /**
+   * An off agent's line as the web's column, else its work and how it answers here, only when that is the exception
+   * (it waits for its @, or it is the channel's responsible one).
+   */
+  const subtitleOf = (w: Who) => {
+    const call = inCallText(w);
+    if (call) return call;
+    if (w.kind === "person") return (nameCount.get(w.name) ?? 0) > 1 ? lineOf(t, w, routing) : "";
+    const offNow = offLine(w.id);
+    const lead = w.id === channel?.leadAgentId;
+    const usual = w.autoReply && picksForMe(routing) && !lead;
+    if (!offNow) return [workText(w.id), usual ? null : lineOf(t, w, routing, lead)].filter(Boolean).join("\n");
+    const { under, why } = offNow;
+    return under?.work ?? (under?.line ? under.line.text : t(`presence.agentWhy.${why}`));
+  };
+  /** Our icon before an agent's own line (never an emoji), when its line is what shows under its name. */
+  const subIconOf = (w: Who): IconName | null =>
+    inCallText(w) ? "call" : w.kind === "agent" ? (offLine(w.id)?.under?.line?.icon ?? null) : null;
 
   /**
    * What a row opens: an agent whose answers here can be set, or who can be taken out, its own screen; a person who can
@@ -242,12 +279,7 @@ export function ChannelMembersScreen({ channelId }: { channelId: string }) {
   });
 
   return (
-    <PushedLargeTitle
-      title={t("shell.members")}
-      grouped
-      keyboard
-      refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
-    >
+    <PaperScreen title={t("shell.members")} pull={pull}>
       {/* The settings pages' body (`SettingsPage`): their sides, and what was there as it opened doesn't fade in. */}
       <Locked when={removal.pending} style={styles.page}>
         <LayoutAnimationConfig skipEntering>
@@ -263,7 +295,6 @@ export function ChannelMembersScreen({ channelId }: { channelId: string }) {
               />
             </View>
           ) : null}
-          <GroupedFooter>{t("channelMembers.caption")}</GroupedFooter>
           <Gap />
           {editable && !needle ? (
             <GroupedList>
@@ -277,11 +308,11 @@ export function ChannelMembersScreen({ channelId }: { channelId: string }) {
           {roster.isPending ? (
             <SkeletonList rows={4} />
           ) : roster.isError ? (
-            <LoadFailed onRetry={() => void roster.refetch()} />
+            <LoadFailed error={roster.error} onRetry={() => void roster.refetch()} />
           ) : needle && shown.length === 0 ? (
             <EmptyState
               size="inline"
-              title={t("channel.detailsEmpty", { q: q.trim() })}
+              title={t("common.noMatch", { q: q.trim() })}
               action={
                 <Button variant="secondary" size="sm" label={t("filters.clearSearch")} onPress={() => setQ("")} />
               }
@@ -291,7 +322,7 @@ export function ChannelMembersScreen({ channelId }: { channelId: string }) {
               {groups.map((g) =>
                 g.rows.length > 0 ? (
                   <Fragment key={g.key}>
-                    <GroupedHeader>{`${label[g.key]} · ${g.count}`}</GroupedHeader>
+                    <GroupedHeader note={String(g.count)}>{label[g.key]}</GroupedHeader>
                     <GroupedList>
                       {g.rows.map((w) => {
                         const mine = w.kind === "person" && w.id === meId;
@@ -303,8 +334,10 @@ export function ChannelMembersScreen({ channelId }: { channelId: string }) {
                             name={w.name}
                             label={mine ? `${w.name}${t("common.youSuffix")}` : w.name}
                             sub={subtitleOf(w)}
+                            subIcon={subIconOf(w)}
                             // Off for now (the web's Offline rows): in faint, under its own header.
                             faint={off(w)}
+                            working={w.kind === "agent" && presence.agent(w.id)?.presence === "working"}
                             opens={opens(w, mine)}
                             ring={c.raised}
                             onOpen={open}
@@ -327,7 +360,7 @@ export function ChannelMembersScreen({ channelId }: { channelId: string }) {
           {editable ? null : <GroupedFooter>{t("channelMembers.readOnly")}</GroupedFooter>}
         </LayoutAnimationConfig>
       </Locked>
-    </PushedLargeTitle>
+    </PaperScreen>
   );
 }
 
@@ -335,8 +368,8 @@ export function ChannelMembersScreen({ channelId }: { channelId: string }) {
 type RowOpens = "screen" | "menu" | "profile" | null;
 
 /**
- * One member: the face (an agent's opens its profile), the name, the line under it, faint while off. Drawn again only
- * when what it shows changes, not at every change of anyone's presence.
+ * One member: the face (an agent's opens its profile, in its aura at work: ADR 0084 §26), the name, the line under
+ * it, faint while off. Drawn again only when what it shows changes, not at every change of anyone's presence.
  */
 const RosterRow = memo(function RosterRow({
   kind,
@@ -344,7 +377,9 @@ const RosterRow = memo(function RosterRow({
   name,
   label,
   sub,
+  subIcon,
   faint,
+  working,
   opens,
   ring,
   onOpen,
@@ -354,7 +389,10 @@ const RosterRow = memo(function RosterRow({
   name: string;
   label: string;
   sub: string;
+  subIcon: IconName | null;
   faint: boolean;
+  /** An agent at work: its face wears its aura in place of the "working" badge. */
+  working: boolean;
   opens: RowOpens;
   /** The surface the face's presence badge is ringed in. */
   ring: string;
@@ -362,7 +400,16 @@ const RosterRow = memo(function RosterRow({
   /** Always with a face: GroupedList reads it to start the hairline after the face's column, as a GroupedRow's. */
   leading: boolean;
 }) {
-  const face = <Face who={{ type: kind, id }} size={FACE} live={false} presence ring={ring} />;
+  const face = (
+    <Face
+      who={{ type: kind, id }}
+      size={GROUPED_ROW.lead}
+      live={false}
+      presence
+      ring={ring}
+      mode={working ? "run" : "idle"}
+    />
+  );
   const what = opens;
   const tap =
     what === null
@@ -373,8 +420,10 @@ const RosterRow = memo(function RosterRow({
       // An agent's face opens its profile, as on every surface about it; the row its options.
       leading={kind === "agent" ? <OpensAgent agentId={id}>{face}</OpensAgent> : face}
       label={label}
+      // A long name wraps once, an address keeps its line whole: who it is never ends in "…" early.
       sub={sub}
-      subLines={kind === "agent" ? 2 : 1}
+      subIcon={subIcon}
+      subLines={2}
       faint={faint}
       {...tap}
     />
@@ -392,6 +441,8 @@ function ChannelOwnActions({ channel }: { channel: Channel }) {
   const toast = useToast();
   const mute = useMuteChannel(orgId);
   const leave = useLeaveChannel(orgId);
+  const api = useApi();
+  const qc = useQueryClient();
   const roster = useRoster(orgId, channel.id);
   const failed = (e: unknown) => toast({ title: errorText(t, e, i18n.language), icon: "x" });
   // The channel leaves my lists before the server answers: this screen and the conversation under it go at once, and
@@ -400,10 +451,27 @@ function ChannelOwnActions({ channel }: { channel: Channel }) {
   const go = () => {
     successHaptic();
     router.dismiss(2);
-    leave
-      .mutateAsync(channel.id)
-      .then(() => toast({ title: t("channel.left", { channel: channel.name }), icon: "check" }), failed);
+    leave.mutateAsync(channel.id).then(
+      () =>
+        toast({
+          title: t("channel.left", { channel: channel.name }),
+          icon: "check",
+          // A private one only comes back through someone in it.
+          ...(channel.visibility === "private"
+            ? {}
+            : { action: { label: t("channelCategories.undo"), onPress: back } }),
+        }),
+      failed,
+    );
   };
+  const back = () =>
+    void api.chat
+      .join(orgId, channel.id)
+      .then(async () => {
+        await qc.invalidateQueries({ queryKey: keys.channels(orgId) });
+        router.push(chatHref(channel.id));
+      })
+      .catch(failed);
   const ask = () => {
     if (channel.visibility !== "private") return go();
     const alone = (roster.data ?? []).filter((m) => m.type !== "agent").length === 1;
@@ -411,7 +479,6 @@ function ChannelOwnActions({ channel }: { channel: Channel }) {
       title: t("channel.leaveTitle", { channel: channel.name }),
       text: t(alone ? "channel.leaveLast" : "channel.leavePrivate"),
       action: t(alone ? "channel.leaveLastConfirm" : "channel.leaveConfirm"),
-      cancel: t("common.cancel"),
       onConfirm: go,
     });
   };
@@ -430,6 +497,7 @@ function ChannelOwnActions({ channel }: { channel: Channel }) {
               onSuccess: () =>
                 toast({
                   title: t(muted ? "mobile.chat.unmuted" : "mobile.chat.muted", { channel: channel.name }),
+                  subtitle: muted ? undefined : t("contextMenu.mutedNote"),
                   icon: muted ? "sound" : "mute",
                 }),
               onError: failed,
@@ -456,6 +524,7 @@ export function ChannelAgentScreen({ channelId, agentId }: { channelId: string; 
   const dir = useDirectory();
   const meId = useMeId();
   const toast = useToast();
+  const failed = useErrorToast();
   const refresh = useRefresh(channelId);
   const roster = useRoster(orgId, channelId);
   const routing = useAiStatus(orgId).data?.routing;
@@ -478,9 +547,9 @@ export function ChannelAgentScreen({ channelId, agentId }: { channelId: string; 
       setAutoReply(on);
     },
     onSuccess: refresh,
-    onError: () => {
+    onError: (err) => {
       setAutoReply(null);
-      toast({ title: t("mobile.app.failed"), icon: "x" });
+      failed(err);
     },
   });
   // The channel's responsible agent: one at a time, set here for this one or taken back.
@@ -514,11 +583,11 @@ export function ChannelAgentScreen({ channelId, agentId }: { channelId: string; 
   };
 
   return (
-    <SettingsPage title={name} {...(channel ? { subtitle: `#${channelName}` } : {})} locked={removal.pending}>
+    <SettingsPage title={name} locked={removal.pending}>
       {roster.isPending ? (
         <SkeletonList rows={3} />
       ) : roster.isError ? (
-        <LoadFailed onRetry={() => void roster.refetch()} />
+        <LoadFailed error={roster.error} onRetry={() => void roster.refetch()} />
       ) : member ? (
         <>
           <Gap />
@@ -526,7 +595,7 @@ export function ChannelAgentScreen({ channelId, agentId }: { channelId: string; 
           {agent && opensDetails(agent) ? (
             <GroupedList>
               <GroupedRow
-                leading={<AgentFace agentId={agentId} size={FACE} live={false} />}
+                leading={<AgentFace agentId={agentId} size={GROUPED_ROW.lead} live={false} />}
                 label={t("profile.viewProfile")}
                 chevron
                 onPress={() => router.push(`/agent/${agentId}`)}
@@ -539,18 +608,18 @@ export function ChannelAgentScreen({ channelId, agentId }: { channelId: string; 
             <>
               <GroupedHeader>{t("channelMembers.replyHeading", g)}</GroupedHeader>
               <GroupedList>
+                {/* The usual case needs no sentence: only "for now it answers only when mentioned" is said. */}
                 <GroupedRow
                   label={t("channelMembers.replyAlone", g)}
-                  sub={t(replyAloneKey(routing), g)}
-                  subLines={0}
+                  {...(routing?.mine === "off" && !picksForMe(routing)
+                    ? { sub: t("channelMembers.replyAloneOff", g), subLines: 0 }
+                    : {})}
                   checked={replies}
                   disabled={reply.isPending}
                   onPress={() => !replies && reply.mutate(true)}
                 />
                 <GroupedRow
                   label={t("channelMembers.replyMention")}
-                  sub={t("channelMembers.replyMentionHelp", { handle: who.handle })}
-                  subLines={0}
                   checked={!replies}
                   disabled={reply.isPending}
                   onPress={() => replies && reply.mutate(false)}
@@ -564,9 +633,10 @@ export function ChannelAgentScreen({ channelId, agentId }: { channelId: string; 
               <GroupedList>
                 <GroupedRow
                   label={t("channelMembers.lead")}
-                  labelLines={2}
-                  sub={t("channelMembers.leadHelp")}
-                  subLines={0}
+                  hint={{
+                    name: t("common.about", { label: t("channelMembers.lead") }),
+                    text: t("channelMembers.leadHelp"),
+                  }}
                   toggle={isLead}
                   disabled={update.isPending}
                   onPress={() => setLead(!isLead)}
@@ -644,6 +714,12 @@ export function AddChannelMembersScreen({ channelId }: { channelId: string }) {
   ].filter((w) => !inChannel.has(`${w.kind}:${w.id}`));
   const needle = q.trim().toLowerCase();
   const rows = candidates.filter((w) => !needle || `${w.name} ${w.line}`.toLowerCase().includes(needle));
+  // The right hand is never added (ADR 0137 §4): its row atop the list says a mention reaches it, as the web's.
+  const right = dir.agents.find(isRightHand);
+  const rightRow =
+    right && listsAgent(org, right) && (!needle || `${right.name} @${right.handle}`.toLowerCase().includes(needle))
+      ? right
+      : null;
   const elsewhere = [
     ...(can(org, "invite_people")
       ? [
@@ -676,35 +752,60 @@ export function AddChannelMembersScreen({ channelId }: { channelId: string }) {
     });
   };
 
+  // Everyone is in already: nothing to search or add, only the ways to bring someone new.
+  const nobody = !roster.isPending && !dir.loading && !roster.isError && candidates.length === 0;
   return (
     <SettingsPage
       title={t("channelMembers.addTitle", { channel: channelName })}
-      action={{
-        label:
-          selected.size > 0 ? t("channelMembers.addConfirm", { count: selected.size }) : t("mobile.chat.membersAdd"),
-        disabled: selected.size === 0,
-        onPress: () => add.mutate(),
-      }}
+      {...(nobody
+        ? {}
+        : {
+            action: {
+              label:
+                selected.size > 0
+                  ? t("channelMembers.addConfirm", { count: selected.size })
+                  : t("mobile.chat.membersAdd"),
+              disabled: selected.size === 0,
+              onPress: () => add.mutate(),
+            },
+          })}
       busy={add.isPending}
     >
-      <View style={styles.search}>
-        <SearchField
-          value={q}
-          onChangeText={setQ}
-          placeholder={t("channelMembers.addSearch")}
-          accessibilityLabel={t("channelMembers.addSearch")}
-          autoCorrect={false}
-          returnKeyType="search"
-        />
-      </View>
+      {nobody ? null : (
+        <View style={styles.search}>
+          <SearchField
+            value={q}
+            onChangeText={setQ}
+            placeholder={t("channelMembers.addSearch")}
+            accessibilityLabel={t("channelMembers.addSearch")}
+            autoCorrect={false}
+            returnKeyType="search"
+          />
+        </View>
+      )}
+      {rightRow && !roster.isPending && !dir.loading ? (
+        <>
+          <GroupedList>
+            <GroupedRow
+              leading={<Face who={{ type: "agent", id: rightRow.id }} size={GROUPED_ROW.lead} live={false} />}
+              label={rightRow.name}
+              sub={t("channelMembers.rightHand", { handle: rightRow.handle })}
+              subLines={3}
+            />
+          </GroupedList>
+          <Gap />
+        </>
+      ) : null}
       {roster.isPending || dir.loading ? (
         <SkeletonList rows={4} />
       ) : roster.isError ? (
         // Who is in already didn't load: listing everyone would offer to add them again.
-        <LoadFailed onRetry={() => void roster.refetch()} />
+        <LoadFailed error={roster.error} onRetry={() => void roster.refetch()} />
       ) : rows.length === 0 ? (
         <EmptyState
           size="inline"
+          // On the lists' edge, as their headers: a centered line among them read as out of line.
+          align="start"
           title={
             needle
               ? t("channelMembers.addEmpty", { q: q.trim() })
@@ -725,10 +826,11 @@ export function AddChannelMembersScreen({ channelId }: { channelId: string }) {
             return (
               <GroupedRow
                 key={key}
-                leading={<Face who={{ type: w.kind, id: w.id }} size={FACE} live={false} />}
+                leading={<Face who={{ type: w.kind, id: w.id }} size={GROUPED_ROW.lead} live={false} />}
                 label={w.name}
                 {...(w.line ? { sub: w.line } : {})}
                 checked={selected.has(key)}
+                many
                 onPress={() => toggle(key)}
               />
             );

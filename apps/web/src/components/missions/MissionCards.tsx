@@ -29,6 +29,7 @@ import {
   useThreadMission,
   useThreadTasks,
 } from "@agenteschat/client";
+import { autonomyName } from "@agenteschat/client/lib/agent-setup";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { formatTime } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
@@ -49,11 +50,14 @@ import {
   taskNoticeOf,
   viaText,
 } from "@agenteschat/client/lib/missions";
+import { MISSIONS_RETIRED } from "@agenteschat/client/lib/missions-retired";
 import { edit, patchIn } from "@agenteschat/client/lib/optimistic";
 import {
+  AvatarStack,
   Button,
   Checkbox,
   Chip,
+  CloseButton,
   EventPill,
   EventPillAction,
   EventPillMore,
@@ -73,12 +77,13 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { FoldedBody } from "@/chat/FoldedBody";
-import { ActorAvatar, AgentAvatar, AgentSpinner } from "@/components/AgentAvatar";
+import { ActorAvatar, AgentAvatar, WorkingFace } from "@/components/AgentAvatar";
 import { ArtifactCard } from "@/components/artifacts/ArtifactCard";
 import { useChannelActions } from "@/components/channel-actions";
+import { ErrorState } from "@/components/Loading";
 import { MachineIcon, TerminalFallback } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
-import { ShowRequestsButton, useIsThisMac } from "@/components/ThisMac";
+import { ShowRequestsAction, useIsThisMac } from "@/components/ThisMac";
 import { useNamesComputers } from "@/components/WorkspaceComputer";
 import { useDirectory } from "@/hooks/useDirectory";
 import { inlineWords } from "@/lib/markdown";
@@ -90,6 +95,7 @@ import {
   executorOptions,
   MissionHead,
   MissionStatusChip,
+  PlanBoxes,
   useMissionPanel,
 } from "./MissionBits";
 import { BlockedCommands } from "./MissionCommandCard";
@@ -158,8 +164,10 @@ export function MissionPlanCard({ plan: meta }: { plan: MissionPlanMeta }) {
   const executor = executorName(current, agentName);
   // "do Claude Code", "da Ada": its words in Portuguese.
   const xg = agentGrammar(executor);
-  // Before Start the owner may switch who programs, among those the computer can run.
-  const choices = m?.role === "owner" && m.status === "proposed" ? (m.machine?.executors ?? []) : [];
+  // Before Start the owner may switch who programs, among those the computer can run. No proposal starts since missions
+  // were retired: its card is only read, and its owner cancels it from its header.
+  const starts = !MISSIONS_RETIRED;
+  const choices = starts && m?.role === "owner" && m.status === "proposed" ? (m.machine?.executors ?? []) : [];
   const items = (plan.data?.current?.items ?? []).filter((i) => i.status !== "dropped");
   const computer = m?.machine?.name ?? meta.computer;
   // The computer by its name only where the workspace has more than one; else its state only when it's offline.
@@ -217,7 +225,7 @@ export function MissionPlanCard({ plan: meta }: { plan: MissionPlanMeta }) {
       ? () => actions.replyToMission?.(meta.missionId, t("missions.plan.label"))
       : null;
   return (
-    <div className={investigated ? "mi-card mi-plan mi-plan--investigated" : "mi-card mi-plan"}>
+    <div className={investigated ? "mi-card ac-msgcard mi-plan mi-plan--investigated" : "mi-card ac-msgcard mi-plan"}>
       <div className="mi-plan__head">
         <span className="mi-cap">
           <ExecutorMark executor={current} agentId={m?.agentId} agentName={agentName} />
@@ -235,21 +243,14 @@ export function MissionPlanCard({ plan: meta }: { plan: MissionPlanMeta }) {
           <Skeleton width="60%" />
           <Skeleton width="45%" />
         </div>
+      ) : plan.isError && !plan.data ? (
+        <ErrorState error={plan.error} onRetry={() => void plan.refetch()} />
       ) : items.length > 0 ? (
-        <ul className="mi-plan__list">
-          {items.slice(0, PLAN_SHOWN).map((i) => (
-            <li key={i.id}>
-              <span className={i.status === "done" ? "mi-box mi-box--on" : "mi-box"} aria-hidden="true">
-                {i.status === "done" && <Icon name="check" size={14} />}
-              </span>
-              {i.title}
-            </li>
-          ))}
-        </ul>
+        <PlanBoxes items={items.slice(0, PLAN_SHOWN)} />
       ) : waitPlan ? (
         <div className="mi-plan__drafting" role="status">
           <p>
-            <AgentSpinner agentId={m?.agentId} />
+            <WorkingFace agentId={m?.agentId} />
             {names
               ? t("missions.plan.drafting", { executor, computer, context: xg.context })
               : t("missions.plan.draftingNoComputer", { executor, context: xg.context })}
@@ -316,7 +317,7 @@ export function MissionPlanCard({ plan: meta }: { plan: MissionPlanMeta }) {
             />
           </div>
         )}
-        {m?.canAct && (
+        {starts && m?.canAct && (
           <div className="mi-plan__meta">
             <span className="mi-plan__label">
               <Icon name="shield" size={14} />
@@ -326,11 +327,37 @@ export function MissionPlanCard({ plan: meta }: { plan: MissionPlanMeta }) {
           </div>
         )}
       </div>
-      <Locked when={control.isPending}>
-        {investigated ? (
-          <>
-            {/* Start first, then Adjust: the plan's own card (below) and every request card lead with the main action. */}
-            <div className="mi-plan__foot mi-findings__foot">
+      {starts && (
+        <Locked when={control.isPending}>
+          {investigated ? (
+            <>
+              {/* Start first, then Adjust: the plan's own card (below) and every request card lead with the main action. */}
+              <div className="mi-plan__foot mi-findings__foot">
+                {m?.role === "owner" && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    icon="check"
+                    loading={control.isPending}
+                    disabled={waitPlan}
+                    onClick={start}
+                  >
+                    {t("missions.findings.start")}
+                  </Button>
+                )}
+                {adjust && (
+                  <Button size="sm" icon="edit" onClick={adjust}>
+                    {t("missions.findings.adjust")}
+                  </Button>
+                )}
+                {m && m.role !== "owner" && owner && (
+                  <span className="mi-hint">{t("missions.plan.ownerStarts", { name: owner })}</span>
+                )}
+              </div>
+              <p className="mi-findings__note">{t("missions.findings.note")}</p>
+            </>
+          ) : (
+            <div className="mi-plan__foot">
               {m?.role === "owner" && (
                 <Button
                   variant="primary"
@@ -340,50 +367,26 @@ export function MissionPlanCard({ plan: meta }: { plan: MissionPlanMeta }) {
                   disabled={waitPlan}
                   onClick={start}
                 >
-                  {t("missions.findings.start")}
+                  {t("missions.plan.start")}
                 </Button>
               )}
-              {adjust && (
-                <Button size="sm" icon="edit" onClick={adjust}>
-                  {t("missions.findings.adjust")}
+              {m?.canAct && actions?.replyToMission && (
+                <Button
+                  size="sm"
+                  icon="edit"
+                  onClick={() => actions.replyToMission?.(meta.missionId, t("missions.plan.label"))}
+                >
+                  {t("missions.plan.change")}
                 </Button>
               )}
+              {m?.role === "owner" && waitPlan && <span className="mi-hint">{t("missions.plan.waitPlan")}</span>}
               {m && m.role !== "owner" && owner && (
                 <span className="mi-hint">{t("missions.plan.ownerStarts", { name: owner })}</span>
               )}
             </div>
-            <p className="mi-findings__note">{t("missions.findings.note")}</p>
-          </>
-        ) : (
-          <div className="mi-plan__foot">
-            {m?.role === "owner" && (
-              <Button
-                variant="primary"
-                size="sm"
-                icon="check"
-                loading={control.isPending}
-                disabled={waitPlan}
-                onClick={start}
-              >
-                {t("missions.plan.start")}
-              </Button>
-            )}
-            {m?.canAct && actions?.replyToMission && (
-              <Button
-                size="sm"
-                icon="edit"
-                onClick={() => actions.replyToMission?.(meta.missionId, t("missions.plan.label"))}
-              >
-                {t("missions.plan.change")}
-              </Button>
-            )}
-            {m?.role === "owner" && waitPlan && <span className="mi-hint">{t("missions.plan.waitPlan")}</span>}
-            {m && m.role !== "owner" && owner && (
-              <span className="mi-hint">{t("missions.plan.ownerStarts", { name: owner })}</span>
-            )}
-          </div>
-        )}
-      </Locked>
+          )}
+        </Locked>
+      )}
       {stamp.node}
     </div>
   );
@@ -459,8 +462,7 @@ function PlanApprovalSelect({ mission }: { mission: Mission }) {
         value={mission.commandApproval}
         onChange={(v) =>
           set.mutate(v, {
-            onSuccess: () =>
-              toast.show(t("missions.commandApproval.changed", { value: t(`missions.commandApproval.${v}`) })),
+            onSuccess: () => toast.show(t("missions.commandApproval.changed", { value: autonomyName(t, v) })),
             onError: (error) => toast.show(errorText(t, error), "error"),
           })
         }
@@ -576,7 +578,7 @@ export function MissionDecisionCard({ message }: { message: Message }) {
   if (!ref) return null;
   if (!d || !mission.data) {
     return decisions.isPending || mission.isPending ? (
-      <div className="mi-card" aria-hidden="true">
+      <div className="mi-card ac-msgcard" aria-hidden="true">
         <Skeleton width="55%" height={18} />
       </div>
     ) : null;
@@ -600,7 +602,7 @@ function DecisionBody({ decision: d, mission: m }: { decision: MissionDecision; 
   const agentName = dir.agentById.get(m.agentId)?.name ?? "";
   if (d.status === "taken") {
     return (
-      <div className="mi-card">
+      <div className="mi-card ac-msgcard">
         <div className="mi-decided">
           <span className="mi-ok">
             <Icon name="check" size={16} />
@@ -652,7 +654,7 @@ function DecisionBody({ decision: d, mission: m }: { decision: MissionDecision; 
     }
   };
   return (
-    <div className="mi-card">
+    <div className="mi-card ac-msgcard">
       <div className="mi-tags">
         {d.blocking ? (
           <Chip icon="lock">{t("missions.decision.blocking")}</Chip>
@@ -771,7 +773,7 @@ export function MissionReviewCard({ message }: { message: Message }) {
   if (!ref) return null;
   if (!r || !m) {
     return reviews.isPending ? (
-      <div className="mi-card" aria-hidden="true">
+      <div className="mi-card ac-msgcard" aria-hidden="true">
         <Skeleton width="55%" height={18} />
       </div>
     ) : null;
@@ -779,7 +781,7 @@ export function MissionReviewCard({ message }: { message: Message }) {
   const who = r.decidedBy ? (dir.memberById.get(r.decidedBy)?.name ?? t("missions.someone")) : "";
   if (r.status !== "pending") {
     return (
-      <div className="mi-card">
+      <div className="mi-card ac-msgcard">
         <div className="mi-decided">
           <span className="mi-ok">
             <Icon name={r.status === "approved" ? "check" : "edit"} size={16} />
@@ -812,7 +814,7 @@ export function MissionReviewCard({ message }: { message: Message }) {
       },
     );
   return (
-    <div className="mi-card">
+    <div className="mi-card ac-msgcard">
       <div className="mi-q">
         <h3>{t("missions.review.ready", { title: r.title })}</h3>
         {r.summary && <FoldedBody body={r.summary} />}
@@ -947,7 +949,7 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
   if (!ref) return null;
   if (!d || !m) {
     return deliveries.isPending ? (
-      <div className="mi-card" aria-hidden="true">
+      <div className="mi-card ac-msgcard" aria-hidden="true">
         <Skeleton width="55%" height={18} />
       </div>
     ) : null;
@@ -965,7 +967,7 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
   const time = d.decidedAt ? formatTime(i18n.language, d.decidedAt) : "";
   if (d.status !== "pending") {
     return (
-      <section className="mi-card" aria-label={t("missions.delivery.label")}>
+      <section className="mi-card ac-msgcard" aria-label={t("missions.delivery.label")}>
         <div className="mi-decided">
           <span className="mi-ok">
             <Icon name={d.status === "accepted" ? "check" : "edit"} size={16} />
@@ -999,7 +1001,7 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
   const checked = d.checklist.filter((c) => c.checkedBy.includes(me.user.id)).length;
   return (
     <section
-      className={d.auto ? "mi-card mi-delivery mi-delivery--auto" : "mi-card mi-delivery"}
+      className={d.auto ? "mi-card ac-msgcard mi-delivery mi-delivery--auto" : "mi-card ac-msgcard mi-delivery"}
       aria-label={t("missions.delivery.label")}
     >
       <div className="mi-tags">
@@ -1043,7 +1045,10 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
                   />
                   <label htmlFor={`dl-${d.id}-${c.id}`}>{c.text}</label>
                   {others.length > 0 && (
-                    <span className="mi-delivery__by" title={others.map((u) => dir.memberById.get(u)?.name).join(", ")}>
+                    <AvatarStack
+                      className="mi-delivery__by"
+                      title={others.map((u) => dir.memberById.get(u)?.name).join(", ")}
+                    >
                       {others.slice(0, 3).map((u) => (
                         <ActorAvatar
                           key={u}
@@ -1052,7 +1057,7 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
                           size="xs"
                         />
                       ))}
-                    </span>
+                    </AvatarStack>
                   )}
                 </li>
               );
@@ -1216,15 +1221,11 @@ export function TaskNoticeLine({ message }: { message: Message }) {
       data-message-id={message.id}
       mark={<Icon name={NOTICE_ICON[notice.code] ?? "computer"} size={14} />}
       time={formatTime(i18n.language, message.createdAt)}
+      actions={notice.code === "machine_access_requested" && here ? <ShowRequestsAction /> : undefined}
       below={
         <>
           {blocked.length > 0 && task?.missionId && (
             <BlockedCommands missionId={task.missionId} taskId={task.id} blocked={blocked} />
-          )}
-          {notice.code === "machine_access_requested" && here && (
-            <span className="mi-evt__act">
-              <ShowRequestsButton />
-            </span>
           )}
           {notice.code === "machine_access_requested" && !here && onComputer && requestId && (
             <span className="mi-evt__act">
@@ -1343,7 +1344,7 @@ export function MissionSuggestionBar({ message, suggestion }: { message: Message
       </Chip>
       {m?.canAct ? (
         <Locked when={act.isPending}>
-          <Button size="sm" icon="check" loading={act.isPending} onClick={() => answer("accept")}>
+          <Button size="sm" variant="primary" icon="check" loading={act.isPending} onClick={() => answer("accept")}>
             {t("missions.suggestion.accept")}
           </Button>
           <Button size="sm" variant="ghost" icon="close" onClick={() => answer("decline")}>
@@ -1396,7 +1397,7 @@ export function MissionLinkCard({ link }: { link: MissionLinkMeta }) {
   };
   if (!m) {
     return mission.isPending ? (
-      <div className="mi-card mi-linkcard" aria-hidden="true">
+      <div className="mi-card ac-msgcard mi-linkcard" aria-hidden="true">
         <Skeleton width="55%" height={18} />
       </div>
     ) : null;
@@ -1404,9 +1405,9 @@ export function MissionLinkCard({ link }: { link: MissionLinkMeta }) {
   const agentName = dir.agentById.get(m.agentId)?.name ?? "";
   const offline = Boolean(m.machine && !m.machine.online);
   // Before Start: still planning, or the plan is there and waits for the person who asked.
-  const proposed = m.status === "proposed" ? (m.plan.total > 0 ? "ready" : "planning") : null;
+  const proposed = m.status === "proposed" && !MISSIONS_RETIRED ? (m.plan.total > 0 ? "ready" : "planning") : null;
   return (
-    <section className="mi-card mi-linkcard" aria-label={t("missions.link.label", { title: m.title })}>
+    <section className="mi-card ac-msgcard mi-linkcard" aria-label={t("missions.link.label", { title: m.title })}>
       <MissionHead
         agentId={m.agentId}
         agentName={agentName}
@@ -1480,7 +1481,7 @@ export function MissionEphemeral({
       <div className="mi-ephemeral__head">
         <Icon name={kind === "summary" ? "layers" : "document"} size={16} />
         <b>{t(`missions.ephemeral.${kind}`)}</b>
-        <Button size="sm" variant="ghost" iconOnly icon="close" aria-label={t("common.close")} onClick={onClose} />
+        <CloseButton onClick={onClose} />
       </div>
       {kind === "summary" ? (
         summary.data ? (
@@ -1550,7 +1551,7 @@ export function MissionSetupCard({ setup, threadId }: { setup: MissionSetupMeta;
   const title = t(lost ? "missions.setup.lostTitle" : "missions.setup.failedTitle");
   const open = m ? m.status !== "done" && m.status !== "canceled" : false;
   return (
-    <section className="mi-card mi-setup" aria-label={title}>
+    <section className="mi-card ac-msgcard mi-setup" aria-label={title}>
       <div className="mi-tags">
         <Chip icon="alert" tone={m?.canAct && state === "failed" && open ? "waiting" : "neutral"}>
           {t("missions.setup.cap")}
@@ -1565,7 +1566,7 @@ export function MissionSetupCard({ setup, threadId }: { setup: MissionSetupMeta;
       )}
       {state === "preparing" ? (
         <p className="mi-hint mi-setup__now ac-iconline">
-          <AgentSpinner agentId={m?.agentId} />
+          <WorkingFace agentId={m?.agentId} />
           {t("missions.setup.preparing")}
         </p>
       ) : state === "ready" ? (

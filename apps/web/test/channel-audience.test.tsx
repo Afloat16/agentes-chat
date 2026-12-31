@@ -6,7 +6,7 @@ setupDom();
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { NewChannelDialog } from "@/components/NewChannelDialog";
 import { ADMIN_ROLE_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
-import { renderApp, renderPage, screen, settle } from "./render";
+import { openChannelSettings, renderApp, renderPage, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -17,9 +17,9 @@ const go = async (channel: string) => {
   await settle(8);
   return state;
 };
-/** "Quem pode entrar" is a dropdown: open it and pick. */
+/** "Quem vê" is a dropdown: open it and pick. */
 const access = async (dialog: HTMLElement, option: RegExp) => {
-  const trigger = within(dialog).getByRole("combobox", { name: "Quem pode entrar" });
+  const trigger = within(dialog).getByRole("combobox", { name: "Quem vê" });
   trigger.focus();
   await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
   await click(screen().getByRole("option", { name: option }));
@@ -73,11 +73,11 @@ describe("a channel for departments or roles (ADR 0125)", () => {
 
   test("Detalhes do canal: changed later, saved once a role is ticked; back to Público drops the roles", async () => {
     const state = await go(ENG_ID);
-    await click(within(screen().getByRole("main")).getByRole("button", { name: "Configurações do canal" }));
+    await openChannelSettings();
     await settle(3);
     const dialog = screen().getByRole("dialog", { name: "#eng" });
-    // "Quem pode entrar" lives under Permissões (ADR 0134).
-    await click(within(dialog).getByRole("button", { name: "Permissões" }));
+    // "Quem vê" lives under Permissões (ADR 0134).
+    await click(within(dialog).getByRole("button", { name: /^Permissões/ }));
     await settle(2);
     await access(dialog, /^Só alguns cargos/);
     await settle(3);
@@ -104,7 +104,8 @@ describe("a channel for departments or roles (ADR 0125)", () => {
     await settle(3);
     expect(calls(state, "chat.update")).toHaveLength(2);
 
-    const again = screen().getByRole("dialog", { name: /^#eng/ });
+    // Still on its Permissões page, its title with "Salvo" after it.
+    const again = screen().getByRole("dialog", { name: /^Permissões/ });
     await access(again, /^Todos/);
     await settle(3);
     await click(
@@ -137,13 +138,13 @@ describe("a group conversation in a personal workspace (ADR 0159)", () => {
 
   test("alone, who can join stays open to everyone here, out of sight; the same channel is created", async () => {
     const dialog = await openDialog(true);
-    expect(within(dialog).queryByRole("combobox", { name: "Quem pode entrar" })).toBeNull();
+    expect(within(dialog).queryByRole("combobox", { name: "Quem vê" })).toBeNull();
     expect(dialog.textContent).toContain("Quem participa");
   });
 
   test("with family, plain words and no roles to pick: Admin already sees every group conversation", async () => {
     const dialog = await openDialog(false);
-    const trigger = within(dialog).getByRole("combobox", { name: "Quem pode entrar" });
+    const trigger = within(dialog).getByRole("combobox", { name: "Quem vê" });
     trigger.focus();
     await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
     const options = screen()

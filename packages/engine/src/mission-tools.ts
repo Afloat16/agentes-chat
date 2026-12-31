@@ -27,10 +27,12 @@ import {
   requestReview,
   updatePlan,
 } from "./missions";
+import { MISSIONS_RETIRED } from "./missions-retired";
 import { replyThreadOf } from "./runs";
 import { SANDBOX_SCOPE } from "./sandbox";
 import { grantedScopeKeys, grantKey, toolAllowScope } from "./tools/scopes";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
+import { cleanProgressNote, progressNoteCut } from "./works";
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const failed = (error: unknown): ToolOutput => ({
@@ -75,6 +77,12 @@ export const MISSION_FINDINGS_SCHEMA = {
 const mcpSchema = (name: string) =>
   (MISSION_MCP_TOOLS.find((t) => t.name === name)?.inputSchema ?? { type: "object" }) as ToolDefinition["inputSchema"];
 
+/** The main session's `update_plan` also keeps its progress note; a task's (the MCP list's) doesn't. */
+const withProgressNote = (schema: ToolDefinition["inputSchema"]): ToolDefinition["inputSchema"] => ({
+  ...schema,
+  properties: { ...(schema.properties as Record<string, unknown>), progress_note: { type: "string" } },
+});
+
 /**
  * The agent's side of missions (ADR 0029), scope `sandbox:run`:
  * `propose_mission` (the work is planned before the person presses Start).
@@ -85,7 +93,11 @@ const mcpSchema = (name: string) =>
  * `upload_file`), bound to that mission. Each call needs the person behind the run to be the owner or
  * a decider, or the mission itself to have woken the run.
  */
-export function createMissionToolSource(deps: Omit<MissionDeps, "db">): ToolSource {
+export function createMissionToolSource(
+  deps: Omit<MissionDeps, "db">,
+  /** Whether an agent may propose a new mission (`propose_mission`): not since they were retired. */
+  { proposes = !MISSIONS_RETIRED }: { proposes?: boolean } = {},
+): ToolSource {
   const missionDeps = (ctx: ToolContext): MissionDeps => ({ ...deps, db: ctx.db });
 
   const proposeTool = (computer: string, executors: MissionExecutor[]): ToolDefinition => ({
@@ -251,14 +263,17 @@ export function createMissionToolSource(deps: Omit<MissionDeps, "db">): ToolSour
     bound(run, {
       name: "update_plan",
       description:
-        "Replace this mission's plan: the whole checklist, every time (keep each item's id stable). Statuses: todo, doing, waiting_you (needs a person), done, dropped. Keep an item's title unless what it means changed. People see each change as one line in the thread. Write it in the language the people use in the thread.",
-      inputSchema: mcpSchema("update_plan"),
+        "Replace this mission's plan: the whole checklist, every time (keep each item's id stable). Statuses: todo, doing, waiting_you (needs a person), done, dropped. Keep an item's title unless what it means changed. People see each change as one line in the thread. Write it in the language the people use in the thread. `progress_note`: your own note, never shown to people, replacing the last one: what's done, what's next, and the key facts you would need if your earlier steps were gone (ids, paths, links, numbers, decisions). You read it in the mission's brief every time you're woken.",
+      inputSchema: withProgressNote(mcpSchema("update_plan")),
       whileProposed: true,
       async run(input, ctx, mission) {
+        const note = cleanProgressNote(input.progress_note);
+        if (note)
+          await ctx.db.update(schema.missions).set({ progressNote: note }).where(eq(schema.missions.id, mission.id));
         const out = await updatePlan(missionDeps(ctx), mission, { items: input.items, source: "executor" });
         const c = out.change;
         return {
-          content: `Plan saved (version ${out.version}: ${out.items.length} items; +${c.added.length} −${c.removed.length} ~${c.changed.length}).`,
+          content: `Plan saved (version ${out.version}: ${out.items.length} items; +${c.added.length} −${c.removed.length} ~${c.changed.length}).${progressNoteCut(input.progress_note)}`,
         };
       },
     }),
@@ -424,15 +439,18 @@ export function createMissionToolSource(deps: Omit<MissionDeps, "db">): ToolSour
 
   return {
     name: "missions",
-    async tools(ctx) {
+    async tools(ctx, run) {
       const keys = await grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId);
       const names = ["propose_mission", "update_plan", "report", "ask_decision", "request_review", "complete_mission"];
       const granted =
         keys.has(grantKey(null, SANDBOX_SCOPE)) || names.some((n) => keys.has(grantKey(null, toolAllowScope(n))));
       if (!granted || !deps.hub) return [];
       const out: ToolDefinition[] = [];
-      const [agent, mission] = await Promise.all([getAgentCached(ctx.db, ctx.orgId, ctx.agentId), missionOfRun(ctx)]);
-      if (agent?.machineId && !mission) {
+      const [agent, mission] = await Promise.all([
+        getAgentCached(ctx.db, ctx.orgId, ctx.agentId),
+        run?.mission?.() ?? missionOfRun(ctx),
+      ]);
+      if (proposes && agent?.machineId && !mission) {
         const status = await deps.hub.status(agent.machineId);
         if (status && status.orgId === ctx.orgId) {
           const { available } = missionExecutors(status);

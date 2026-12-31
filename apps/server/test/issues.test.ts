@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { eq, schema } from "@agenteschat/db";
 import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
 let t: TestServer;
@@ -16,7 +17,7 @@ test("issues API: create, by number, patch, criteria, comments, activity, ask ag
 
   const created = await api("/issues", { json: { title: "Login quebra", criteria: ["Funciona no Safari"] } });
   expect(created.status).toBe(201);
-  const issue = (await created.json()) as { id: string; number: number; criteria: { id: string }[] };
+  const issue = (await created.json()) as { id: string; number: number; title: string; criteria: { id: string }[] };
   expect(issue.number).toBe(1);
   expect(await (await api("/issues/by-number/1")).json()).toMatchObject({ id: issue.id, title: "Login quebra" });
   expect(
@@ -80,7 +81,9 @@ test("issues API: create, by number, patch, criteria, comments, activity, ask ag
   expect(card.conversation).toMatchObject({ channelId: at.channelId, count: 4, working: true });
   expect(card.conversation.participants.map((p) => p.type)).toEqual(["person", "agent"]);
   // The agent's reply is unread for the task's creator, who follows its conversation, until they read the thread.
-  expect(await (await api("/unread-tasks")).json()).toEqual({ tasks: [{ issueId: issue.id, unread: 1, mentions: 0 }] });
+  expect(await (await api("/unread-tasks")).json()).toEqual({
+    tasks: [{ issueId: issue.id, number: issue.number, title: issue.title, unread: 1, mentions: 0 }],
+  });
   expect((await api(`/threads/${at.rootId}/read`, { json: {} })).status).toBe(204);
   expect(await (await api("/unread-tasks")).json()).toEqual({ tasks: [] });
 
@@ -284,4 +287,52 @@ test("issues API: a file taken off a task leaves its attachments, stays in the D
   expect((await api(`/issues/${issue.id}`, { method: "PATCH", json: { removeFiles: ["not-an-id"] } })).status).toBe(
     400,
   );
+});
+
+test('issues API: "Depois de" sets and takes off the order, and the next task starts when the first is done', async () => {
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId, agentId } = await seedOrg(owner);
+  const api = (path: string, init?: Parameters<typeof owner>[1]) =>
+    owner(`/api/app/organizations/${orgId}${path}`, init);
+  const first = (await (await api("/issues", { json: { title: "Part 1" } })).json()) as { id: string; number: number };
+  const second = (await (
+    await api("/issues", { json: { title: "Part 2", assignees: [{ type: "agent", id: agentId }] } })
+  ).json()) as { id: string };
+
+  const set = await api(`/issues/${second.id}`, { method: "PATCH", json: { afterIssueId: first.id } });
+  expect(await set.json()).toMatchObject({
+    after: { id: first.id, number: first.number, title: "Part 1", status: "todo" },
+  });
+  const self = await api(`/issues/${second.id}`, { method: "PATCH", json: { afterIssueId: second.id } });
+  expect(self.status).toBe(400);
+
+  await api(`/issues/${first.id}`, { method: "PATCH", json: { status: "done" } });
+  await t.drain();
+  const started = (await (await api(`/issues/${second.id}`)).json()) as { status: string; after: { status: string } };
+  expect(started).toMatchObject({ status: "in_progress", after: { status: "done" } });
+
+  const cleared = await api(`/issues/${second.id}`, { method: "PATCH", json: { afterIssueId: null } });
+  expect(await cleared.json()).toMatchObject({ after: null });
+});
+
+test("tasks nobody touched for a month: only they on request, and their count beside a task's own route", async () => {
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId } = await seedOrg(owner);
+  const api = (path: string, init?: Parameters<typeof owner>[1]) =>
+    owner(`/api/app/organizations/${orgId}${path}`, init);
+  const old = (await (await api("/issues", { json: { title: "Old" } })).json()) as { id: string };
+  await api("/issues", { json: { title: "New" } });
+  await t.db
+    .update(schema.issues)
+    .set({ updatedAt: new Date(Date.now() - 47 * 86_400_000) })
+    .where(eq(schema.issues.id, old.id));
+  const titles = async (path: string) =>
+    ((await (await api(path)).json()) as { issues: { title: string }[] }).issues.map((i) => i.title);
+  expect(await titles("/issues?idle=true")).toEqual(["Old"]);
+  expect(await titles("/issues?idle=false")).toEqual(["New", "Old"]);
+  expect(await (await api("/issues/idle")).json()).toEqual({ count: 1 });
+  expect(await (await api("/issues/idle?projectId=none")).json()).toEqual({ count: 1 });
+  expect((await api(`/issues/${old.id}`)).status).toBe(200);
 });

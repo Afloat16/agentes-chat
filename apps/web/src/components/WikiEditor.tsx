@@ -1,10 +1,10 @@
 import type { WikiPageSummary } from "@agenteschat/client";
 import { prefixLines, wikiQuery, wrapSelection } from "@agenteschat/client/lib/wiki";
-import { Button, Kbd, modKey, Segmented } from "@agenteschat/ui";
+import { Button, InfoHint, Kbd, modKey, Segmented } from "@agenteschat/ui";
 import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Markdown } from "@/lib/markdown";
-import { useWikiLinkRenderer } from "./WikiLinks";
+import { renderWikiLink } from "./WikiLinks";
 
 type Mode = "write" | "preview" | "split";
 
@@ -36,7 +36,6 @@ export function WikiEditor({
   const [token, setToken] = useState<{ start: number; query: string } | null>(null);
   const [active, setActive] = useState(0);
   const selectAfter = useRef<[number, number] | null>(null);
-  const wikiLink = useWikiLinkRenderer();
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when the editor opens
   useLayoutEffect(() => {
@@ -178,6 +177,9 @@ export function WikiEditor({
               {b.label}
             </Button>
           ))}
+          <InfoHint name={t("common.about", { label: t("wiki.editor.toolbar") })} centred>
+            {t("wiki.editor.hint", { key: modKey() })}
+          </InfoHint>
         </div>
         <Segmented
           size="sm"
@@ -242,11 +244,10 @@ export function WikiEditor({
         )}
         {mode !== "write" && (
           <section className="wiki-editor__preview" aria-label={t("wiki.editor.preview")}>
-            <Markdown source={value} wikiLink={wikiLink} />
+            <Markdown source={value} wikiLink={renderWikiLink} />
           </section>
         )}
       </div>
-      <p className="small muted wiki-editor__hint">{t("wiki.editor.hint", { key: modKey() })}</p>
     </div>
   );
 }

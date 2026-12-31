@@ -1,4 +1,4 @@
-import type { Actor, Agent, AgentAudience, DmTarget } from "@agenteschat/client";
+import type { Actor, Agent, AgentAudience, Channel, DmTarget } from "@agenteschat/client";
 import {
   agentWorkingIn,
   useAgentDetail,
@@ -23,7 +23,9 @@ import {
   canEditAudience,
   canTalk,
   modeOf,
+  planKeepsOut,
   seesDetails,
+  writesDm,
 } from "@agenteschat/client/lib/audience";
 import { brainLine, engineOfBrain } from "@agenteschat/client/lib/brain";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -43,8 +45,8 @@ import {
   EmojiPickerPopover,
   Icon,
   Locked,
-  Menu,
   Meter,
+  MoreMenu,
   PlanMeter,
   Popover,
   ProviderLogo,
@@ -57,22 +59,26 @@ import type { TFunction } from "i18next";
 import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { InCallNote } from "@/calls/presence";
 import { AudienceChoice, audienceValid } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { ModelPickerButton } from "@/components/ai/ModelPicker";
 import { useOpensComputer } from "@/components/computer/facts";
 import { useOpenComputer } from "@/components/computer/open";
 import { MenuEntries } from "@/components/DesktopMenus";
+import { useCopy } from "@/components/machine-bits";
 import { NoAiChip } from "@/components/NoAi";
 import { OpensAgent } from "@/components/OpensAgent";
 import { useOrg } from "@/components/org-context";
-import { LetMeTalkButton, useWidenAsk } from "@/components/ReachLines";
+import { PlanOwnerOnlyNote } from "@/components/PlanOwnerOnly";
+import { LetMeTalkButton, NoDmNote, useWidenAsk } from "@/components/ReachLines";
 import { useEmojiLabels } from "@/components/Reactions";
 import { RolesPicker } from "@/components/roles/RolesPicker";
 import { colorOf, ProfileSky } from "@/components/Sky";
 import { TextAction } from "@/components/UsagePauseCard";
 import { SeeUsageQueue } from "@/components/UsageQueue";
 import { useDirectory } from "@/hooks/useDirectory";
+import { useNow } from "@/hooks/useNow";
 import { useOpenConversation } from "@/hooks/useOpenConversation";
 import { type AgentShown, agentLine, personLine, useAgentPresence, usePersonPresence } from "@/hooks/usePresence";
 import { type MenuEntry, tidy } from "@/lib/context-menu";
@@ -82,6 +88,7 @@ import { useToast } from "@/lib/toast";
 import { AskAccessButton } from "@/pages/agent/PublicCard";
 import { useStreams } from "@/realtime/context";
 import { useAgentMenu, usePersonMenu } from "./entity-menus";
+import { RightHandFacts } from "./RightHandFacts";
 import "./profile-card.css";
 
 /** Hover delay before the card opens (mouse and pen only; touch opens on tap). */
@@ -99,6 +106,7 @@ export function ProfileTrigger({
   decorative,
   describedBy,
   side = "bottom",
+  channelRemove,
 }: {
   actor: Actor;
   /** Accessible name of the button ("Perfil de Ada"). */
@@ -111,6 +119,7 @@ export function ProfileTrigger({
   decorative?: boolean;
   /** Where the card opens: the members column opens it to its left. */
   side?: "bottom" | "left";
+  channelRemove?: { channel: Channel; run: () => void };
 }) {
   const { t } = useTranslation();
   // Hover leaves the focus where it is (the box someone types in), a press or a key brings it in.
@@ -132,7 +141,14 @@ export function ProfileTrigger({
   });
   return (
     <>
-      {menuWanted && <ProfileMenuBuilder actor={actor} build={build} openCard={() => button.current?.click()} />}
+      {menuWanted && (
+        <ProfileMenuBuilder
+          actor={actor}
+          build={build}
+          openCard={() => button.current?.click()}
+          {...(channelRemove ? { channelRemove } : {})}
+        />
+      )}
       <Popover
         hover={card}
         label={t("profile.cardLabel")}
@@ -174,10 +190,12 @@ function ProfileMenuBuilder({
   actor,
   build,
   openCard,
+  channelRemove,
 }: {
   actor: Actor;
   build: RefObject<(() => MenuEntry[]) | null>;
   openCard: () => void;
+  channelRemove?: { channel: Channel; run: () => void };
 }) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
@@ -187,7 +205,7 @@ function ProfileMenuBuilder({
     build.current = () => {
       if (actor.type === "agent") {
         const agent = dir.agentById.get(actor.id);
-        return agent ? agentEntries(agent) : [];
+        return agent ? agentEntries(agent, [], undefined, false, channelRemove) : [];
       }
       const member = dir.memberById.get(actor.id);
       return member ? personEntries(member, openCard) : [];
@@ -228,23 +246,9 @@ function CardShell({
         <div className="mcard__acts">
           {act}
           {entries.length > 0 && (
-            <Menu
-              label={t("profile.more")}
-              side="right"
-              align="start"
-              trigger={
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  iconOnly
-                  icon="more"
-                  className="mcard__act"
-                  aria-label={t("profile.more")}
-                />
-              }
-            >
+            <MoreMenu label={t("profile.more")} className="mcard__act" side="right">
               <MenuEntries entries={entries} onRun={onDone} />
-            </Menu>
+            </MoreMenu>
           )}
         </div>
       )}
@@ -357,7 +361,9 @@ function PersonCard({ userId, onDone }: { userId: string; onDone: () => void }) 
   // The roles they hold, top first (ADR 0085); who manages members gives and takes the ones below their own.
   const roleIds = person?.roleIds ?? member?.roleIds ?? [];
   const held = rolesOf({ roleIds }, roles);
-  const gives = can(org, "manage_members") && (!owner || org.role === "owner") && roles.some((r) => r.givable);
+  // Never before their own are here: a role given is saved with the ones they have.
+  const known = (person ?? member) !== undefined;
+  const gives = known && can(org, "manage_members") && (!owner || org.role === "owner") && roles.some((r) => r.givable);
   // A personal workspace's owner learns nothing from their own roles (ADR 0159): their card leaves them out; anyone
   // else's keeps them, and the "+" to give one.
   const ownRoles = isPersonal(org) && owner && userId === me.user.id;
@@ -406,6 +412,7 @@ function PersonCard({ userId, onDone }: { userId: string; onDone: () => void }) 
           </span>
         </div>
       )}
+      <InCallNote kind="person" id={userId} />
       {(owner || held.length > 0 || gives) && !ownRoles && (
         <section className="mcard__section" aria-label={t("profile.roles")}>
           <span className="mcard__label">{t("profile.roles")}</span>
@@ -520,6 +527,33 @@ function AgentCard({ agentId, onDone }: { agentId: string; onDone: () => void })
   return <AgentCardBody agent={agent} onDone={onDone} />;
 }
 
+/** The agent's own email address, while it takes email. */
+function EmailFact({ agent }: { agent: Agent }) {
+  const { t } = useTranslation();
+  const copy = useCopy();
+  if (agent.email?.state !== "on") return null;
+  const { address } = agent.email;
+  return (
+    <>
+      <dt>{t("agentPage.tabs.email")}</dt>
+      <dd className="profile-card__email">
+        <span>{address}</span>
+        <span className="profile-card__copy">
+          <Button
+            size="sm"
+            variant="ghost"
+            iconOnly
+            icon="copy"
+            aria-label={t("agentEmail.copy")}
+            title={t("agentEmail.copy")}
+            onClick={() => void copy(address, t("agentEmail.copied"))}
+          />
+        </span>
+      </dd>
+    </>
+  );
+}
+
 /**
  * The team's right hand (ADR 0137): who it is ("seu braço direito", its one role name everywhere), how it works (acts
  * with your permissions, talks only with you in your DM, replies in channels when called), what thinks for it, then
@@ -556,20 +590,7 @@ function RightHandCardBody({ agent, onDone }: { agent: Agent; onDone: () => void
       </div>
       <section className="mcard__section" aria-label={t("rightHand.profile.how")}>
         <span className="mcard__label">{t("rightHand.profile.how")}</span>
-        <ul className="mcard__facts">
-          <li className="ac-iconline">
-            <Icon name="person" size={16} />
-            {t("rightHand.profile.permissions")}
-          </li>
-          <li className="ac-iconline">
-            <Icon name="lock" size={16} />
-            {t("rightHand.profile.private")}
-          </li>
-          <li className="ac-iconline">
-            <Icon name="message" size={16} />
-            {t("rightHand.profile.channels")}
-          </li>
-        </ul>
+        <RightHandFacts />
       </section>
       <dl className="profile-card__facts">
         <dt>{t("rightHand.profile.model")}</dt>
@@ -579,6 +600,7 @@ function RightHandCardBody({ agent, onDone }: { agent: Agent; onDone: () => void
             {thinks.text || shortModel(model)}
           </span>
         </dd>
+        <EmailFact agent={agent} />
       </dl>
       <div className="profile-card__actions profile-card__actions--split">
         <Button
@@ -623,6 +645,8 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
   const ownerRole = agent.ownerRoleId ? dir.roleName(agent.ownerRoleId) : undefined;
   // Its presence from its work and its line (ADR 0084): its own words or what it is doing now, and where.
   const shown = useAgentPresence(agent.id);
+  // Background work's line counts its minutes, as its card does.
+  useNow(shown?.line?.kind === "work" && 30_000);
   const line = agentLine(t, shown?.line ?? null, i18n.language);
   const workingIn = useStreams((s) => agentWorkingIn(s, agent.id));
   const busy = workingIn !== null;
@@ -651,12 +675,14 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
     <CardShell
       agent
       sky={<ProfileSky color={colorOf(agent)} busy={busy} />}
+      // At work here or anywhere, in its aura (ADR 0084 §26): its "working" badge steps aside for it.
       face={
         <OpensAgent agentId={agent.id} onOpen={onDone}>
           <AgentAvatar
             agentId={agent.id}
             size="lg"
             name={agent.name}
+            running={busy || shown?.presence === "working"}
             presence={shown?.presence ?? null}
             presenceLabel={shown ? agentFaceWord(t, shown.presence) : undefined}
             asleep={isOutOfOffice(shown?.line)}
@@ -695,7 +721,7 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
       {line && shown?.line && (
         <div className={line.icon ? "profile-card__status ac-iconline" : "profile-card__status"}>
           <span className="profile-card__status-emoji" aria-hidden="true">
-            {line.icon ? <Icon name={line.icon} size={16} /> : line.emoji}
+            {line.icon && <Icon name={line.icon} size={16} />}
           </span>
           <span>
             {line.text}
@@ -724,6 +750,7 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
           </span>
         </div>
       )}
+      <InCallNote kind="agent" id={agent.id} />
       {details && (
         <section className="mcard__section" aria-label={t("profile.audience")}>
           <div className="mcard__label-row">
@@ -760,7 +787,7 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
         </section>
       )}
       {/* Its face's dot and its line already say where it stands: the fact only for a why worth saying (no AI,
-          paused, whom it helps). */}
+          paused, who asked for its work). */}
       <dl className="profile-card__facts">
         {why && (
           <>
@@ -770,6 +797,7 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
         )}
         <dt>{t("profile.owner")}</dt>
         <dd>{owner ?? t("profile.noOwner")}</dd>
+        <EmailFact agent={agent} />
       </dl>
       {details && (
         <Disclosure summary={t("common.details")} className="profile-card__more">
@@ -782,7 +810,11 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
           {seesSpend && <Spend agent={agent} locale={i18n.language} />}
         </Disclosure>
       )}
-      {canTalk(agent) ? (
+      {canTalk(agent) && !writesDm(org, agent) ? (
+        <NoDmNote agent={agent} />
+      ) : planKeepsOut(agent) ? (
+        <PlanOwnerOnlyNote agent={agent} />
+      ) : canTalk(agent) ? (
         <MessageBox target={{ agentId: agent.id }} label={t("home.ask.label", g)} onSent={onDone} />
       ) : (
         <>
@@ -835,12 +867,12 @@ function AudienceEdit({ agent }: { agent: Agent }) {
         <span className="mcard-audience__title">{t("audience.title", g)}</span>
         <Locked when={update.isPending}>
           <AudienceChoice
-            compact
             value={draft}
             onChange={setDraft}
             ownerUserId={agent.ownerUserId}
             ownerRoleId={agent.ownerRoleId}
             agentName={agent.name}
+            agent={agent}
             idPrefix={`mcard-audience-${agent.id}`}
             onPlan={engineOfBrain(agent.brain?.kind) !== "agent"}
           />
@@ -877,15 +909,19 @@ function AudienceEdit({ agent }: { agent: Agent }) {
 }
 
 /**
- * What follows an agent's face word on its card (ADR 0084 addendum): whom it helps or where it works ("ajudando a
- * Ada"), what it waits on you for ("sua aprovação"), why it is out or paused; free, only a return it set ("retorno às
+ * What an agent's card says of its presence (ADR 0084 addendum): who asked for its work ("Trabalhando · a pedido da
+ * Ada") or where it works, what it waits on you for ("sua aprovação"), why it is out or paused; free, only a return it set ("retorno às
  * 00:32").
  */
 function agentWhy(t: TFunction, shown: AgentShown, names: WorkPlaceNames, locale: string): string | null {
   const key = agentWhyKey(shown.presence, shown.noAi);
   if (key) return t(`presence.agentWhy.${key}`);
   if ((shown.presence === "online" || shown.presence === "away") && shown.work?.state !== "later") return null;
-  return workDetail(t, shown.work, names, locale);
+  const detail = workDetail(t, shown.work, names, locale);
+  // "Asked by Ada" alone doesn't say that it works.
+  return detail && shown.work?.state === "working" && shown.work.forAgentId
+    ? `${agentFaceWord(t, shown.presence)} · ${detail}`
+    : detail;
 }
 
 function Spend({ agent, locale }: { agent: Agent; locale: string }) {

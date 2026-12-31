@@ -29,7 +29,8 @@ import { WorkspaceSky } from "@/sky/Sky";
 import { Button, type IconName, LineIcon, Text } from "@/ui";
 import { openConnectAi } from "../ai/NoAiCard";
 import { usePlanHold } from "../ai/parts";
-import { AskButtons, AskFoot, AskNote } from "../chat/asks";
+import { AskNote } from "../chat/asks";
+import { AskChoices } from "../chat/cards";
 import { MESSAGE_STICKER } from "../chat/media";
 import { useFailed } from "../routines/hooks";
 import { AgentFace, OpensAgent } from "../shared/Face";
@@ -59,6 +60,7 @@ export function RightHandIntro({ agent, channelId, waveFrom }: { agent: Agent; c
   const status = useAiStatus(orgId);
   const team = dir.agents.filter((a) => !isRightHand(a));
   const held = usePlanHold(orgId, org) !== null;
+  const lead = introLeadKey(held, team.length > 0);
   const setup = useComputerSetup(orgId);
   const checklist = useFirstRun(agent).state;
   // A hold is known with the edition: until then no card, so Connect doesn't flash before the checklist.
@@ -89,16 +91,13 @@ export function RightHandIntro({ agent, channelId, waveFrom }: { agent: Agent; c
           horizon, so arriving reads as one moment, not a new screen (the face leads, the sky is decoration). */}
       {waveFrom !== undefined ? (
         <View style={styles.arrival} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <Animated.View
-            entering={reduced ? FadeIn.duration(200) : FadeIn.duration(400)}
-            style={StyleSheet.absoluteFill}
-          >
+          <Animated.View entering={reduced ? undefined : FadeIn.duration(400)} style={StyleSheet.absoluteFill}>
             <WorkspaceSky fadeTop={0.35} fade={0.6} style={StyleSheet.absoluteFill} />
           </Animated.View>
           <Animated.View
             entering={
               reduced
-                ? FadeIn.duration(200)
+                ? undefined
                 : FadeInUp.duration(420)
                     .delay(120)
                     .easing(Easing.bezier(0.23, 1, 0.32, 1))
@@ -121,8 +120,13 @@ export function RightHandIntro({ agent, channelId, waveFrom }: { agent: Agent; c
           {t(modeKey(org, "rightHand.intro.greeting"), agentGrammar(agent.name))}
         </Text>
         <Text variant="body" tone="ink2">
-          {t(modeKey(org, introLeadKey(held, team.length > 0)))}
+          {t("rightHand.intro.who")}
         </Text>
+        {lead ? (
+          <Text variant="body" tone="ink2">
+            {t(modeKey(org, lead))}
+          </Text>
+        ) : null}
         {waveFrom !== undefined ? (
           <View style={styles.sticker} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             <StickerCanvas
@@ -142,20 +146,14 @@ export function RightHandIntro({ agent, channelId, waveFrom }: { agent: Agent; c
             title={t(modeKey(org, "rightHand.intro.connect.title"))}
             hint={t(modeKey(org, "rightHand.intro.connect.hint"))}
             text={t("rightHand.intro.connect.text")}
-            foot={
-              <AskFoot>
-                <AskButtons
-                  primary={
-                    <Button
-                      variant="primary"
-                      size="card"
-                      wide
-                      label={t("rightHand.intro.connect.action")}
-                      onPress={() => openConnectAi({ agentId: agent.id })}
-                    />
-                  }
-                />
-              </AskFoot>
+            action={
+              <Button
+                variant="primary"
+                size="card"
+                wide
+                label={t("rightHand.intro.connect.action")}
+                onPress={() => openConnectAi({ agentId: agent.id })}
+              />
             }
           />
         )}
@@ -171,13 +169,11 @@ export function RightHandIntro({ agent, channelId, waveFrom }: { agent: Agent; c
           checklist,
           welcomed,
         }) ? (
-          <View>
-            <Text variant="small" tone="muted">
-              {t(modeKey(org, "rightHand.intro.again.question"))}
-            </Text>
+          <View style={styles.again}>
             <Button
-              variant="text"
-              size="sm"
+              variant="secondary"
+              size="card"
+              wide
               label={t(modeKey(org, "rightHand.intro.again.action"))}
               onPress={() => send(t(modeKey(org, "rightHand.intro.again.message")))}
             />
@@ -188,46 +184,30 @@ export function RightHandIntro({ agent, channelId, waveFrom }: { agent: Agent; c
   );
 }
 
+const STYLES = ["simple", "technical"] as const satisfies readonly AgentStyle[];
+
 /**
  * "Como prefere que eu fale com você?": two answers, saved for every agent here. Once the person picks (`picked`),
- * the same card says what they answered where the answers were.
+ * the same card marks it.
  */
 function StyleCard({ picked, onPicked }: { picked: AgentStyle | null; onPicked: (style: AgentStyle) => void }) {
   const { t } = useTranslation();
   const { orgId } = useOrg();
-  const c = useColors();
   const failed = useFailed();
   const save = useSetAgentStyle(orgId);
   const pick = (style: AgentStyle) => save.mutate(style, { onSuccess: () => onPicked(style), onError: failed });
   return (
     <IntroCard icon="chat" title={t("rightHand.intro.style.question")} text={t("rightHand.intro.style.text")}>
-      {picked ? (
-        <View style={styles.cardHead}>
-          <LineIcon name="check" size={14} color={c.ok} variant="footnote" />
-          <Text variant="footnote" tone="ink2" style={styles.fill}>
-            {t("mobile.chat.question.answeredByYou", { answer: t(`rightHand.intro.style.${picked}`) })}
-          </Text>
-        </View>
-      ) : (
-        <>
-          <Button
-            variant="primary"
-            size="card"
-            wide
-            label={t("rightHand.intro.style.simple")}
-            disabled={save.isPending}
-            onPress={() => pick("simple")}
-          />
-          <Button
-            variant="secondary"
-            size="card"
-            wide
-            label={t("rightHand.intro.style.technical")}
-            disabled={save.isPending}
-            onPress={() => pick("technical")}
-          />
-        </>
-      )}
+      <AskChoices
+        options={STYLES.map((style) => ({ label: t(`rightHand.intro.style.${style}`) }))}
+        picked={picked ? STYLES.indexOf(picked) : null}
+        busy={save.isPending}
+        readOnly={picked !== null}
+        onPick={(i) => {
+          const style = STYLES[i];
+          if (style) pick(style);
+        }}
+      />
     </IntroCard>
   );
 }
@@ -285,4 +265,5 @@ const styles = StyleSheet.create({
   card: { marginTop: 6, borderRadius: 20, padding: 14, gap: 10 },
   // A question that wraps keeps its icon on its first line.
   cardHead: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  again: { gap: 8 },
 });

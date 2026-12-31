@@ -16,11 +16,12 @@
  * - Team: that person is in its audience, or nobody is behind the run and it is shared with everyone.
  */
 import { and, type Executor, eq, inArray, isNull, schema } from "@agenteschat/db";
-import { runAuthorityById, UUID } from "../authority";
+import { actsForNobody, runAuthorityById, UUID } from "../authority";
 import { ValidationError } from "../errors";
 import { can, getMembership } from "../organizations";
 import { routineCreatorOf } from "../requester";
 import { rightHandAwayRun } from "../right-hand";
+import { toolPolicy } from "../tools/run-policy";
 import { VAULT_LIMITS, type VaultAccess, type VaultRun, type VaultScope } from "./service";
 
 const { agents, orgRoles, organizationMembers } = schema;
@@ -39,19 +40,14 @@ export interface AccessColumns {
 
 export const scopeOf = (ownerUserId: string | null): VaultScope => (ownerUserId ? "personal" : "team");
 
-/** The defaults: a personal item is for any agent its owner asks, a team one for everyone and no agent yet. */
+/**
+ * What a new item or connection starts with: every agent, for its owner (personal) or everyone in the workspace (team).
+ * A standing choice (`allAgents`), so an agent created later is in. The apps' `defaultAccess` mirrors it
+ * (`packages/client/src/lib/vault.ts`).
+ */
 export const DEFAULT_ACCESS: Record<VaultScope, VaultAccess> = {
   personal: { everyone: false, roleIds: [], userIds: [], allAgents: true, agentIds: [] },
-  team: { everyone: true, roleIds: [], userIds: [], allAgents: false, agentIds: [] },
-};
-
-/**
- * A connection made now: every agent, its owner's for a personal one. A standing choice (`allAgents`), so an agent
- * created later is in. Connections made before this keep what they had.
- */
-export const DEFAULT_CONNECTION_ACCESS: Record<VaultScope, VaultAccess> = {
-  personal: DEFAULT_ACCESS.personal,
-  team: { ...DEFAULT_ACCESS.team, allAgents: true },
+  team: { everyone: true, roleIds: [], userIds: [], allAgents: true, agentIds: [] },
 };
 
 /** The columns that decide an item's access now: its own, or its connection's while it follows it. */
@@ -104,22 +100,27 @@ export interface VaultRunPerson {
   manages: boolean;
   /** The routine behind the run, if a routine is (its own run, or one its report or work woke). */
   routineId: string | null;
+  /** `request_secret` is this run's to use: a refusal never points the agent at a card its run can't open. */
+  mayAsk: boolean;
+  /** Who asked, when only a right hand answering them away from their DM made the run nobody's (ADR 0137). */
+  awayFrom?: string;
 }
 
 /**
  * The person a run uses the Vault for (ADR 0144): who asked (`authority.ts`), else the creator of the routine behind
- * it (`routineCreatorOf`), else nobody. A person counts only while an active member (a blocked account or one who
+ * it (`routineCreatorOf`) unless it acts for nobody (`actsForNobody`), else nobody. A person counts only while an active member (a blocked account or one who
  * left counts as nobody).
  */
 export async function vaultPersonOfRun(db: Executor, run: VaultRun): Promise<VaultRunPerson> {
   const authority = await runAuthorityById(db, run.orgId, run.runId);
   const routineId = authority.kind === "person" ? null : (authority.brief?.routineId ?? null);
-  const candidate = authority.personId ?? routineCreatorOf(authority);
-  const nobody = { personId: null, roleIds: [], manages: false, routineId };
+  const candidate = authority.personId ?? (actsForNobody(authority) ? null : routineCreatorOf(authority));
+  const mayAsk = toolPolicy(authority, { name: "request_secret", scope: "" }).action !== "refuse";
+  const nobody = { personId: null, roleIds: [], manages: false, routineId, mayAsk };
   if (!candidate) return nobody;
   // One right hand answers everyone, and others read its reply in a channel: a person's own things and the team
   // items of their audience only in their own DM with it (ADR 0137).
-  if (await rightHandAwayRun(db, run)) return nobody;
+  if (await rightHandAwayRun(db, run)) return authority.personId ? { ...nobody, awayFrom: authority.personId } : nobody;
   const membership = await getMembership(db, candidate, run.orgId);
   if (!membership) return nobody;
   return {
@@ -127,6 +128,7 @@ export async function vaultPersonOfRun(db: Executor, run: VaultRun): Promise<Vau
     roleIds: membership.roleIds,
     manages: can(membership, "manage_credentials"),
     routineId,
+    mayAsk,
   };
 }
 

@@ -1,14 +1,18 @@
+import { isPortMove, type ServerCheck } from "@agenteschat/client/lib/server";
 import { randomUUID } from "expo-crypto";
 import { useSyncExternalStore } from "react";
 import { API_URL, APP_VARIANT, STORAGE_PREFIX } from "@/config";
+import { homeWidgets } from "@/features/home-widgets/store";
 import {
   accountsFrom,
   claimedPrefixes,
   currentServer,
+  movedSaved,
   type PlaceAccount,
   perServerName,
   placeFor,
   prefixesFrom,
+  pushPlace,
   savedServer,
   serverListFrom,
   serverOf,
@@ -127,7 +131,27 @@ function saveSignedIn(next: string[]) {
 export const markSignedIn = (target: string) => saveSignedIn(withServer(signedIn, target));
 
 /** Signed out of `target`: off the list. */
-export const markSignedOut = (target: string) => saveSignedIn(withoutServer(signedIn, target));
+export function markSignedOut(target: string) {
+  homeWidgets?.signOut(target);
+  saveSignedIn(withoutServer(signedIn, target));
+}
+
+/**
+ * The saved server answers at another port of its name now (`checkServer` followed its `server.moved`): every place on
+ * it moves there, signed in as it was. Whether it moved.
+ */
+export async function followServerMove(check: ServerCheck | null): Promise<boolean> {
+  const old = serverUrl();
+  if (!check?.ok || !isPortMove(old, check.server)) return false;
+  const next = movedSaved({ place, signedIn, prefixes, accounts }, old, check.server);
+  prefixes = next.prefixes;
+  writeValueSync(PREFIXES, JSON.stringify(prefixes));
+  saveAccounts(next.accounts);
+  saveSignedIn(next.signedIn);
+  homeWidgets?.moved(old, check.server);
+  await setServer(next.place);
+  return true;
+}
 
 // ── Accounts on one server (ADR 0183) ───────────────────────────────────────────
 
@@ -188,6 +212,12 @@ export const newAccountPlace = (server: string) =>
 
 /** Where `userId` is already signed in on the server of `target`, when that is another place (`twinPlace`). */
 export const accountTwin = (target: string, userId: string) => twinPlace(target, userId, signedIn, accounts);
+
+/** The place a push is for (its server, and whose it is there); null when this phone is no longer signed in there. */
+export function placeOfPush(push: { server?: string | undefined; user?: string | undefined }): string | null {
+  const to = pushPlace(push.server, place, signedIn, { user: push.user, accounts });
+  return to.kind === "here" ? place : to.kind === "switch" ? to.server : null;
+}
 
 /** The other accounts signed in on the server of `target`, by id: they share this phone's push token there. */
 export const accountsSharing = (target: string) => sharedAccounts(target, signedIn, accounts);

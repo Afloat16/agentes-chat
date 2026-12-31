@@ -1,18 +1,19 @@
 import type { OrgSummary } from "@agenteschat/client";
-import { useComputerSetup } from "@agenteschat/client";
+import { keys, useApi, useComputerSetup, useSetPlanCredits } from "@agenteschat/client";
 import { computerEdition } from "@agenteschat/client/lib/computer";
-import type { keyRefusal } from "@agenteschat/client/lib/errors";
+import { errorText, type keyRefusal } from "@agenteschat/client/lib/errors";
 import { planHoldOf, planHoldPhoneLine } from "@agenteschat/client/lib/no-ai";
-import { can } from "@agenteschat/client/lib/permissions";
 import { type CodingPlan, planReplies } from "@agenteschat/client/lib/plans";
+import { useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
-import { openBrowserAsync } from "expo-web-browser";
 import type { TFunction } from "i18next";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Linking, Pressable, StyleSheet, TextInput, View } from "react-native";
-import { paysHere } from "@/lib/store";
+import { AccessibilityInfo, Alert, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { planNextHere } from "@/lib/store";
+import { useOrg } from "@/providers/org";
 import {
+  ACT_LINE,
   Button,
   fieldText,
   GroupedList,
@@ -25,16 +26,43 @@ import {
   ProviderLogo,
   Text,
   textLineOf,
+  UnderGroup,
   useTheme,
+  useToast,
+  useUnderGroup,
 } from "@/ui";
 import { BUTTON_SIZES } from "@/ui/Button";
 import { router } from "@/ui/navigation";
+import { SPACE } from "@/ui/rhythm";
+import { openLink } from "../links/open-link";
 import { usePersonalView } from "../settings/hooks";
 import { useColors } from "../shared/hooks";
+import { errorHaptic, successHaptic } from "../shared/parts";
+import { answerOnce } from "./connect-flow";
+import { showPlanReplies } from "./logic";
+
+/** Our own website's pages in the in-app browser (its own module, for the links opened at launch). */
+export { openOwnPage } from "../links/own-page";
 
 /**
  * The pieces the web's AI panels are made of (`SettingNote`, the numbered `Step`, `OpenPage`), on the phone.
  */
+
+/** Has the agent answer the message its AI was connected from (`answerOnce`), and reads again who has an AI. */
+export function useAnswer(from: string | undefined) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const { orgId } = useOrg();
+  return () => {
+    void qc.invalidateQueries({ queryKey: keys.aiStatus(orgId) });
+    if (from) answerOnce(from, (id) => api.chat.answerNow(orgId, id));
+  };
+}
+
+/** Says to a screen reader what took a step's place on its own screen (its end, a refused key), as it comes. */
+export function useSaid(words: string) {
+  useEffect(() => AccessibilityInfo.announceForAccessibility(words), [words]);
+}
 
 /** The billing hold on this workspace that stops its plans (`planHoldOf`). */
 export const usePlanHold = (orgId: string, org: OrgSummary | null | undefined) =>
@@ -54,7 +82,7 @@ export function PlanHoldNote({
   const { t } = useTranslation();
   return (
     <Note icon="pause" inset={inset}>
-      {planHoldPhoneLine(t, org ? paysHere(can(org, "manage_billing")) : false, keys ? "keys" : "plan")}
+      {planHoldPhoneLine(t, planNextHere(org), keys ? "keys" : "plan")}
     </Note>
   );
 }
@@ -80,10 +108,12 @@ export function AiRow({
   const { t } = useTranslation();
   return (
     <GroupedRow
-      leading={<ProviderLogo id={row.mark} size="sm" off={row.off} />}
+      logo={<ProviderLogo id={row.mark} size="row" off={row.off} />}
       label={row.label}
+      labelLines={0}
       faint={row.unnamed === true}
       {...(row.sub ? { sub: row.sub } : {})}
+      subLines={0}
       {...(row.below ? { belowText: row.below } : {})}
       {...(checked !== undefined ? { checked } : {})}
       {...(onRename
@@ -105,8 +135,8 @@ export const openRenameAiAccount = (machineId: string, accountId: string) =>
 
 /**
  * A line with its icon (the web's `SettingNote`): why something waits, what is safe, what went wrong. `icon` may be
- * a mark of its own, 15 pt (the orbit of work under way). `inset`: on a grouped screen, where it reads as a group's
- * footer: its words start on the groups' headers and footers (16 in from the cards' side), 8 under the card above.
+ * a mark of its own, 15 pt (the orbit of work under way). It starts on the groups' headers and footers; `inset`: right
+ * under a group, as far under it as its footer is.
  */
 export function Note({
   icon,
@@ -120,8 +150,12 @@ export function Note({
   inset?: boolean;
 }) {
   const c = useColors();
+  const { paddingTop, paddingHorizontal } = useUnderGroup();
   return (
-    <View style={[styles.note, inset && styles.noteInset]} accessibilityLiveRegion={live ? "polite" : undefined}>
+    <View
+      style={[styles.note, { paddingHorizontal }, inset && { paddingTop }]}
+      accessibilityLiveRegion={live ? "polite" : undefined}
+    >
       {/* On the words' first line, where the eye reads it, never at the line's top; a mark on its capitals. */}
       {typeof icon === "string" ? (
         <LineIcon name={icon} variant="small" size={15} color={icon === "x" ? c.danger : c.muted} />
@@ -141,9 +175,7 @@ export function Note({
  * "Atende outras pessoas" (ADR 0059 §5), the web's `PlanReplies`: off, an agent on its owner's plan answers only them;
  * on, everyone who may talk to it. Under it, a line saying which, on which plan (whose, to an admin), and the plan's
  * terms behind its ⓘ.
- * A plan's page and the agent's AI draw the same. Alone in a personal workspace (ADR 0159) it waits while off, there
- * being nobody else to answer, but where `keep` asks (the agent's Advanced): it comes back as someone joins, and shows
- * whenever it is on.
+ * A plan's page and the agent's AI share the switch. Its visibility in a personal workspace follows ADR 0159.
  */
 export function PlanReplies({
   on,
@@ -154,7 +186,7 @@ export function PlanReplies({
   plan,
   coding,
   disabled,
-  keep = false,
+  advanced,
 }: {
   on: boolean;
   onChange: (on: boolean) => void;
@@ -169,24 +201,23 @@ export function PlanReplies({
   coding?: CodingPlan;
   disabled?: boolean;
   /** Shown even while off and alone in a personal workspace: the agent's Advanced, where the switch always is. */
-  keep?: boolean;
+  advanced?: boolean;
 }) {
   const { t } = useTranslation();
   const { solo } = usePersonalView();
-  if (solo && !on && !keep) return null;
+  if (!showPlanReplies({ solo, on, advanced })) return null;
   const says = planReplies(t, { on, agent, owner, brain, plan, coding });
   return (
     <View>
       <GroupedList>
         <GroupedRow
           label={t("aiAccounts.share.switch")}
-          labelLines={2}
           toggle={on}
           disabled={disabled}
           onPress={() => onChange(!on)}
         />
       </GroupedList>
-      <View style={styles.foot}>
+      <UnderGroup>
         <InfoHint
           name={t("common.about", { label: t("aiAccounts.share.terms.about") })}
           text={says.text}
@@ -196,7 +227,65 @@ export function PlanReplies({
             {says.line}
           </Text>
         </InfoHint>
+      </UnderGroup>
+    </View>
+  );
+}
+
+/**
+ * Whom agents answer on a plan, one line under a step's title: the words with the plan's terms behind their ⓘ, and what
+ * changes it in place. `inset`: under a group, on its footer's edge.
+ */
+export function AnswersLine({
+  line,
+  text,
+  action,
+  saving,
+  disabled = false,
+  inset = false,
+  onPress,
+}: {
+  line: string;
+  /** The plan's terms, behind the ⓘ; null: no plan. */
+  text: string | null;
+  action?: string | null | undefined;
+  saving: boolean;
+  disabled?: boolean;
+  inset?: boolean;
+  onPress: () => void;
+}) {
+  const { t } = useTranslation();
+  const under = useUnderGroup();
+  const words = (
+    <Text variant="subhead" tone="muted">
+      {line}
+    </Text>
+  );
+  return (
+    <View style={[ACT_LINE.row, styles.answers, inset && under]}>
+      <View style={ACT_LINE.text}>
+        {text === null ? (
+          words
+        ) : (
+          <InfoHint
+            name={t("common.about", { label: t("aiAccounts.share.terms.about") })}
+            text={text}
+            variant="subhead"
+          >
+            {words}
+          </InfoHint>
+        )}
       </View>
+      {action ? (
+        <Button
+          variant="text"
+          size="sm"
+          label={action}
+          loading={saving}
+          disabled={disabled || saving}
+          onPress={onPress}
+        />
+      ) : null}
     </View>
   );
 }
@@ -238,7 +327,12 @@ export function Step({
   const { t } = useTranslation();
   const c = useColors();
   const head = (
-    <Text variant="callout" tone="ink" style={styles.bold}>
+    <Text
+      variant="callout"
+      tone="ink"
+      style={styles.bold}
+      accessibilityLabel={state === "done" ? `${title} ${t("onboarding.stepDone")}` : undefined}
+    >
       {title}
     </Text>
   );
@@ -271,7 +365,7 @@ export function Step({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityState={{ expanded: false, checked: state === "done" }}
+      accessibilityState={{ expanded: false }}
       style={({ pressed }) => [styles.step, pressed && styles.pressed]}
     >
       {row}
@@ -290,9 +384,9 @@ export function StepText({ children }: { children: ReactNode }) {
   );
 }
 
-/** Opens a maker's own page (a sign-in, its settings, where a key is made) in the in-app browser. */
+/** Opens a maker's own page (a sign-in, its settings, where a key is made) in the in-app browser's sheet (`openLink`). */
 export function openPage(href: string) {
-  void openBrowserAsync(href).catch(() => Linking.openURL(href));
+  openLink(href);
 }
 
 /** A stored key its provider refused: why, in the provider's words too, and the page that fixes it. */
@@ -303,30 +397,26 @@ export function alertKeyRefused(t: TFunction, refusal: NonNullable<ReturnType<ty
   ]);
 }
 
-/**
- * One of our own website's pages the app was opened with but can't show: the in-app browser only. Handing it to the
- * system (`openPage`'s fallback) would give a link the app is verified for back to the app, in a loop.
- */
-export function openOwnPage(href: string) {
-  setTimeout(() => void openBrowserAsync(href).catch(() => undefined), 0);
-}
-
-/** The web's `OpenPage`: a small button with the external mark. */
+/** The web's `OpenPage`: a small button with the external mark. `wide`: a step's action, the card's whole width. */
 export function OpenPage({
   href,
   label,
   primary = false,
+  wide = false,
   onOpened,
 }: {
   href: string;
   label: string;
   primary?: boolean;
+  wide?: boolean;
   onOpened?: () => void;
 }) {
   return (
     <Button
       size="sm"
       variant={primary ? "primary" : "secondary"}
+      wide={wide}
+      wrap={wide}
       icon="out"
       label={label}
       onPress={() => {
@@ -430,11 +520,8 @@ const FIELD = 46;
 const PASTE_INSET = (FIELD - BUTTON_SIZES.sm.height) / 2;
 
 const styles = StyleSheet.create({
-  note: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingHorizontal: 4 },
-  // As a group's footer (`GroupedFooter`): the same sides and the same room under the card.
-  noteInset: { paddingHorizontal: 16, paddingTop: 8 },
-  // As a group's footer (`GroupedFooter`).
-  foot: { paddingTop: 8, paddingHorizontal: 16 },
+  note: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  answers: { alignItems: "center", columnGap: SPACE[2], rowGap: SPACE[1] },
   grow: { flex: 1, minWidth: 0 },
   card: { borderRadius: 14, overflow: "hidden" },
   step: { flexDirection: "row", alignItems: "flex-start", gap: 12, paddingHorizontal: 14, paddingVertical: 14 },
@@ -451,7 +538,8 @@ const styles = StyleSheet.create({
   nText: { fontWeight: "700", lineHeight: 14 },
   text: { flex: 1, minWidth: 0, gap: 4 },
   bold: { fontWeight: "600" },
-  side: { marginTop: 6, flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  // A column, so a `wide` button takes the words' whole width, as a step's button does on the web's phone layout.
+  side: { marginTop: 6, gap: 8 },
   pressed: { opacity: 0.6 },
   wait: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2 },
   inset: {
@@ -470,3 +558,56 @@ const styles = StyleSheet.create({
   insetInput: { flex: 1, minWidth: 0, paddingVertical: 8, ...fieldText("callout") },
   insetAction: { alignSelf: "center" },
 });
+
+/**
+ * "Usar créditos do ChatGPT" (ADR 0118, addendum 2026-12-09), the web's `CreditsRow`: past its Codex limit a ChatGPT
+ * plan's agents go on into its credits, which Automatic Reload may charge to a card, so it is off until the person who
+ * connected it turns it on. `accountId` an AI account, `machineId` a computer's own sign-in.
+ */
+export function CreditsRow({
+  target,
+  on,
+  mine,
+}: {
+  target: { accountId: string } | { machineId: string };
+  on: boolean;
+  mine: boolean;
+}) {
+  const { t } = useTranslation();
+  const { orgId } = useOrg();
+  const toast = useToast();
+  const save = useSetPlanCredits(orgId);
+  // What it saved shows at once: the own sign-in's comes back only with the usage views' refetch.
+  const [saved, setSaved] = useState(on);
+  useEffect(() => setSaved(on), [on]);
+  const label = t("aiHub.credits.label");
+  const hint = mine
+    ? t("aiHub.credits.hint")
+    : t("common.joinSentences", { a: t("aiHub.credits.hint"), b: t("aiHub.credits.ownerOnly") });
+  const shown = save.isPending ? save.variables.on : saved;
+  return (
+    <GroupedList>
+      <GroupedRow
+        label={label}
+        hint={{ name: t("common.about", { label }), text: hint }}
+        toggle={shown}
+        disabled={!mine || save.isPending}
+        onPress={() =>
+          save.mutate(
+            { target, on: !shown },
+            {
+              onSuccess: (r) => {
+                setSaved(r.on);
+                successHaptic();
+              },
+              onError: (e) => {
+                errorHaptic();
+                toast({ title: errorText(t, e), icon: "x" });
+              },
+            },
+          )
+        }
+      />
+    </GroupedList>
+  );
+}

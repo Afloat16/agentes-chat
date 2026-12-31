@@ -1,3 +1,4 @@
+import { pointIn, scrollerOf } from "@agenteschat/ui";
 import {
   type CSSProperties,
   type DragEvent as ReactDragEvent,
@@ -11,10 +12,11 @@ import {
 } from "react";
 
 /**
- * Moving cards on a grid of spans (a board's widgets, ADR 0135) with a mouse, a finger or the keyboard. The card lifts
- * as a copy that leans the way it goes, the others slide to their new cells, a pixel well with the card's span marks
- * where it lands, and the drop is handed to the page (`onDrop`), which saves it. The browser's own drag only greys the
- * card out (WebKit often never fires its drop), works on no phone and has no keyboard way, hence pointer events.
+ * Moving cards on a grid of spans (a board's widgets, ADR 0135), or the rows of a list (one column of them), with a
+ * mouse, a finger or the keyboard. The card lifts as a copy that leans the way it goes, the others slide to their new
+ * cells, a pixel well with the card's span marks where it lands, and the drop is handed to the page (`onDrop`), which
+ * saves it. The browser's own drag only greys the card out (WebKit often never fires its drop), works on no phone and
+ * has no keyboard way, hence pointer events.
  *
  * It has the shape and the feel of the task board's drag (`pages/issue-drag.ts`): the same press, lift, lean, flight,
  * landing and keys, for one grid instead of columns. The two are meant to become one module (ADR 0135).
@@ -30,8 +32,9 @@ import {
 
 export interface GridItem {
   id: string;
-  w: 1 | 2;
-  h: 1 | 2;
+  /** Its span: columns and rows of the grid. */
+  w: number;
+  h: number;
 }
 
 /** A card moved: `index` counts the grid's cards without it, as on screen; `order` is every id after the move. */
@@ -44,7 +47,7 @@ export interface GridMove {
 
 export type GridEntry<T> =
   | { kind: "item"; item: T; state?: "hidden" | "landing" | "picked" }
-  | { kind: "spot"; key: string; w: 1 | 2; h: 1 | 2; style: CSSProperties };
+  | { kind: "spot"; key: string; w: number; h: number; style: CSSProperties };
 
 interface GridWords<T> {
   picked: (item: T) => string;
@@ -109,8 +112,6 @@ const frame = (run: () => void) =>
 const cancelFrame = (id: number) =>
   typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(id) : window.clearTimeout(id);
 
-const inside = (r: DOMRect, x: number, y: number) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
-
 /** Where an element sits in the layout, without the slide it may be in the middle of. */
 function restRect(el: Element): DOMRect {
   const r = el.getBoundingClientRect();
@@ -130,15 +131,6 @@ function placed(ids: readonly string[], id: string, index: number) {
   const rest = ids.filter((x) => x !== id);
   rest.splice(Math.max(0, Math.min(index, rest.length)), 0, id);
   return rest;
-}
-
-/** The element that scrolls the page under the grid (the work area, else the document). */
-function scrollerOf(el: HTMLElement | null): HTMLElement | null {
-  for (let p = el?.parentElement; p; p = p.parentElement) {
-    const o = getComputedStyle(p).overflowY;
-    if ((o === "auto" || o === "scroll") && p.scrollHeight > p.clientHeight) return p;
-  }
-  return (document.scrollingElement as HTMLElement | null) ?? null;
 }
 
 interface Press {
@@ -227,7 +219,7 @@ function fly(ghost: HTMLElement, to: DOMRect | undefined, ms: number, done: () =
 }
 
 interface EngineContext<T extends GridItem> {
-  root: RefObject<HTMLDivElement | null>;
+  root: RefObject<HTMLElement | null>;
   options: () => GridDragOptions<T>;
   move: () => Move | null;
   setMove: (next: Move | null | ((m: Move | null) => Move | null)) => void;
@@ -365,13 +357,13 @@ function createEngine<T extends GridItem>(ctx: EngineContext<T>) {
     const el = ctx.root.current;
     if (!g || !el) return;
     const spot = el.querySelector<HTMLElement>("[data-spot]");
-    if (spot && inside(restRect(spot), g.x, g.y)) {
+    if (spot && pointIn(restRect(spot), g.x, g.y)) {
       g.over = null;
       return;
     }
     const others = g.base.filter((id) => id !== g.id);
     const cells = slots();
-    const under = cells.find((s) => inside(restRect(s), g.x, g.y));
+    const under = cells.find((s) => pointIn(restRect(s), g.x, g.y));
     let index: number;
     let over: string | null = null;
     if (under) {
@@ -759,8 +751,8 @@ function createEngine<T extends GridItem>(ctx: EngineContext<T>) {
  * The page's side: what each cell shows while a card moves (`entries`), the props of a cell (`cell`) and of its grip
  * (`grip`), the line a screen reader hears (`live`), and `animateNext` before a change of the page's own.
  */
-export function useGridDrag<T extends GridItem>(options: GridDragOptions<T>) {
-  const root = useRef<HTMLDivElement>(null);
+export function useGridDrag<T extends GridItem, E extends HTMLElement = HTMLDivElement>(options: GridDragOptions<T>) {
+  const root = useRef<E>(null);
   const [move, setMove] = useState<Move | null>(null);
   const [live, setLive] = useState("");
   const moveRef = useRef(move);
@@ -851,5 +843,3 @@ export function useGridDrag<T extends GridItem>(options: GridDragOptions<T>) {
     }),
   };
 }
-
-export type GridDrag<T extends GridItem> = ReturnType<typeof useGridDrag<T>>;

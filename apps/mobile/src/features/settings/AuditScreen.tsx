@@ -30,45 +30,46 @@ import { humanize } from "@agenteschat/client/lib/custom-tools";
 import { whenAt } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
 import type { TFunction } from "i18next";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
-  Button,
   EmptyState,
   Filters,
-  GroupedFooter,
+  GROUPED_ROW,
   GroupedHeader,
   GroupedList,
   GroupedRow,
+  Icon,
   type IconName,
   LineIcon,
   Refreshing,
+  ROW_ICON,
   SCREEN_X,
   SkeletonList,
   Text,
+  useRevealCount,
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { Note } from "../ai/parts";
-import { closeAgentPick, openAgentPick } from "../dashboards/agent-pick";
 import { chatHref } from "../links/logic";
 import { Face } from "../shared/Face";
-import { LoadFailed, useEmptyLook } from "../shared/FirstUse";
+import { LoadFailed, NoResults, useEmptyLook } from "../shared/FirstUse";
 import { useColors, useDirectory, useWhen } from "../shared/hooks";
-import { copyText, Tile } from "../shared/parts";
-import { Gap, SettingsPage } from "./parts";
+import { pickOne } from "../shared/PickerSheet";
+import { copyText } from "../shared/parts";
+import { agentOptions } from "../shared/pick-options";
+import { Gap, ReadOnlyNote, SettingsPage } from "./parts";
 
 /*
  * Configurações › Auditoria on the phone (admins), as the web's: the log by day, a sentence per row (who, what),
  * the line under it (about what, who asked, where) and how it ended; shortcuts on top and an agent to narrow it to,
- * picked on its own pushed screen (the agent picker every form shares) and taken off with the row's ×.
+ * taken off with the row's ×.
  * A row pushes its own screen with the reason, the approval or the secret, what was sent (secrets hidden), the
  * technical detail, and the conversation and the request to open. Words in `@agenteschat/client/lib/audit`.
  */
-
-const FACE = 30;
 
 /** Each mark of the shared outcome (`auditOutcome`) as this app's icon. */
 const MARK_ICON: Record<AuditMark, IconName> = {
@@ -91,60 +92,60 @@ export function AuditScreen({ agentId: first = null }: { agentId?: string | null
   const [agentId, setAgentId] = useState<string | null>(first);
   const audit = useAudit(orgId, auditQueryOf(show, agentId), admin);
   const rows = useMemo(() => audit.data?.pages.flatMap((p) => p.rows) ?? [], [audit.data]);
-  const days = useMemo(() => byDay(rows, when.day), [rows, when.day]);
+  const nothing = audit.isSuccess && rows.length === 0 && show === "all" && !agentId;
+  // A screenful of rows while the page slides in, the rest once it is in (each row has a face to draw).
+  const reveal = useRevealCount();
+  const days = useMemo(() => byDay(rows.slice(0, reveal), when.day), [rows, reveal, when.day]);
   const agent = agentId ? dir.agentById.get(agentId) : undefined;
-  // Every agent of the workspace (the log has those no one talks to), on the picker's own screen; the pick comes
-  // back here at once. The pick's state goes when the log closes.
-  const pickAgent = () => {
-    openAgentPick({ agentId, apply: setAgentId, title: t("audit.agent"), note: "", everyone: true });
-    router.push("/agent-pick");
+  // Every agent of the workspace: the log has those no one talks to.
+  const pickAgent = async () => {
+    const id = await pickOne({ title: t("audit.agent"), options: agentOptions(dir.agents), value: agentId });
+    if (id) setAgentId(id);
   };
-  useEffect(() => closeAgentPick, []);
 
   return (
-    <SettingsPage
-      title={t("settings.section.audit")}
-      largeTitle
-      {...(admin ? { onRefresh: () => audit.refetch() } : {})}
-    >
-      <GroupedFooter>{t("settings.sectionText.audit")}</GroupedFooter>
+    <SettingsPage title={t("settings.section.audit")} {...(admin ? { onRefresh: () => audit.refetch() } : {})}>
       {!admin ? (
-        <View style={styles.note}>
-          <Note icon="lock">{t("settings.readOnly")}</Note>
-        </View>
+        <ReadOnlyNote />
       ) : (
         <>
-          <Gap />
-          {/* The chips scroll to the screen's edges; the first one starts where the groups do. */}
-          <View style={styles.bleed}>
-            <Filters
-              items={AUDIT_SHOWS.map((s) => ({ key: s, label: t(`audit.filter.${s}`) }))}
-              value={show}
-              onChange={(key) => setShow(key as AuditShow)}
-            />
-          </View>
-          {show !== "people" ? (
+          {nothing ? null : (
             <>
               <Gap />
-              <GroupedList>
-                <GroupedRow
-                  icon="agent"
-                  label={t("audit.agent")}
-                  value={agent?.name ?? t("audit.anyAgent")}
-                  {...(agent
-                    ? { valueLeading: <Face who={{ type: "agent", id: agent.id }} size={22} live={false} /> }
-                    : {})}
-                  {...(agentId
-                    ? { remove: { label: t("audit.anyAgent"), onPress: () => setAgentId(null) } }
-                    : { chevron: true })}
-                  onPress={pickAgent}
+              {/* The chips scroll to the screen's edges; the first one starts where the groups do. */}
+              <View style={styles.bleed}>
+                <Filters
+                  items={AUDIT_SHOWS.map((s) => ({ key: s, label: t(`audit.filter.${s}`) }))}
+                  value={show}
+                  onChange={(key) => setShow(key as AuditShow)}
                 />
-              </GroupedList>
+              </View>
+              {show !== "people" ? (
+                <>
+                  <Gap />
+                  <GroupedList>
+                    <GroupedRow
+                      icon="agent"
+                      label={t("audit.agent")}
+                      value={agent?.name ?? t("audit.anyAgent")}
+                      {...(agent
+                        ? { valueLeading: <Face who={{ type: "agent", id: agent.id }} size={22} live={false} /> }
+                        : {})}
+                      {...(agentId
+                        ? { remove: { label: t("audit.anyAgent"), onPress: () => setAgentId(null) } }
+                        : { chevron: true })}
+                      onPress={pickAgent}
+                    />
+                  </GroupedList>
+                </>
+              ) : null}
             </>
-          ) : null}
+          )}
           <Refreshing busy={audit.isPlaceholderData} label={t("common.loading")}>
             {audit.isPending ? <SkeletonList rows={4} /> : null}
-            {audit.isError && !audit.data ? <LoadFailed onRetry={() => void audit.refetch()} /> : null}
+            {audit.isError && !audit.data ? (
+              <LoadFailed error={audit.error} onRetry={() => void audit.refetch()} />
+            ) : null}
             {audit.isSuccess && rows.length === 0 ? (
               show === "all" && !agentId ? (
                 <EmptyState
@@ -155,20 +156,14 @@ export function AuditScreen({ agentId: first = null }: { agentId?: string | null
                   subtitle={t("mobile.empty.audit.text")}
                 />
               ) : (
-                <EmptyState
-                  size="inline"
+                <NoResults
+                  icon="filter"
                   title={t("audit.emptyFiltered")}
-                  action={
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      label={t("filters.clearAll")}
-                      onPress={() => {
-                        setShow("all");
-                        setAgentId(null);
-                      }}
-                    />
-                  }
+                  label={t("filters.clearAll")}
+                  onPress={() => {
+                    setShow("all");
+                    setAgentId(null);
+                  }}
                 />
               )
             ) : null}
@@ -225,8 +220,8 @@ function AuditRowView({ row, time }: { row: AuditRow; time: string }) {
     <GroupedRow
       leading={<AuditFace row={row} />}
       label={name ? `${name} ${text}` : text}
-      labelLines={2}
-      {...(sub ? { sub } : {})}
+      // Who asked ends the line: it wraps rather than being cut.
+      {...(sub ? { sub, subLines: 2 } : {})}
       below={
         <View style={styles.end}>
           {look ? <OutcomeLine mood={look.mood} mark={look.mark} text={look.text} /> : null}
@@ -243,8 +238,9 @@ function AuditRowView({ row, time }: { row: AuditRow; time: string }) {
 
 /** Who did it: the agent's or the person's face; a gear for the system. */
 function AuditFace({ row }: { row: AuditRow }) {
-  if (row.actor.type === "system" || !row.actor.id) return <Tile icon="server" size={FACE} />;
-  return <Face who={{ type: row.actor.type, id: row.actor.id }} size={FACE} live={false} />;
+  const c = useColors();
+  if (row.actor.type === "system" || !row.actor.id) return <Icon name="server" size={ROW_ICON} color={c.ink2} />;
+  return <Face who={{ type: row.actor.type, id: row.actor.id }} size={GROUPED_ROW.lead} live={false} />;
 }
 
 /** How it ended in its color: green when done, amber while it waits, red when refused or failed. */
@@ -290,6 +286,7 @@ export function AuditRowScreen({ id }: { id: string }) {
   const name = auditActorName(t, row) ?? t("audit.system");
   const { name: who, text } = auditSentence(t, row, i18n.language);
   const look = auditOutcome(t, row);
+  const hint = auditHint(t, row);
   const reason = auditReason(t, row, i18n.language);
   const reasonKey = auditReasonKey(row);
   const reasonLabel = auditReasonLabel(t, row);
@@ -301,24 +298,27 @@ export function AuditRowScreen({ id }: { id: string }) {
   const input = isCall ? (row.details.input as Record<string, unknown> | undefined) : undefined;
   const sent = input ? Object.entries(input) : [];
   const changeDetails = isCall ? [] : auditDetailEntries(row.details, row.action);
-  const copy = async () => {
-    if (await copyText(row.id)) toast({ title: t("audit.panel.copied"), icon: "check" });
-  };
+  // The app says it was copied only where the system doesn't say it itself (`copyText`).
+  const copy = () => copyText(row.id, { confirm: () => toast({ title: t("audit.panel.copied"), icon: "check" }) });
 
   return (
     <SettingsPage
-      title={auditHint(t, row) ?? auditPhrase(t, row, i18n.language)}
-      subtitle={`${name} · ${whenAt(t, i18n.language, row.at)}`}
+      title={hint ?? auditPhrase(t, row, i18n.language)}
+      // A sentence under it starts with who did it: then the time alone.
+      subtitle={who && hint ? whenAt(t, i18n.language, row.at) : `${name} · ${whenAt(t, i18n.language, row.at)}`}
     >
       <View style={styles.lead}>
-        <Text variant="body" tone="ink">
-          {who ? (
-            <Text variant="body" tone="ink" style={styles.semibold}>
-              {`${who} `}
-            </Text>
-          ) : null}
-          {text}
-        </Text>
+        {/* Under the call's own title, who did what; without one the title is that already. */}
+        {hint ? (
+          <Text variant="body" tone="ink">
+            {who ? (
+              <Text variant="body" tone="ink" style={styles.semibold}>
+                {`${who} `}
+              </Text>
+            ) : null}
+            {text}
+          </Text>
+        ) : null}
         {look ? <OutcomeLine mood={look.mood} mark={look.mark} text={look.text} /> : null}
       </View>
       {reason ? (
@@ -340,7 +340,8 @@ export function AuditRowScreen({ id }: { id: string }) {
             onPress={() => router.push(chatHref(row.channel?.id ?? ""))}
           />
         ) : null}
-        {connector ? <GroupedRow label={t("audit.panel.via")} value={connector} /> : null}
+        {/* A fact the sentence above already says (the app it used, when, in the bar's line) isn't said again. */}
+        {connector && !text.includes(connector) ? <GroupedRow label={t("audit.panel.via")} value={connector} /> : null}
         {row.approval ? (
           <GroupedRow label={t("audit.panel.approval")} value={auditApprovalText(t, row.approval)} />
         ) : auditUnasked(row) ? (
@@ -350,14 +351,12 @@ export function AuditRowScreen({ id }: { id: string }) {
           />
         ) : null}
         {row.secret ? <GroupedRow label={t("audit.panel.secret")} value={auditSecretText(t, row.secret)} /> : null}
-        <GroupedRow label={t("audit.panel.when")} value={whenAt(t, i18n.language, row.at)} />
       </GroupedList>
 
       {sent.length > 0 ? (
         <>
           <GroupedHeader>{t("audit.panel.sent")}</GroupedHeader>
           <KeyValues entries={sent} />
-          <GroupedFooter>{t("audit.panel.sentHint")}</GroupedFooter>
         </>
       ) : null}
       {changeDetails.length > 0 ? (

@@ -1,21 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { light as lightTokens } from "@agenteschat/tokens";
-import { nextRoutine, sortWaiting, upcomingDay, waitingCardOf } from "../../src/features/activity/logic";
+import { sortWaiting } from "@agenteschat/client/lib/notifications";
+import { contrastRatio } from "@agenteschat/tokens/accent";
+import { nextRoutine, upcomingDay, waitingCardOf } from "../../src/features/activity/logic";
 import type { WorkItem } from "../../src/features/agents/logic";
-import type { ConversationRow } from "../../src/features/chats/logic";
-import {
-  agentRowState,
-  confirmFinished,
-  endedWork,
-  type FinishedItem,
-  finishedFromInbox,
-  finishedKey,
-  greetingLine,
-  keepFinished,
-  latestFinished,
-} from "../../src/features/chats/now";
+import { indexRowStates } from "../../src/features/chats/now";
+import type { WaitingKind } from "../../src/features/chats/waiting";
 import { chatHref, notificationHref } from "../../src/features/links/logic";
-import { appColors, appShadows } from "../../src/ui/palette";
+import { appColors, appShadows, withAccent } from "../../src/ui/palette";
 import { countStyle, weights } from "../../src/ui/type-scale";
 import { at, notification } from "./fixtures";
 
@@ -33,155 +24,79 @@ const work = (key: string, agentId: string, over: Partial<WorkItem> = {}): WorkI
   plan: null,
   since: at(30),
   waiting: false,
+  forAgentId: null,
+  messageId: null,
   ...over,
 });
 
-const dm = (channelId: string, agentId: string, over: Partial<Extract<ConversationRow, { kind: "dm" }>> = {}) =>
-  ({
-    kind: "dm",
-    key: `d:${channelId}`,
-    channelId,
-    with: { type: "agent", id: agentId, name: agentId },
-    last: { author: { type: "agent", id: agentId }, text: "Pronto, abri o PR #128." },
-    at: at(5),
-    unread: 2,
-    working: false,
-    ...over,
-  }) as ConversationRow;
+/** An agent's DM, a channel and a thread, as the rows name them. */
+const dm = (id: string, channelId: string) => ({
+  kind: "dm" as const,
+  channelId,
+  with: { type: "agent" as const, id },
+});
+const room = (channelId: string) => ({ kind: "channel" as const, channelId });
+const thread = (threadId: string) => ({ kind: "thread" as const, threadId });
+/** Something that waits on me: who asks, where. */
+const ask = (
+  agentId: string | null,
+  title: string,
+  over: { kind?: WaitingKind; channelId?: string | null; threadId?: string | null } = {},
+) => ({ agentId, title, kind: "approval" as WaitingKind, channelId: null, threadId: null, ...over });
+const states = (waiting: ReturnType<typeof ask>[], items: WorkItem[] = [], listed: string[] = ["d1", "c1"]) =>
+  indexRowStates({ work: items, waiting, listed: new Set(listed) });
 
-describe("an agent's row says what matters", () => {
-  test("waiting on you wins over working; it carries the exact request", () => {
-    const state = agentRowState(
-      "theo",
-      "d1",
-      [work("r:1", "theo")],
-      [{ agentId: "theo", kind: "approval", title: "Fazer merge do PR #128 em main" }],
-    );
-    expect(state).toEqual({ kind: "waiting", wait: "approval", title: "Fazer merge do PR #128 em main" });
+describe("a conversation's row says what matters", () => {
+  test("waiting on you wins over working; it carries the exact request and who asks", () => {
+    const title = "Fazer merge do PR #128 em main";
+    const state = states([ask("theo", title, { channelId: "d1" })], [work("r:1", "theo")]);
+    expect(state(dm("theo", "d1"))).toEqual({ kind: "waiting", wait: "approval", title, agentId: "theo" });
+  });
+
+  test("a request made in a channel is on the channel's row, and on no other", () => {
+    const state = states([ask("theo", "Publicar", { channelId: "c1" })]);
+    expect(state(room("c1"))).toMatchObject({ kind: "waiting", title: "Publicar", agentId: "theo" });
+    expect(state(dm("theo", "d1"))).toBeNull();
+    expect(state(room("c2"))).toBeUndefined();
+  });
+
+  test("a request with no row of its own (a task's, a file's, a channel I left) stays on its agent's DM", () => {
+    expect(states([ask("theo", "Pagar")])(dm("theo", "d1"))).toMatchObject({ title: "Pagar" });
+    expect(states([ask("theo", "Pagar", { channelId: "c-left" })])(dm("theo", "d1"))).toMatchObject({ title: "Pagar" });
+  });
+
+  test("a request of a thread is on the thread's row too; a mission's thread says how far the mission is instead", () => {
+    const state = states([
+      ask("theo", "Trocar o preço", { channelId: "c1", threadId: "t1" }),
+      ask("theo", "Lançamento", { kind: "mission", channelId: "c1", threadId: "t2" }),
+    ]);
+    expect(state(thread("t1"))).toMatchObject({ title: "Trocar o preço" });
+    expect(state(thread("t2"))).toBeUndefined();
   });
 
   test("working: the item in this conversation first, else the agent's first", () => {
     const here = work("r:2", "nina", { channelId: "d2" });
     const elsewhere = work("r:3", "nina", { channelId: "c9" });
-    expect(agentRowState("nina", "d2", [elsewhere, here], [])).toEqual({ kind: "working", work: here });
-    expect(agentRowState("nina", "d7", [elsewhere, here], [])).toEqual({ kind: "working", work: elsewhere });
+    const items = [elsewhere, here, work("r:4", "nina", { channelId: "d2" }), work("r:5", "nina", { channelId: "c9" })];
+    const state = states([], items);
+    expect(state(dm("nina", "d2"))).toEqual({ kind: "working", work: here });
+    expect(state(dm("nina", "d7"))).toEqual({ kind: "working", work: elsewhere });
+    expect(state(dm("nina", "c9"))).toBe(state(dm("nina", "d7")));
+    expect(state(dm("nina", "d2"))).toBe(state(dm("nina", "d2")));
   });
 
-  test("nothing to say: null (the last message shows)", () => {
-    expect(
-      agentRowState("iris", "d3", [work("r:1", "theo")], [{ agentId: "theo", kind: "question", title: "?" }]),
-    ).toBe(null);
-  });
-});
-
-describe("what finished", () => {
-  test("ended work: items in progress before and not now", () => {
-    const a = work("r:1", "theo");
-    const b = work("r:2", "nina");
-    expect(endedWork([a, b], [b]).map((w) => w.key)).toEqual(["r:1"]);
-    expect(endedWork([], [a])).toEqual([]);
-  });
-
-  test("finished only when the agent answered there after it started, and it is still unread", () => {
-    const ended = work("r:1", "theo", { since: at(30) });
-    const found = confirmFinished([ended], [dm("d1", "theo")]);
-    expect(found).toEqual([
-      {
-        key: "r:1",
-        agentId: "theo",
-        kind: "run",
-        what: "Corrige o login com Google",
-        at: at(5),
-        href: "/chat/d1",
-      },
-    ]);
-    // A failed or stopped run leaves no answer: the last word is someone else's, or older than the work.
-    expect(confirmFinished([ended], [dm("d1", "theo", { last: { author: null, text: "e aí?" } })])).toEqual([]);
-    expect(confirmFinished([ended], [dm("d1", "theo", { at: at(60) })])).toEqual([]);
-    // Already read: no news.
-    expect(confirmFinished([ended], [dm("d1", "theo", { unread: 0 })])).toEqual([]);
-    // It said its computer is away: it waits for it, it didn't finish.
-    const away = { author: { type: "agent" as const, id: "theo" }, text: "x", meta: { bodyCode: "brain_unavailable" } };
-    expect(confirmFinished([ended], [dm("d1", "theo", { last: away })])).toEqual([]);
-  });
-
-  test("a run in a thread is confirmed by the thread's row and opens the thread", () => {
-    const ended = work("r:4", "theo", { channelId: "c1", threadId: "t1" });
-    const row = {
-      kind: "thread",
-      key: "t:t1",
-      channelId: "c1",
-      threadId: "t1",
-      title: "Login",
-      channelName: "produto",
-      channelKind: "channel",
-      dmWith: null,
-      closed: false,
-      working: false,
-      needsYou: false,
-      face: { type: "agent", id: "theo" },
-      last: { author: { type: "agent", id: "theo" }, text: "Feito." },
-      at: at(2),
-      unread: 0,
-      mission: null,
-    } as ConversationRow;
-    expect(confirmFinished([ended], [row]).map((f) => f.href)).toEqual(["/chat/c1?thread=t1"]);
-  });
-
-  test("missions and routines finished come from the unread inbox, by an agent", () => {
-    const items = [
-      notification({
-        id: "n1",
-        kind: "mission_finished",
-        actors: [{ type: "agent", id: "dev" }],
-        source: { missionId: "m1", label: "Lançar a página de preços" },
-      }),
-      notification({
-        id: "n2",
-        kind: "routine_finished",
-        actors: [{ type: "agent", id: "iris" }],
-        source: { routineId: "x1", label: "Saúde dos servidores" },
-        readAt: at(1),
-      }),
-      notification({ id: "n3", kind: "mention" }),
-    ];
-    expect(finishedFromInbox(items)).toEqual([
-      {
-        key: "n:n1",
-        agentId: "dev",
-        kind: "mission",
-        what: "Lançar a página de preços",
-        at: at(20),
-        href: "/mission/m1",
-      },
-    ]);
-  });
-
-  test("the newest fresh one that wasn't tapped", () => {
-    const f = (key: string, minutesAgo: number): FinishedItem => ({
-      key,
-      agentId: "theo",
-      kind: "run",
-      what: null,
-      at: at(minutesAgo),
-      href: null,
-    });
-    const now = NOW.getTime();
-    const list = [f("a", 10), f("b", 2), f("c", 500)];
-    expect(latestFinished(list, new Set(), now)?.key).toBe("b");
-    expect(latestFinished(list, new Set(["b"]), now)?.key).toBe("a");
-    expect(latestFinished([f("c", 500)], new Set(), now)).toBe(null);
-    expect(keepFinished([f("a", 10)], [f("b", 2), f("a", 10)]).map((x) => x.key)).toEqual(["b", "a"]);
-  });
-
-  test("the greeting's line and the finished phrase", () => {
-    const f: FinishedItem = { key: "a", agentId: "theo", kind: "run", what: "Login", at: at(1), href: null };
-    expect(greetingLine(f, 2)).toEqual({ kind: "finished", finished: f, working: 2 });
-    expect(greetingLine(null, 2)).toEqual({ kind: "working", working: 2 });
-    expect(greetingLine(null, 0)).toEqual({ kind: "idle" });
-    expect(finishedKey(f)).toBe("mobile.homeNow.finished.run");
-    expect(finishedKey({ kind: "mission", what: "X" })).toBe("mobile.homeNow.finished.mission");
-    expect(finishedKey({ kind: "routine", what: null })).toBe("mobile.homeNow.finished.plain");
+  test("of several requests the first wins, on each row that says one", () => {
+    const state = states(
+      [
+        ask(null, "Unassigned", { kind: "question", channelId: "c1" }),
+        ask("theo", "Ready?", { kind: "question" }),
+        ask("theo", "Send"),
+      ],
+      [work("r:1", "theo", { channelId: "c1" })],
+    );
+    expect(state(room("c1"))).toMatchObject({ title: "Unassigned", agentId: null });
+    expect(state(dm("theo", "d1"))).toMatchObject({ wait: "question", title: "Ready?" });
+    expect(state(dm("iris", "d3"))).toBeNull();
   });
 });
 
@@ -248,7 +163,7 @@ describe("Atividade: cards and what comes next", () => {
       nextRunAt: minutesAhead === null ? null : at(-minutesAhead, NOW),
     });
     expect(nextRoutine([r("a", 180), r("b", 60), r("c", 10, false), r("d", null), r("e", -5)], now)?.id).toBe("b");
-    expect(nextRoutine([r("c", 10, false)], now)).toBe(null);
+    expect(nextRoutine([r("c", 10, false)], now)).toBeNull();
   });
 
   test("when the next event is: today, tomorrow, later", () => {
@@ -259,23 +174,16 @@ describe("Atividade: cards and what comes next", () => {
 });
 
 describe("the native look", () => {
-  test("light: white lists, grouped gray apart, darker secondary text, amber for waiting", () => {
-    const c = appColors("light");
-    expect(c.bg).toBe("#ffffff");
-    expect(c.raised).toBe("#ffffff");
-    expect(c.grouped).toBe("#f2f2f7");
-    expect(c.muted).toBe("#48484d");
-    expect(c.amber).toBe("#b26a00");
-    // What it doesn't change stays the tokens' (the agent blue, danger).
-    expect(c.agent).toBe(lightTokens.agent);
-    expect(c.danger).toBe(lightTokens.danger);
-  });
-
-  test("dark stays the tokens' (grouped is the background)", () => {
-    const c = appColors("dark");
-    expect(c.grouped).toBe(c.bg);
-    expect(c.bubble).toBe(c.raised);
-    expect(appShadows("dark").e1.length).toBeGreaterThan(0);
+  test("my bubble on the page: the workspace's color, quiet in both themes, my words and a link readable on it", () => {
+    for (const scheme of ["light", "dark"] as const)
+      for (const accent of [null, "#f97316", "#a21caf", "#65a30d", "#ffff00"]) {
+        const c = withAccent(appColors(scheme), scheme, accent);
+        expect(contrastRatio(c.ink, c.bubble)).toBeGreaterThanOrEqual(10);
+        expect(contrastRatio(c.agent, c.bubble)).toBeGreaterThanOrEqual(4);
+        // Off the page, and never a block of color.
+        expect(contrastRatio(c.bubble, c.bg)).toBeGreaterThan(1.02);
+        expect(contrastRatio(c.bubble, c.bg)).toBeLessThan(1.7);
+      }
   });
 
   test("light elevations are a hairline and a short shadow", () => {

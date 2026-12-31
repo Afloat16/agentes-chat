@@ -1,34 +1,43 @@
 import { useArtifact } from "@agenteschat/client";
 import { type FileLink, filePath } from "@agenteschat/client/lib/message-links";
 import type { Href } from "expo-router";
-import { useTranslation } from "react-i18next";
 import { Text as RNText, StyleSheet } from "react-native";
 import { serverUrl } from "@/lib/server";
 import { useOrg } from "@/providers/org";
-import { Icon } from "@/ui";
+import { type ChipLine, Icon, InlineMark, MARK_GAP, type TextVariant } from "@/ui";
 import { router } from "@/ui/navigation";
+import { os } from "@/ui/Text";
+import { weightOn, weights } from "@/ui/type-scale";
 import { useOpenFile } from "../files/open";
 import { appLinkFromUrl } from "../links/app-links";
-import { useColors } from "../shared/hooks";
+import { LinkWords } from "./LinkWords";
+import { useChipLine, useNamedLook } from "./look";
+import { useRowEnv } from "./row-env";
+import { UnreachableRef } from "./UnreachableRef";
 
 /**
  * A file's pill in a message, wherever it came from (a file's link, `FileRefText`; an id, `IdRefText`), as the web's
  * `FilePill`: the file's name that opens it in the app. Another workspace's file goes through `/link`, which switches
- * to it first.
+ * to it first. `ink`: over a solid bubble of mine (`useNamedLook`).
  */
 export function FilePillText({
   orgId,
   id,
   title,
   version,
+  line,
+  ink,
 }: {
   orgId: string;
   id: string;
   title: string;
   version?: number | null;
+  line: ChipLine | TextVariant;
+  ink?: string | undefined;
 }) {
-  const { t } = useTranslation();
-  const c = useColors();
+  const { t } = useRowEnv();
+  const look = useNamedLook(ink);
+  const at = useChipLine(line);
   const here = useOrg().orgId;
   const openFile = useOpenFile();
   const open = () => {
@@ -40,41 +49,46 @@ export function FilePillText({
     if (other && "href" in other) router.push(other.href as Href);
   };
   return (
-    <RNText
-      accessibilityRole="link"
-      accessibilityLabel={t("share.fileRef", { title })}
-      onPress={open}
-      style={[styles.ref, { backgroundColor: c.sunken, color: c.ink }]}
-    >
-      <Icon name="file" size={14} color={c.ink} /> {title}
-    </RNText>
+    <LinkWords accessibilityLabel={t("share.fileRef", { title })} onPress={open} style={styles.ref}>
+      <InlineMark line={at}>{(size) => <Icon name="file" size={size} color={look.color} />}</InlineMark>
+      {MARK_GAP}
+      <RNText style={look.words}>{title}</RNText>
+    </LinkWords>
   );
 }
 
 /**
  * A file's link in a message (the web's `FileRef`: the app's address, or the API's address of its bytes), as its
- * `FilePillText`. One the reader can't open, deleted or out of reach, is the same plain "Arquivo sem acesso".
+ * `FilePillText`. One the reader can't open, deleted or out of reach, is the same plain "Arquivo sem acesso"
+ * (`UnreachableRef`).
  */
-export function FileRefText({ link }: { link: FileLink }) {
-  const { t } = useTranslation();
-  const c = useColors();
+export function FileRefText({
+  link,
+  line,
+  ink,
+}: {
+  link: FileLink;
+  line: ChipLine | TextVariant;
+  ink?: string | undefined;
+}) {
+  const { t } = useRowEnv();
+  const at = useChipLine(line);
   const query = useArtifact(link.orgId, link.artifactId, link.version ?? undefined);
+  const look = useNamedLook(ink);
   if (query.isPending) {
     return (
-      <RNText accessibilityLabel={t("share.fileRefNone")} style={[styles.ref, { backgroundColor: c.sunken }]}>
-        <Icon name="file" size={14} color={c.ink} />
+      <RNText accessibilityLabel={t("share.fileRefNone")} style={styles.ref}>
+        <InlineMark line={at}>{(size) => <Icon name="file" size={size} color={look.color} />}</InlineMark>
       </RNText>
     );
   }
   const a = query.data;
-  if (!a) {
-    return (
-      <RNText style={[styles.ref, { backgroundColor: c.sunken, color: c.muted }]}>{t("share.fileRefNone")}</RNText>
-    );
-  }
-  return <FilePillText orgId={link.orgId} id={a.id} title={a.title} version={link.version} />;
+  if (!a) return <UnreachableRef label={t("share.fileRefNone")} line={line} ink={ink} />;
+  return <FilePillText orgId={link.orgId} id={a.id} title={a.title} version={link.version} line={line} ink={ink} />;
 }
 
 const styles = StyleSheet.create({
-  ref: { fontWeight: "600", borderRadius: 4 },
+  // Raw text in the message's paragraph, which the kit's `Text` doesn't reach: semibold on iOS, Material's medium on
+  // Android.
+  ref: { fontWeight: weightOn(os, weights.semibold) },
 });

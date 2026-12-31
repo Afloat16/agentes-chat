@@ -1,14 +1,22 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { MCP_TOOLS_MAX, MISSION_MCP_TOOLS, type ServerFrame } from "@agenteschat/adapters";
+import {
+  MACHINE_PROTOCOL_VERSION,
+  MCP_READ_ONLY,
+  MCP_TOOLS_MAX,
+  MISSION_MCP_TOOLS,
+  type ServerFrame,
+} from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import {
   createMission,
   createMissionRunToolSource,
+  createNotebookToolSource,
   grantScopes,
   issueRunToolToken,
   type MachineHub,
   postPersonMessage,
   revokeRunToolTokens,
+  startMachineTask,
   startSessionTask,
   type ToolDefinition,
   type ToolSource,
@@ -150,6 +158,67 @@ describe("runner MCP bridge (ADR 0032)", () => {
     expect(lookup?.inputSchema.oneOf).toBeUndefined();
   });
 
+  test("tools/list says which of our tools only read: the CLI may run those of one step at the same time", async () => {
+    const tool = (t: Partial<ToolDefinition> & Pick<ToolDefinition, "name" | "scope">): ToolDefinition => ({
+      description: t.name,
+      inputSchema: { type: "object" },
+      execute: async () => ({ content: "ok" }),
+      ...t,
+    });
+    const own: ToolSource = {
+      name: "own-tools",
+      tools: async () => [
+        tool({ name: "load_skill", scope: "skills:read" }),
+        tool({ name: "read_skill_file", scope: "skills:read" }),
+        tool({ name: "run_skill_script", scope: "skills:run" }),
+        tool({ name: "lookup_asks", scope: "github:pr.read", sensitive: true }),
+      ],
+    };
+    // A connected app's reads wait for each other: nothing here holds a CLI to the few its rate limit takes.
+    const connectionId = crypto.randomUUID();
+    const app: ToolSource = {
+      name: "app-tools",
+      tools: async () => [tool({ name: "app_lookup", scope: "app:read", connectionId, connectorLabel: "App" })],
+    };
+    f = await setup({ machines: true, toolSources: [own, app], reply: () => ({ chunks: ["ok"] }) });
+    const paired = await pairedMachine(f);
+    await f.db.insert(schema.connectorConnections).values({
+      id: connectionId,
+      orgId: f.org.id,
+      connector: "app",
+      label: "App",
+      toolPrefix: "app",
+      authType: "none",
+      serverUrl: "https://app.example.com",
+    });
+    await grantScopes(f.db, f.org.id, f.agent.id, [
+      { connectionId, scope: "app:read" },
+      { connectionId: null, scope: "skills:read" },
+      { connectionId: null, scope: "skills:run" },
+      { connectionId: null, scope: "github:pr.read" },
+    ]);
+    const runner = bridgeRunner(f.machineHub as MachineHub);
+    await runner.hello(paired.token);
+    const run = await runningRun();
+    const token = await issueRunToolToken(f.db, {
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      machineId: paired.machineId,
+      runId: run.id,
+    });
+    const listed = await runner.list(token);
+    const marked = listed.ok ? listed.tools.filter((t) => t._meta?.[MCP_READ_ONLY] === true).map((t) => t.name) : [];
+    expect(marked).toContain("load_skill");
+    expect(marked).toContain("read_skill_file");
+    // The computer's own reads, in the same list; its changes, a script, a tool that asks and an app's read are not.
+    expect(marked).toContain("read_file");
+    const rest = ["app_lookup", "lookup_asks", "run_skill_script", "run_code", "write_file", "import_file"];
+    for (const name of rest) {
+      expect(names(listed)).toContain(name);
+      expect(marked).not.toContain(name);
+    }
+  });
+
   test("a call goes through the gateway: steps recorded; a gated call posts the card and pauses the run", async () => {
     const { gh, paired, runner } = await connected();
     const run = await runningRun();
@@ -175,12 +244,19 @@ describe("runner MCP bridge (ADR 0032)", () => {
       error: { code: "tool.not_allowed" },
     });
 
+    // A run the engine executes keeps its transcript: the pending calls the resume reads, and the pause later calls join.
+    await f.db
+      .update(schema.agentRuns)
+      .set({ transcript: { messages: [] } })
+      .where(eq(schema.agentRuns.id, run.id));
     const merge = await runner.call(token, "github_merge_pr", {
       repo: "a/b",
       pr: 3,
       why: "The checks passed and the change was reviewed: this action finishes what was asked.",
     });
-    expect(merge.ok && merge.text).toContain("Waiting for a person to approve");
+    expect(merge.ok && merge.text).toContain("Asked a person to approve");
+    // A computer's brain obeys the tool result: it asks for the other independent actions before ending its turn.
+    expect(merge.ok && merge.text).toContain("call them now: they join the same card");
     expect(gh.executed).toHaveLength(1);
     const [approval] = await f.db.select().from(schema.approvals).where(eq(schema.approvals.runId, run.id));
     expect(approval).toMatchObject({ tool: "github_merge_pr", status: "pending" });
@@ -189,11 +265,75 @@ describe("runner MCP bridge (ADR 0032)", () => {
     expect(card?.authorAgentId).toBe(f.agent.id);
     const [after] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.id));
     expect(after?.status).toBe("waiting_approval");
-    // While it waits, the brain gets no more tools.
+    // While it waits, the brain may only ask for more: a call that needs no approval is refused, never run.
     expect(await runner.call(token, "github_get_pr", { repo: "a/b", pr: 4 })).toMatchObject({
       ok: false,
       error: { code: "bridge.run_waiting" },
     });
+    expect(gh.executed).toHaveLength(1);
+    // Two more merges asked in the same turn join the same card: the person decides the three together.
+    for (const pr of [4, 5]) {
+      const more = await runner.call(token, "github_merge_pr", {
+        repo: "a/b",
+        pr,
+        why: "The checks passed and the change was reviewed: this one is independent of the first.",
+      });
+      expect(more.ok && more.text).toContain("Asked a person to approve");
+    }
+    const asked = await f.db.select().from(schema.approvals).where(eq(schema.approvals.runId, run.id));
+    expect(asked).toHaveLength(3);
+    expect(new Set(asked.map((a) => a.messageId))).toEqual(new Set([approval?.messageId ?? null]));
+    expect(gh.executed).toHaveLength(1);
+  });
+
+  test("while it waits on a card, the notebook and follow-ups still run; any other call is refused", async () => {
+    const gh = fakeGithub();
+    f = await setup({
+      machines: true,
+      followUps: true,
+      toolSources: [gh.source, createNotebookToolSource()],
+      reply: () => ({ chunks: ["ok"] }),
+    });
+    const paired = await pairedMachine(f);
+    await grantScopes(f.db, f.org.id, f.agent.id, [
+      { connectionId: null, scope: "github:pr.read" },
+      { connectionId: null, scope: "github:pr.merge" },
+    ]);
+    const runner = bridgeRunner(f.machineHub as MachineHub);
+    await runner.hello(paired.token);
+    const run = await runningRun();
+    await f.db
+      .update(schema.agentRuns)
+      .set({ transcript: { messages: [] } })
+      .where(eq(schema.agentRuns.id, run.id));
+    const token = await issueRunToolToken(f.db, {
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      machineId: paired.machineId,
+      runId: run.id,
+    });
+    const merge = await runner.call(token, "github_merge_pr", {
+      repo: "a/b",
+      pr: 3,
+      why: "The checks passed and the change was reviewed: this action finishes what was asked.",
+    });
+    expect(merge.ok && merge.text).toContain("Asked a person to approve");
+    const [after] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.id));
+    expect(after?.status).toBe("waiting_approval");
+
+    expect(await runner.call(token, "notebook_write", { content: "Next: merge a/b#3 once approved." })).toMatchObject({
+      ok: true,
+    });
+    const read = await runner.call(token, "notebook_read", {});
+    expect(read.ok && read.text).toContain("merge a/b#3");
+    expect(
+      await runner.call(token, "follow_up", { minutes: 30, note: "Check the merge", about: "check the merge" }),
+    ).toMatchObject({ ok: true });
+    expect(await runner.call(token, "github_get_pr", { repo: "a/b", pr: 4 })).toMatchObject({
+      ok: false,
+      error: { code: "bridge.run_waiting" },
+    });
+    expect(gh.executed).toEqual([]);
   });
 
   test("a token from another machine, of an ended run, revoked or unknown is refused", async () => {
@@ -237,6 +377,122 @@ describe("runner MCP bridge (ADR 0032)", () => {
 
     await revokeRunToolTokens(f.db, { runId: run.id });
     expect(await runner.list(token)).toMatchObject({ ok: false, error: { code: "bridge.invalid_token" } });
+    // A refused call never reaches the gateway: the run's own steps still show it.
+    expect(await runner.call(token, "github_get_pr", { repo: "a/b", pr: 3 })).toMatchObject({
+      ok: false,
+      error: { code: "bridge.invalid_token" },
+    });
+    const steps = await f.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.runId, run.id));
+    expect(steps.map((s) => s.data)).toContainEqual({
+      reason: "bridge_refused",
+      code: "bridge.invalid_token",
+      tool: "github_get_pr",
+    });
+  });
+});
+
+describe("a background task outside a mission (ADR 0032 addendum 2026-12-21)", () => {
+  test("its token reaches the agent's own tools with its scopes; asks nobody; dies with the task", async () => {
+    const { gh, paired, runner } = await (async () => {
+      const gh = fakeGithub();
+      f = await setup({
+        machines: true,
+        askUser: true,
+        permissionTools: true,
+        scheduleTools: true,
+        toolSources: [gh.source],
+        reply: () => ({ chunks: ["ok"] }),
+      });
+      const paired = await pairedMachine(f);
+      await grantScopes(f.db, f.org.id, f.agent.id, [
+        { connectionId: null, scope: "github:pr.read" },
+        { connectionId: null, scope: "github:pr.merge" },
+      ]);
+      const runner = bridgeRunner(f.machineHub as MachineHub);
+      await runner.hello(paired.token);
+      return { gh, paired, runner };
+    })();
+    const { id: runId } = await runningRun();
+    const start = (executor: "claude" | "shell") =>
+      startMachineTask(
+        { db: f.db, pubsub: f.pubsub, call: (f.machineHub as MachineHub).call },
+        {
+          orgId: f.org.id,
+          agent: { id: f.agent.id, handle: "dev" },
+          machineId: paired.machineId,
+          protocol: MACHINE_PROTOCOL_VERSION,
+          machineName: "MacBook",
+          channelId: f.general.id,
+          threadRootId: null,
+          runId,
+          requestedByUserId: f.owner.id,
+          title: "Read the spec",
+          executor,
+          ...(executor === "shell" ? { command: "true" } : { prompt: "Read the spec and build it" }),
+        },
+      );
+    const task = await start("claude");
+    const sent = runner.started.find((r) => r.taskId === task.id) as TaskStartRequest;
+    const token = sent.mcpToken as string;
+    expect(token).toMatch(/^agr_/);
+    expect(sent.mission).toBeUndefined();
+    // A shell command has no MCP client: no token.
+    const shell = await start("shell");
+    expect((runner.started.find((r) => r.taskId === shell.id) as TaskStartRequest).mcpToken).toBeUndefined();
+
+    // The agent's tools, with its scopes: never a mission's.
+    const listed = names(await runner.list(token, task.id));
+    expect(listed).toContain("github_get_pr");
+    expect(listed).toContain("github_merge_pr");
+    expect(listed).not.toContain("github_close_pr");
+    expect(listed).not.toContain("update_plan");
+    expect(await runner.call(token, "github_get_pr", { repo: "a/b", pr: 3 }, task.id)).toMatchObject({
+      ok: true,
+      text: "github_get_pr ok: a/b#3",
+    });
+    // A tool outside its scopes is refused.
+    expect(await runner.call(token, "github_close_pr", { repo: "a/b", pr: 3 }, task.id)).toMatchObject({
+      ok: false,
+      error: { code: "tool.not_allowed" },
+    });
+    // A call that would ask a person: refused, nothing done, no card.
+    const merge = await runner.call(
+      token,
+      "github_merge_pr",
+      { repo: "a/b", pr: 3, why: "The checks passed and the change was reviewed." },
+      task.id,
+    );
+    expect(merge).toMatchObject({ ok: false, error: { code: "task.needs_person" } });
+    expect(merge.ok ? "" : merge.error.message).toContain("nobody can be asked from inside a background task");
+    expect(await f.db.select().from(schema.approvals)).toHaveLength(0);
+    expect(gh.executed).toEqual([{ tool: "github_get_pr", input: { repo: "a/b", pr: 3 } }]);
+    // What needs a person, or the run and message a call comes from, isn't there: not listed, and unknown if called.
+    for (const name of ["ask_user", "start_task", "request_secret", "request_permission", "schedule_action"]) {
+      expect(listed).not.toContain(name);
+    }
+    const why = "The spec names a choice only a person in this conversation can make.";
+    for (const [name, args] of [
+      ["ask_user", { question: "Which database should the spec use?", why }],
+      ["start_task", { prompt: "Build the second half", why }],
+    ] as const) {
+      const out = await runner.call(token, name, args, task.id);
+      expect(out.ok).toBe(false);
+      expect(out.ok ? "" : out.error.message).toBe(`Unknown tool ${name}`);
+    }
+    expect(await f.db.select().from(schema.agentQuestions)).toHaveLength(0);
+    expect(await f.db.select().from(schema.machineTasks)).toHaveLength(2);
+
+    await runner.done(task.id);
+    for (let i = 0; i < 100; i++) {
+      if ((await f.db.select().from(schema.machineTasks).where(eq(schema.machineTasks.id, task.id)))[0]?.endedAt) break;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    expect(await runner.call(token, "github_get_pr", { repo: "a/b", pr: 4 }, task.id)).toMatchObject({
+      ok: false,
+      error: { code: "mission.task_ended" },
+    });
+    expect(await runner.list(token, task.id)).toMatchObject({ ok: false, error: { code: "mission.task_ended" } });
+    expect(gh.executed).toHaveLength(1);
   });
 });
 

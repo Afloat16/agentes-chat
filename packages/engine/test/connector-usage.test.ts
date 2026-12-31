@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { gt, rowsOf, schema, sql } from "@agenteschat/db";
+import { eq, gt, rowsOf, schema, sql } from "@agenteschat/db";
 import {
   analyticsRange,
   composioUsageHook,
@@ -10,13 +10,19 @@ import {
   countToolCall,
   createToolGateway,
   decideApproval,
+  enableProductEvents,
+  forgetActivationSeen,
   grantScopes,
+  MCP_PRESETS,
   mailboxConnector,
   OPERATOR_EVENTS_KEEP_DAYS,
   operatorAnalytics,
   operatorConnectorAnalytics,
   orgOfComposioUser,
+  PRODUCT_EVENT_JOB,
+  type ProductEventPayload,
   postPersonMessage,
+  presetForServer,
   productDaysQuery,
   type ToolContext,
   type ToolDefinition,
@@ -252,9 +258,126 @@ describe("counting", () => {
   });
 });
 
+describe("activation: the first tool a person got done with a connected app (ADR 0274)", () => {
+  afterEach(() => {
+    enableProductEvents(false);
+    forgetActivationSeen();
+  });
+
+  const used = async (fx: Fixture) => {
+    const rows = await fx.db.select().from(schema.outbox).where(eq(schema.outbox.kind, PRODUCT_EVENT_JOB));
+    return rows.flatMap((r) => {
+      const payload = r.payload as unknown as ProductEventPayload;
+      return payload.items
+        .filter((i) => i.event === "connector_tool_used")
+        .map((i) => ({ userId: payload.userId, props: i.props }));
+    });
+  };
+
+  test("only a connector's call that worked, once per person; a custom server's key leaves as `custom`", async () => {
+    f = await setup();
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "context:read" }]);
+    enableProductEvents();
+    const tools = gateway();
+    const ctx = await runIn(f);
+    const call = (c: ToolContext, name: string) =>
+      tools.invoke(c, { toolUseId: `tu_${name}_${Math.random()}`, name, input: { q: "o cliente pediu reembolso" } });
+    // A tool of the product's own, an error and a throw: none.
+    await call(ctx, "search_context");
+    await call(ctx, "tickets_broken");
+    await call(ctx, "tickets_down");
+    expect(await used(f)).toEqual([]);
+    await call(ctx, "custom_list");
+    await call(ctx, "pg_prod_query");
+    await call(await runIn(f), "catalog_list_issues");
+    const events = await used(f);
+    expect(events).toEqual([
+      { userId: f.owner.id, props: { workspace: f.org.id, agent: f.agent.id, connector: "custom" } },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("example.com");
+    expect(JSON.stringify(events)).not.toContain("reembolso");
+  });
+
+  test("a catalog's connector by its key; a routine's run sends nothing", async () => {
+    f = await setup();
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "context:read" }]);
+    enableProductEvents();
+    const tools = gateway();
+    // A routine's run (background): no person behind it.
+    const routine = await runIn(f);
+    await f.db.update(schema.agentRuns).set({ background: true }).where(eq(schema.agentRuns.id, routine.runId));
+    await tools.invoke(routine, { toolUseId: "tu_a", name: "catalog_list_issues", input: {} });
+    expect(await used(f)).toEqual([]);
+    await tools.invoke(await runIn(f), { toolUseId: "tu_b", name: "catalog_list_issues", input: {} });
+    expect(await used(f)).toEqual([
+      { userId: f.owner.id, props: { workspace: f.org.id, agent: f.agent.id, connector: "github" } },
+    ]);
+  });
+});
+
 describe("keys and labels", () => {
+  const custom = (serverUrl: string) => connectorKeyOf({ connector: "custom:x", serverUrl });
+
+  /** What `work` gives, and how many addresses it parses. */
+  function parsesOf<T>(work: () => T) {
+    const Real = globalThis.URL;
+    let parses = 0;
+    globalThis.URL = class extends Real {
+      constructor(url: string | URL, base?: string | URL) {
+        super(url, base);
+        parses++;
+      }
+    } as typeof URL;
+    try {
+      return { result: work(), parses };
+    } finally {
+      globalThis.URL = Real;
+    }
+  }
+
+  test("a key parses the server's own address, not every preset's", () => {
+    const last = MCP_PRESETS.at(-1);
+    if (!last) throw new Error("no presets");
+    for (const [serverUrl, key] of [
+      ["https://tickets.example.com/mcp", "tickets.example.com"],
+      ["https://mcp.linear.app/mcp", "linear"],
+      [last.serverUrl, last.id],
+      ["https://mcp.supabase.com/mcp?project_ref=abcdef", "supabase"],
+    ] as const) {
+      const { result, parses } = parsesOf(() => custom(serverUrl));
+      expect(result).toBe(key);
+      expect(parses).toBeGreaterThan(0);
+      expect(parses).toBeLessThanOrEqual(3);
+    }
+  });
+
+  test("every preset's address, however it is written, is the first preset a search of the whole list finds", () => {
+    const plain = (url: string) => {
+      const u = new URL(url);
+      u.hash = "";
+      return u.toString().replace(/\/$/, "");
+    };
+    const searched = (url: string) => {
+      const toolkit = /^https:\/\/backend\.composio\.dev\/api\/v3\.1\/toolkits\/([a-z0-9_]+)\/?$/.exec(url)?.[1];
+      return toolkit
+        ? MCP_PRESETS.find((p) => p.composio?.toolkit === toolkit)
+        : MCP_PRESETS.find((p) => plain(p.serverUrl) === plain(url));
+    };
+    const hosts = MCP_PRESETS.map((p) => new URL(p.serverUrl).hostname);
+    expect(new Set(hosts).size).toBeLessThan(hosts.length);
+
+    for (const { serverUrl } of MCP_PRESETS) {
+      const query = `${serverUrl}${serverUrl.includes("?") ? "&" : "?"}team=acme`;
+      for (const url of [serverUrl, `${serverUrl}/`, `${serverUrl}#tools`, query]) {
+        const preset = searched(url);
+        const onHost = MCP_PRESETS[hosts.indexOf(new URL(url).hostname)];
+        expect([url, presetForServer(url)?.id]).toEqual([url, preset?.id]);
+        expect([url, custom(url)]).toEqual([url, (preset ?? onHost)?.id ?? ""]);
+      }
+    }
+  });
+
   test("hostnames only, never a path; ids and hostnames never meet; anything odd is `custom` or `other`", () => {
-    const custom = (serverUrl: string) => connectorKeyOf({ connector: "custom:x", serverUrl });
     expect(custom("https://mcp.supabase.com/mcp?read_only=true&features=database,docs,debugging")).toBe(
       "supabase-readonly",
     );

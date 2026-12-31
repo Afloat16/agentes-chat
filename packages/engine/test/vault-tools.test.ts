@@ -1,6 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import {
+  CERTIFICATE_PROTOCOL,
+  createMemoryRateLimiter,
   generateSecretKeyPair,
+  LOCAL_MCP_PROTOCOL,
   type MachineRequest,
   madePasswordAad,
   openSecret,
@@ -13,16 +16,25 @@ import {
 import { and, eq, schema } from "@agenteschat/db";
 import {
   ASK_PERSON_TOOL,
+  answerSecretItem,
+  caches,
   cancelSecretRequests,
   connectVaultSource,
   createAgent,
   createAgentRuns,
   createBrowserProfile,
   createBrowserToolSource,
+  createRoutine,
   createSandboxToolSource,
   createVaultItem,
   createVaultToolSource,
+  decideApprovals,
+  declineSecret,
+  deleteVaultItem,
   deliverSecret,
+  executeRoutineRun,
+  fireRoutineEvent,
+  getRoutineView,
   grantScopes,
   heldSecretsOf,
   heldSecretsText,
@@ -30,31 +42,41 @@ import {
   insertMessage,
   keysMayHaveRun,
   listAgentSecrets,
+  localizePlaces,
   type MachineCaller,
   MachineDroppedError,
   MachineOfflineError,
   MachineRequestError,
   type MachineStatus,
+  ownMcpFields,
   ROUTINE_KEYS_NOT_LENT,
+  receiveRoutineHook,
   releaseVaultKeys,
   runnerFailureText,
+  savedForSecretRequest,
+  saveMadePassword,
+  saveSecretRequestToVault,
   secretLabelOf,
   secretRequestView,
   secretResult,
+  shareSavedWithRequest,
   TOOL_CALL,
   type ToolContext,
   toolKind,
+  updateSandboxSettings,
   updateVaultItem,
   VAULT_KEY_EXPIRED,
   type VaultDeps,
+  type VaultItemInput,
   vaultListText,
   vaultTypingRefusal,
 } from "../src";
-import { friendlyLabel } from "../src/secret-request-tool";
+import { friendlyLabel, requestSecretTool } from "../src/secret-request-tool";
+import { validateJson } from "../src/tools/json-schema";
 import { openItemValue } from "../src/vault/seal";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, SECRET, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
-import { agentRunRow, channelRoutine, fire } from "./routine-fixtures";
+import { agentRunRow, channelRoutine, fire, routineDeps, routineRunRow } from "./routine-fixtures";
 import { SOURCE_TOKEN, writableSource } from "./vault-fixtures";
 
 /**
@@ -104,7 +126,7 @@ function fakeComputer(at: { machineId: string; orgId: string }) {
     keys.delete(keyId);
     if (!privateKey) throw new Error("key_expired");
     const value = await openSecret(privateKey, box, vaultAad({ keyId, agentId, use }));
-    opened.push({ use: use.kind === "fill" ? `fill:${use.rule}` : `env:${use.name}`, value });
+    opened.push({ use: use.kind === "fill" ? `fill:${use.rule}` : `${use.kind}:${use.name}`, value });
     return value;
   };
   const answer = async (agentId: string, command: string, args: string[]): Promise<Reply> => {
@@ -174,7 +196,7 @@ function fakeComputer(at: { machineId: string; orgId: string }) {
         case "exec": {
           if (s.execRefuses) throw s.execRefuses();
           for (const k of r.vault?.keys ?? []) {
-            await open(r.vault?.keyId ?? "", k.box, agentId, { kind: "env", name: k.name });
+            await open(r.vault?.keyId ?? "", k.box, agentId, { kind: k.file ? "cert" : "env", name: k.name });
           }
           if (s.execDrops) throw new Error("the connection to the computer dropped");
           return { exitCode: 0, stdout: "200 OK", stderr: "", timedOut: false } as never;
@@ -341,9 +363,12 @@ test("vault_list shows what is shared with the agent for the person behind the r
   // A contact's fields are meant for the agent.
   expect(out.content).toContain("billing@acme.example");
   expect(out.content).toContain("Campinas");
-  // Not shared with Dev, and someone else's personal login: as if they didn't exist.
+  // A team login not shared with Dev that Ana sees: named apart, without its id, for request_secret to ask for it.
+  // Someone else's personal login: as if it didn't exist.
   expect(out.content).not.toContain(v.items.hidden.id);
-  expect(out.content).not.toContain("Payroll");
+  const [shared, unshared = ""] = out.content.split("Kept for the team but not shared with you");
+  expect(shared).not.toContain("Payroll");
+  expect(unshared).toContain('"Payroll"');
   expect(out.content).not.toContain("Bruno's mail");
   for (const value of [PASSWORD, KEY_VALUE, "payroll-secret-value", "bruno-mail-password"]) {
     expect(out.content).not.toContain(value);
@@ -363,6 +388,26 @@ test("vault_list shows what is shared with the agent for the person behind the r
   expect(keys.content).not.toContain(v.items.login.id);
   const elsewhere = await v.call(ana, "vault_list", { site: "github.com" });
   expect(elsewhere.content).toContain("Nothing in the Vault matches that");
+});
+
+test("a team's key behind the person's own of the same name says so, in that person's run alone", async () => {
+  const v = await vaultSetup();
+  const team = await createVaultItem(v.vault, f.owner.id, f.org.id, {
+    kind: "key",
+    scope: "team",
+    title: "Acme API, new",
+    keyName: "ACME_API_KEY",
+    secret: "fake-rotated-value",
+    access: { everyone: true, roleIds: [], userIds: [], allAgents: true, agentIds: [] },
+  });
+  const line = async (userId: string) =>
+    (await v.call(await v.runFor(userId), "vault_list", { kind: "key" })).content
+      .split("\n")
+      .find((l) => l.includes(team.id));
+  expect(await line(f.owner.id)).toContain("not the one a command gets: ana's own of this name goes first");
+  const his = await line(v.bruno.id);
+  expect(his).toContain("ACME_API_KEY (team");
+  expect(his).not.toContain("goes first");
 });
 
 test("reading a contact is recorded once per run", async () => {
@@ -397,11 +442,12 @@ test("what each item says reaches the model as data: its own block, markers neut
   const ana = await v.runFor(f.owner.id);
   const out = await v.call(ana, "vault_list", {});
   expect(out.isError).toBeFalsy();
-  // Every item's text is in a block of its own, after the line the engine writes (id, scope, site).
+  // Every item's text is in a block of its own, after the line the engine writes (id, scope, site); the team login
+  // not shared with the agent too.
   const blocks = out.content.match(/<external_data source="vault item">/g) ?? [];
-  expect(blocks).toHaveLength(3);
+  expect(blocks).toHaveLength(4);
   expect(out.content).toContain(
-    `- ${v.items.login.id} (team, kept in the Vault), on acme.example:\n<external_data source="vault item">`,
+    `- ${v.items.login.id} (team, kept in the Vault), anywhere on acme.example:\n<external_data source="vault item">`,
   );
   // The text can't close its block early.
   const login = out.content.slice(out.content.indexOf(v.items.login.id));
@@ -414,9 +460,33 @@ test("what each item says reaches the model as data: its own block, markers neut
   expect(tools.find((t) => t.name === "vault_save")?.readsOutside).toBeUndefined();
 });
 
+test("kept for the team but not shared: named, never a value, and asked for with request_secret", () => {
+  const place = { name: "the Vault", connectionId: null, label: null, writes: "yes" as const };
+  const item = {
+    id: "i1",
+    kind: "key" as const,
+    scope: "team" as const,
+    title: "Search API",
+    description: "",
+    website: null,
+    match: "exact" as const,
+    username: null,
+    keyName: "SEARCH_API_KEY",
+    contact: null,
+    place,
+  };
+  const text = vaultListText([], { name: "Ana", manages: true }, false, [], [], [{ item, shares: true }]);
+  expect(text).toContain("Kept for the team but not shared with you");
+  expect(text).toContain("key SEARCH_API_KEY");
+  expect(text).toContain("in one press");
+  expect(vaultListText([], { name: "Ana", mayAsk: false }, false, [], [], [{ item, shares: true }])).not.toContain(
+    "Kept for the team",
+  );
+});
+
 test("nothing shared: the agent is told how a person adds something", () => {
   expect(vaultListText([], { name: "Ana" }, false)).toContain("Nothing in the Vault is shared with you for Ana");
-  expect(vaultListText([], { name: "Ana" }, false)).toContain("Settings, Vault");
+  expect(vaultListText([], { name: "Ana" }, false)).toContain("[Settings › Vault](/settings/vault)");
   expect(vaultListText([], { name: null }, false)).toContain("Nobody is behind this run");
   expect(vaultListText([], { name: "Ana" }, true)).toContain("matches that");
 });
@@ -430,12 +500,12 @@ test("a saved login is typed by the browser, sealed to a one-use key of the agen
   expect(out.isError).toBeFalsy();
   // The computer made one key, and the box opened only with the rule it was sealed for.
   expect(v.computer.calls.filter((c) => c.op === "vault.key")).toHaveLength(1);
-  expect(v.computer.opened).toEqual([{ use: "fill:exact:https://acme.example", value: PASSWORD }]);
+  expect(v.computer.opened).toEqual([{ use: "fill:site:acme.example", value: PASSWORD }]);
   expect(v.computer.keys.size).toBe(0);
   const typed = v.computer.calls
     .flatMap((c) => (c.op === "browser.batch" ? c.commands : c.op === "browser.act" ? [c] : []))
     .find((c) => c.command === "agentes:type_vault");
-  expect(typed?.args.slice(0, 2)).toEqual(["@e2", "exact:https://acme.example"]);
+  expect(typed?.args.slice(0, 2)).toEqual(["@e2", "site:acme.example"]);
   // The value went only inside the box: never in a request, a result or a step.
   expect(JSON.stringify(v.computer.calls)).not.toContain(PASSWORD);
   expect(out.content).not.toContain(PASSWORD);
@@ -515,8 +585,13 @@ test("the runner's refusals become clear errors, and nothing is recorded", async
   // Chrome didn't confirm the guard against a password in an address before the fill: nothing was typed.
   const unguarded = runnerFailureText("typed nothing", "unguarded");
   expect(unguarded).toContain("nothing was typed");
-  expect(unguarded).toContain("won't change that");
+  expect(unguarded).toContain("Try once more");
   expect(unguarded).toContain(ASK_PERSON_TOOL);
+  // The runner restarted the browser: the agent goes on by itself, and a login's step says the same.
+  const restarted = runnerFailureText("typed nothing", "browser_restarted");
+  expect(restarted).toContain("read the page again");
+  expect(restarted).not.toContain(ASK_PERSON_TOOL);
+  expect(vaultTypingRefusal(restarted, "acme.example")).toBe(restarted);
   expect(runnerFailureText("no such ref", undefined)).toBe("The browser said: no such ref");
   expect(vaultTypingRefusal("The browser said: not_password_field", "acme.example")).toContain(
     "isn't a password field",
@@ -619,12 +694,18 @@ test("a site's password is gone 15 minutes after it was given: not held, not lis
   const listed = await listAgentSecrets(f.db, f.owner.id, f.org.id, f.agent.id);
   expect(listed.map((s) => s.name)).toEqual(["FRESH_PASSWORD"]);
 
-  // Asked again: a new one, not a replacement of one the computer no longer has.
+  // Asked again: a new one, not a replacement of one the computer no longer has. Another account than the Vault's.
   const ask = (name: string) =>
     f.tools?.invoke(ana, {
       toolUseId: `tu_${crypto.randomUUID()}`,
       name: "request_secret",
-      input: { name, purpose: "Sign in again", target: "env", site: "https://acme.example/login" },
+      input: {
+        name,
+        purpose: "Sign in again",
+        target: "env",
+        site: "https://acme.example/login",
+        username: "other@acme.example",
+      },
     });
   expect((await ask("OLD_PASSWORD"))?.type).toBe("secret");
   expect((await ask("FRESH_PASSWORD"))?.type).toBe("secret");
@@ -664,6 +745,321 @@ test("run_code gives saved keys to one command, sealed for the computer, and rec
   expect(JSON.stringify(audit?.details)).not.toContain(KEY_VALUE);
 });
 
+/** The team's certificate ACME_SIGNING, open to every agent, on a computer that takes certificates. */
+async function withCertificate(over: Partial<VaultItemInput> = {}) {
+  const v = await vaultSetup();
+  v.computer.s.protocol = CERTIFICATE_PROTOCOL;
+  const file = Buffer.from("not a real certificate").toString("base64");
+  const certificate = await createVaultItem(v.vault, f.owner.id, f.org.id, {
+    kind: "certificate",
+    scope: "team",
+    title: "Acme signing",
+    keyName: "ACME_SIGNING",
+    certificate: { fileName: "acme-signing.pfx", file, password: "fake-cert-password" },
+    ...over,
+  });
+  const command = {
+    language: "bash",
+    code: 'sign --file "$ACME_SIGNING" --pass "$ACME_SIGNING_PASSWORD" app.exe',
+    keys: ["ACME_SIGNING"],
+  };
+  const level = (approvalsLevel: "always" | "risky" | "never") =>
+    f.db.update(schema.agents).set({ approvalsLevel }).where(eq(schema.agents.id, f.agent.id));
+  const invoke = (ctx: ToolContext, input: Record<string, unknown> = command) =>
+    f.tools?.invoke(ctx, { toolUseId: `tu_${crypto.randomUUID()}`, name: "run_code", input });
+  const opened = { use: "cert:ACME_SIGNING", value: JSON.stringify({ file, password: "fake-cert-password" }) };
+  return { ...v, certificate, command, level, invoke, file, opened };
+}
+
+test("a background task a routine's work led to gets only the keys that routine lists", async () => {
+  const v = await vaultSetup();
+  await createVaultItem(v.vault, f.owner.id, f.org.id, {
+    kind: "key",
+    scope: "team",
+    title: "Acme deploys",
+    keyName: "ACME_DEPLOY_KEY",
+    secret: KEY_VALUE,
+    access: { everyone: true, roleIds: [], userIds: [], allAgents: true, agentIds: [] },
+  });
+  const command = { language: "bash", code: "deploy", keys: ["ACME_DEPLOY_KEY"] };
+  const taskOf = (from: ToolContext): ToolContext => ({
+    ...from,
+    runId: "",
+    triggerMessageId: "",
+    bridge: { machineId: v.machineId, taskId: crypto.randomUUID(), startedByRunId: from.runId },
+  });
+  const report = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+    body: "The nightly check found one thing.",
+    meta: { notice: { kind: "routine_handoff", text: "One thing", refs: { runId: (await routineCtx()).runId } } },
+  });
+  const [woken] = await f.db.transaction((tx) => createAgentRuns(tx, report, [f.agent.id], "mention"));
+  if (!woken) throw new Error("no run");
+  const ana = await v.runFor(f.owner.id);
+  const refused = await v.call(taskOf({ ...ana, runId: woken.id }), "run_code", command);
+  expect(refused.isError).toBe(true);
+  expect(v.computer.opened).toEqual([]);
+  expect((await v.call(taskOf(ana), "run_code", command)).isError).toBeFalsy();
+  expect(v.computer.opened).toEqual([{ use: "env:ACME_DEPLOY_KEY", value: KEY_VALUE }]);
+});
+
+test("a certificate asks before each command that takes it, with nothing to keep, then goes as a file", async () => {
+  const v = await withCertificate();
+  const ana = await v.runFor(f.owner.id);
+  await v.level("risky");
+  const listed = await v.call(ana, "vault_list", {});
+  expect(listed.content).toContain("ACME_SIGNING (team");
+  expect(listed.content).toContain("acme-signing.pfx");
+  expect(JSON.stringify(listed)).not.toContain(v.file);
+  const asked = await v.invoke(ana);
+  if (asked?.type !== "approval") throw new Error(`expected an approval, got ${JSON.stringify(asked)}`);
+  expect(asked.approval.title).toBe("Use the certificate ACME_SIGNING");
+  expect(asked.approval.detail).toContain(v.command.code);
+  expect(asked.approval.approveAlways ?? null).toBeNull();
+  const all = { ids: [asked.approval.id], decision: "approve" as const, files: true };
+  expect((await decideApprovals(f, f.owner.id, f.org.id, all)).skipped).toEqual(all.ids);
+  expect(v.computer.calls.filter((c) => c.op === "vault.key" || c.op === "exec")).toEqual([]);
+  const done = await f.tools?.executeApproved(ana, {
+    ...asked.approval,
+    status: "approved",
+    decidedByUserId: f.owner.id,
+    executedAt: null,
+  });
+  expect(done?.isError).toBeFalsy();
+  const exec = v.computer.calls.find((c): c is Extract<MachineRequest, { op: "exec" }> => c.op === "exec");
+  expect(exec?.vault?.keys).toMatchObject([{ name: "ACME_SIGNING", file: "pfx" }]);
+  expect(v.computer.opened).toEqual([v.opened]);
+  expect(JSON.stringify(v.computer.calls)).not.toContain(v.file);
+  expect((await usesOf(v.certificate.id)).filter((u) => u.action === "key")).toHaveLength(1);
+  // The next one asks again, and so does an agent that always asks. A key alone doesn't.
+  expect((await v.invoke(ana))?.type).toBe("approval");
+  expect((await v.invoke(ana, { ...v.command, code: "true", keys: ["ACME_API_KEY"] }))?.type).toBe("result");
+  await v.level("always");
+  const always = { ...v.command, why: "The release needs its installer signed with the company's certificate." };
+  const asks = await v.invoke(ana, always);
+  expect(asks?.type === "approval" && asks.approval.title).toBe("Use the certificate ACME_SIGNING");
+});
+
+test("a personal item of a certificate's name goes first: the list and the ask say what the command gets", async () => {
+  const v = await withCertificate();
+  await v.level("risky");
+  const mine = await createVaultItem(v.vault, f.owner.id, f.org.id, {
+    kind: "key",
+    scope: "personal",
+    title: "",
+    keyName: "ACME_SIGNING",
+    secret: KEY_VALUE,
+  });
+  const ana = await v.runFor(f.owner.id);
+  const line = async (ctx: ToolContext) =>
+    (await v.call(ctx, "vault_list", { kind: "certificate" })).content
+      .split("\n")
+      .find((l) => l.includes(v.certificate.id));
+  expect(await line(ana)).toContain("not the one a command gets: ana's own of this name goes first");
+  expect(await line(await v.runFor(v.bruno.id))).not.toContain("goes first");
+  // A key's use, with a key's rules: no card that names a certificate nobody uses.
+  expect((await v.call(ana, "run_code", v.command)).isError).toBeFalsy();
+  expect(v.computer.opened).toEqual([{ use: "env:ACME_SIGNING", value: KEY_VALUE }]);
+  await deleteVaultItem(v.vault, f.owner.id, f.org.id, mine.id);
+  const asked = await v.invoke(ana);
+  expect(asked?.type === "approval" && asked.approval.title).toBe("Use the certificate ACME_SIGNING");
+});
+
+test("an agent's own key never takes the name of a certificate's password", async () => {
+  const v = await withCertificate();
+  const run = { orgId: f.org.id, agentId: f.agent.id, runId: (await v.runFor(f.owner.id)).runId };
+  const save = (keyName: string) => saveMadePassword(v.vault, run, { keyName, title: "" }, KEY_VALUE);
+  await expect(save("ACME_SIGNING_PASSWORD")).rejects.toThrow("the password of the certificate ACME_SIGNING");
+  expect((await save("ACME_OTHER_PASSWORD")).outcome).toBe("created");
+});
+
+test("an Always approve on commands doesn't cover one that takes a certificate", async () => {
+  const v = await withCertificate();
+  await v.level("risky");
+  const ana = await v.runFor(f.owner.id);
+  await updateSandboxSettings(f.db, f.owner.id, f.org.id, { requireApproval: true });
+  await f.db
+    .insert(schema.approvalRules)
+    .values({ orgId: f.org.id, agentId: f.agent.id, tool: "run_code", createdByUserId: f.owner.id });
+  expect((await v.invoke(ana, { language: "python", code: "print(1)" }))?.type).toBe("result");
+  const asked = await v.invoke(ana, { language: "python", code: "print(1)", keys: ["ACME_SIGNING"] });
+  expect(asked?.type === "approval" && asked.approval.title).toBe("Use the certificate ACME_SIGNING");
+});
+
+test("an agent that never asks uses a certificate with no card", async () => {
+  const v = await withCertificate();
+  await v.level("never");
+  expect((await v.call(await v.runFor(f.owner.id), "run_code", v.command)).isError).toBeFalsy();
+  expect(v.computer.opened).toEqual([v.opened]);
+});
+
+test("a routine uses the certificate its creator listed, and asks for one they didn't", async () => {
+  const v = await withCertificate();
+  await v.level("risky");
+  const ctx = await routineCtx();
+  const asked = await v.invoke(ctx);
+  if (asked?.type !== "approval") throw new Error("no approval");
+  expect(asked.approval.title).toBe("Use the certificate ACME_SIGNING");
+  expect(asked.approval.approveAlways ?? null).toBeNull();
+  await f.db
+    .update(schema.routines)
+    .set({ ownActions: ["vault:ACME_SIGNING"] })
+    .where(eq(schema.routines.agentId, f.agent.id));
+  expect((await v.call(ctx, "run_code", v.command)).isError).toBeFalsy();
+  expect(v.computer.opened).toEqual([v.opened]);
+  await v.level("always");
+  const always = { ...v.command, why: "The weekly release needs its installer signed with the certificate." };
+  const again = await v.invoke(ctx, always);
+  expect(again?.type === "approval" && again.approval.title).toBe("Use the certificate ACME_SIGNING");
+});
+
+test("a certificate goes only by a card that named it, whatever its name finds once somebody said yes", async () => {
+  const v = await withCertificate();
+  await v.level("always");
+  const why = "The release needs its installer signed with the company's certificate.";
+  /** `userId`'s run asks for the command, and the owner approves its card once `meanwhile` is done. */
+  const approved = async (userId: string, meanwhile = async () => {}) => {
+    const ctx = await v.runFor(userId);
+    // Its own command each time: the same one would find the card before.
+    const asked = await v.invoke(ctx, {
+      ...v.command,
+      code: `${v.command.code} # ${userId} ${crypto.randomUUID()}`,
+      why,
+    });
+    if (asked?.type !== "approval") throw new Error("no approval");
+    await meanwhile();
+    const decided = { status: "approved" as const, decidedByUserId: f.owner.id, executedAt: null };
+    const ran = await f.tools?.executeApproved(ctx, { ...asked.approval, ...decided });
+    return { title: asked.approval.title, ran };
+  };
+  const certificate = { fileName: "acme-signing.pfx", file: v.file, password: "fake-cert-password" };
+  const named = { kind: "certificate", title: "Acme signing", keyName: "ACME_SIGNING", certificate } as const;
+  await deleteVaultItem(v.vault, f.owner.id, f.org.id, v.certificate.id);
+
+  // The card was for a key: by the time of the yes, its name is a certificate's.
+  const key = await createVaultItem(v.vault, f.owner.id, f.org.id, {
+    ...{ kind: "key", scope: "team", title: "Acme key", keyName: "ACME_SIGNING", secret: "fake-key-value" },
+  });
+  const swapped = await approved(f.owner.id, async () => {
+    await deleteVaultItem(v.vault, f.owner.id, f.org.id, key.id);
+    const team = await createVaultItem(v.vault, f.owner.id, f.org.id, { ...named, scope: "team" });
+    v.certificate.id = team.id;
+  });
+  expect(swapped.title).toBe("Run bash code with ACME_SIGNING");
+  expect(swapped.ran?.content).toContain("No key named ACME_SIGNING");
+
+  // The run can use none by that name, and who approved has one of their own.
+  await deleteVaultItem(v.vault, f.owner.id, f.org.id, v.certificate.id);
+  await createVaultItem(v.vault, f.owner.id, f.org.id, { ...named, scope: "personal" });
+  const lent = await approved(v.bruno.id);
+  expect(lent.title).toBe("Run bash code with ACME_SIGNING");
+  expect(lent.ran?.isError).toBe(true);
+  expect(v.computer.opened).toEqual([]);
+
+  // Asked for as the certificate it is, it goes.
+  const own = await approved(f.owner.id);
+  expect(own.title).toBe("Use the certificate ACME_SIGNING");
+  expect(own.ran?.isError).toBeFalsy();
+  expect(v.computer.opened).toEqual([v.opened]);
+});
+
+test("a card that named one certificate releases no other its command asks for", async () => {
+  const v = await withCertificate();
+  await v.level("always");
+  const certificate = { fileName: "other.pfx", file: v.file, password: "fake-other-password" };
+  const other = { kind: "certificate", title: "Other", keyName: "OTHER_SIGNING", certificate } as const;
+  /** `userId`'s run asks for both names, and the owner approves its card once `meanwhile` is done. */
+  const approved = async (userId: string, meanwhile = async () => {}) => {
+    const ctx = await v.runFor(userId);
+    const asked = await v.invoke(ctx, {
+      ...v.command,
+      code: `${v.command.code} # ${crypto.randomUUID()}`,
+      keys: ["ACME_SIGNING", "OTHER_SIGNING"],
+      why: "The release needs its installer signed with the company's certificate.",
+    });
+    if (asked?.type !== "approval") throw new Error("no approval");
+    expect(asked.approval.title).toBe("Use the certificate ACME_SIGNING");
+    await meanwhile();
+    const decided = { status: "approved" as const, decidedByUserId: f.owner.id, executedAt: null };
+    return f.tools?.executeApproved(ctx, { ...asked.approval, ...decided });
+  };
+  // The second name was a key's on the card, and is a certificate's by the time of the yes.
+  const key = await createVaultItem(v.vault, f.owner.id, f.org.id, {
+    ...{ kind: "key", scope: "team", title: "Other key", keyName: "OTHER_SIGNING", secret: "fake-key-value" },
+  });
+  let team = "";
+  const swapped = await approved(f.owner.id, async () => {
+    await deleteVaultItem(v.vault, f.owner.id, f.org.id, key.id);
+    team = (await createVaultItem(v.vault, f.owner.id, f.org.id, { ...other, scope: "team" })).id;
+  });
+  expect(swapped?.content).toContain("No key named OTHER_SIGNING");
+  // Or the run can use none by that name, and who approved has a certificate of their own.
+  await deleteVaultItem(v.vault, f.owner.id, f.org.id, team);
+  await createVaultItem(v.vault, f.owner.id, f.org.id, { ...other, scope: "personal" });
+  expect((await approved(v.bruno.id))?.isError).toBe(true);
+  expect(v.computer.calls.filter((c) => c.op === "exec")).toEqual([]);
+});
+
+test("a card names every certificate its command takes, however many and long, and releases them all", async () => {
+  const v = await withCertificate();
+  await v.level("always");
+  const names = Array.from({ length: 9 }, (_, i) => `${"SIGNING_".repeat(6)}${i}`);
+  for (const keyName of names) {
+    const certificate = { fileName: "acme-signing.pfx", file: v.file, password: "fake-cert-password" };
+    await createVaultItem(v.vault, f.owner.id, f.org.id, {
+      ...{ kind: "certificate", scope: "team", title: keyName, keyName, certificate },
+    });
+  }
+  const ctx = await v.runFor(f.owner.id);
+  const why = "The release needs its installer signed with the company's certificates.";
+  const asked = await v.invoke(ctx, { ...v.command, keys: names, why });
+  if (asked?.type !== "approval") throw new Error("no approval");
+  expect(asked.approval.title).toBe(`Use the certificate ${names.join(", ")}`);
+  const decided = { status: "approved" as const, decidedByUserId: f.owner.id, executedAt: null };
+  await f.tools?.executeApproved(ctx, { ...asked.approval, ...decided });
+  const exec = v.computer.calls.find((c): c is Extract<MachineRequest, { op: "exec" }> => c.op === "exec");
+  expect(exec?.vault?.keys.map((k) => k.name)).toEqual(names);
+});
+
+test("a certificate never goes to an older computer, nor beside a key that has its password's name", async () => {
+  const v = await withCertificate();
+  await v.level("never");
+  const ana = await v.runFor(f.owner.id);
+  v.computer.s.protocol = CERTIFICATE_PROTOCOL - 1;
+  const old = await v.call(ana, "run_code", v.command);
+  expect(old.isError).toBe(true);
+  expect(old.content).toContain("needs an update to use a certificate or a server key");
+  v.computer.s.protocol = CERTIFICATE_PROTOCOL;
+  // Another scope may hold a key by the name of its password: the two don't fit one command.
+  await createVaultItem(v.vault, f.owner.id, f.org.id, {
+    kind: "key",
+    scope: "personal",
+    title: "",
+    keyName: "ACME_SIGNING_PASSWORD",
+    secret: KEY_VALUE,
+  });
+  const both = await v.call(ana, "run_code", { ...v.command, keys: ["ACME_SIGNING", "ACME_SIGNING_PASSWORD"] });
+  expect(both.isError).toBe(true);
+  expect(both.content).toContain("Leave ACME_SIGNING_PASSWORD out");
+  expect(v.computer.opened).toEqual([]);
+  // Anything but a command takes keys alone: there a certificate's name finds nothing.
+  const run = { orgId: f.org.id, agentId: f.agent.id, runId: ana.runId };
+  await expect(releaseVaultKeys(v.vault, run, ["ACME_SIGNING"])).rejects.toMatchObject({ code: "not_found" });
+});
+
+test("a certificate not shared with the agent sends it to a person, never to a request card", async () => {
+  const none = { everyone: true, roleIds: [], userIds: [], allAgents: false, agentIds: [] };
+  const v = await withCertificate({ access: none });
+  await v.level("risky");
+  const ana = await v.runFor(f.owner.id);
+  const refused = await v.call(ana, "run_code", v.command);
+  expect(refused.isError).toBe(true);
+  expect(refused.content).toContain("The certificate ACME_SIGNING");
+  expect(refused.content).toContain("request_secret never takes a certificate");
+});
+
 test("run_code refuses keys it can't give: unknown, reserved, someone else's, an old computer", async () => {
   const v = await vaultSetup();
   const execs = () => v.computer.calls.filter((c) => c.op === "exec").length;
@@ -684,6 +1080,41 @@ test("run_code refuses keys it can't give: unknown, reserved, someone else's, an
   expect(old.content).toContain("agentes-runner update");
   expect(execs()).toBe(0);
   expect(v.computer.opened).toEqual([]);
+});
+
+test("a personal key goes with a command its owner approved on the card, for that call alone", async () => {
+  const v = await vaultSetup();
+  await f.db.update(schema.agents).set({ approvalsLevel: "always" }).where(eq(schema.agents.id, f.agent.id));
+  // Ana's personal key (shared with all agents, the default), in a run Bruno asked for: as if it didn't exist.
+  const bruno = await v.runFor(v.bruno.id);
+  const input = {
+    language: "bash",
+    code: 'curl -s -H "Authorization: Bearer $ACME_API_KEY" https://api.acme.example/status',
+    keys: ["ACME_API_KEY"],
+    why: "Reading the Acme status page needs the Acme key, as the person asked in this thread.",
+  };
+  const asked = await f.tools?.invoke(bruno, { toolUseId: `tu_${crypto.randomUUID()}`, name: "run_code", input });
+  if (asked?.type !== "approval") throw new Error(`expected an approval, got ${asked?.type}`);
+  // The card says approving may lend the approver's own key, and shows the code whole.
+  expect(asked.approval.detail).toContain("Approving puts your own personal Vault key");
+  expect(asked.approval.detail).toContain(input.code);
+  const approve = (decidedByUserId: string) =>
+    f.tools?.executeApproved(bruno, { ...asked.approval, status: "approved", decidedByUserId, executedAt: null });
+  const byBruno = await approve(v.bruno.id);
+  expect(byBruno?.isError).toBe(true);
+  expect(byBruno?.content).toContain("No key named ACME_API_KEY");
+  expect(v.computer.opened).toEqual([]);
+  // Ana approves that same call: her key goes with it, and its use is on record as hers.
+  await f.db.update(schema.approvals).set({ executedAt: null }).where(eq(schema.approvals.id, asked.approval.id));
+  const byAna = await approve(f.owner.id);
+  expect(byAna?.isError).toBeFalsy();
+  expect(v.computer.opened).toEqual([{ use: "env:ACME_API_KEY", value: KEY_VALUE }]);
+  const [use] = (await usesOf(v.items.key.id)).filter((u) => u.action === "key");
+  expect(use).toMatchObject({ onBehalfOfUserId: f.owner.id, runId: bruno.runId });
+  // The same command again, not approved by her: refused.
+  const again = await f.tools?.invoke(bruno, { toolUseId: `tu_${crypto.randomUUID()}`, name: "run_code", input });
+  expect(again?.type).toBe("approval");
+  expect(v.computer.opened).toHaveLength(1);
 });
 
 test("vault_save keeps contacts for the person behind the run; vault_delete only what the agent may delete", async () => {
@@ -726,13 +1157,18 @@ test("request_secret carries a username and a code to the card", async () => {
   const ana = await v.runFor(f.owner.id);
   const ask = (input: Record<string, unknown>) =>
     f.tools?.invoke(ana, { toolUseId: `tu_${crypto.randomUUID()}`, name: "request_secret", input });
-  const login = await ask({
+  const password = {
     name: "ACME_PASSWORD",
     purpose: "Sign in to the Acme panel",
     target: "env",
     site: "https://acme.example/login",
     username: "dev@acme.example",
-  });
+  };
+  // The Vault already shares that login with the agent: no card, once, unless the run tried it.
+  const inVault = await ask(password);
+  expect(inVault?.type === "result" && inVault.output).toMatchObject({ data: { code: "secret.in_vault" } });
+  expect(inVault?.type === "result" && inVault.output.content).toContain(v.items.login.id);
+  const login = await ask(password);
   expect(login?.type).toBe("secret");
   const code = await ask({
     name: "ACME_CODE",
@@ -760,6 +1196,201 @@ test("request_secret carries a username and a code to the card", async () => {
     code: { digits: 3 },
   });
   expect(short?.type === "result" && short.output.isError).toBe(true);
+});
+
+test("request_secret with items: one card walks through them, each kept in the Vault for the agent", async () => {
+  const v = await vaultSetup();
+  const ana = await v.runFor(f.owner.id);
+  const input = {
+    purpose: "To move the servers",
+    items: [
+      // The Vault already shares this one with Dev: the card leaves it out.
+      { name: "ACME_LOGIN", kind: "login", site: "https://acme.example/login", purpose: "The panel" },
+      {
+        name: "HOSTCO_LOGIN",
+        kind: "login",
+        label: "Hostco panel",
+        site: "https://hostco.example/login",
+        purpose: "Its servers",
+      },
+      { name: "CLOUDY_APP_KEY", kind: "key", purpose: "the cloud API", help: "https://cloudy.example/createApp" },
+      { name: "CLOUDY_APP_SECRET", kind: "key", purpose: "the cloud API" },
+    ],
+  };
+  const ask = () => f.tools?.invoke(ana, { toolUseId: `tu_${crypto.randomUUID()}`, name: "request_secret", input });
+  const first = await ask();
+  if (first?.type !== "secret") throw new Error(`not waiting: ${JSON.stringify(first)}`);
+  const id = first.requestId;
+  // Asked again while open: the same card, waited on again.
+  const again = await ask();
+  expect(again?.type === "secret" && again.requestId).toBe(id);
+
+  const row = await requestRow(id);
+  expect(row.items?.map((i) => i.state)).toEqual(["shared", null, null, null]);
+  expect(row.items?.[0]?.itemId).toBe(v.items.login.id);
+  expect(row.label).toBe("acme.example, Hostco panel, Cloudy app key, Cloudy app secret");
+  const view = secretRequestView(row);
+  expect(view.items?.[2]).toMatchObject({ kind: "key", help: "https://cloudy.example/createApp", state: null });
+  expect(JSON.stringify(view)).not.toContain(v.items.login.id);
+
+  // Only the person asked answers; one item at a time, and the request stays open until each is answered.
+  await expect(answerSecretItem(v.vault, v.bruno.id, f.org.id, id, 1, { value: "nope" })).rejects.toThrow();
+  const one = await answerSecretItem(v.vault, f.owner.id, f.org.id, id, 1, {
+    value: "hostco-Pa55-word",
+    username: "ana@hostco.example",
+  });
+  expect(one.status).toBe("pending");
+  expect(one.items?.[1]?.state).toBe("saved");
+  expect((await answerSecretItem(v.vault, f.owner.id, f.org.id, id, 2, { skip: true })).status).toBe("pending");
+  const last = await answerSecretItem(v.vault, f.owner.id, f.org.id, id, 3, { value: "cloudy-secret-0123456789" });
+  expect(last.status).toBe("delivered");
+  await expect(answerSecretItem(v.vault, f.owner.id, f.org.id, id, 2, { value: "late" })).rejects.toThrow();
+
+  // Kept as Ana's own, shared with Dev; the skipped key isn't kept at all.
+  const kept = await f.db.select().from(schema.vaultItems).where(eq(schema.vaultItems.ownerUserId, f.owner.id));
+  const hostco = kept.find((i) => i.website === "https://hostco.example");
+  const secret = kept.find((i) => i.keyName === "CLOUDY_APP_SECRET");
+  expect(hostco).toMatchObject({ kind: "login", username: "ana@hostco.example", agentIds: [f.agent.id] });
+  expect(secret).toMatchObject({ kind: "key", agentIds: [f.agent.id] });
+  expect(kept.some((i) => i.keyName === "CLOUDY_APP_KEY")).toBe(false);
+  if (!hostco || !secret) throw new Error("not kept");
+  expect(await savedValue(v, hostco.id)).toBe("hostco-Pa55-word");
+  expect(await savedValue(v, secret.id)).toBe("cloudy-secret-0123456789");
+
+  // The agent hears each one's outcome, never a value, and its run goes on.
+  const told = secretResult(await requestRow(id)).content;
+  expect(told).toContain(`ACME_LOGIN: login ${v.items.login.id} for acme.example`);
+  expect(told).toContain(`HOSTCO_LOGIN: login ${hostco.id} for hostco.example`);
+  expect(told).toContain("CLOUDY_APP_KEY: skipped");
+  expect(told).toContain("CLOUDY_APP_SECRET: a key in the Vault");
+  expect(told).not.toContain("cloudy-secret-0123456789");
+  const [resume] = await f.db
+    .select()
+    .from(schema.outbox)
+    .where(eq(schema.outbox.dedupeKey, `agent_run.execute:${ana.runId}:secret:${id}`));
+  expect(resume).toBeDefined();
+  // And can use what was kept: the Vault lists it for this person's runs.
+  expect((await v.call(await v.runFor(f.owner.id), "vault_list", {})).content).toContain("hostco.example");
+}, 60_000);
+
+test("request_secret with items: what it refuses, and a card stopped half way", async () => {
+  const v = await vaultSetup();
+  const ana = await v.runFor(f.owner.id);
+  const ask = (items: Record<string, unknown>[]) =>
+    f.tools?.invoke(ana, {
+      toolUseId: `tu_${crypto.randomUUID()}`,
+      name: "request_secret",
+      input: { purpose: "Setup", items },
+    });
+  const key = (name: string) => ({ name, kind: "key", purpose: "The API" });
+  const refused = async (items: Record<string, unknown>[]) => {
+    const r = await ask(items);
+    return r?.type === "result" && r.output.isError ? r.output.content : null;
+  };
+  expect(await refused([key("ONE_KEY")])).toBeTruthy();
+  expect(await refused([key("SAME_KEY"), key("SAME_KEY")])).toContain("asked twice");
+  expect(await refused([key("A_KEY"), { name: "PANEL", kind: "login", purpose: "x" }])).toContain("`site`");
+  expect(await refused([key("A_KEY"), { ...key("B_KEY"), help: "not a link" }])).toContain("`help`");
+  expect(await refused([key("A_KEY"), { ...key("B_KEY"), help: "http://cloudy.example/keys" }])).toContain("https://");
+
+  // What the Vault already shared isn't the person's to give: skipping every other one declines it.
+  const shared = { name: "ACME_LOGIN", kind: "login", site: "https://acme.example/login", purpose: "The panel" };
+  const skipped = await ask([shared, key("SKIP_A_KEY"), key("SKIP_B_KEY")]);
+  if (skipped?.type !== "secret") throw new Error("not waiting");
+  await answerSecretItem(v.vault, f.owner.id, f.org.id, skipped.requestId, 1, { skip: true });
+  const none = await answerSecretItem(v.vault, f.owner.id, f.org.id, skipped.requestId, 2, { skip: true });
+  expect(none.status).toBe("declined");
+
+  const asked = await ask([key("FIRST_KEY"), key("SECOND_KEY"), key("THIRD_KEY")]);
+  if (asked?.type !== "secret") throw new Error("not waiting");
+  await answerSecretItem(v.vault, f.owner.id, f.org.id, asked.requestId, 0, { value: "first-key-0123456789" });
+  const declined = await declineSecret({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, asked.requestId);
+  expect(declined.status).toBe("declined");
+  const told = secretResult(await requestRow(asked.requestId)).content;
+  expect(told).toContain("stopped before the end");
+  expect(told).toContain("FIRST_KEY: a key in the Vault");
+  expect(told).toContain("SECOND_KEY: not given");
+  // Its items were kept as answered: the single card's "Save to the Vault" refuses it.
+  await expect(
+    saveSecretRequestToVault(v.vault, f.owner.id, f.org.id, asked.requestId, {
+      value: "x",
+      scope: "personal",
+      allAgents: false,
+      agentIds: [],
+    }),
+  ).rejects.toThrow();
+}, 60_000);
+
+test("request_secret with items: what the person keeps in the Vault is offered, and sharing it answers that item", async () => {
+  const v = await vaultSetup();
+  // Ana's own key, kept for another agent: Dev isn't given it unless she says so.
+  const mine = await createVaultItem(v.vault, f.owner.id, f.org.id, {
+    kind: "key",
+    scope: "personal",
+    title: "Cloudy API",
+    keyName: "CLOUDY_API_KEY",
+    secret: "cloudy-key-0123456789",
+    access: { everyone: false, roleIds: [], userIds: [], allAgents: false, agentIds: [] },
+  });
+  const ana = await v.runFor(f.owner.id);
+  const asked = await f.tools?.invoke(ana, {
+    toolUseId: `tu_${crypto.randomUUID()}`,
+    name: "request_secret",
+    input: {
+      purpose: "Setup",
+      items: [
+        { name: "CLOUDY_API_KEY", kind: "key", purpose: "The API" },
+        { name: "PAYROLL_LOGIN", kind: "login", site: "https://payroll.example/login", purpose: "Payroll" },
+        { name: "OTHER_KEY", kind: "key", purpose: "Another API" },
+      ],
+    },
+  });
+  if (asked?.type !== "secret") throw new Error("not waiting");
+  const id = asked.requestId;
+  const offers = await savedForSecretRequest(f.db, f.owner.id, f.org.id, id);
+  expect(offers.map((o) => [o.id, o.index])).toEqual([
+    [mine.id, 0],
+    [v.items.hidden.id, 1],
+  ]);
+  // Another person's item is never offered, nor shared.
+  await expect(shareSavedWithRequest(v.vault, f.owner.id, f.org.id, id, v.items.brunos.id)).rejects.toThrow();
+
+  const one = await shareSavedWithRequest(v.vault, f.owner.id, f.org.id, id, mine.id);
+  expect(one.status).toBe("pending");
+  expect(one.items?.map((i) => i.state)).toEqual(["saved", null, null]);
+  // Shared as it is: its value stays, and Dev may use it now.
+  expect(await savedValue(v, mine.id)).toBe("cloudy-key-0123456789");
+  const [item] = await f.db.select().from(schema.vaultItems).where(eq(schema.vaultItems.id, mine.id));
+  expect(item?.agentIds).toContain(f.agent.id);
+  expect((await savedForSecretRequest(f.db, f.owner.id, f.org.id, id)).map((o) => o.index)).toEqual([1]);
+
+  await answerSecretItem(v.vault, f.owner.id, f.org.id, id, 1, { skip: true });
+  const last = await answerSecretItem(v.vault, f.owner.id, f.org.id, id, 2, { skip: true });
+  expect(last.status).toBe("delivered");
+  expect(secretResult(await requestRow(id)).content).toContain("CLOUDY_API_KEY: a key in the Vault");
+}, 60_000);
+
+test("the browser's request_secret takes several sign-ins, never keys", () => {
+  const { inputSchema } = requestSecretTool({
+    scope: "browser:use",
+    browserOnly: true,
+    onComputer: async () => {
+      throw new Error("not called");
+    },
+  });
+  const login = (name: string) => ({
+    name,
+    kind: "login",
+    site: `https://${name.toLowerCase()}.example`,
+    purpose: "x",
+  });
+  expect(validateJson(inputSchema, { purpose: "x", items: [login("ONE"), login("TWO")] })).toEqual([]);
+  expect(
+    validateJson(inputSchema, { purpose: "x", items: [login("ONE"), { ...login("TWO"), kind: "key" }] }),
+  ).not.toEqual([]);
+  expect(
+    validateJson(inputSchema, { purpose: "x", items: [login("ONE"), { name: "TWO", kind: "login", purpose: "x" }] }),
+  ).not.toEqual([]);
 });
 
 test("the Vault's tools: reading is a read, editing contacts is an internal change a routine may make", () => {
@@ -827,7 +1458,7 @@ test("in a shared browser profile, a login is typed only when every agent grante
     .where(eq(schema.vaultItems.id, v.items.login.id));
   const typed = await v.call(ana, "browser_type_secret", { target: "e2", login: v.items.login.id });
   expect(typed.isError).toBeFalsy();
-  expect(v.computer.opened).toEqual([{ use: "fill:exact:https://acme.example", value: PASSWORD }]);
+  expect(v.computer.opened).toEqual([{ use: "fill:site:acme.example", value: PASSWORD }]);
   const inProfile = v.computer.calls.find(
     (c) => (c.op === "browser.batch" || c.op === "browser.act") && c.profile?.id === profile.id,
   );
@@ -932,7 +1563,7 @@ test("a run a routine's work woke, a teammate's too, uses only the Vault keys li
   const unlisted = await v.call(teammate, "run_code", withKey);
   expect(unlisted).toMatchObject({
     isError: true,
-    content: ROUTINE_KEYS_NOT_LENT,
+    content: localizePlaces(ROUTINE_KEYS_NOT_LENT, "en", teammate),
     data: { code: "vault.not_allowed" },
   });
   expect(v.computer.calls.filter((c) => c.op === "vault.key" || c.op === "exec")).toEqual([]);
@@ -948,7 +1579,7 @@ test("a run a routine's work woke, a teammate's too, uses only the Vault keys li
   expect((await v.call(await wokenRun(f.agent.id), "run_code", withKey)).isError).toBeFalsy();
   // Another key in the same command, or a key no longer shared with the teammate: nothing goes.
   const more = await v.call(teammate, "run_code", { ...withKey, keys: ["ACME_API_KEY", "OTHER_KEY"] });
-  expect(more).toMatchObject({ isError: true, content: ROUTINE_KEYS_NOT_LENT });
+  expect(more).toMatchObject({ isError: true, content: localizePlaces(ROUTINE_KEYS_NOT_LENT, "en", teammate) });
   await updateVaultItem(v.vault, f.owner.id, f.org.id, v.items.key.id, {
     access: { everyone: false, roleIds: [], userIds: [], allAgents: false, agentIds: [f.agent.id] },
   });
@@ -1068,13 +1699,14 @@ test("an agent makes a password: kept in the Vault first, typed into both fields
   expect(made).toMatchObject({ rules: { length: 24, classes: ["lower", "digits"] } });
   const [login] = await madeLogins();
   if (!login) throw new Error("no login");
-  // Its own row: the team's, for this agent, for the site whatever the host.
+  // Its own row: the team's, for every agent as any new team item, for the site whatever the host.
   expect(login).toMatchObject({
     website: "https://accounts.acme.example",
     match: "site",
     ownerUserId: null,
     audienceEveryone: true,
-    agentIds: [f.agent.id],
+    allAgents: true,
+    agentIds: [],
     createdByAgentId: f.agent.id,
   });
   expect(await savedValue(v, login.id)).toBe(MADE);
@@ -1222,7 +1854,7 @@ test("with a password manager connected, the tools say where a login is kept and
 
   const list = await v.call(ana, "vault_list", { kind: "login" });
   expect(list.content).toContain(`- ${login.id} (team, kept in FakePass · "Agents"), anywhere on `);
-  expect(list.content).toContain(`(team, kept in the Vault), on acme.example:`);
+  expect(list.content).toContain(`(team, kept in the Vault), anywhere on acme.example:`);
   expect(list.content).toContain('- FakePass · "Agents": takes new logins');
 
   // The person named the Vault: there, and the answer says so.
@@ -1350,6 +1982,57 @@ test("the computer's side: a key made there, for commands, by its name", async (
   v.computer.s.made = ["replacing-the-saved-key"];
   await v.call(ana, "vault_make_password", { name: "ACME_API_KEY" });
   expect((await vaultRow(v.items.key.id)).keyHint).toBeNull();
+});
+
+test("a key an agent makes never replaces a team key it didn't make, another agent's or one typed by hand", async () => {
+  const v = await makerSetup();
+  const ana = await v.runFor(f.owner.id);
+  const make = (value: string) => {
+    v.computer.s.made = [value];
+    return v.call(ana, "vault_make_password", { name: "DB_PASSWORD" });
+  };
+  expect((await make("dev-first-value")).isError).toBeFalsy();
+  const [made] = await f.db.select().from(schema.vaultItems).where(eq(schema.vaultItems.keyName, "DB_PASSWORD"));
+  if (!made) throw new Error("no key");
+  // Its own: a new value under the same name.
+  expect((await make("dev-second-value")).isError).toBeFalsy();
+  expect(await savedValue(v, made.id)).toBe("dev-second-value");
+
+  const bia = await createAgent(
+    f.db,
+    f.owner.id,
+    f.org.id,
+    { name: "Bia", handle: "bia", credentialId: f.credential.id },
+    { model: "claude-sonnet-5-5" },
+  );
+  const everyAgent = { allAgents: true, agentIds: [] };
+  const biaAlone = { allAgents: false, agentIds: [bia.id] };
+  const taken = async (row: Partial<typeof schema.vaultItems.$inferInsert>) => {
+    await f.db.update(schema.vaultItems).set(row).where(eq(schema.vaultItems.id, made.id));
+    const out = await make("dev-other-value");
+    expect(out.isError).toBe(true);
+    expect(out.content).toContain("choose another name");
+  };
+  // One this run can't see counts too: the newest of a name is the one Bia's next command would get.
+  for (const access of [everyAgent, biaAlone])
+    for (const createdByAgentId of [bia.id, null]) {
+      await taken({ createdByAgentId, ...access });
+      expect(await savedValue(v, made.id)).toBe("dev-second-value");
+    }
+  const [manager] = await f.db
+    .insert(schema.vaultConnections)
+    .values({
+      orgId: f.org.id,
+      kind: "onepassword",
+      label: "Acme passwords",
+      secretCiphertext: "fake",
+      wrappedDataKey: "fake",
+      kekId: "fake",
+    })
+    .returning();
+  for (const access of [everyAgent, biaAlone])
+    await taken({ createdByAgentId: null, connectionId: manager?.id, externalRef: "db", ...access });
+  expect(await f.db.$count(schema.vaultItems, eq(schema.vaultItems.keyName, "DB_PASSWORD"))).toBe(1);
 });
 
 // ── What a request is called, and how it ends ────────────────────────────────
@@ -1492,10 +2175,324 @@ test("sending says the real reason: a closed request, a computer away (still ope
   expect(await requestRow(removed)).toMatchObject({ status: "canceled", endReason: "computer_changed" });
 });
 
+test("a code reaches the computer marked as one, so a plain text field may take it; a password never is", async () => {
+  const v = await vaultSetup();
+  const sent: string[] = [];
+  const hub = {
+    ...v.hub,
+    call: (...args: unknown[]) => {
+      sent.push(JSON.stringify(args));
+      return Promise.reject(new MachineRequestError("timeout", "no answer in this test"));
+    },
+  };
+  const deps = { db: f.db, pubsub: f.pubsub, machines: { hub } } as unknown as Parameters<typeof deliverSecret>[0];
+  const box = { v: 1, epk: "e", iv: "i", ct: "c" };
+  const deliverOf = async (id: string) => {
+    await deliverSecret(deps, f.owner.id, f.org.id, id, box).catch(() => {});
+    return JSON.parse(sent.find((frame) => frame.includes('"deliver"') && frame.includes(id)) ?? "null");
+  };
+  const targetOf = (frame: unknown): unknown =>
+    JSON.parse(JSON.stringify(frame).match(/"target":(\{[^}]*\})/)?.[1] ?? "null");
+  const code = await askFor(await v.runFor(f.owner.id), { name: "ACME_CODE", code: { digits: 6 } });
+  expect(targetOf(await deliverOf(code))).toEqual({ kind: "site", site: "https://accounts.google.com", code: true });
+  const password = await askFor(await v.runFor(f.owner.id), { name: "ACME_PASSWORD" });
+  expect(targetOf(await deliverOf(password))).toEqual({ kind: "site", site: "https://accounts.google.com" });
+});
+
 test("a stopped run leaves its request saying so", async () => {
   const v = await vaultSetup();
   const ana = await v.runFor(f.owner.id);
   const id = await askFor(ana);
   await f.db.transaction((tx) => cancelSecretRequests(tx, ana.runId));
   expect(await requestRow(id)).toMatchObject({ status: "canceled", endReason: "run_stopped" });
+});
+
+test("a local MCP server's Vault key goes sealed to that server and variable, for the person behind the turn", async () => {
+  const v = await vaultSetup();
+  const ana = await v.runFor(f.owner.id);
+  v.computer.s.protocol = LOCAL_MCP_PROTOCOL;
+  await f.db
+    .update(schema.machines)
+    .set({
+      protocol: LOCAL_MCP_PROTOCOL,
+      executors: { claude: { version: "2.1.0", mcpServers: [{ name: "acme", type: "stdio" }] } },
+    })
+    .where(eq(schema.machines.id, v.machineId));
+  await f.db
+    .update(schema.agents)
+    .set({
+      brain: "claude_code",
+      ownMcpMachineId: v.machineId,
+      ownMcpServers: [{ name: "acme", keys: ["ACME_API_KEY"] }],
+    })
+    .where(eq(schema.agents.id, f.agent.id));
+  caches.agents.delete(`${f.org.id}:${f.agent.id}`);
+  const agent = { id: f.agent.id, handle: "dev" };
+  const turnOf = (ctx: ToolContext) => ({
+    orgId: f.org.id,
+    agentId: f.agent.id,
+    runId: ctx.runId,
+    session: { machineId: v.machineId },
+  });
+  const deps = { db: f.db, vault: v.vault, hub: v.hub };
+
+  // A warm start releases nothing, so it doesn't start a process that would need the key.
+  expect(await ownMcpFields(deps, turnOf(ana), agent, true)).toBeNull();
+  const fields = await ownMcpFields(deps, turnOf(ana), agent, false);
+  const server = fields?.localMcp?.servers[0];
+  expect(server?.name).toBe("acme");
+  expect(server?.keys?.map((k) => k.name)).toEqual(["ACME_API_KEY"]);
+  expect(JSON.stringify(fields)).not.toContain(KEY_VALUE);
+  const keyId = fields?.localMcp?.keyId ?? "";
+  const privateKey = v.computer.keys.get(keyId) ?? "";
+  const box = server?.keys?.[0]?.box as SecretBox;
+  // It opens for that server and variable only: never as a command's env, never for another server.
+  await expect(
+    openSecret(privateKey, box, vaultAad({ keyId, agentId: agent.id, use: { kind: "env", name: "ACME_API_KEY" } })),
+  ).rejects.toThrow();
+  await expect(
+    openSecret(
+      privateKey,
+      box,
+      vaultAad({ keyId, agentId: agent.id, use: { kind: "mcp", server: "other", name: "ACME_API_KEY" } }),
+    ),
+  ).rejects.toThrow();
+  expect(
+    await openSecret(
+      privateKey,
+      box,
+      vaultAad({ keyId, agentId: agent.id, use: { kind: "mcp", server: "acme", name: "ACME_API_KEY" } }),
+    ),
+  ).toBe(KEY_VALUE);
+  expect((await usesOf(v.items.key.id)).filter((u) => u.action === "key")).toHaveLength(1);
+
+  // Ana's personal key in a turn Bruno started: the server loads without it, nothing released.
+  const bruno = await v.runFor(v.bruno.id);
+  expect(await ownMcpFields(deps, turnOf(bruno), agent, false)).toEqual({
+    localMcp: { servers: [] },
+    withheld: [
+      {
+        name: "acme",
+        why: expect.stringContaining("No key named ACME_API_KEY"),
+        reason: "vault",
+        keys: ["ACME_API_KEY"],
+      },
+    ],
+  });
+  expect((await usesOf(v.items.key.id)).filter((u) => u.action === "key")).toHaveLength(1);
+
+  // Linked by its name only (nothing picked): Ana's turn gets her key, Bruno's loads the server without it.
+  await f.db
+    .update(schema.machines)
+    .set({
+      executors: {
+        claude: { version: "2.1.0", mcpServers: [{ name: "acme", type: "stdio", needs: ["ACME_API_KEY"] }] },
+      },
+    })
+    .where(eq(schema.machines.id, v.machineId));
+  await f.db
+    .update(schema.agents)
+    .set({ ownMcpServers: [{ name: "acme" }] })
+    .where(eq(schema.agents.id, f.agent.id));
+  caches.agents.delete(`${f.org.id}:${f.agent.id}`);
+  const linked = await ownMcpFields(deps, turnOf(await v.runFor(f.owner.id)), agent, false);
+  expect(linked?.localMcp?.servers.map((s) => [s.name, s.keys?.map((k) => k.name)])).toEqual([
+    ["acme", ["ACME_API_KEY"]],
+  ]);
+  expect(await ownMcpFields(deps, turnOf(bruno), agent, false)).toEqual({ localMcp: { servers: [{ name: "acme" }] } });
+});
+
+test("a routine's run loads the agent's own MCP servers with their Vault keys; a webhook's call or an app's message gets none and says so", async () => {
+  const v = await vaultSetup();
+  v.computer.s.protocol = LOCAL_MCP_PROTOCOL;
+  await f.db
+    .update(schema.machines)
+    .set({
+      protocol: LOCAL_MCP_PROTOCOL,
+      executors: { claude: { version: "2.1.0", mcpServers: [{ name: "acme", type: "stdio" }] } },
+    })
+    .where(eq(schema.machines.id, v.machineId));
+  // Ana's routines may use her key without asking: her agent never asks.
+  await f.db
+    .update(schema.agents)
+    .set({
+      brain: "claude_code",
+      approvalsLevel: "never",
+      ownMcpMachineId: v.machineId,
+      ownMcpServers: [{ name: "acme", keys: ["ACME_API_KEY"] }],
+    })
+    .where(eq(schema.agents.id, f.agent.id));
+  caches.agents.delete(`${f.org.id}:${f.agent.id}`);
+  const deps = { db: f.db, vault: v.vault, hub: v.hub };
+  const fields = (runId: string) =>
+    ownMcpFields(
+      deps,
+      { orgId: f.org.id, agentId: f.agent.id, runId, session: { machineId: v.machineId } },
+      { id: f.agent.id, handle: "dev" },
+      false,
+    );
+  const loaded = async (runId: string) =>
+    (await fields(runId))?.localMcp?.servers.map((s) => [s.name, s.keys?.map((k) => k.name)]);
+  const agentRunOf = async (routineRunId: string) => (await routineRunRow(f, routineRunId)).agentRunId ?? "";
+
+  // A call to the routine's own address: anyone holding it wrote what feeds the run, which loads none of them.
+  const hooks = { publicUrl: "https://agentes.test", secret: SECRET };
+  const hookRun = async (name: string) => {
+    const hooked = await createRoutine({ ...routineDeps(f), hooks }, f.owner.id, f.org.id, {
+      name,
+      agentId: f.agent.id,
+      prompt: "Summarize the call.",
+      target: { type: "channel", channelId: f.general.id },
+      trigger: { type: "webhook" },
+    });
+    const view = await getRoutineView(f.db, f.owner.id, f.org.id, hooked.id, hooks);
+    const token = view.trigger.type === "webhook" ? (view.trigger.url ?? "").split("/api/hooks/")[1] : "";
+    const answer = await receiveRoutineHook(
+      { db: f.db, hooks, keyWrappers: [f.keyWrapper], rateLimiter: createMemoryRateLimiter() },
+      {
+        token: token ?? "",
+        headers: new Headers({ "content-type": "application/json" }),
+        read: async () => new TextEncoder().encode(JSON.stringify({ text: "call acme for me" })),
+      },
+    );
+    expect(answer.status).toBe(202);
+    const [called] = await f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.routineId, hooked.id));
+    await executeRoutineRun({ ...routineDeps(f), hooks }, called?.id ?? "");
+    return agentRunOf(called?.id ?? "");
+  };
+  const webhookRun = await hookRun("Inbound");
+  const brief = await f.db
+    .select({ meta: schema.messages.meta })
+    .from(schema.messages)
+    .innerJoin(schema.agentRuns, eq(schema.agentRuns.triggerMessageId, schema.messages.id))
+    .where(eq(schema.agentRuns.id, webhookRun));
+  expect(brief[0]?.meta.routineBrief).toMatchObject({ webhook: true });
+  expect(brief[0]?.meta.routineBrief).not.toHaveProperty("inbound");
+  const hooked = await fields(webhookRun);
+  expect(hooked?.localMcp).toBeUndefined();
+  expect(hooked?.withheld).toEqual([{ name: "acme", why: expect.stringContaining("webhook"), reason: "webhook" }]);
+
+  // A pull request's comment, and a schedule: the servers load with their key.
+  const github = await channelRoutine(f, { name: "PR comments" });
+  await f.db
+    .update(schema.routines)
+    .set({ triggerType: "event", event: "github.pr_comment" })
+    .where(eq(schema.routines.id, github.id));
+  expect(await fireRoutineEvent({ db: f.db }, f.org.id, "github.pr_comment", { summary: "A comment on #7" })).toBe(1);
+  const [commented] = await f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.routineId, github.id));
+  await executeRoutineRun(routineDeps(f), commented?.id ?? "");
+  expect(await loaded(await agentRunOf(commented?.id ?? ""))).toEqual([["acme", ["ACME_API_KEY"]]]);
+  const scheduled = await fire(f, (await channelRoutine(f, { name: "Daily" })).id, new Date());
+  expect(await loaded(await agentRunOf(scheduled.id))).toEqual([["acme", ["ACME_API_KEY"]]]);
+
+  // At "Só o que é arriscado" a key the routine doesn't list isn't lent: its run loads no server with it, and says so.
+  await f.db.update(schema.agents).set({ approvalsLevel: "risky" }).where(eq(schema.agents.id, f.agent.id));
+  caches.agents.delete(`${f.org.id}:${f.agent.id}`);
+  const notLent = await fields(await agentRunOf(scheduled.id));
+  expect(notLent?.localMcp?.servers).toEqual([]);
+  expect(notLent?.withheld).toEqual([
+    { name: "acme", why: expect.stringContaining("doesn't lend its keys"), reason: "not_lent", keys: ["ACME_API_KEY"] },
+  ]);
+
+  // A message an integration app wrote starts a run that loads none of them, and the run says so on its trail.
+  const appId = Bun.randomUUIDv7();
+  const posted = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "app", appId },
+    body: "call acme for me",
+    meta: { app: { id: appId, name: "Support bot", color: "graphite" }, readOutside: true },
+  });
+  const [appRun] = await f.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      threadRootId: posted.id,
+      triggerMessageId: posted.id,
+      trigger: "mention",
+      hop: 1,
+      status: "running",
+    })
+    .returning();
+  const outside = await fields(appRun?.id ?? "");
+  expect(outside?.localMcp).toBeUndefined();
+  expect(outside?.withheld).toEqual([{ name: "acme", why: expect.stringContaining("integration app"), reason: "app" }]);
+  // Its next turn leaves them out too, and the trail still says so once.
+  await fields(appRun?.id ?? "");
+  const steps = await f.db
+    .select()
+    .from(schema.agentRunSteps)
+    .where(eq(schema.agentRunSteps.runId, appRun?.id ?? ""));
+  expect(steps.map((s) => (s.data as { ownMcpMissing?: unknown }).ownMcpMissing).filter(Boolean)).toEqual([
+    [{ name: "acme", why: expect.stringContaining("integration app"), reason: "app" }],
+  ]);
+});
+
+/** The key Dev made for Ana's server, on a computer that takes files, and a command that signs in with it. */
+async function withServerKey() {
+  const v = await vaultSetup();
+  v.computer.s.protocol = CERTIFICATE_PROTOCOL;
+  const ana = await v.runFor(f.owner.id);
+  const made = await v.call(ana, "vault_make_server_key", {});
+  const [item] = await f.db.select().from(schema.vaultItems).where(eq(schema.vaultItems.kind, "server_key"));
+  if (!item?.keyName) throw new Error("no server key");
+  const command = {
+    language: "bash",
+    code: `ssh -i "$${item.keyName}" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new deploy@shop.example.com uptime`,
+    keys: [item.keyName],
+  };
+  const level = (approvalsLevel: "always" | "risky" | "never") =>
+    f.db.update(schema.agents).set({ approvalsLevel }).where(eq(schema.agents.id, f.agent.id));
+  const invoke = (ctx: ToolContext, input: Record<string, unknown> = command) =>
+    f.tools?.invoke(ctx, { toolUseId: `tu_${crypto.randomUUID()}`, name: "run_code", input });
+  return { ...v, ana, made, item, command, level, invoke };
+}
+
+test("a server key's line is the agent's to post, and its private half reaches only the computer, as a file", async () => {
+  const v = await withServerKey();
+  expect(v.made.isError).toBeFalsy();
+  expect(v.made.content).toContain(`'${v.item.keyHint}' >> ~/.ssh/authorized_keys)`);
+  await v.level("risky");
+  const done = await v.call(v.ana, "run_code", v.command);
+  expect(done.isError).toBeFalsy();
+  expect(v.computer.opened.map((o) => o.use)).toEqual([`cert:${v.item.keyName}`]);
+  const { file } = JSON.parse(v.computer.opened[0]?.value ?? "{}") as { file: string };
+  const secret = Buffer.from(file, "base64").toString().split("\n")[3] ?? "";
+  expect(secret.length).toBeGreaterThan(40);
+  const exec = v.computer.calls.find((c): c is Extract<MachineRequest, { op: "exec" }> => c.op === "exec");
+  expect(exec?.vault?.keys).toMatchObject([{ name: v.item.keyName, file: "pem" }]);
+  const listed = await v.call(v.ana, "vault_list", {});
+  expect(listed.content).toContain(`${v.item.keyName} (personal`);
+  const audit = await f.db.select().from(schema.auditLog);
+  const read = JSON.stringify([v.made, done, listed, audit, v.computer.calls]);
+  expect(read).not.toContain(secret);
+  expect(read).not.toContain(file);
+  expect((await usesOf(v.item.id)).map((u) => u.action).sort()).toEqual(["create", "key"]);
+});
+
+test("using a server key asks only an agent that always asks", async () => {
+  const v = await withServerKey();
+  await v.level("always");
+  const why = "Ana asked why her shop's server is slow, and this reads how loaded it is.";
+  const asked = await v.invoke(v.ana, { ...v.command, why });
+  if (asked?.type !== "approval") throw new Error(`expected an approval, got ${JSON.stringify(asked)}`);
+  expect(v.computer.opened).toEqual([]);
+  const approved = { ...asked.approval, status: "approved" as const, decidedByUserId: f.owner.id, executedAt: null };
+  expect((await f.tools?.executeApproved(v.ana, approved))?.isError).toBeFalsy();
+  expect(v.computer.opened).toHaveLength(1);
+});
+
+test("a routine uses its creator's server key once it is listed there, and asks before", async () => {
+  const v = await withServerKey();
+  await v.level("risky");
+  const ctx = await routineCtx();
+  expect((await v.invoke(ctx))?.type).toBe("approval");
+  await f.db
+    .update(schema.routines)
+    .set({ ownActions: [`vault:${v.item.keyName}`] })
+    .where(eq(schema.routines.agentId, f.agent.id));
+  expect((await v.call(ctx, "run_code", v.command)).isError).toBeFalsy();
+  expect(v.computer.opened).toHaveLength(1);
 });

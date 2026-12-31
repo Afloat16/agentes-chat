@@ -345,7 +345,7 @@ describe("asking to join through a link", () => {
     const [gilRow] = (await listWaitingJoinRequests(f.db, f.owner.id, f.org.id, NOW)).filter(
       (r) => r.email === "gil@corp.com",
     );
-    expect(gilRow?.confirmed).toBe(false);
+    expect(gilRow?.verified).toBe(false);
   });
 
   test("a link turned off, run out, or of a workspace on hold no longer works, and never says why", async () => {
@@ -388,7 +388,7 @@ describe("answering", () => {
     await signedIn(token, erin);
     const [erinRow] = await rows();
     expect(await listWaitingJoinRequests(f.db, f.owner.id, f.org.id, NOW)).toEqual([
-      expect.objectContaining({ id: erinRow?.id, email: "erin@example.com", confirmed: true }),
+      expect.objectContaining({ id: erinRow?.id, email: "erin@example.com", verified: true }),
     ]);
     expect(await approveJoinRequest(deps(), PUBLIC, f.owner.id, f.org.id, erinRow?.id ?? "", [admin], NOW)).toEqual({
       outcome: "joined",
@@ -567,7 +567,8 @@ describe("answering", () => {
     const rendered = renderEmail(answer?.template as EmailTemplate);
     expect(rendered.subject).toBe("Your request to join wasn't approved");
     expect(rendered.html).toContain(
-      '“Only <span style="display:inline-block">&lt;b&gt;studio&lt;/b&gt; people”</span>',
+      // Its last two words are longer than half a phone's line: left free, not held.
+      "“Only &lt;b&gt;studio&lt;/b&gt; people”</p>",
     );
     expect(rendered.html).not.toContain("<b>studio</b>");
     expect((await notices()).every((n) => n.doneAt !== null)).toBe(true);
@@ -1163,7 +1164,7 @@ describe("words", () => {
   test("the admins' email: our words up top; the typed name inert and cut in the body; the address copies whole; both actions", () => {
     const name = `<script> ${"Souza ".repeat(20)}`.trim();
     for (const [locale, subject, deny] of [
-      ["en", "Someone asks to join your workspace", "Deny"],
+      ["en", "Someone asks to join your workspace", "Refuse"],
       ["pt-BR", "Alguém pede para entrar no seu workspace", "Recusar"],
     ] as const) {
       const e = renderEmail({
@@ -1189,7 +1190,7 @@ describe("words", () => {
       expect(shown.length).toBeLessThanOrEqual(60);
       // A real link, so no client links it on its own, and no hair spaces to break a copied address.
       expect(address).toBe("ana@example.com");
-      expect(e.html).toContain('<a class="ln-m" href="mailto:ana@example.com" style="color:#5c5c58;');
+      expect(e.html).toContain('<a class="ln-m" href="mailto:ana@example.com" style="color:#55555c;');
       expect(e.html).toContain(">ana@example.com</a>");
     }
   });
@@ -1238,7 +1239,10 @@ describe("words", () => {
 
   test("the push: who asks and where, in the phone's language", () => {
     const input = { kind: "join_request", waiting: true, title: "Ana Souza", label: "Acme" };
-    expect(renderPush("en", input)).toEqual({ title: "Ana Souza asks to join Acme", body: "Tap to approve or deny." });
+    expect(renderPush("en", input)).toEqual({
+      title: "Ana Souza asks to join Acme",
+      body: "Tap to approve or refuse.",
+    });
     expect(renderPush("pt-BR", input)).toEqual({
       title: "Ana Souza pede para entrar na Acme",
       body: "Toque para aprovar ou recusar.",

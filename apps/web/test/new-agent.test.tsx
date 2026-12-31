@@ -17,7 +17,6 @@ import {
   readBudget,
   stepErrors,
 } from "@/lib/new-agent";
-import { aiSelect, chooseAi, payWith } from "./ai-picker";
 import {
   createFakeApi,
   ENG_ID,
@@ -89,7 +88,7 @@ describe("Criar agente: steps", () => {
       "1Função",
       "2Identidade",
       "3Instruções",
-      "4Ferramentas e acesso",
+      "4Aplicativos",
       "5Onde e quem",
       "6Modelo e orçamento",
       "7Revisar e criar",
@@ -98,10 +97,9 @@ describe("Criar agente: steps", () => {
     expect(railStep("Identidade").disabled).toBe(true);
     expect(screen().getByRole("link", { name: "Sair sem criar" }).getAttribute("href")).toBe(`/org/${ORG_ID}`);
     expect(screen().getByRole("link", { name: "Cancelar" }).getAttribute("href")).toBe(`/org/${ORG_ID}`);
-    // One short lead under the title.
-    expect(document.querySelector(".onb__lead")?.textContent).toBe(
-      "Escolha um ponto de partida: o resto a gente preenche.",
-    );
+    // The title alone: no lead restating it, no hint in the foot.
+    expect(document.querySelector(".onb__lead")).toBeNull();
+    expect(document.querySelector(".newag__hint")).toBeNull();
   });
 
   test("opened from a channel, × and Cancelar go back to that channel, as it was", async () => {
@@ -160,16 +158,13 @@ describe("Criar agente: steps", () => {
     );
     expect(document.querySelector(".newag__note")).toBeNull();
     await proceed();
-    expect(document.querySelector(".onb__lead")?.textContent).toBe("Escolha até onde a Iris vai em cada app.");
-    expect(document.querySelector(".newag__note")?.textContent).toBe(
-      "Merge, deploy e rollback pedem aprovação no chat, a não ser que o agente nunca pergunte. Quem aprova é Walter.",
-    );
+    expect(document.querySelector(".onb__lead")).toBeNull();
+    expect(document.querySelector(".newag__note")).toBeNull();
     await proceed(2);
     expect(title()).toBe("Modelo e orçamento");
     expect(hint("Sobre Orçamento mensal")).toBe("Ao atingir o limite, a Iris para e avisa. Avisamos Walter aos 80%.");
-    expect(screen().getByText(/^Vazio: o padrão do workspace/).textContent).toBe(
-      "Vazio: o padrão do workspace (US$\u00a050).",
-    );
+    // Nothing typed is the workspace's default, the choice already on.
+    expect(document.querySelector('.newag__tog[aria-pressed="true"]')?.textContent).toContain("US$\u00a050");
   });
 
   test("an app's account or its server's host sits under its name, inside the row; every row has the same shape", async () => {
@@ -187,7 +182,7 @@ describe("Criar agente: steps", () => {
     await open(state, api);
     await startAs("QA");
     await proceed(2);
-    const rows = within(screen().getByRole("list", { name: "Conectores e níveis" })).getAllByRole("listitem");
+    const rows = within(screen().getByRole("list", { name: "Apps e níveis" })).getAllByRole("listitem");
     expect(rows.length).toBeGreaterThan(1);
     for (const row of rows) expect(row.classList.contains("level-row--meta")).toBe(true);
     const metaOf = (name: string) =>
@@ -197,7 +192,7 @@ describe("Criar agente: steps", () => {
     expect(metaOf("Painel de vendas e atendimento da filial sul")).toBe(HOST);
     expect(metaOf("GitHub")).toBeNull();
     // Never on a line of its own under the logo.
-    for (const row of rows) expect(row.querySelector(".ac-mediarow__body")?.textContent).not.toContain(HOST);
+    for (const row of rows) expect(row.querySelector(".ac-mediarow__body")?.textContent ?? "").not.toContain(HOST);
   });
 
   test("a role is required; picking one fills the rest (name, @, look, instructions, levels, channels, model)", async () => {
@@ -229,7 +224,7 @@ describe("Criar agente: steps", () => {
     );
 
     await proceed();
-    const github = within(screen().getByRole("list", { name: "Conectores e níveis" })).getByRole("radiogroup", {
+    const github = within(screen().getByRole("list", { name: "Apps e níveis" })).getByRole("radiogroup", {
       name: "Nível em GitHub",
     });
     // QA reads GitHub (the preset), nothing writes.
@@ -261,6 +256,8 @@ describe("Criar agente: steps", () => {
     await proceed();
     expect(title()).toBe("Tudo certo com a Iris?");
     expect(document.querySelector(".newag__review")?.textContent).toContain("Automático ·");
+    // The look as it was picked, beside the name: this step has no preview.
+    expect(document.querySelector(".newag__review .ac-avatar--agent")).not.toBeNull();
     await click(screen().getByRole("button", { name: "Criar Iris" }));
     await settle(8);
     expect(createdWith(state)).toMatchObject({
@@ -307,7 +304,8 @@ describe("Criar agente: steps", () => {
     const css = await Bun.file(new URL("../src/layout.css", import.meta.url).pathname).text();
     expect(css).toMatch(/\n\.newag__role-head \{\s*display: flex;\s*align-items: center;/);
     // Smaller tiles than a profile's 56px face, the + as big as a face.
-    expect(css).toMatch(/\n\.newag__role-head > \.ac-avatar \{\s*width: 44px;\s*height: 44px;/);
+    expect(css).toMatch(/\n\.newag__role-face \{[^}]*width: 44px;\s*height: 44px;/);
+    expect(step.querySelector(".newag__role-face > .ac-avatar--fill")).not.toBeNull();
     expect(css).toMatch(/\n\.newag__blank-icon \{[^}]*width: 44px;\s*height: 44px;/);
 
     // Do zero's Função comes right under its card, in the same column with the cards' gap, before the templates; the
@@ -350,7 +348,7 @@ describe("Criar agente: steps", () => {
     await click(screen().getByRole("button", { name: "Tenho um arquivo ou link" }));
     const field = screen().getByLabelText("Ou cole um link do GitHub ou a resposta do outro app");
     await press(field, "Enter");
-    expect(screen().getByRole("dialog", { name: "Trazer de um arquivo ou link" })).toBeTruthy();
+    expect(screen().getByRole("dialog", { name: "Importar agentes de um arquivo ou link" })).toBeTruthy();
 
     // A pasted reply: planned, then Importar brings the agent, and the report links to it.
     const reply = {
@@ -418,7 +416,9 @@ describe("Criar agente: steps", () => {
     await open();
     await startAs("Dev");
     expect((screen().getByLabelText("No chat") as HTMLInputElement).value).toBe("ada");
-    expect(document.body.textContent).toContain("@ada já é de outro agente ou pessoa. Que tal @ada-2?");
+    expect(document.body.textContent).toContain(
+      "@ada já é de outro agente ou pessoa. Agentes arquivados ou renomeados continuam com o @ antigo. Que tal @ada-2?",
+    );
     await click(continueButton());
     expect(title()).toBe("Quem é");
     await typeIn(screen().getByLabelText("No chat"), "Ada 2!");
@@ -443,7 +443,9 @@ describe("Criar agente: steps", () => {
     if (ada) Object.assign(ada, { ownerUserId: "u-other", audience: { mode: "owner", userIds: [] } });
     await open(state);
     await startAs("Dev");
-    expect(document.body.textContent).toContain("@ada já é de outro agente ou pessoa. Que tal @ada-2?");
+    expect(document.body.textContent).toContain(
+      "@ada já é de outro agente ou pessoa. Agentes arquivados ou renomeados continuam com o @ antigo. Que tal @ada-2?",
+    );
   });
 
   test("an empty name and @ only complain after trying to go on", async () => {
@@ -473,35 +475,31 @@ describe("Criar agente: steps", () => {
     await press(ta, "Enter");
     expect(title()).toBe("O que o Theo faz");
     await press(ta, "Enter", { ctrlKey: true });
-    expect(title()).toBe("Ferramentas e acesso");
+    expect(title()).toBe("Aplicativos");
     // Esc in a field only leaves it; Esc elsewhere goes back.
     await press(screen().getByRole("heading", { level: 1 }), "Escape");
     expect(title()).toBe("O que o Theo faz");
     // Steps already reached are on the rail; later ones aren't yet.
-    expect(railStep("Ferramentas e acesso").disabled).toBe(false);
+    expect(railStep("Aplicativos").disabled).toBe(false);
     expect(railStep("Onde e quem").disabled).toBe(true);
     await click(railStep("Função"));
     expect(title()).toBe("Qual vai ser a função?");
     expect(railStep("Função").getAttribute("aria-current")).toBe("step");
-    await click(railStep("Ferramentas e acesso"));
-    expect(title()).toBe("Ferramentas e acesso");
+    await click(railStep("Aplicativos"));
+    expect(title()).toBe("Aplicativos");
     // Esc on the first step stays.
     await click(railStep("Função"));
     await press(document.body, "Escape");
     expect(title()).toBe("Qual vai ser a função?");
   });
 
-  test("on a touch screen or at phone width, the instructions' ⌘↵ hint goes with its keys", async () => {
+  test("the instructions' Continuar shows its own keys, ⌘↵ or Ctrl↵, as no line in the foot says them", async () => {
     await open();
     await startAs("PM");
+    expect(screen().getByRole("button", { name: "Continuar" }).querySelectorAll(".ac-btn__kbd kbd")).toHaveLength(1);
     await proceed();
     expect(title()).toBe("O que o Theo faz");
-    const hint = document.querySelector(".newag__hint");
-    expect(hint?.querySelectorAll(":scope > kbd.ac-kbd")).toHaveLength(2);
-    expect(hint?.textContent).toContain("continua daqui");
-    const css = await Bun.file(new URL("../src/responsive.css", import.meta.url).pathname).text();
-    const touch = css.split("\n@media (max-width: 760px), (pointer: coarse) {")[1]?.split("\n}")[0] ?? "";
-    expect(touch).toMatch(/\.newag__hint:has\(> \.ac-kbd\) \{\s*display: none;/);
+    expect(screen().getByRole("button", { name: "Continuar" }).querySelectorAll(".ac-btn__kbd kbd")).toHaveLength(2);
   });
 
   test("Revisar e criar: each section has Editar, which goes to its step", async () => {
@@ -523,18 +521,31 @@ describe("Criar agente: steps", () => {
 });
 
 describe("Criar agente: what gets created", () => {
+  test("at Nunca perguntar, writing promises no approval", async () => {
+    const state = seedState();
+    state.approvalsLevel = "never";
+    await open(state);
+    await startAs("QA");
+    await proceed(2);
+    const list = screen().getByRole("list", { name: "Apps e níveis" });
+    await click(
+      within(within(list).getByRole("radiogroup", { name: "Nível em GitHub" })).getByRole("radio", {
+        name: "Ler e escrever",
+      }),
+    );
+    expect(list.textContent).not.toContain("Pede aprovação");
+  });
+
   test("levels: one access write after creation, the chosen connectors kept", async () => {
     const state = await open();
     await startAs("QA");
     await proceed(2);
-    const github = within(screen().getByRole("list", { name: "Conectores e níveis" })).getByRole("radiogroup", {
+    const github = within(screen().getByRole("list", { name: "Apps e níveis" })).getByRole("radiogroup", {
       name: "Nível em GitHub",
     });
     await click(within(github).getByRole("radio", { name: "Ler e escrever" }));
     // Writing: the sensitive action shows as asking for approval.
-    expect(screen().getByRole("list", { name: "Conectores e níveis" }).textContent).toContain(
-      "Pede aprovação: Fazer merge",
-    );
+    expect(screen().getByRole("list", { name: "Apps e níveis" }).textContent).toContain("Pede aprovação: Fazer merge");
     await proceed(3);
     await click(screen().getByRole("button", { name: "Criar Iris" }));
     await settle(8);
@@ -618,10 +629,12 @@ describe("Criar agente: what gets created", () => {
     await startAs("Assistente");
     await proceed(4);
     expect(title()).toBe("Modelo e orçamento");
-    // No key: the API can't think, and Codex isn't on any computer. Nothing blocks: Connect is right here.
+    // No key and Codex on no computer, but his Mac mini's Claude Code is signed in on its own: it starts there, with
+    // nothing to connect first.
+    expect(brainBox().textContent).toStartWith("Plano do Claude");
     expect(
-      screen().getByText("O workspace ainda não tem uma IA. Conecte uma agora, ou crie o agente e conecte depois."),
-    ).toBeTruthy();
+      screen().queryByText("O workspace ainda não tem uma IA. Conecte uma agora, ou crie o agente e conecte depois."),
+    ).toBeNull();
     const list = await openBrain();
     expect(optionsIn(list, "Plano do ChatGPT")[0]?.textContent).toBe("ChatGPTIndisponível");
     expect(optionsIn(list, "Plano do ChatGPT")[0]?.getAttribute("aria-disabled")).toBe("true");
@@ -676,15 +689,15 @@ describe("Criar agente: what gets created", () => {
     expect(screen().getByText(NO_AI)).toBeTruthy();
     await click(screen().getByRole("button", { name: "Conectar uma IA" }));
     await settle(6);
+    // The one flow, over the draft: a plan with no computer yet opens connecting one in place.
     const box = screen().getByRole("dialog", { name: "Conectar uma IA" });
-    // A plan for the agent being made (never one of theirs): a computer to connect opens in place, over the draft.
-    await chooseAi(box, "Claude");
-    const panel = within(box).getByRole("region", { name: "Seu plano do Claude" });
-    await click(within(panel).getByRole("button", { name: "Conectar um computador" }));
+    await click(within(box).getByRole("button", { name: "Claude" }));
+    await click(within(box).getByRole("button", { name: "Conectar um computador" }));
     const pairing = screen().getByRole("dialog", { name: "Conectar um dispositivo" });
     await click(within(pairing).getByRole("button", { name: "Fechar" }));
     expect(screen().queryByRole("dialog", { name: "Conectar um dispositivo" })).toBeNull();
-    await click(payWith(box, "Com chave de API"));
+    await click(within(box).getByRole("button", { name: "Voltar" }));
+    await click(within(box).getByRole("button", { name: "Chave de API" }));
     await act(async () =>
       fireEvent.change(within(box).getByLabelText("Cole aqui"), {
         target: { value: "sk-ant-api03-abcdefghijklmnop1234" },
@@ -692,10 +705,9 @@ describe("Criar agente: what gets created", () => {
     );
     await click(within(box).getByRole("button", { name: "Salvar chave" }));
     await settle(8);
-    await click(within(box).getByRole("button", { name: "Pronto" }));
-    await settle(6);
-    // Back where it was: the same step, the name and the budget kept, and the key thinks for it now.
-    expect(screen().queryByRole("dialog", { name: "Conectar uma IA" })).toBeNull();
+    // Back where it was, with nobody asked about: the same step, the name and the budget kept, and the key thinks for
+    // it now.
+    expect(screen().queryAllByRole("dialog")).toHaveLength(0);
     expect(title()).toBe("Modelo e orçamento");
     expect((screen().getByLabelText(/^Orçamento/) as HTMLInputElement).value).toBe("12");
     expect(screen().queryByText(NO_AI)).toBeNull();
@@ -730,8 +742,42 @@ describe("Criar agente: what gets created", () => {
     await click(screen().getByRole("button", { name: "Conectar uma IA" }));
     await settle(6);
     const box = screen().getByRole("dialog", { name: "Conectar uma IA" });
-    const panel = within(box).getByRole("region", { name: "Seu plano do Claude" });
-    expect(panel.textContent).toContain("Os agentes que você criar pensam com ele.");
+    await click(within(box).getByRole("button", { name: "Claude" }));
+    fakeMachinesOf.get(api)?.endLogin("login_1", {
+      state: "done",
+      account: {
+        id: "acct_1",
+        kind: "claude_code",
+        label: "Claude",
+        email: "walter@acme.com.br",
+        plan: "max",
+        status: "active",
+        ownerId: "u-walter",
+        ownerName: "Walter",
+        mine: true,
+        usedBy: [],
+        usage: null,
+        provider: null,
+        keyHint: null,
+      },
+    });
+    // The sign-in's tab, which this window never opens.
+    const realOpen = window.open;
+    window.open = (() => ({ closed: false, location: { replace() {} }, close() {} })) as unknown as typeof window.open;
+    try {
+      await click(within(box).getByRole("button", { name: "Entrar com Claude" }));
+    } finally {
+      window.open = realOpen;
+    }
+    await settle(10);
+    // Signed in on their computer: back to the form, none of the agents they have moved onto it.
+    expect(state.calls.filter((c) => c.method === "machines.beginAccountLogin").map((c) => c.args)).toEqual([
+      [ORG_ID, "machine_mini", "claude_code"],
+    ]);
+    expect(screen().queryAllByRole("dialog")).toHaveLength(0);
+    expect(title()).toBe("Modelo e orçamento");
+    for (const method of ["agents.setBrain", "agents.applySetup"])
+      expect(state.calls.some((c) => c.method === method)).toBe(false);
   });
 
   test("with the workspace's key too: Conectar uma IA is right there, and the plan it connects is what it thinks with", async () => {
@@ -768,12 +814,10 @@ describe("Criar agente: what gets created", () => {
     await chooseBrain(/^GPT-5 US/);
     await click(screen().getByRole("button", { name: "Conectar uma IA" }));
     await settle(6);
+    // The same choices as Conectar uma IA in Settings.
     const box = screen().getByRole("dialog", { name: "Conectar uma IA" });
-    // The same choices as Settings › Contas de IA and the setup, for the agents they create.
-    expect(aiSelect(box).textContent).toBe("Claude");
-    expect(payWith(box, "Com chave de API")).toBeTruthy();
-    const panel = within(box).getByRole("region", { name: "Seu plano do Claude" });
-    expect(panel.textContent).toContain("Os agentes que você criar pensam com ele.");
+    for (const name of ["Claude", "ChatGPT", "Chave de API"])
+      expect(within(box).getByRole("button", { name })).toBeTruthy();
     await act(async () => fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Escape" }));
     await settle(2);
     fakeMachinesOf.get(api)?.setAiAccounts({
@@ -821,6 +865,35 @@ describe("Criar agente: what gets created", () => {
       agentId,
       { brain: "claude_code", account: "acct_1" },
     ]);
+  });
+
+  test("a key added right there is what it thinks with, whatever was picked before", async () => {
+    const state = seedState();
+    // The workspace's default is OpenAI's, and it goes on answering for everyone else.
+    state.credentials = state.credentials.map((c) => ({ ...c, provider: "openai", label: "OpenAI da Acme" }));
+    await open(state);
+    await startAs("Assistente");
+    await typeIn(screen().getByLabelText("Nome"), "Lia");
+    await proceed(4);
+    await chooseBrain(/^GPT-5 US/);
+    await click(screen().getByRole("button", { name: "Conectar uma IA" }));
+    await settle(6);
+    const box = screen().getByRole("dialog", { name: "Conectar uma IA" });
+    await click(within(box).getByRole("button", { name: "Chave de API" }));
+    await act(async () =>
+      fireEvent.change(within(box).getByLabelText("Cole aqui"), {
+        target: { value: "sk-ant-api03-abcdefghijklmnop1234" },
+      }),
+    );
+    await click(within(box).getByRole("button", { name: "Salvar chave" }));
+    await settle(8);
+    expect(screen().queryAllByRole("dialog")).toHaveLength(0);
+    await proceed();
+    await click(screen().getByRole("button", { name: "Criar Lia" }));
+    await settle(8);
+    const added = state.credentials.find((c) => c.provider === "anthropic")?.id;
+    expect(added).toBeTruthy();
+    expect(createdWith(state)).toMatchObject({ name: "Lia", model: "auto", credentialId: added });
   });
 
   test("no AI yet: the agent is created all the same, and Connect opens for it", async () => {
@@ -1065,7 +1138,8 @@ describe("Criar agente: what gets created", () => {
     await settle(8);
     expect(createdWith(state)?.model).toBe("auto");
     expect(state.calls.some((c) => c.method === "agents.setBrain")).toBe(false);
-    expect(screen().getByRole("dialog", { name: /^Conectar uma IA para .*Eva$/ })).toBeTruthy();
+    // On that plan at once, with Eva under the sky.
+    expect(screen().getByRole("dialog", { name: "OpenCode Go" })).toBeTruthy();
   });
 
   test("plan: Codex on the workspace's computer, whose own sign-in thinks for nobody: ChatGPT's sign-in opens once it's created", async () => {
@@ -1096,9 +1170,9 @@ describe("Criar agente: what gets created", () => {
       agentId,
       { brain: "codex" },
     ]);
-    // Nobody signed in to ChatGPT there: Connect an AI for Eva, on ChatGPT, over the moment she's created.
-    const d = screen().getByRole("dialog", { name: /^Conectar uma IA para .*Eva$/ });
-    expect(aiSelect(d).textContent).toBe("ChatGPT");
+    // Nobody signed in to ChatGPT there: its sign-in for Eva, over the moment she's created.
+    const d = screen().getByRole("dialog", { name: "Seu plano do ChatGPT" });
+    expect(within(d).queryByRole("combobox", { name: "Plano" })).toBeNull();
   });
 
   test("the last setup (ADR 0094): a plan of mine starts chosen, said on the model step, saved with all of it", async () => {
@@ -1299,12 +1373,14 @@ describe("Criar agente: what gets created", () => {
     const carry = screen().getByRole("switch", { name: "Levar a autonomia" });
     expect(carry.getAttribute("aria-checked")).toBe("true");
     expect(carry.closest(".ac-setrow")?.textContent).toContain(
-      "Não pergunta, como na última escolha. Desligado, começa com Só o que é arriscado.",
+      "Nunca perguntar, como na última escolha. Desligado, começa com Só o arriscado.",
     );
+    expect(modelAndCost()[1]).toContain("Autonomia: Nunca perguntar");
     await proceed();
+    // The review says all of it: no preview beside it.
     const [review, preview] = modelAndCost();
-    expect(review).toContain("Claude Opus 5.5 · Autonomia: Não pergunta");
-    expect(preview).toContain("Autonomia: Não pergunta");
+    expect(review).toContain("Claude Opus 5.5 · Autonomia: Nunca perguntar");
+    expect(preview).toBeUndefined();
     await click(screen().getByRole("button", { name: "Criar Eva" }));
     await settle(8);
     expect(createdWith(state)).toMatchObject({ model: "claude-opus-5-5", autonomy: "never" });
@@ -1343,8 +1419,9 @@ describe("Criar agente: what gets created", () => {
     expect(carry.getAttribute("aria-checked")).toBe("true");
     await click(carry);
     expect(carry.getAttribute("aria-checked")).toBe("false");
+    const lines = [modelAndCost()[1]];
     await proceed();
-    const lines = modelAndCost();
+    lines.push(modelAndCost()[0]);
     expect(lines).toEqual([expect.stringContaining("Automático"), expect.stringContaining("Automático")]);
     for (const line of lines) expect(line).not.toContain("Autonomia");
     await click(screen().getByRole("button", { name: "Criar Eva" }));
@@ -1358,7 +1435,6 @@ describe("Criar agente: what gets created", () => {
     await startAs("QA");
     await proceed(4);
     expect(title()).toBe("Modelo e orçamento");
-    expect(document.body.textContent).toContain("Vazio: o padrão do workspace (US$\u00a050).");
     const field = screen().getByLabelText("Orçamento mensal (US$)") as HTMLInputElement;
     await typeIn(field, "0");
     await click(continueButton());
@@ -1377,7 +1453,7 @@ describe("Criar agente: what gets created", () => {
     expect(createdWith(state)?.monthlyBudgetUsd).toBeNull();
   });
 
-  test("my connected mailboxes are in 'Ferramentas e acesso', off by default; the chosen level is saved", async () => {
+  test("my connected mailboxes are in 'Aplicativos', off by default; the chosen level is saved", async () => {
     const state = seedState();
     const api = createFakeApi(state);
     const mail = fakeMailOf.get(api);
@@ -1408,8 +1484,8 @@ describe("Criar agente: what gets created", () => {
     await settle(8);
     await startAs("QA");
     await proceed(2);
-    expect(title()).toBe("Ferramentas e acesso");
-    const levels = within(screen().getByRole("list", { name: "Conectores e níveis" }));
+    expect(title()).toBe("Aplicativos");
+    const levels = within(screen().getByRole("list", { name: "Apps e níveis" }));
     expect(levels.queryByRole("radiogroup", { name: "Nível em joao@acme.com.br" })).toBeNull();
     const mine = levels.getByRole("radiogroup", { name: "Nível em ola@acme.com.br" });
     // The mailbox's label under its address, inside the row.
@@ -1447,30 +1523,31 @@ describe("Criar agente: what gets created", () => {
     const audience = screen().getByRole("radiogroup", { name: "Quem pode falar com a Iris" });
     expect(
       within(audience)
-        .getByRole("radio", { name: /^Todos do workspace/ })
+        .getByRole("radio", { name: /^Só o responsável/ })
         .getAttribute("aria-checked"),
     ).toBe("true");
     await click(within(audience).getByRole("radio", { name: /^Só algumas pessoas/ }));
     expect(document.body.textContent).toContain("Só João, por enquanto");
     await click(screen().getAllByLabelText(/Walter/)[0] as HTMLElement);
     expect(document.body.textContent).toContain("João sempre pode, como responsável.");
-    await proceed(2);
-    // The owner and who can talk each under a label of their own, in the review and the preview: under "Responde a",
+    await proceed();
+    // The owner and who can talk each under a label of their own, in the preview and the review: under "Responde a",
     // next to who can talk, the owner would read as whom the agent replies to.
     const labelled = (rows: string, label: string, value: string) =>
       [...document.querySelectorAll(rows)].map((r) => [
         r.querySelector(label)?.textContent,
         r.querySelector(value)?.textContent,
       ]);
-    expect(labelled(".newag__review .newag__rv", ".newag__rv-k", ".newag__rv-v").slice(5, 7)).toEqual([
-      ["Responsável", "João"],
-      ["Quem pode falar", "Walter e João"],
-    ]);
     expect(labelled(".newag__pv-sec", ".newag__pv-label", ".newag__chips").slice(2, 4)).toEqual([
       ["Responsável", "João"],
       ["Quem pode falar", "Walter e João"],
     ]);
     expect(screen().getByRole("complementary", { name: "Prévia do agente" }).textContent).not.toContain("Responde a");
+    await proceed();
+    expect(labelled(".newag__review .newag__rv", ".newag__rv-k", ".newag__rv-v").slice(5, 7)).toEqual([
+      ["Responsável", "João"],
+      ["Quem pode falar", "Walter e João"],
+    ]);
     await click(screen().getByRole("button", { name: "Criar Iris" }));
     await settle(8);
     expect(createdWith(state)).toMatchObject({
@@ -1481,10 +1558,46 @@ describe("Criar agente: what gets created", () => {
     expect(channels.map((c) => c.channelId).sort()).toEqual([ENG_ID, GENERAL_ID].sort());
   });
 
+  test("a department, once there are any: picked beside the channels, reviewed, and where it goes", async () => {
+    const state = seedState();
+    state.agentGroups = [{ id: "g-1", name: "Qualidade", agentIds: [] }];
+    await open(state);
+    await startAs("QA");
+    await proceed(3);
+    await pick(screen().getByRole("combobox", { name: "Setor" }), "Qualidade");
+    await proceed(2);
+    expect(document.querySelector(".newag__review")?.textContent).toContain("SetorQualidade");
+    await click(screen().getByRole("button", { name: "Criar Iris" }));
+    await settle(8);
+    const iris = state.agents.find((a) => a.name === "Iris")?.id;
+    expect(state.calls.find((c) => c.method === "agentGroups.move")?.args.slice(1)).toEqual([
+      iris,
+      { groupId: "g-1", index: undefined },
+    ]);
+  });
+
+  test("with nobody responsible, narrowed to some people: the switch for other agents says what is sent, off", async () => {
+    await open();
+    await startAs("QA");
+    await proceed(3);
+    await pick(screen().getByRole("combobox", { name: "Responsável" }), /Administradores/);
+    const audience = screen().getByRole("radiogroup", { name: "Quem pode falar com a Iris" });
+    await click(within(audience).getByRole("radio", { name: /^Só algumas pessoas/ }));
+    expect(
+      screen()
+        .getByRole("switch", { name: /Outros agentes podem consultar/ })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+  });
+
   test("'Só o responsável' needs an owner", async () => {
     await open();
     await startAs("QA");
     await proceed(3);
+    const audience = screen().getByRole("radiogroup", { name: "Quem pode falar com a Iris" });
+    const only = within(audience).getByRole("radio", { name: /^Só o responsável/ });
+    const everyone = within(audience).getByRole("radio", { name: /^Todos do workspace/ });
+    expect(only.getAttribute("aria-checked")).toBe("true");
     // Every option of the picker is one size: "Admins" (no owner) says what it means behind its ⓘ, not on a second line.
     const owner = screen().getByRole("combobox", { name: "Responsável" });
     owner.focus();
@@ -1493,12 +1606,20 @@ describe("Criar agente: what gets created", () => {
     expect(none.querySelector(".ac-menu__desc")).toBeNull();
     expect(none.querySelector(".ac-menu__hint")?.textContent).toBe("Recebem os avisos e aprovam");
     await pick(owner, /Administradores/);
-    const audience = screen().getByRole("radiogroup", { name: "Quem pode falar com a Iris" });
-    await click(within(audience).getByRole("radio", { name: /^Só o responsável/ }));
+    // With nobody responsible nobody could use it: it answers everyone, the choice is off, and its line says why.
+    expect(everyone.getAttribute("aria-checked")).toBe("true");
+    expect(only.hasAttribute("disabled")).toBe(true);
+    expect(only.textContent).toContain("Defina um responsável para usar esta opção.");
+    // Back to a person before anything was picked: private again.
+    await pick(owner, /^João/);
+    expect(only.getAttribute("aria-checked")).toBe("true");
+    // Picked on purpose, it holds nobody back but the missing owner.
+    await click(everyone);
+    await click(only);
+    await pick(owner, /Administradores/);
     await click(continueButton());
     expect(title()).toBe("Onde trabalha e com quem");
-    expect(screen().getAllByText("Defina um responsável para usar esta opção.").length).toBeGreaterThan(0);
-    await click(within(audience).getByRole("radio", { name: /^Todos do workspace/ }));
+    await click(everyone);
     await proceed();
     expect(title()).toBe("Modelo e orçamento");
   });
@@ -1518,8 +1639,10 @@ describe("Criar agente: what gets created", () => {
     expect(screen().getByRole("link", { name: "Abrir perfil" }).getAttribute("href")).toBe(
       `/org/${ORG_ID}/agents/${agentId}`,
     );
-    // Title, lead and the buttons: no cards after them.
-    expect(document.querySelector(".newag__born")?.nextElementSibling).toBeNull();
+    // Title, lead and the buttons on the sky, and under it only the link to make another: no cards after them.
+    const after = document.querySelector(".newag__born")?.nextElementSibling;
+    expect(after?.textContent).toBe("Criar outro agente");
+    expect(after?.nextElementSibling).toBeNull();
     // Every step is done; none can be reopened.
     expect(railStep("Função").disabled).toBe(true);
     await click(screen().getByRole("button", { name: "Criar outro agente" }));
@@ -1572,17 +1695,17 @@ describe("Criar agente: nothing leaves the steps", () => {
     ]);
   });
 
-  test("Conectar outro app opens the apps over the step: what is connected is on the list, the rest connects here", async () => {
+  test("Adicionar app opens the apps over the step: what is connected is on the list, the rest connects here", async () => {
     await open();
     await startAs("QA");
     await proceed(2);
-    expect(title()).toBe("Ferramentas e acesso");
+    expect(title()).toBe("Aplicativos");
     const step = screen().getByRole("heading", { level: 1 }).closest(".newag__content") as HTMLElement;
-    expect(within(step).queryByRole("link", { name: /Conectar outro app/ })).toBeNull();
+    expect(within(step).queryByRole("link", { name: /Adicionar app/ })).toBeNull();
     expect(step.textContent).not.toContain("abre Conectores");
-    await click(within(step).getByRole("button", { name: "Conectar outro app" }));
+    await click(within(step).getByRole("button", { name: "Adicionar app" }));
     const picker = screen().getByRole("dialog", { name: "Apps da Iris" });
-    expect(picker.textContent).toContain("Um app conectado entra na lista na hora. Os outros você conecta aqui mesmo.");
+    expect(picker.querySelector(".ac-dialog__desc")).toBeNull();
     expect(picker.textContent).toContain("Na lista");
     expect(picker.textContent).not.toContain("cartão");
     expect(within(picker).queryAllByRole("link")).toEqual([]);
@@ -1590,7 +1713,7 @@ describe("Criar agente: nothing leaves the steps", () => {
     await click(within(picker).getAllByRole("button", { name: "Conectar" })[0] as HTMLElement);
     const kept = JSON.parse(sessionStorage.getItem("agentes.newAgent.draft") ?? "null");
     expect(kept.draft).toMatchObject({ index: 3, role: "qa", name: "Iris", handle: "iris" });
-    expect(stepBehind()).toBe("Ferramentas e acesso");
+    expect(stepBehind()).toBe("Aplicativos");
   });
 
   test("back from a sign-in elsewhere: the steps as they were, on the step that was open", async () => {
@@ -1629,7 +1752,7 @@ describe("Criar agente: nothing leaves the steps", () => {
     window.history.replaceState(null, "", `/org/${ORG_ID}/agents/new?resume=1&connected=github`);
     await open();
     expect(window.location.search).toBe("");
-    expect(title()).toBe("Ferramentas e acesso");
+    expect(title()).toBe("Aplicativos");
     expect(sessionStorage.getItem("agentes.newAgent.draft")).toBeNull();
     await click(railStep("Instruções"));
     expect((screen().getByLabelText("Instruções") as HTMLTextAreaElement).value).toBe("Testa antes de liberar.");
@@ -1646,7 +1769,7 @@ describe("Criar agente: nothing leaves the steps", () => {
     expect(skills.querySelector(".newag__sect > .small")).toBeNull();
     await click(within(skills).getByRole("button", { name: "Instalar skill" }));
     const dialog = screen().getByRole("dialog", { name: "Instalar skill" });
-    expect(stepBehind()).toBe("Ferramentas e acesso");
+    expect(stepBehind()).toBe("Aplicativos");
     const write = within(dialog).getByRole("tab", { name: "Escrever" });
     write.focus();
     await press(write, "Enter");
@@ -1658,7 +1781,7 @@ describe("Criar agente: nothing leaves the steps", () => {
     await click(within(dialog).getByRole("button", { name: "Instalar" }));
     await settle(8);
     // Still on the step, the new skill ticked.
-    expect(title()).toBe("Ferramentas e acesso");
+    expect(title()).toBe("Aplicativos");
     const pill = within(screen().getByRole("region", { name: /^Skills do workspace/ })).getByRole("checkbox", {
       name: "Roteiro de testes",
     });
@@ -1744,17 +1867,17 @@ describe("Criar agente with Criar agentes alone: an agent of my own, without app
     expect(screen().getByRole("button", { name: /^QA/ }).textContent).not.toContain("GitHub");
     await startAs("QA");
     await proceed(2);
-    expect(title()).toBe("Ferramentas e acesso");
+    expect(title()).toBe("Aplicativos");
     expect(document.querySelector(".onb__lead")?.textContent).toBe("A Iris começa sem acesso aos apps do workspace.");
-    expect(hintOf("Ferramentas e acesso").text).toBe(
-      "Só admins dão acesso a apps e caixas de email. Depois de criar, peça a um admin.",
+    expect(hintOf("Aplicativos").text).toBe(
+      "Só admins dão acesso a apps e caixas de e-mail. Depois de criar, peça a um admin.",
     );
-    const apps = screen().getByRole("list", { name: "Conectores e níveis" });
+    const apps = screen().getByRole("list", { name: "Apps e níveis" });
     expect(within(apps).queryByRole("radiogroup")).toBeNull();
     expect(apps.textContent).toContain("GitHub");
     expect(apps.textContent).toContain("Sem acesso");
     expect(document.querySelector(".newag__quick")).toBeNull();
-    expect(screen().queryByRole("link", { name: /Conectar outro app/ })).toBeNull();
+    expect(screen().queryByRole("link", { name: /Adicionar app/ })).toBeNull();
     await proceed(3);
     await click(screen().getByRole("button", { name: "Criar Iris" }));
     await settle(8);
@@ -1847,11 +1970,11 @@ describe("new-agent rules", () => {
   });
 
   test("budget: empty = default, positive amounts, the rest invalid", () => {
-    expect(readBudget("")).toEqual({ amount: null, invalid: false });
-    expect(readBudget("40,5")).toEqual({ amount: 40.5, invalid: false });
-    expect(readBudget("0").invalid).toBe(true);
-    expect(readBudget("-3").invalid).toBe(true);
-    expect(readBudget("dez").invalid).toBe(true);
+    expect(readBudget("", "pt-BR")).toEqual({ amount: null, invalid: false });
+    expect(readBudget("40,5", "pt-BR")).toEqual({ amount: 40.5, invalid: false });
+    expect(readBudget("0", "pt-BR").invalid).toBe(true);
+    expect(readBudget("-3", "pt-BR").invalid).toBe(true);
+    expect(readBudget("dez", "pt-BR").invalid).toBe(true);
   });
 
   test("presets: levels by catalog connector, channels by name", () => {
@@ -1860,9 +1983,9 @@ describe("new-agent rules", () => {
       { id: "c2", def: { id: "notion" } },
       { id: "c3", def: null },
     ];
-    expect(presetLevels("dev", items)).toEqual({ c1: "write", c2: "write", c3: "none" });
-    expect(presetLevels("pm", items)).toEqual({ c1: "read", c2: "write", c3: "none" });
-    expect(presetLevels("custom", items)).toEqual({ c1: "write", c2: "write", c3: "none" });
+    expect(presetLevels("dev", items)).toEqual({ c1: "write", c2: "write", c3: "write" });
+    expect(presetLevels("pm", items)).toEqual({ c1: "read", c2: "write", c3: "write" });
+    expect(presetLevels("custom", items)).toEqual({ c1: "write", c2: "write", c3: "write" });
     const chans = [
       { id: "1", name: "Engenharia" },
       { id: "2", name: "general" },
@@ -1904,6 +2027,7 @@ describe("new-agent rules", () => {
       ownerUserId: "u1",
       audience: { mode: "everyone" as const, userIds: [] },
       budget: "",
+      locale: "pt-BR",
       modelOk: true,
     };
     expect(stepErrors("role", { ...base, role: null })).toEqual([{ field: "role", code: "required" }]);
@@ -1921,5 +2045,28 @@ describe("new-agent rules", () => {
       { field: "budget", code: "invalid" },
     ]);
     expect(stepErrors("review", base)).toEqual([]);
+  });
+});
+
+describe("the new agent's dialog", () => {
+  test("a long name wraps in its greeting, never a line break in it, and Create says Criar agente", async () => {
+    await renderApp(`/org/${ORG_ID}/team`, { api: createFakeApi(seedState()) });
+    await settle(8);
+    await click(
+      within(document.querySelector(".ac-pagehead") as HTMLElement).getByRole("button", { name: "Criar agente" }),
+    );
+    const dialog = screen().getByRole("dialog", { name: "Criar agente" });
+    // Novo agente comes picked: its AI and apps, then its card.
+    await click(within(dialog).getByRole("button", { name: /^Continuar/ }));
+    await click(within(dialog).getByRole("button", { name: /^Continuar/ }));
+    const name = within(dialog).getByRole("textbox", { name: "Nome" }) as HTMLTextAreaElement;
+    // A field that wraps (a textarea), so a long name goes on over a second line instead of out of sight.
+    expect(name.tagName).toBe("TEXTAREA");
+    await typeIn(name, "Iris");
+    expect(within(dialog).getByRole("button", { name: /^Criar Iris/ })).toBeTruthy();
+    await typeIn(name, "Quartermaster of the\nNorthern Warehouses");
+    expect(name.value).toBe("Quartermaster of the Northern Warehouses");
+    // Past 16 letters the button keeps its size: the card shows the name.
+    expect(within(dialog).getByRole("button", { name: /^Criar agente/ })).toBeTruthy();
   });
 });

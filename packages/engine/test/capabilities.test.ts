@@ -10,6 +10,8 @@ import {
   GITHUB_GUIDANCE,
   grantScopes,
   postPersonMessage,
+  SAY_HOW_CHECKED,
+  SHOW_VISUAL_CHANGES,
   setAgentScopes,
   summarizeGrants,
 } from "../src";
@@ -59,6 +61,15 @@ test("## Your means comes last, after what needs a person and the connectors not
   expect(text.slice(means)).toStartWith("## Your means\n- the web: `web_search`");
   // Only the limit line follows it.
   expect(text.slice(means).split("\n").slice(2)).toEqual([CAPABILITIES_LIMIT]);
+});
+
+test("an action for later is approved ahead; with a tool that posts what was asked for, the answer says which", () => {
+  const schedule = { name: "schedule_action", description: "Set an action for later.", scope: "schedule:write" };
+  const post = { name: "social_post", description: "Post.", scope: "custom:c-1:write", connectionId: "c-1" };
+  expect(describeCapabilities([schedule, post])).toContain("The person approves that exact action now");
+  const posting = describeCapabilities([schedule, { ...post, posts: true }]);
+  expect(posting).toContain("the answer says whether they had to approve it first");
+  expect(posting).not.toContain("The person approves that exact action now");
 });
 
 test("a computer brain's prompt: its own tools are allowed and the limit line counts them", () => {
@@ -126,4 +137,15 @@ test("GitHub work goes through the connector and the git proxy, never the person
   expect(describeCapabilities([{ name: "run_code", description: "x", scope: "sandbox:run" }])).not.toContain(
     GITHUB_GUIDANCE,
   );
+});
+
+test("evidence lines come only with the tools they speak of: how a change was checked, pictures of what people see", () => {
+  const with_ = (name: string) => describeCapabilities([{ name, description: "x", scope: "" }]);
+  expect(with_("run_code")).toContain(SAY_HOW_CHECKED);
+  expect(with_("browser_screenshot")).toContain(SHOW_VISUAL_CHANGES);
+  expect(with_("desktop_screenshot")).toContain(SHOW_VISUAL_CHANGES);
+  const plain = with_("read_artifact");
+  expect(plain).not.toContain(SAY_HOW_CHECKED);
+  expect(plain).not.toContain(SHOW_VISUAL_CHANGES);
+  expect(SHOW_VISUAL_CHANGES).toContain("before you change it");
 });

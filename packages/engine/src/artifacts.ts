@@ -12,17 +12,22 @@ import {
   desc,
   type Executor,
   eq,
+  gt,
   gte,
   inArray,
+  isAnyOf,
   isNull,
   not,
+  notInArray,
   or,
+  readTogether,
   rowsOf,
   type SQL,
   schema,
   sql,
 } from "@agenteschat/db";
 import type { LiveMode } from "@agenteschat/live/protocol";
+import { DRIVE_FILE_BYTES, READ_FILE_TYPES } from "@agenteschat/tokens/files";
 import {
   type BlockSpec,
   BlockSpecError,
@@ -34,9 +39,10 @@ import * as Y from "yjs";
 import { type AgentsDmReads, agentsDmReads, readerOfRun } from "./agents-dm-reads";
 import { ownsAgentSql } from "./audience";
 import { recordAudit } from "./audit";
-import { runAuthorityById, runPerson, UUID } from "./authority";
+import { mailFed, runAuthorityById, runPerson, UUID } from "./authority";
 import { routineBriefOfRun } from "./background";
-import { threadIsConfidential } from "./confidential";
+import { closedToRun, onVisitStage } from "./calls/asked";
+import { confidentialThreadSql, threadIsConfidential } from "./confidential";
 import { answersAgentsOnly, peopleSee } from "./consultations";
 import { isAgentOnlyDm, openDm } from "./dms";
 import { markdownToDocx } from "./docx";
@@ -44,11 +50,11 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from ".
 import { publishChannelEvent, publishListChanged } from "./events";
 import { MODEL_FILE_READ_BYTES, type ModelFile, openForModel, tooBigToReadNote, transcriptKey } from "./file-reader";
 import { FontError, fontMediaType, readFont, sniffFont } from "./fonts/sfnt";
-import { formatBytes, tableToCsv } from "./format";
+import { andList, cutText, formatBytes, tableToCsv } from "./format";
 import { imageSize, pictureSize, videoSize } from "./image-size";
 import { originOfActor } from "./live/access";
-import { type FileConversationSummary, fileConversationSummaries } from "./live/conversation";
-import { documentExport } from "./live/document-export";
+import { type FileConversationSummary, fileConversationsOf, fileConversationsRead } from "./live/conversation";
+import { documentExport, documentFitsPdf, exportPictureBytes } from "./live/document-export";
 import { type MediaKind, mediaOfType } from "./live/media";
 import {
   documentFromMarkdown,
@@ -62,16 +68,19 @@ import {
   versionDoc,
 } from "./live/preview";
 import { docOf, liveDocMeta, loadStored, toB64 } from "./live/store";
-import { cleanPeaks } from "./voice";
+import { adminReadsSql, inTheApp } from "./own-reach";
+import { cleanPeaks, voiceRecording } from "./voice";
 
 export { tableToCsv };
 
 import { assertStorageRoom } from "./limits";
-import { can, getMembership, requireActiveMembership } from "./organizations";
+import { can, getMembership, type Membership, requireActiveMembership } from "./organizations";
 import { runItselfReadOutside } from "./outside";
+import { askedFromOutside } from "./outsider";
 import { markdownToPdf } from "./pdf";
 import { maySql } from "./permissions";
 import { routineCreatorOf } from "./requester";
+import { isRightHandId } from "./right-hand";
 import { agentSearchChannels, enqueueIndex, registerDocumentBuilder } from "./search";
 import { accountInUse, closedRefusal, readRefusal } from "./standing";
 import {
@@ -85,6 +94,8 @@ import {
   fileSharedSql,
   taskReaderSql,
 } from "./task-access";
+import { hasScope } from "./tools/scopes";
+import type { ToolDefinition } from "./tools/types";
 
 const { artifacts, artifactVersions, channels, channelMembers } = schema;
 
@@ -185,7 +196,11 @@ export type ArtifactContent =
    */
   | { kind: "block"; spec?: BlockSpec; html?: string; subtitle?: string }
   | { kind: "poll"; question: string; options: string[]; multiple: boolean }
-  | { kind: "choices"; questions: ChoiceQuestion[] }
+  /**
+   * `goOn`: the agent went on with each question's recommended option without waiting; a different pick reaches it as
+   * the person's message and it redoes the work from there.
+   */
+  | { kind: "choices"; questions: ChoiceQuestion[]; goOn?: true }
   | FileContent
   /**
    * A live file (ADR 0196 §7): its preview (the top-left cells, the first slide, the canvas's first shapes, a
@@ -194,12 +209,13 @@ export type ArtifactContent =
   | LiveContent;
 
 /**
- * One question of a choice card (ADR 0124): its options are shown as A, B, C…, and after them "Outra resposta", a
+ * One question of a choice card (ADR 0124): its options are shown as 1, 2, 3…, and after them "Outra resposta", a
  * written answer (picked as the index past the last option).
  */
 export interface ChoiceQuestion {
   question: string;
-  options: { label: string; description?: string }[];
+  /** `recommended`: the agent's pick, at most one per question. */
+  options: { label: string; description?: string; recommended?: true }[];
 }
 
 /**
@@ -210,14 +226,15 @@ export interface ChoiceQuestion {
 const OTHER_OPTION =
   /^(?:outr[ao]|other|otr[ao])(?:\s+(?:op[cç][aã]o|resposta|coisa|option|answer|opci[oó]n|respuesta))?(?:\s*\(.*\))?[\s.…:!?]*$/iu;
 
-/** A choice card as text, for the model and for search: each question with its lettered options. */
+/** A choice card as text, for the model and for search: each question with its numbered options. */
 export function choicesText(questions: ChoiceQuestion[]): string {
   return questions
     .map((q, i) =>
       [
         questions.length > 1 ? `${i + 1}. ${q.question}` : q.question,
         ...q.options.map(
-          (o, j) => `${String.fromCharCode(65 + j)}. ${o.label}${o.description ? ` (${o.description})` : ""}`,
+          (o, j) =>
+            `${j + 1}) ${o.label}${o.description ? ` (${o.description})` : ""}${o.recommended ? " [recommended]" : ""}`,
         ),
       ].join("\n"),
     )
@@ -321,15 +338,28 @@ export interface ArtifactVersionView {
   createdAt: string;
 }
 
-/** Who acts: a person, or an agent during a run in a channel. */
+/**
+ * Who acts: a person, or an agent during a run in a channel. A person's `runId`: the agent's run that lists for them,
+ * which may read less (`closedToRun`).
+ */
 export type ArtifactActor =
-  | { type: "person"; userId: string }
-  | { type: "agent"; agentId: string; channelId: string; threadId?: string | null; runId?: string | null };
+  | { type: "person"; userId: string; runId?: string | null }
+  | {
+      type: "agent";
+      agentId: string;
+      channelId: string;
+      threadId?: string | null;
+      runId?: string | null;
+      /** A background task's call: `runId` started it, and that run's steps don't say what the task read. */
+      offRun?: true;
+    };
 
 export interface ArtifactDeps {
   db: Database;
   blobs: BlobStoreResolver;
   pubsub?: PubSub;
+  /** The largest file taken (`MAX_FILE_MB`); absent: what one request takes. */
+  maxFileBytes?: number;
   /** Speech to text, for the words of an audio file an agent opens (`fileForModel`); absent: none on this server. */
   speech?: () => SpeechEngine[];
 }
@@ -356,8 +386,8 @@ export const ARTIFACT_LIMITS = {
   tableBytes: 5_000_000,
   diffFiles: 500,
   diffBytes: 2_000_000,
-  /** One `file` version (ADR 0025). */
-  fileBytes: 50 * 1024 * 1024,
+  /** One `file` version in one request or whole in memory (ADR 0025); in parts, up to `maxFileBytes` (ADR 0328). */
+  fileBytes: DRIVE_FILE_BYTES,
   fileNameChars: 255,
   /** `file` versions whose text `read_artifact` and the app get (UTF-8 text files only). */
   fileTextChars: 40_000,
@@ -431,16 +461,25 @@ export function validateContent(raw: unknown): TextContent {
           if (!label) throw new ValidationError("every option needs a label");
           if (label.length > L.choiceLabelChars || description.length > L.choiceDescriptionChars)
             throw tooBig("option");
-          return description ? { label, description } : { label };
+          return {
+            label,
+            ...(description ? { description } : {}),
+            ...(o.recommended === true ? { recommended: true as const } : {}),
+          };
         });
         if (options.length < 2 || options.length > L.choiceOptions)
           throw new ValidationError(`a question takes 2 to ${L.choiceOptions} options`);
         if (new Set(options.map((o) => o.label)).size !== options.length)
           throw new ValidationError("options must differ");
+        if (options.filter((o) => o.recommended).length > 1)
+          throw new ValidationError("recommend at most one option per question");
         const named = options.filter((o) => !OTHER_OPTION.test(o.label));
         return { question, options: named.length > 0 ? named : options };
       });
-      return { kind: "choices", questions };
+      if (c.goOn !== true) return { kind: "choices", questions };
+      if (!questions.every((q) => q.options.some((o) => o.recommended)))
+        throw new ValidationError("going on needs a recommended option in every question");
+      return { kind: "choices", questions, goOn: true };
     }
     case "diagram": {
       if (typeof c.mermaid !== "string") throw new ValidationError("diagram needs mermaid source");
@@ -510,7 +549,7 @@ function encode(content: TextContent): { body: Uint8Array; contentType: string }
         "application/json",
       );
     case "choices":
-      return text(JSON.stringify({ questions: content.questions }), "application/json");
+      return text(JSON.stringify({ questions: content.questions, goOn: content.goOn }), "application/json");
     case "diagram":
       return text(content.mermaid, "text/plain; charset=utf-8");
     case "table":
@@ -529,8 +568,10 @@ function decode(kind: Exclude<ArtifactKind, "file" | LiveArtifactKind>, body: Ui
       return { kind, ...(JSON.parse(s) as { spec?: BlockSpec; html?: string; subtitle?: string }) };
     case "poll":
       return { kind, ...(JSON.parse(s) as { question: string; options: string[]; multiple: boolean }) };
-    case "choices":
-      return { kind, questions: (JSON.parse(s) as { questions: ChoiceQuestion[] }).questions };
+    case "choices": {
+      const { questions, goOn } = JSON.parse(s) as { questions: ChoiceQuestion[]; goOn?: true };
+      return { kind, questions, ...(goOn ? { goOn } : {}) };
+    }
     case "diagram":
       return { kind, mermaid: s };
     case "table": {
@@ -635,18 +676,21 @@ const CONTENT_TYPES: Record<string, string> = {
   jpeg: "image/jpeg",
   gif: "image/gif",
   webp: "image/webp",
+  avif: "image/avif",
+  apng: "image/apng",
+  jfif: "image/jpeg",
+  bmp: "image/bmp",
+  ico: "image/x-icon",
+  heic: "image/heic",
+  heif: "image/heif",
+  tif: "image/tiff",
+  tiff: "image/tiff",
+  psd: "image/vnd.adobe.photoshop",
   svg: "image/svg+xml",
-  zip: "application/zip",
-  gz: "application/gzip",
-  tgz: "application/gzip",
-  tar: "application/x-tar",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  doc: "application/msword",
   xls: "application/vnd.ms-excel",
-  ppt: "application/vnd.ms-powerpoint",
-  odt: "application/vnd.oasis.opendocument.text",
   ods: "application/vnd.oasis.opendocument.spreadsheet",
   txt: "text/plain; charset=utf-8",
   log: "text/plain; charset=utf-8",
@@ -662,6 +706,10 @@ const CONTENT_TYPES: Record<string, string> = {
   mp4: "video/mp4",
   webm: "video/webm",
   mov: "video/quicktime",
+  m4v: "video/x-m4v",
+  mkv: "video/x-matroska",
+  "3gp": "video/3gpp",
+  ogv: "video/ogg",
   mp3: "audio/mpeg",
   wav: "audio/wav",
   ogg: "audio/ogg",
@@ -671,6 +719,16 @@ const CONTENT_TYPES: Record<string, string> = {
   aac: "audio/aac",
   flac: "audio/flac",
   weba: "audio/webm",
+  aif: "audio/aiff",
+  aiff: "audio/aiff",
+  caf: "audio/x-caf",
+  ics: "text/calendar; charset=utf-8",
+  vcf: "text/vcard; charset=utf-8",
+  ttf: "font/ttf",
+  otf: "font/otf",
+  woff: "font/woff",
+  woff2: "font/woff2",
+  ...READ_FILE_TYPES,
   ...Object.fromEntries(CODE_EXTENSIONS.map((ext) => [ext, "text/plain; charset=utf-8"])),
 };
 
@@ -693,18 +751,23 @@ export function fileContentType(name: string, given?: string | null): string {
   return plain ? g : "application/octet-stream";
 }
 
-/** The original file name, cleaned: no folders, no control characters, at most 255 characters (extension kept). */
-export function cleanFileName(raw: string): string {
+/**
+ * The original file name, cleaned: no folders, no control characters, at most 255 characters (extension kept).
+ * `untitled`: the name of one with nothing left, which is refused without it.
+ */
+export function cleanFileName(raw: string, untitled?: string): string {
   const base = (raw.split(/[\\/]/).at(-1) ?? "")
     // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping them is the point
     .replace(/[\u0000-\u001f\u007f"]/g, "")
     .trim();
-  if (!base || base === "." || base === "..")
+  if (!base || base === "." || base === "..") {
+    if (untitled) return untitled;
     throw new ValidationError("the file needs a name", "artifact.file_name_required");
+  }
   const max = ARTIFACT_LIMITS.fileNameChars;
   if (base.length <= max) return base;
   const ext = extensionOf(base);
-  return ext && ext.length < 20 ? `${base.slice(0, max - ext.length - 1)}.${ext}` : base.slice(0, max);
+  return ext && ext.length < 20 ? `${cutText(base, max - ext.length - 1)}.${ext}` : cutText(base, max);
 }
 
 const isTextFile = (name: string, contentType: string) =>
@@ -782,6 +845,49 @@ export async function withFileFacts<T extends { id: string; version: number }>(
   return refs.map((r) => {
     const v = byVersion.get(`${r.id}:${r.version}`);
     return v ? { ...r, ...fileFacts(v) } : r;
+  });
+}
+
+/**
+ * Message cards with one card per uploaded file's bytes, the first: the same file sent twice (sent again after its
+ * answer was lost on the way, a turn sent again, a picture the computer's AI saved and the agent uploaded too) is two
+ * Drive files, and people saw two identical cards side by side. An empty file, and a card of anything else, stay. The
+ * sender's own hash will do here: a wrong one costs a card of the reply it is in, and its size has to be the same too.
+ */
+export async function oncePerContent<T extends { id: string; version: number }>(
+  db: Executor,
+  orgId: string,
+  refs: readonly T[],
+): Promise<T[]> {
+  if (refs.length < 2) return [...refs];
+  const rows = await db
+    .select({
+      artifactId: artifactVersions.artifactId,
+      version: artifactVersions.version,
+      sha: sql<string>`coalesce(nullif(${artifactVersions.sha256}, ''), ${artifactVersions.senderSha256}, '')`,
+      size: artifactVersions.size,
+    })
+    .from(artifactVersions)
+    .innerJoin(artifacts, eq(artifacts.id, artifactVersions.artifactId))
+    .where(
+      and(
+        eq(artifactVersions.orgId, orgId),
+        eq(artifacts.kind, "file"),
+        gt(artifactVersions.size, 0),
+        inArray(
+          artifactVersions.artifactId,
+          refs.map((r) => r.id),
+        ),
+      ),
+    );
+  const shaOf = new Map(rows.map((r) => [`${r.artifactId}:${r.version}`, r.sha && `${r.sha}:${r.size}`]));
+  const shown = new Set<string>();
+  return refs.filter((r) => {
+    const sha = shaOf.get(`${r.id}:${r.version}`);
+    if (!sha) return true;
+    if (shown.has(sha)) return false;
+    shown.add(sha);
+    return true;
   });
 }
 
@@ -878,15 +984,114 @@ function runSharedSql(personId: string | null, channelId: string) {
   return and(
     sql`${artifactCol("share")} <> 'conversation'`,
     personId ? fileSharedSql(sql`${personId}::text`) : sql`${artifactCol("share")} = 'everyone'`,
-    // Who reads it by `channelReaderSql`, not its members alone: no person is a member of a task's conversation,
-    // which whoever sees the task reads. Aliases of their own: `fileSeenSql` nests `channelReaderSql` too.
-    sql`not exists (select 1 from organization_members runr where runr.org_id = ${artifactCol("org_id")}
-      and ${channelReaderSql(sql`${channelId}::uuid`, sql`runr.user_id`)} and not ${fileSeenSql(sql`runr.user_id`)})`,
-    sql`not exists (select 1 from ${channels} runc join organization_members runo on runo.org_id = runc.org_id
-      where runc.id = ${channelId}::uuid and runc.kind = 'channel' and runc.visibility = 'public'
-        and not ${fileSeenSql(sql`runo.user_id`)})`,
+    readersSeeSql(channelId),
   ) as SQL;
 }
+
+/**
+ * Everyone who reads the conversation `channelId` sees the file, as a condition over `artifacts`: what a run says or
+ * brings there shows it to nobody new. Who reads it by `channelReaderSql`, not its members alone: no person is a member
+ * of a task's conversation, which whoever sees the task reads. Aliases of their own: `fileSeenSql` nests
+ * `channelReaderSql` too.
+ */
+function readersSeeSql(channelId: string) {
+  return inTheApp(() =>
+    and(
+      sql`not exists (select 1 from organization_members runr where runr.org_id = ${artifactCol("org_id")}
+      and ${channelReaderSql(sql`${channelId}::uuid`, sql`runr.user_id`)} and not ${fileSeenSql(sql`runr.user_id`)})`,
+      sql`not exists (select 1 from ${channels} runc join organization_members runo on runo.org_id = runc.org_id
+      where runc.id = ${channelId}::uuid and runc.kind = 'channel' and runc.visibility = 'public'
+        and not ${fileSeenSql(sql`runo.user_id`)})`,
+    ),
+  ) as SQL;
+}
+
+/** The whole workspace sees the file, now and later: shared with everyone, or in a public channel. Over `artifacts`. */
+const fileForEveryoneSql = () => sql`(${artifactCol("share")} = 'everyone' or exists (select 1 from ${channels} oc
+    where oc.id = ${artifactCol("channel_id")} and oc.kind = 'channel' and oc.visibility = 'public'))`;
+
+/**
+ * Of these files, those everyone who reads `channelId` sees (`readersSeeSql`), now and later: one the whole workspace
+ * sees (shared with everyone, or in a public channel) wherever that is, any other never in the Drive (null) or a public
+ * channel, which whoever joins the workspace later reads too.
+ */
+export async function readersSee(db: Executor, ids: string[], channelId: string | null): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await db
+    .select({ id: artifacts.id })
+    .from(artifacts)
+    .where(
+      and(
+        inArray(artifacts.id, ids),
+        channelId
+          ? or(
+              fileForEveryoneSql(),
+              and(
+                readersSeeSql(channelId),
+                sql`not exists (select 1 from ${channels} pc where pc.id = ${channelId}::uuid and pc.kind = 'channel'
+                  and pc.visibility = 'public')`,
+              ),
+            )
+          : fileForEveryoneSql(),
+      ),
+    );
+  return new Set(rows.map((r) => r.id));
+}
+
+/**
+ * One an agent hands on as every member's (`ToolContext.everyMember`): not a confidential thread's, as its messages.
+ * The file may not know its thread: one attached on the web, or to the thread's first message, has none. The messages
+ * that carry it say so, as `confidential-prune.ts` reads them.
+ */
+const fileToHandOnSql = () =>
+  and(
+    fileForEveryoneSql(),
+    not(confidentialThreadSql(artifactCol("org_id"), artifactCol("thread_id"))),
+    sql`not exists (select 1 from ${schema.confidentialThreads} ct join ${schema.messages} cm on cm.org_id = ct.org_id
+      and cm.channel_id = ct.channel_id and (cm.id = ct.root_message_id or cm.thread_id = ct.root_message_id)
+      where ct.org_id = ${artifactCol("org_id")}
+        and cm.meta ? 'artifacts' and cm.meta->'artifacts' @> jsonb_build_array(jsonb_build_object('id', ${artifactCol("id")}::text)))`,
+  ) as SQL;
+
+/**
+ * Of these files, those an agent hands on as every member's (`fileToHandOnSql`): none is in the trash, which only who
+ * may delete a file sees, and none is closed to this agent.
+ */
+export async function filesForEveryone(
+  db: Executor,
+  { orgId, agentId }: { orgId: string; agentId: string },
+  ids: string[],
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await db
+    .select({ id: artifacts.id })
+    .from(artifacts)
+    .where(
+      and(
+        eq(artifacts.orgId, orgId),
+        inArray(artifacts.id, ids),
+        isNull(artifacts.deletedAt),
+        fileToHandOnSql(),
+        not(fileClosedToAgent(agentId)),
+      ),
+    );
+  return new Set(rows.map((r) => r.id));
+}
+
+/** `ToolDefinition.everyMember` of a tool that reads the file its `field` names (`filesForEveryone`). */
+export const readsFileForEveryone =
+  (field: string): Exclude<ToolDefinition["everyMember"], true | undefined> =>
+  async (input, ctx) => {
+    const id = input[field];
+    return typeof id === "string" && UUID.test(id) && (await filesForEveryone(ctx.db, ctx, [id])).has(id);
+  };
+
+/**
+ * Where what a run says lands (`placeFile`): its conversation, or for a room no person reads, where the people its run
+ * works for read it. Who reads there reads whatever the agent says of a file.
+ */
+const runPlace = async (db: Database, actor: Extract<ArtifactActor, { type: "agent" }>, orgId: string) =>
+  (await placeFile(db, actor, orgId, { title: "file" })).channelId;
 
 /**
  * What decides who reads a file: where it lives (a file of the Drive itself, with its maker), its sharing, and for an
@@ -987,10 +1192,31 @@ async function keepsDriveFile(
   return madeByPerson(a, userId) || sharedByRole(db, userId, orgId, []);
 }
 
-/** Whether a people list's roles reach this person: one they hold, or administrator, who always sees a list. */
-async function sharedByRole(db: Database, userId: string, orgId: string, roleIds: string[]) {
+/**
+ * What `sharedByRole` decides by, for many files at once: whether they are an administrator, and the roles they hold.
+ * No row unless `asked`.
+ */
+const heldRolesRead = (userId: string, orgId: string, asked: boolean) =>
+  sql<{
+    admin: boolean;
+    roles: string[];
+  }>`select coalesce(${adminReadsSql(sql`${orgId}::uuid`, sql`${userId}::text`)}, false) as admin,
+    array(select hr.role_id from organization_member_roles hr where hr.org_id = ${orgId}::uuid and hr.user_id = ${userId}) as roles
+    where ${asked}::boolean`;
+
+/**
+ * Whether a people list's roles reach this person: one they hold, or administrator, who always sees a list (`admin`:
+ * the condition that says so; `personEdits` asks the key itself).
+ */
+async function sharedByRole(
+  db: Database,
+  userId: string,
+  orgId: string,
+  roleIds: string[],
+  admin: SQL = adminReadsSql(sql`${orgId}::uuid`, sql`${userId}::text`),
+) {
   const [row] = rowsOf<{ yes: boolean | string }>(
-    await db.execute(sql`select (${maySql(sql`${orgId}::uuid`, sql`${userId}::text`, "administrator")}
+    await db.execute(sql`select (${admin}
       or exists (select 1 from organization_member_roles sr where sr.org_id = ${orgId}::uuid and sr.user_id = ${userId}
         and sr.role_id = any(${`{${roleIds.join(",")}}`}::uuid[]))) as yes`),
   );
@@ -1023,7 +1249,13 @@ async function personEdits(
   if (!a.editorsLimited || madeByPerson(a, userId) || a.editorUserIds.includes(userId)) return true;
   if (a.channelId && a.conversationEdits && (await readsWhereItLives(db, userId, orgId, a.channelId))) return true;
   // Administrators always edit (`sharedByRole` counts them).
-  return sharedByRole(db, userId, orgId, a.editorRoleIds);
+  const admin = maySql(sql`${orgId}::uuid`, sql`${userId}::text`, "administrator");
+  return sharedByRole(db, userId, orgId, a.editorRoleIds, admin);
+}
+
+/** Whether a person changes who sees a file (`setFileSharing`, `setFileAccess`): they read it where it lives and edit it. */
+async function changesSharing(db: Database, userId: string, orgId: string, a: Readable & Pick<ArtifactRow, EditsBy>) {
+  return (await readsItThere(db, userId, orgId, a)) && (await personEdits(db, userId, orgId, a));
 }
 
 /** Of these files, the ones whose sharing shows them to this person (`fileSharedSql`), deleted ones included. */
@@ -1041,8 +1273,15 @@ async function sharedWith(db: Database, userId: string, ids: string[]) {
  * channel, whoever sees the task of a task's conversation, whoever reads the file of a live file's conversation.
  */
 async function readsWhereItLives(db: Database, userId: string, orgId: string, channelId: string) {
-  const [row] = await db
+  const [row] = await placesRead(db, userId, orgId, [channelId]);
+  return !!row && readsPlace(row);
+}
+
+/** What `readsPlace` tells of each of these conversations. */
+const placesRead = (db: Database, userId: string, orgId: string, channelIds: string[]) =>
+  db
     .select({
+      id: channels.id,
       visibility: channels.visibility,
       kind: channels.kind,
       memberId: channelMembers.id,
@@ -1054,8 +1293,10 @@ async function readsWhereItLives(db: Database, userId: string, orgId: string, ch
     })
     .from(channels)
     .leftJoin(channelMembers, and(eq(channelMembers.channelId, channels.id), eq(channelMembers.userId, userId)))
-    .where(and(eq(channels.id, channelId), eq(channels.orgId, orgId)));
-  if (!row) return false;
+    .where(isAnyOf(channels.id, channelIds, { check: eq(channels.orgId, orgId) }));
+
+/** Whether they read the files of the conversation, by the rule of `readsWhereItLives`. */
+function readsPlace(row: Awaited<ReturnType<typeof placesRead>>[number]) {
   if (row.kind === "task") return row.taskReader === true || String(row.taskReader) === "t";
   if (row.kind === "file") return row.fileReader === true || String(row.fileReader) === "t";
   return (
@@ -1071,15 +1312,20 @@ async function readsWhereItLives(db: Database, userId: string, orgId: string, ch
  * conversations of live files they read, and for an administrator every channel.
  */
 async function personReadableChannels(db: Database, userId: string, orgId: string): Promise<string[]> {
+  return (await readableChannelsRead(db, userId, orgId)).map((r) => r.id);
+}
+
+/** `personReadableChannels` as a query, of `among` alone when given. */
+function readableChannelsRead(db: Database, userId: string, orgId: string, among?: string[]) {
   const member = and(eq(channelMembers.channelId, channels.id), eq(channelMembers.userId, userId));
   const open = and(eq(channels.visibility, "public"), eq(channels.kind, "channel"));
-  const rows = await db
+  return db
     .select({ id: channels.id })
     .from(channels)
     .leftJoin(channelMembers, member)
     .where(
       and(
-        eq(channels.orgId, orgId),
+        among ? isAnyOf(channels.id, among, { check: eq(channels.orgId, orgId) }) : eq(channels.orgId, orgId),
         or(
           sql`${channelMembers.id} is not null`,
           open,
@@ -1089,7 +1335,6 @@ async function personReadableChannels(db: Database, userId: string, orgId: strin
         ),
       ),
     );
-  return rows.map((r) => r.id);
 }
 
 /** Whether every version of an artifact in the agents' DM was made by a run for the same person (`agentsDmReads`). */
@@ -1148,19 +1393,42 @@ async function agentReaches(
   db: Database,
   actor: Extract<ArtifactActor, { type: "agent" }>,
   orgId: string,
-  a: Pick<ArtifactRow, "id" | "channelId" | "share" | "createdByType" | "createdById"> &
+  a: Pick<
+    ArtifactRow,
+    "id" | "channelId" | "share" | "createdByType" | "createdById" | "agentViewIds" | "agentEditIds"
+  > &
     Partial<Pick<ArtifactRow, "conversationChannelId">>,
 ) {
   if (a.conversationChannelId && a.conversationChannelId === actor.channelId) return true;
-  if (!a.channelId) return a.share === "everyone" || (a.createdByType === "agent" && a.createdById === actor.agentId);
-  if (!(await agentSearchChannels(db, orgId, actor.agentId, actor.channelId, { files: true })).includes(a.channelId)) {
+  if (!a.channelId) {
+    if (a.share === "everyone" || (a.createdByType === "agent" && a.createdById === actor.agentId)) return true;
+    return namedWhereSeen(db, actor, orgId, a);
+  }
+  if (!(await agentSearchChannels(db, orgId, actor.agentId, actor.channelId, actor.runId)).includes(a.channelId)) {
     const person = await runPerson(db, orgId, actor.runId ?? undefined);
     if (person !== null && (await requesterSharedChannels(db, orgId, actor.agentId, person)).includes(a.channelId))
       return true;
-    return ownRoomFile(db, actor, orgId, a.id);
+    return (await ownRoomFile(db, actor, orgId, a.id)) || namedWhereSeen(db, actor, orgId, a);
   }
   const dm = await agentsDmReads(db, orgId, a.channelId, () => readerOfRun(db, orgId, actor.runId));
   return !dm || madeForSamePerson(db, dm, a.id);
+}
+
+/**
+ * A file whoever shares it gave this agent by name, where everyone who reads the run's answer sees it already: a
+ * routine's run, which nobody is behind, reads it for the people it reports to without showing it to anyone new. Not
+ * where no person reads the answer (a widget's refresh, an agents' DM): there nothing says who would read it later.
+ */
+async function namedWhereSeen(
+  db: Database,
+  actor: Extract<ArtifactActor, { type: "agent" }>,
+  orgId: string,
+  a: Pick<ArtifactRow, "id" | "agentViewIds" | "agentEditIds">,
+) {
+  if (![...a.agentViewIds, ...a.agentEditIds].includes(actor.agentId)) return false;
+  const place = await runPlace(db, actor, orgId);
+  if (!place || (await agentRoom(db, orgId, place))) return false;
+  return (await readersSee(db, [a.id], place)).has(a.id);
 }
 
 /** Whether a run reaches a file through its sharing, by the wiki's rule (`runSharedSql`). */
@@ -1175,10 +1443,15 @@ async function runReachesShared(db: Database, channelId: string, person: string 
 /**
  * By id an agent also reads whatever the person behind the run may read where it lives, a file shared past its
  * conversation by the wiki's rule (`runSharedSql`), and what a teammate made for that person in the agents' DM, which
- * no person sees: an id reaches it in ways `listArtifacts` doesn't list (attached from another conversation, passed
- * on by the agent asking it, named in a consulted agent's answer).
+ * no person sees: an id reaches it in ways `listArtifacts` doesn't list (passed on by the agent asking it, named in a
+ * consulted agent's answer). Only where everyone who reads its answer sees the file too (`agentLevel`).
  */
-async function canRead(db: Database, actor: ArtifactActor, orgId: string, a: Pick<ArtifactRow, "id"> & Readable) {
+async function canRead(
+  db: Database,
+  actor: ArtifactActor,
+  orgId: string,
+  a: Pick<ArtifactRow, "id" | EditsBy> & Readable,
+) {
   if (actor.type === "person") return personCanRead(db, actor.userId, orgId, a);
   return (await agentLevel(db, actor, orgId, a)) !== "none";
 }
@@ -1189,22 +1462,68 @@ async function canRead(db: Database, actor: ArtifactActor, orgId: string, a: Pic
  * it, and one named on the file has its own level. The others get the file's level for agents: every agent of the
  * workspace for a file of the Drive, the agents where it lives for one in a conversation (an agent elsewhere, asked by
  * someone who reads it, only reads it). A file nobody set this on (from before) keeps the rule from before: an agent
- * where it lives changes it, another asked by someone who reads it reads it.
+ * where it lives changes it, another asked by someone who reads it reads it. Nothing where some who read the run's answer
+ * don't see the file: they would read what the agent says of it.
  */
 async function agentLevel(
   db: Database,
   actor: Extract<ArtifactActor, { type: "agent" }>,
   orgId: string,
-  a: Pick<ArtifactRow, "id"> & Readable,
+  a: Pick<ArtifactRow, "id" | EditsBy> & Readable,
 ): Promise<AccessLevel> {
+  if (await keptFromRun(db, actor, orgId, a)) return "none";
   const reaches = await agentReaches(db, actor, orgId, a);
   if (!reaches && !(await readsForItsPerson(db, actor, orgId, a))) return "none";
-  if (a.createdByType === "agent" && a.createdById === actor.agentId) return "edit";
-  if (a.agentEditIds.includes(actor.agentId)) return "edit";
-  if (a.agentViewIds.includes(actor.agentId)) return "view";
+  // `shareArtifact` brings such a file here first, on the word of the person behind the run. A room's own files stay its
+  // runs' to read; with no conversation (a picture job), nobody reads what it says.
+  const elsewhere = actor.channelId && a.channelId !== actor.channelId;
+  if (elsewhere && !(await readersSee(db, [a.id], await runPlace(db, actor, orgId))).has(a.id)) return "none";
+  const level = listedLevel(a, actor.agentId, reaches);
+  return level === "edit" && (await viewsForItsPerson(db, actor, orgId, a)) ? "view" : level;
+}
+
+/** What the file's access list gives an agent that reads it. */
+function listedLevel(a: Readable, agentId: string, reaches: boolean): AccessLevel {
+  if (a.createdByType === "agent" && a.createdById === agentId) return "edit";
+  if (a.agentEditIds.includes(agentId)) return "edit";
+  if (a.agentViewIds.includes(agentId)) return "view";
   if (a.agentBase === "none") return "none";
   if (a.agentBase === null) return reaches ? "edit" : "view";
   return !a.channelId || reaches ? a.agentBase : "view";
+}
+
+/**
+ * Whether a file is closed to the run (`closedToRun`): kept in such a conversation, and there alone. One shared past it,
+ * or that names the agent, is read that other way; one on the stage of the call it came into is before it already.
+ */
+async function keptFromRun(
+  db: Database,
+  actor: Extract<ArtifactActor, { type: "agent" }>,
+  orgId: string,
+  a: Pick<ArtifactRow, "id"> & Readable,
+) {
+  if (!a.channelId || !actor.runId || !(await closedToRun(db, orgId, actor.runId)).includes(a.channelId)) return false;
+  if ([...a.agentViewIds, ...a.agentEditIds].includes(actor.agentId)) return false;
+  if (await runReachesShared(db, actor.channelId, await runPerson(db, orgId, actor.runId), a.id)) return false;
+  return !(await onVisitStage(db, orgId, actor.runId, a.id));
+}
+
+/**
+ * Whether the right hand only views a file it could change: one agent answers everyone, each as themselves (ADR 0137),
+ * so a file it made for one person isn't changed for a colleague who only views it, nor by a routine or an email of
+ * theirs.
+ */
+async function viewsForItsPerson(
+  db: Database,
+  actor: Extract<ArtifactActor, { type: "agent" }>,
+  orgId: string,
+  a: Readable & Pick<ArtifactRow, EditsBy>,
+) {
+  if (!a.editorsLimited || !actor.runId || !(await isRightHandId(db, orgId, actor.agentId))) return false;
+  const authority = await runAuthorityById(db, orgId, actor.runId);
+  const person =
+    authority.personId ?? (mailFed(authority) ? (authority.memberId ?? null) : routineCreatorOf(authority));
+  return person !== null && !(await personEdits(db, person, orgId, a));
 }
 
 /** Whether an agent reads a file for the person behind its run (their conversations, its sharing, the agents' DM). */
@@ -1265,37 +1584,173 @@ async function loadArtifact(db: Database, orgId: string, id: string) {
   return a ?? null;
 }
 
+/** The SQL twin of `closedTo` for Drive listings. */
+function fileClosedToAgent(agentId: string) {
+  const named = sql`(${agentId}::uuid = any(${artifacts.agentViewIds}) or ${agentId}::uuid = any(${artifacts.agentEditIds}))`;
+  return sql`(coalesce(${artifacts.agentBase}, '') = 'none' and not ${named}
+    and (${artifacts.createdByType} <> 'agent' or ${artifacts.createdById} <> ${agentId}))`;
+}
+
 /**
- * An agent's "not found", with what to do: a bare one left agents asking people to send the file again. One text for
- * a wrong id and a file out of reach, deleted or not: which of them it is would say a private conversation holds it.
+ * What a search over everything hands an agent, without the files it can't open: in the trash since (the index follows
+ * a moment later) or closed to it (the index doesn't know).
  */
-async function agentRefusal(db: Database, actor: Extract<ArtifactActor, { type: "agent" }>, orgId: string, id: string) {
+export async function fileHitsForAgent<T extends { kind: string; sourceId: string }>(
+  db: Executor,
+  agent: { orgId: string; agentId: string },
+  hits: T[],
+): Promise<T[]> {
+  const ids = hits.filter((h) => h.kind === "file").map((h) => h.sourceId);
+  if (ids.length === 0) return hits;
+  const rows = await db
+    .select({ id: artifacts.id })
+    .from(artifacts)
+    .where(
+      and(
+        eq(artifacts.orgId, agent.orgId),
+        inArray(artifacts.id, ids),
+        isNull(artifacts.deletedAt),
+        not(fileClosedToAgent(agent.agentId)),
+      ),
+    );
+  const open = new Set(rows.map((r) => r.id));
+  return hits.filter((h) => h.kind !== "file" || open.has(h.sourceId));
+}
+
+/** Closed to agents by whoever shares it (ADR 0202), but for the agent that made it or one named on it. */
+const closedTo = (
+  a: Pick<ArtifactRow, "agentBase" | "agentViewIds" | "agentEditIds" | "createdByType" | "createdById">,
+  agentId: string,
+) =>
+  a.agentBase === "none" &&
+  !(a.createdByType === "agent" && a.createdById === agentId) &&
+  ![...a.agentViewIds, ...a.agentEditIds].includes(agentId);
+
+/**
+ * The person is in the conversation this file lives in, or made it in the Drive itself: the only files whose name and
+ * place an agent says where others read. Not one they see as an administrator or only through its sharing: its place
+ * would name someone else's private conversation (ADR 0111).
+ */
+async function inItsPlace(db: Database, person: string, a: ArtifactRow) {
+  if (!a.channelId) return madeByPerson(a, person);
+  const [member] = await db
+    .select({ id: channelMembers.id })
+    .from(channelMembers)
+    .where(and(eq(channelMembers.channelId, a.channelId), eq(channelMembers.userId, person)));
+  return member !== undefined;
+}
+
+/**
+ * Whether `share_artifact` brings this file on the word of the person behind the run: theirs where it lives
+ * (`inItsPlace`), never one closed to agents.
+ */
+const bringsOnWord = async (db: Database, agentId: string, person: string, a: ArtifactRow) =>
+  !closedTo(a, agentId) && (await inItsPlace(db, person, a));
+
+/** What an agent says it is private, never what it holds: others here don't see it. */
+const PRIVATE_HERE = "is private, and not everyone who reads here sees it: they would read what you say of it";
+
+/**
+ * What an agent offers, in one short sentence, for a file its person sees that not everyone where it answers sees:
+ * sharing it here when it brings it on that person's word (`bringsOnWord`), else their DM.
+ */
+const waysOut = (name: string, onWord: boolean) =>
+  onWord
+    ? `share it here, or continue in your DM with ${name}. When ${name} says to share it here (or attached it here), call share_artifact with its id at once: their word is the approval, and it comes with Undo`
+    : `continue in your DM with ${name}`;
+
+/**
+ * Why an agent can't open or bring a file, with what to do: a bare "not found" left agents asking people to send the
+ * file again, and telling them it was missing when they saw it. A file the person behind the run sees is never called
+ * missing: the agent hears the way out, never what it holds, and its name and where it is private only when it is
+ * theirs where it lives (`inItsPlace`). Any other id gets one text for wrong and out of reach, deleted or not: which of
+ * them it is would say a private conversation holds it.
+ */
+async function agentRefusal(
+  db: Database,
+  actor: Extract<ArtifactActor, { type: "agent" }>,
+  orgId: string,
+  id: string,
+  /** Refused on its way into the run's conversation (`shareArtifact`), not to be read. */
+  bringing = false,
+) {
   const [gone] = UUID.test(id)
     ? await db
         .select()
         .from(artifacts)
         .where(and(eq(artifacts.id, id), eq(artifacts.orgId, orgId), sql`${artifacts.deletedAt} is not null`))
     : [];
-  if (gone && (await canRead(db, actor, orgId, gone))) {
+  const kept = gone ?? (await loadArtifact(db, orgId, id));
+  if (kept && (await keptFromRun(db, actor, orgId, kept))) {
     return new NotFoundError(
-      "File not found: it was deleted. Say so: a person can restore it from the Drive's trash (Lixeira).",
+      `File not found from here: ${id}. This work was asked in a call you came into, and you know nothing kept in that call's own conversation. Say in one short sentence that you can't open it, without guessing what it is. The person can send it to you in your conversation with them.`,
     );
   }
-  const nobody = (await runPerson(db, orgId, actor.runId ?? undefined))
-    ? ""
-    : " Nobody is behind this run, so you only reach this conversation, public channels you are in and what the whole workspace sees in the Drive.";
+  if (gone && (await canRead(db, actor, orgId, gone))) {
+    return new NotFoundError(
+      "File not found: it was deleted and is in the Drive's trash. Say so: restore_files brings it back, or a person restores it from the trash.",
+    );
+  }
+  const person = await runPerson(db, orgId, actor.runId ?? undefined);
+  // Out of this run's reach here but theirs: restore_files can't reach it here either.
+  if (gone && person && (await personCanRead(db, person, orgId, gone))) {
+    return new NotFoundError(
+      "File not found: it was deleted and is in the Drive's trash. Say so: a person restores it from the trash.",
+    );
+  }
+  if (!person) {
+    return new NotFoundError(
+      `File not found from here: ${id}. Nobody is behind this run (a routine or work scheduled for later), so you open only files everyone who reads your report already sees: those of the conversation you report to and of public channels you are in, the Drive files you made, files that give you access by name, and what the whole workspace sees. If the id is right, the file is private where not everyone who reads your report is. Say so in one short sentence in the language of the conversation (never paste this text), without its name or what it holds, and offer the way out: whoever sees it attaches it in the conversation you report to, or gives you access to it by name (Share, "Compartilhar", the Agents row). Never suggest sharing it with the whole workspace for this.`,
+    );
+  }
+  const a = await loadArtifact(db, orgId, id);
+  if (a && (await personCanRead(db, person, orgId, a))) {
+    const verb = bringing ? "bring" : "open";
+    if (closedTo(a, actor.agentId)) {
+      return new ForbiddenError(
+        `You can't ${verb} this file here: whoever shares it closed it to agents. The id is right, the file is there. Say so in one sentence, without what it holds, with the way out: whoever shares it gives you access (Share, "Compartilhar", the Agents row).`,
+      );
+    }
+    const name = await makerName(db, orgId, "person", person);
+    if (!(await inItsPlace(db, person, a))) {
+      return new ForbiddenError(
+        `You can't ${verb} this file here: it ${PRIVATE_HERE}. The id is right, the file is there. In one short sentence, say it is private, without its name, where it is or what it holds, and offer: ${waysOut(name, false)}.`,
+      );
+    }
+    const file = view(a, false);
+    const where = (await artifactOrigins(db, orgId, [file])).origin(file);
+    return new ForbiddenError(
+      `You can't ${verb} this file here: "${a.title}" (from: ${where}) ${PRIVATE_HERE}. Don't open it or tell what it holds. In one short sentence, say where it is private and offer: ${waysOut(name, true)}.`,
+    );
+  }
   return new NotFoundError(
-    `File not found: ${id} is no file you can open from here. The id may be wrong, or the file is in a conversation out of your reach.${nobody} Copy the whole id from list_artifacts or an "(attached files: …)" line, never from memory. If that isn't it, say so and ask someone who sees the file to attach it here or put it in the Drive. This id won't work again.`,
+    `File not found: ${id} is no file you or the person who asked can open. The id may be wrong, or the file is in a conversation neither of you is in. Copy the whole id from list_artifacts or an "(attached files: …)" line, never from memory. If that isn't it, say so and ask someone who sees the file to attach it here or share it with the people here. This id won't work again.`,
   );
 }
 
-async function readable(deps: ArtifactDeps, actor: ArtifactActor, orgId: string, id: string) {
+async function readable(deps: Pick<ArtifactDeps, "db">, actor: ArtifactActor, orgId: string, id: string) {
   await requireMember(deps.db, actor, orgId);
   const a = await loadArtifact(deps.db, orgId, id);
   if (a && (await canRead(deps.db, actor, orgId, a))) return a;
   if (actor.type === "agent") throw await agentRefusal(deps.db, actor, orgId, id);
   // Not visible = not found: don't reveal files of channels you can't see.
   throw new NotFoundError("Artifact not found");
+}
+
+/** Publishing requires the same authority as changing access. An agent must also see it in this run. */
+export async function publicLinkFile(
+  deps: Pick<ArtifactDeps, "db">,
+  orgId: string,
+  userId: string,
+  id: string,
+  agent?: Extract<ArtifactActor, { type: "agent" }>,
+) {
+  const file = await readable(deps, { type: "person", userId }, orgId, id);
+  if (!file.inDrive || !(await changesSharing(deps.db, userId, orgId, file)))
+    throw new ForbiddenError("You cannot share this file", "artifact.sharing_forbidden");
+  if (agent && !(await canRead(deps.db, agent, orgId, file)))
+    throw new ForbiddenError("This agent cannot see that file here");
+  return file;
 }
 
 /**
@@ -1315,20 +1770,48 @@ const outOfReach = (a: Pick<ArtifactRow, "channelId">) =>
 async function writable(deps: ArtifactDeps, actor: ArtifactActor, orgId: string, id: string) {
   const a = await readable(deps, actor, orgId, id);
   if (actor.type === "agent") {
-    if ((await agentLevel(deps.db, actor, orgId, a)) !== "edit") throw viewOnlyForAgent(a);
+    if ((await agentLevel(deps.db, actor, orgId, a)) !== "edit")
+      throw await viewOnlyForAgent(
+        deps.db,
+        actor,
+        orgId,
+        a,
+        "Ask who made it for edit access, or save your version as a new file with create_artifact.",
+      );
   } else if (!(await personEdits(deps.db, actor.userId, orgId, a))) {
     throw new ForbiddenError("You can view this file but not change it", "artifact.view_only");
   }
   return a;
 }
 
-/** Why an agent may read a file but not change it, and what it can do instead. */
-function viewOnlyForAgent(a: Pick<ArtifactRow, "channelId" | "agentBase">) {
-  const why = a.agentBase === null ? outOfReach(a) : "its access lets you read it, not change it";
-  return new ForbiddenError(
-    `You can read this file but not change it: ${why}. Ask who made it for edit access, or save your version as a new file with create_artifact.`,
-    "artifact.view_only",
-  );
+/** Why an agent that reads a file only views it; `forPerson`: only because the person behind its run does. */
+async function whyAgentViews(
+  db: Database,
+  actor: Extract<ArtifactActor, { type: "agent" }>,
+  orgId: string,
+  a: Pick<ArtifactRow, "id"> & Readable,
+) {
+  if (listedLevel(a, actor.agentId, await agentReaches(db, actor, orgId, a)) === "edit")
+    return { forPerson: true, why: "the person who asked you only views it" };
+  return {
+    forPerson: false,
+    why: a.agentBase === null ? outOfReach(a) : "its access lets you read it, not change it",
+  };
+}
+
+/** The refusal of a change to an agent that only views the file: why, and what it can do (`instead`, on its own level). */
+async function viewOnlyForAgent(
+  db: Database,
+  actor: Extract<ArtifactActor, { type: "agent" }>,
+  orgId: string,
+  a: Pick<ArtifactRow, "id"> & Readable,
+  instead: string,
+) {
+  const { forPerson, why } = await whyAgentViews(db, actor, orgId, a);
+  const next = forPerson
+    ? "Say so: someone who edits it can make the change or ask you for it, and whoever shares it can give them edit access."
+    : instead;
+  return new ForbiddenError(`You can read this file but not change it: ${why}. ${next}`, "artifact.view_only");
 }
 
 // ── Writes ───────────────────────────────────────────────────────────────────
@@ -1339,6 +1822,9 @@ interface Stored {
   contentType: string;
   fileName?: string | null;
 }
+
+/** An object in the workspace's store, as a version records it. `sha` empty: only its sender's word for it, or none. */
+export type WrittenBlob = Awaited<ReturnType<typeof writeBlob>> & { senderSha?: string | null };
 
 async function writeBlob(deps: ArtifactDeps, orgId: string, artifactId: string, version: number, stored: Stored) {
   const location = await deps.blobs.forOrg(orgId);
@@ -1441,6 +1927,8 @@ async function insertArtifact(
     author?: ArtifactAuthor;
     /** Its id, chosen before (a live file's pictures are stored under it first). */
     id?: string;
+    /** Bytes already in the store (a call's recording, uploaded straight to the bucket): nothing is written. */
+    written?: WrittenBlob;
     /** More rows of the same file, in the same transaction (a live file's document and pictures, ADR 0196). */
     inTx?: (tx: Executor, row: ArtifactRow) => Promise<void>;
     /**
@@ -1453,7 +1941,7 @@ async function insertArtifact(
   const { db } = deps;
   const id = input.id ?? Bun.randomUUIDv7();
   const sharing = input.sharing ?? (input.channelId ? CONVERSATION_ALONE : SHARED_WITH_EVERYONE);
-  const blob = await writeBlob(deps, orgId, id, 1, input.stored);
+  const blob: WrittenBlob = input.written ?? (await writeBlob(deps, orgId, id, 1, input.stored));
   const author = input.author ?? authorOf(actor);
   const row = await db.transaction(async (tx) => {
     const [a] = await tx
@@ -1489,6 +1977,7 @@ async function insertArtifact(
       contentType: blob.contentType,
       size: blob.size,
       sha256: blob.sha,
+      senderSha256: blob.senderSha ?? null,
       fileName: input.stored.fileName ?? null,
       width: blob.width,
       height: blob.height,
@@ -1527,6 +2016,8 @@ export async function insertVersion(
     excerpt: string;
     note?: string | null;
     title?: string;
+    /** Bytes already in the store (uploaded in parts, ADR 0328): nothing is written. */
+    written?: WrittenBlob;
     /** More rows in the same transaction (a live file's checkpoint mark, ADR 0196 §7). */
     inTx?: (tx: Executor) => Promise<void>;
   },
@@ -1534,7 +2025,7 @@ export async function insertVersion(
   const { db } = deps;
   const artifactId = current.id;
   const version = current.currentVersion + 1;
-  const blob = await writeBlob(deps, orgId, artifactId, version, input.stored);
+  const blob: WrittenBlob = input.written ?? (await writeBlob(deps, orgId, artifactId, version, input.stored));
   const author = authorOf(actor);
   const title = input.title?.trim().slice(0, ARTIFACT_LIMITS.titleChars) || current.title;
   const note = input.note?.trim().slice(0, 500) || null;
@@ -1561,6 +2052,7 @@ export async function insertVersion(
       contentType: blob.contentType,
       size: blob.size,
       sha256: blob.sha,
+      senderSha256: blob.senderSha ?? null,
       fileName: input.stored.fileName ?? null,
       width: blob.width,
       height: blob.height,
@@ -1741,27 +2233,94 @@ export async function updateArtifact(
   return detail(artifact, version, content);
 }
 
+/** Refuses a file over `max` bytes. */
+export function assertFileSize(size: number, max: number) {
+  if (size <= max) return;
+  const maxMb = Math.floor(max / 1024 / 1024);
+  throw new ValidationError(`the file is too large (max ${maxMb} MB)`, "artifact.file_too_large", { maxMb });
+}
+
+/** The type a font is stored as, once read (ADR 0220 §2): one the server can't read never reaches the Drive as a font. */
+export function fontTypeOf(bytes: Uint8Array): string | null {
+  const font = sniffFont(bytes);
+  if (!font) return null;
+  try {
+    readFont(bytes);
+  } catch (error) {
+    throw new ValidationError(
+      `This font can't be used: ${error instanceof FontError ? error.message : "it couldn't be read"}`,
+      "live.font_invalid",
+    );
+  }
+  return fontMediaType(font);
+}
+
+/** A file's bytes: in hand, or already in the workspace's store (uploaded in parts, ADR 0328). */
+export type FileSource = { bytes: Uint8Array; written?: undefined } | { written: WrittenBlob; bytes?: undefined };
+
 /** Checks a file's name and size and describes it (ADR 0025). */
-function fileInput(input: { name: string; bytes: Uint8Array; contentType?: string | null }) {
+function fileInput(deps: ArtifactDeps, input: { name: string; contentType?: string | null } & FileSource) {
   const name = cleanFileName(input.name);
-  if (input.bytes.byteLength > ARTIFACT_LIMITS.fileBytes) {
-    const maxMb = ARTIFACT_LIMITS.fileBytes / 1024 / 1024;
-    throw new ValidationError(`the file is too large (max ${maxMb} MB)`, "artifact.file_too_large", { maxMb });
+  if (input.written) {
+    // Checked where it was put together.
+    const stored: Stored = { body: new Uint8Array(0), contentType: input.written.contentType, fileName: name };
+    return { name, stored, written: input.written };
   }
-  // A font is checked on the way in (ADR 0220 §2): one the server can't read never reaches the Drive as a font.
-  const font = sniffFont(input.bytes);
-  if (font) {
-    try {
-      readFont(input.bytes);
-    } catch (error) {
-      throw new ValidationError(
-        `This font can't be used: ${error instanceof FontError ? error.message : "it couldn't be read"}`,
-        "live.font_invalid",
-      );
-    }
-  }
-  const contentType = font ? fontMediaType(font) : fileContentType(name, input.contentType);
+  assertFileSize(input.bytes.byteLength, Math.min(ARTIFACT_LIMITS.fileBytes, deps.maxFileBytes ?? Infinity));
+  const contentType = fontTypeOf(input.bytes) ?? fileContentType(name, input.contentType);
   return { name, stored: { body: input.bytes, contentType, fileName: name } satisfies Stored };
+}
+
+/** What a `file` version just stored reads as: a small text file's words too, read back when they aren't in hand. */
+async function savedFileContent(
+  deps: ArtifactDeps,
+  orgId: string,
+  name: string,
+  blob: WrittenBlob,
+  source: FileSource,
+) {
+  if (source.bytes) return storedFileContent(name, blob, source.bytes);
+  if (!wantsFileText({ fileName: name, contentType: blob.contentType, size: blob.size }))
+    return storedFileContent(name, blob, new Uint8Array(0));
+  const store = await deps.blobs.forConfig(orgId, blob.storageConfigId);
+  return storedFileContent(name, blob, (await store.get(blob.key))?.body ?? new Uint8Array(0));
+}
+
+/** The file the actor already keeps of these bytes in this very thread (another's may be erased with it, ADR 0190). */
+async function sameBytesHere(
+  db: Database,
+  actor: ArtifactActor,
+  orgId: string,
+  place: { channelId: string | null; threadId: string | null },
+  bytes: Uint8Array,
+) {
+  if (!place.channelId) return null;
+  const author = authorOf(actor);
+  const rows = await db
+    .select({ artifact: artifacts, version: artifactVersions })
+    .from(artifacts)
+    .innerJoin(
+      artifactVersions,
+      and(eq(artifactVersions.artifactId, artifacts.id), eq(artifactVersions.version, artifacts.currentVersion)),
+    )
+    .where(
+      and(
+        eq(artifacts.orgId, orgId),
+        eq(artifacts.channelId, place.channelId),
+        place.threadId ? eq(artifacts.threadId, place.threadId) : isNull(artifacts.threadId),
+        eq(artifacts.kind, "file"),
+        eq(artifacts.untrusted, true),
+        eq(artifacts.createdByType, author.type),
+        eq(artifacts.createdById, author.id),
+        isNull(artifacts.deletedAt),
+        eq(artifactVersions.sha256, sha256Hex(bytes)),
+      ),
+    )
+    .orderBy(desc(artifacts.updatedAt))
+    .limit(5);
+  // In the agents' DM, one made for another person isn't read here.
+  for (const row of rows) if (await canRead(db, actor, orgId, row.artifact)) return row;
+  return null;
 }
 
 /**
@@ -1773,55 +2332,119 @@ export async function createFileArtifact(
   deps: ArtifactDeps,
   actor: ArtifactActor,
   orgId: string,
-  input: {
+  input: FileSource & {
     title: string;
     name: string;
-    bytes: Uint8Array;
+    /** Its id, chosen before its bytes were stored under it. */
+    id?: string;
     contentType?: string | null;
     channelId?: string | null;
     threadId?: string | null;
     folderId?: string | null;
     note?: string | null;
     author?: ArtifactAuthor;
-    /** What a tool brought back for the agent to work on, not saved for anyone: it stays in the run's conversation. */
+    /**
+     * What a tool brought back for the agent to work on, not saved for anyone: it stays in the run's conversation, and
+     * the same bytes brought again are the file already there.
+     */
     byProduct?: boolean;
   },
 ): Promise<ArtifactDetailView> {
   const place = await (input.byProduct ? placeNew : placeFile)(deps.db, actor, orgId, input);
-  const file = fileInput(input);
+  const same = input.byProduct && input.bytes ? await sameBytesHere(deps.db, actor, orgId, place, input.bytes) : null;
+  if (same) {
+    const { artifact, version } = same;
+    return detail(
+      view(artifact, editableKind(artifact.kind)),
+      version.version,
+      fileContent(version, input.bytes ?? null),
+    );
+  }
+  const file = fileInput(deps, input);
   const { artifact, blob } = await insertArtifact(deps, actor, orgId, {
     ...place,
+    id: input.id,
     kind: "file",
     untrusted: true,
     excerpt: file.name,
     stored: file.stored,
+    written: file.written,
     note: input.note,
     author: input.author,
   });
-  return detail(artifact, 1, storedFileContent(file.name, blob, input.bytes));
+  return detail(artifact, 1, await savedFileContent(deps, orgId, file.name, blob, input));
 }
 
-/** A new version of a `file` artifact from bytes (who may: like documents and tables). */
-export async function addFileVersion(
+/**
+ * A `file` artifact (version 1) of bytes already in the workspace's store, in a conversation, with no check of who
+ * may add files there: a call's recording, uploaded by the recorder, lands in its call's conversation. Its size is
+ * counted like any file's, never refused after the fact.
+ */
+export async function createFileArtifactFromBlob(
   deps: ArtifactDeps,
   actor: ArtifactActor,
-  orgId: string,
-  artifactId: string,
-  input: {
-    name: string;
-    bytes: Uint8Array;
-    contentType?: string | null;
-    note?: string | null;
-    title?: string;
-    baseVersion?: number;
-  },
-): Promise<ArtifactDetailView> {
+  input: { id: string; orgId: string; title: string; name: string; channelId: string; blob: WrittenBlob },
+): Promise<ArtifactView> {
+  const name = cleanFileName(input.name);
+  const { artifact } = await insertArtifact(deps, actor, input.orgId, {
+    id: input.id,
+    kind: "file",
+    title: input.title.trim().slice(0, ARTIFACT_LIMITS.titleChars),
+    channelId: input.channelId,
+    threadId: null,
+    untrusted: true,
+    excerpt: name,
+    stored: { body: new Uint8Array(0), contentType: input.blob.contentType, fileName: name },
+    written: input.blob,
+  });
+  return artifact;
+}
+
+/**
+ * The file this agent already has in its conversation under the name a new one would get (`title`, or the path's file
+ * name with none given), of a kind that keeps versions: the newest.
+ */
+export async function sameFileHere(
+  db: Database,
+  place: { orgId: string; agentId: string; channelId: string },
+  file: { path: string; title: string; kinds: ArtifactKind[] },
+): Promise<{ id: string; kind: ArtifactKind; title: string; version: number } | null> {
+  const base = cleanFileName(file.path);
+  // A folder goes as its .zip.
+  const names = file.title ? [file.title.trim()] : [base, `${base}.zip`];
+  const rows = await db
+    .select({ artifact: artifacts, version: artifactVersions })
+    .from(artifacts)
+    .innerJoin(
+      artifactVersions,
+      and(eq(artifactVersions.artifactId, artifacts.id), eq(artifactVersions.version, artifacts.currentVersion)),
+    )
+    .where(
+      and(
+        eq(artifacts.orgId, place.orgId),
+        eq(artifacts.channelId, place.channelId),
+        eq(artifacts.createdByType, "agent"),
+        eq(artifacts.createdById, place.agentId),
+        isNull(artifacts.deletedAt),
+        inArray(artifacts.kind, file.kinds),
+        or(inArray(artifacts.title, names), file.title ? undefined : inArray(artifactVersions.fileName, names)),
+      ),
+    )
+    .orderBy(desc(artifacts.updatedAt))
+    .limit(10);
+  const same = rows.find(
+    ({ artifact, version }) =>
+      artifact.kind !== "file" || keepsVersions(fileContent(version, null), artifact.currentVersion),
+  )?.artifact;
+  return same ? { id: same.id, kind: same.kind, title: same.title, version: same.currentVersion } : null;
+}
+
+/** The `file` a new version of these may go to: one the actor writes, of a kind that keeps versions. */
+export async function versionedFile(deps: ArtifactDeps, actor: ArtifactActor, orgId: string, artifactId: string) {
   const current = await writable(deps, actor, orgId, artifactId);
+  if (isLiveArtifactKind(current.kind)) throw liveOnly(current.kind);
   if (current.kind !== "file") {
     throw new ValidationError(`this artifact is a ${current.kind}, not an uploaded file`);
-  }
-  if (input.baseVersion !== undefined && input.baseVersion !== current.currentVersion) {
-    throw new ConflictError("Someone saved a newer version. Reload and try again.");
   }
   const latest = await versionRow(deps.db, current);
   if (!keepsVersions(fileContent(latest, null), current.currentVersion)) {
@@ -1830,14 +2453,44 @@ export async function addFileVersion(
       "artifact.not_versioned",
     );
   }
-  const file = fileInput(input);
+  return current;
+}
+
+/** Where a new file of these would go, or why it can't: asked before its bytes are sent (ADR 0328). */
+export const checkFilePlace = (
+  deps: ArtifactDeps,
+  actor: ArtifactActor,
+  orgId: string,
+  input: { title: string; channelId?: string | null; threadId?: string | null; folderId?: string | null },
+) => placeFile(deps.db, actor, orgId, input);
+
+/** A new version of a `file` artifact (who may: like documents and tables). */
+export async function addFileVersion(
+  deps: ArtifactDeps,
+  actor: ArtifactActor,
+  orgId: string,
+  artifactId: string,
+  input: FileSource & {
+    name: string;
+    contentType?: string | null;
+    note?: string | null;
+    title?: string;
+    baseVersion?: number;
+  },
+): Promise<ArtifactDetailView> {
+  const current = await versionedFile(deps, actor, orgId, artifactId);
+  if (input.baseVersion !== undefined && input.baseVersion !== current.currentVersion) {
+    throw new ConflictError("Someone saved a newer version. Reload and try again.");
+  }
+  const file = fileInput(deps, input);
   const { artifact, blob, version } = await insertVersion(deps, actor, orgId, current, {
     stored: file.stored,
+    written: file.written,
     excerpt: file.name,
     note: input.note,
     title: input.title,
   });
-  return detail(artifact, version, storedFileContent(file.name, blob, input.bytes));
+  return detail(artifact, version, await savedFileContent(deps, orgId, file.name, blob, input));
 }
 
 /**
@@ -1857,6 +2510,7 @@ async function sharedDriveRefusal(
     .select({ kind: channels.kind, visibility: channels.visibility })
     .from(channels)
     .where(eq(channels.id, a.channelId as string));
+  if (!(await hasScope(db, orgId, actor.agentId, null, "drive:write"))) return "this agent may not add to the Drive";
   if (here?.kind === "channel" && here.visibility === "public") return null;
   const runId = actor.runId ?? "";
   if (runId && (await answersAgentsOnly(db, orgId, runId))) {
@@ -1879,7 +2533,7 @@ async function sharedDriveRefusal(
       ? null
       : "a person changed this file where it is, so only a person can ask to move it";
   }
-  return (await runItselfReadOutside(db, orgId, runId))
+  return actor.offRun || (await runItselfReadOutside(db, orgId, runId))
     ? "this run read content from outside and didn't make this file. It moves when the person asks for it in a new message"
     : null;
 }
@@ -2037,7 +2691,9 @@ async function versionRow(db: Database, a: ArtifactRow, version?: number) {
   return v;
 }
 
+/** A version's bytes whole: refused past what fits in memory, which only a file uploaded in parts passes. */
 async function readVersion(deps: ArtifactDeps, a: ArtifactRow, v: VersionRow) {
+  assertFileSize(v.size, ARTIFACT_LIMITS.fileBytes);
   const store = await deps.blobs.forConfig(a.orgId, v.storageConfigId);
   const object = await store.get(v.blobKey);
   if (!object) throw new NotFoundError("The stored file is missing");
@@ -2049,7 +2705,21 @@ async function contentOf(deps: ArtifactDeps, a: ArtifactRow, v: VersionRow): Pro
   if (a.kind === "file") return fileContent(v, wantsFileText(v) ? (await readVersion(deps, a, v)).body : null);
   // A live file's version is a snapshot of its document: its preview, as the head's (ADR 0196 §7).
   if (isLiveArtifactKind(a.kind)) return snapshotContent(a.kind, (await readVersion(deps, a, v)).body, v.contentType);
-  return decode(a.kind, (await readVersion(deps, a, v)).body);
+  const body = (await readVersion(deps, a, v)).body;
+  try {
+    return decode(a.kind, body);
+  } catch (err) {
+    // Bytes that no longer parse (a write a crash cut short leaves zeros) read as a missing file: a conversation's cards
+    // leave this one out instead of the whole page failing.
+    if (err instanceof SyntaxError) throw new NotFoundError("The stored file can't be read");
+    throw err;
+  }
+}
+
+/** What an artifact holds and where it lives, for the server's own work on it (a poll's close): nobody's access is checked. */
+export async function artifactContent(deps: ArtifactDeps, orgId: string, artifactId: string) {
+  const a = await loadArtifact(deps.db, orgId, artifactId);
+  return a && { channelId: a.channelId, content: await contentOf(deps, a, await versionRow(deps.db, a)) };
 }
 
 /**
@@ -2073,9 +2743,13 @@ export async function blockSpecAt(
   return content.kind === "block" ? (content.spec ?? null) : null;
 }
 
+/** A voice message's recording an agent names by its clip id instead of a file's (`voiceRecording`); null otherwise. */
+const recordingFor = (deps: ArtifactDeps, actor: ArtifactActor, orgId: string, id: string) =>
+  actor.type === "agent" ? voiceRecording(deps, actor, orgId, id) : null;
+
 /**
  * Where the bytes of a `file` artifact at `version` (default: latest) are, after
- * the visibility check: for `import_file` and the like.
+ * the visibility check: for `import_file` and the like. A voice clip's id gives its recording.
  */
 export async function storedFileOfArtifact(
   deps: ArtifactDeps,
@@ -2084,6 +2758,11 @@ export async function storedFileOfArtifact(
   artifactId: string,
   version?: number,
 ) {
+  const voice = await recordingFor(deps, actor, orgId, artifactId);
+  if (voice) {
+    const { name, storageConfigId, blobKey, size } = voice;
+    return { version: 1, name, storageConfigId, blobKey, size, sha256: null };
+  }
   const a = await readable(deps, actor, orgId, artifactId);
   if (a.kind !== "file") throw new ValidationError(`this artifact is a ${a.kind}, not an uploaded file`);
   const v = await versionRow(deps.db, a, version);
@@ -2093,33 +2772,148 @@ export async function storedFileOfArtifact(
     storageConfigId: v.storageConfigId,
     blobKey: v.blobKey,
     size: v.size,
-    sha256: v.sha256,
+    // Whoever fetches it checks the bytes against this.
+    sha256: v.sha256 || v.senderSha256,
   };
 }
 
-/** An uploaded file's bytes as the actor reads it, for a connector that posts it elsewhere (ADR 0170). */
-export async function fileBytesOf(deps: ArtifactDeps, actor: ArtifactActor, orgId: string, artifactId: string) {
-  if (!UUID.test(artifactId)) throw new ValidationError(`${artifactId} isn't a Drive file's id`);
-  const a = await readable(deps, actor, orgId, artifactId);
+/** What a file written here goes to another app as, when its id names no format. The other kinds don't go. */
+const SENT_AS: Partial<Record<ArtifactKind, ArtifactFileFormat>> = {
+  document: "pdf",
+  spreadsheet: "xlsx",
+  slides: "pptx",
+  table: "csv",
+};
+const SENT_FORMATS: ReadonlySet<string> = new Set(["pdf", "docx", "md", "xlsx", "csv", "pptx"]);
+/** An export is made whole in memory, several times its size, on a server every workspace shares. */
+export const SENT_EXPORT_MAX_BYTES = 50 * 1024 * 1024;
+const SENT_ID = /^([0-9a-f-]{36})(?:\.(\w+))?$/i;
+
+/** A file on its way out of the workspace (`sentFileOf`): what a card says of it, and its bytes. */
+export interface SentFile {
+  /** As it was asked for: the file's id, with the format when it was given one. */
+  id: string;
+  /** The state of the file these are of: an uploaded file's or a table's version, a live file's last change after an `h`. */
+  pin: string;
+  name: string;
+  contentType: string;
+  size: number;
+  read(): Promise<Uint8Array>;
+}
+
+/**
+ * A file as the actor reads it, for what posts it elsewhere (ADR 0170): an uploaded file's own and a voice clip's
+ * recording by the clip's id (an ending after the id must be the file's own), and a file written here as its download,
+ * in the format its id ends with (`<id>.docx`) or its kind's (`SENT_AS`; a document whose letters our PDFs can't draw
+ * goes as Word). Refused over `maxBytes`, a file written here over `SENT_EXPORT_MAX_BYTES` too; without `maxBytes`, only
+ * what was uploaded or recorded is taken. `pin`: that state of it and no other, so a live file changed since is refused.
+ * No `actor`: this server goes on with a file an agent sent, which was checked then.
+ */
+export async function sentFileOf(
+  deps: ArtifactDeps,
+  actor: ArtifactActor | null,
+  orgId: string,
+  fileId: string,
+  maxBytes?: number,
+  pin?: string,
+): Promise<SentFile> {
+  const [, id = "", ending] = SENT_ID.exec(fileId) ?? [];
+  if (!UUID.test(id)) throw new ValidationError(`${fileId} isn't a Drive file's id`);
+  const ext = ending?.toLowerCase();
+  const checkStored = (name: string, size: number) => {
+    if (ext && ext !== extensionOf(name)) {
+      throw new ValidationError("this file was uploaded and goes as it is: give its id alone");
+    }
+    if (maxBytes !== undefined) assertFileSize(size, maxBytes);
+  };
+  const voice = actor ? await recordingFor(deps, actor, orgId, id) : await voiceRecording(deps, null, orgId, id);
+  if (voice) {
+    const { name, contentType, size } = voice;
+    checkStored(name, size);
+    return { id: fileId, pin: "1", name, contentType, size, read: () => voice.read() };
+  }
+  const a = actor ? await readable(deps, actor, orgId, id) : await loadArtifact(deps.db, orgId, id);
+  if (!a) throw new NotFoundError("Artifact not found", "artifact.not_found");
+  const own = SENT_AS[a.kind];
+  if (own && maxBytes !== undefined) {
+    if (ext && !SENT_FORMATS.has(ext)) {
+      throw new ValidationError(
+        `${ext.toUpperCase()} export is not available for this file`,
+        "artifact.format_unavailable",
+      );
+    }
+    const format = (ext as ArtifactFileFormat | undefined) ?? own;
+    const max = Math.min(maxBytes, SENT_EXPORT_MAX_BYTES);
+    const live = isLiveArtifactKind(a.kind);
+    const version = live ? a.currentVersion : pin ? Number(pin) : a.currentVersion;
+    const out = await downloadOf(deps, a, {
+      format,
+      sent: { maxBytes: max, orWord: !ext },
+      ...(live ? {} : { version }),
+    });
+    const now = live ? `h${out.head}` : String(version);
+    if (pin && pin !== now) throw new ConflictError("this file was changed since", "artifact.changed_since");
+    assertFileSize(out.body.byteLength, max);
+    // Its title as people read it: a download's name keeps only the letters A to Z.
+    const name = cleanFileName(`${a.title.replace(/[\\/]/g, "-")}.${extensionOf(out.filename)}`);
+    const { body, contentType } = out;
+    return { id: fileId, pin: now, name, contentType, size: body.byteLength, read: async () => body };
+  }
   if (a.kind !== "file") throw new ValidationError(`this artifact is a ${a.kind}, not an uploaded file`);
-  const v = await versionRow(deps.db, a);
-  const { body } = await readVersion(deps, a, v);
+  const v = await versionRow(deps.db, a, pin ? Number(pin) : undefined);
   const name = v.fileName ?? "file";
-  return { name, contentType: fileContentType(name, v.contentType), bytes: body };
+  checkStored(name, v.size);
+  return {
+    id: fileId,
+    pin: String(v.version),
+    name,
+    contentType: fileContentType(name, v.contentType),
+    size: v.size,
+    read: async () => (await readVersion(deps, a, v)).body,
+  };
+}
+
+/** `sentFileOf` with its bytes, for what sends it at once. */
+export async function fileBytesOf(
+  deps: ArtifactDeps,
+  actor: ArtifactActor,
+  orgId: string,
+  fileId: string,
+  maxBytes?: number,
+) {
+  const { name, contentType, read } = await sentFileOf(deps, actor, orgId, fileId, maxBytes);
+  return { name, contentType, bytes: await read() };
 }
 
 /**
  * An uploaded file's stored bytes by its id alone, with no reader: only for a link this server signed for a file an
- * agent could read when it made it (`openConnectorMedia`). Null when it is gone.
+ * agent could read when it made it (`openConnectorMedia`), a voice clip's recording included. Null when it is gone.
  */
-export async function storedFileById(deps: ArtifactDeps, orgId: string, artifactId: string) {
+export async function storedFileById(
+  deps: ArtifactDeps,
+  orgId: string,
+  artifactId: string,
+  version?: number,
+): Promise<StoredDownload | null> {
   if (!UUID.test(artifactId) || !UUID.test(orgId)) return null;
+  const voice = await voiceRecording(deps, null, orgId, artifactId).catch(() => null);
+  if (voice) {
+    const store = await deps.blobs.forConfig(orgId, voice.storageConfigId);
+    return {
+      store,
+      key: voice.blobKey,
+      size: voice.size,
+      sha256: "",
+      contentType: voice.contentType,
+      filename: voice.name,
+    };
+  }
   const [a] = await deps.db
     .select()
     .from(artifacts)
     .where(and(eq(artifacts.orgId, orgId), eq(artifacts.id, artifactId), isNull(artifacts.deletedAt)));
   if (a?.kind !== "file") return null;
-  return storedOf(deps, a, await versionRow(deps.db, a));
+  return storedOf(deps, a, await versionRow(deps.db, a, version));
 }
 
 /**
@@ -2150,6 +2944,7 @@ export async function fileForModel(
   orgId: string,
   artifactId: string,
   version?: number,
+  inside?: string,
 ): Promise<ModelFile> {
   const a = await readable(deps, actor, orgId, artifactId);
   if (a.kind !== "file") throw new ValidationError(`this artifact is a ${a.kind}, not an uploaded file`);
@@ -2157,9 +2952,17 @@ export async function fileForModel(
   const name = v.fileName ?? "file";
   if (v.size > MODEL_FILE_READ_BYTES) return { note: tooBigToReadNote(name, v.contentType, v.size) };
   const { body } = await readVersion(deps, a, v);
-  const read = await openForModel({ name, contentType: v.contentType, bytes: body });
-  return read.audio ? audioForModel(deps, a, v, body) : read;
+  const read = await openForModel({ name, contentType: v.contentType, bytes: body }, inside);
+  if (read.audio) {
+    // The transcript kept beside the file is of the file itself, never of a recording inside it.
+    if (read.audio.bytes === body) return audioForModel(deps, a, v, body);
+    return hearForModel(deps.speech, read.audio.bytes, read.audio.contentType, a.orgId);
+  }
+  return read.holdsFiles ? { ...read, note: `${read.note} ${OPEN_INSIDE}` } : read;
 }
+
+const OPEN_INSIDE =
+  "To open one of the files in it, call read_artifact with this file's id and `inside`: its path as listed (`inside` for a file in an archive in it: `backup.zip/notes/plan.docx`). A PDF or a picture is shown to you, a recording comes as its words, an archive as its own list, and a folder's path lists that folder.";
 
 /** The most audio an agent hears at once: what a voice note may be. */
 const AUDIO_MAX_BYTES = 25 * 1024 * 1024;
@@ -2167,12 +2970,26 @@ const AUDIO_MAX_BYTES = 25 * 1024 * 1024;
 async function audioForModel(deps: ArtifactDeps, a: ArtifactRow, v: VersionRow, audio: Uint8Array): Promise<ModelFile> {
   const store = await deps.blobs.forConfig(a.orgId, v.storageConfigId);
   const kept = await store.get(transcriptKey(v.blobKey)).catch(() => null);
-  const heard = (text: string): ModelFile => ({
-    text,
-    note: "It is an audio file: what is said in it, transcribed, follows.",
-  });
-  if (kept) return heard(new TextDecoder().decode(kept.body));
-  const engines = deps.speech?.() ?? [];
+  if (kept) return { text: new TextDecoder().decode(kept.body), note: HEARD };
+  const heard = await hearForModel(deps.speech, audio, v.contentType, a.orgId);
+  if (heard.text !== undefined) {
+    await store
+      .put(transcriptKey(v.blobKey), new TextEncoder().encode(heard.text), { contentType: "text/plain; charset=utf-8" })
+      .catch(() => undefined);
+  }
+  return heard;
+}
+
+const HEARD = "It is an audio file: what is said in it, transcribed, follows.";
+
+/** An audio file's words from the speech service, as the AI that opens it reads them (`text` only when heard). */
+export async function hearForModel(
+  speech: ArtifactDeps["speech"],
+  audio: Uint8Array,
+  type: string,
+  orgId: string,
+): Promise<ModelFile> {
+  const engines = speech?.() ?? [];
   if (engines.length === 0) {
     return {
       note: "It is an audio file, and this server has no speech-to-text set up, so it can't be heard here. Tell the person exactly that: what it says written in a message would go through.",
@@ -2184,17 +3001,13 @@ async function audioForModel(deps: ArtifactDeps, a: ArtifactRow, v: VersionRow, 
     };
   }
   // A recording's type as stored: `.webm` and `.mp4` arrive typed as video though they hold sound here.
-  const contentType = v.contentType.replace(/^video\//, "audio/");
+  const contentType = type.replace(/^video\//, "audio/");
   try {
-    const words = await firstWords(engines, { audio, contentType, language: null, terms: [], orgId: a.orgId }, 30_000);
+    const words = await firstWords(engines, { audio, contentType, language: null, terms: [], orgId }, 30_000);
     if (!words) {
       return { note: "It is an audio file the speech service refused to transcribe. Tell the person exactly that." };
     }
-    const text = words.text || "(no words could be made out)";
-    await store
-      .put(transcriptKey(v.blobKey), new TextEncoder().encode(text), { contentType: "text/plain; charset=utf-8" })
-      .catch(() => undefined);
-    return heard(text);
+    return { text: words.text || "(no words could be made out)", note: HEARD };
   } catch (error) {
     return {
       note: `It is an audio file that couldn't be transcribed just now (${error instanceof Error ? error.message : String(error)}). Tell the person exactly that, and try again in a few minutes.`,
@@ -2218,6 +3031,118 @@ export async function getArtifact(
   }
   const v = await versionRow(deps.db, a, version);
   return detail(view(a, editableKind(a.kind)), v.version, await contentOf(deps, a, v));
+}
+
+/** Files of the workspace by id, as rows, deleted ones included; `kinds`: only of these. */
+export const artifactRows = (db: Database, orgId: string, ids: string[], kinds?: ArtifactKind[]) =>
+  db
+    .select()
+    .from(artifacts)
+    .where(
+      and(
+        isAnyOf(artifacts.id, ids, { check: eq(artifacts.orgId, orgId) }),
+        kinds ? inArray(artifacts.kind, kinds) : undefined,
+      ),
+    );
+
+/**
+ * Batch version of `getArtifact` for a person (used by `messageCards` on `GET …/messages?include=cards`): checks
+ * membership once, then reads who sees each file and its versions in one statement, and leaves out any artifact that is
+ * missing or unreadable. `known`: what the request has read already, the person's active membership and the rows.
+ */
+export async function getArtifactsBatch(
+  deps: ArtifactDeps,
+  userId: string,
+  orgId: string,
+  refs: readonly { id: string; version?: number }[],
+  known: { membership?: Membership; rows?: ArtifactRow[] } = {},
+): Promise<ArtifactDetailView[]> {
+  if (refs.length === 0) return [];
+  if (!known.membership) await requireActiveMembership(deps.db, userId, orgId);
+  const ids = new Set(refs.map((r) => r.id).filter((id) => UUID.test(id)));
+  if (ids.size === 0) return [];
+  const rows = (known.rows ?? (await artifactRows(deps.db, orgId, [...ids]))).filter(
+    (a) => ids.has(a.id) && !a.deletedAt,
+  );
+  if (rows.length === 0) return [];
+
+  // As `personCanRead`, each question asked once for the whole batch.
+  const open = (a: ArtifactRow) =>
+    a.share === "everyone" ||
+    (a.share === "people" && a.shareUserIds.includes(userId)) ||
+    (!a.channelId && madeByPerson(a, userId));
+  const asked = rows.filter((a) => !open(a));
+  const places = [...new Set(asked.flatMap((a) => a.channelId ?? []))];
+  const byId = new Map(rows.map((a) => [a.id, a]));
+  const wantedOf = (ref: { id: string; version?: number }) => ref.version ?? byId.get(ref.id)?.currentVersion;
+  // A message can name any number: past an `integer` Postgres fails, and there is no such version.
+  const wanted = new Set(
+    refs.flatMap((r) => wantedOf(r) ?? []).filter((v) => Number.isInteger(v) && Math.abs(v) < 2 ** 31),
+  );
+  const read = await readTogether(
+    deps.db,
+    {
+      places: placesRead(deps.db, userId, orgId, places),
+      held: heldRolesRead(
+        userId,
+        orgId,
+        asked.some((a) => a.share === "people" || !a.channelId),
+      ),
+      versions: deps.db
+        .select()
+        .from(artifactVersions)
+        .where(
+          and(
+            isAnyOf(artifactVersions.artifactId, [...byId.keys()]),
+            isAnyOf(artifactVersions.version, [...wanted], { type: "integer" }),
+          ),
+        ),
+    },
+    { planOnce: true },
+  );
+  const readPlaces = new Set(read.places.filter(readsPlace).map((p) => p.id));
+  const [held] = read.held;
+  const canReadOne = (a: ArtifactRow) => {
+    if (open(a) || (a.channelId && readPlaces.has(a.channelId))) return true;
+    const roles = a.share === "people" ? a.shareRoleIds : [];
+    return (
+      (a.share === "people" || !a.channelId) && !!held && (held.admin || roles.some((id) => held.roles.includes(id)))
+    );
+  };
+  const readableRefs = refs.flatMap((ref) => {
+    const artifact = byId.get(ref.id);
+    return artifact && canReadOne(artifact) ? [{ ref, artifact }] : [];
+  });
+  const versionByKey = new Map(read.versions.map((v) => [`${v.artifactId}@${v.version}`, v]));
+  // Each file's bytes ask for their store, which for a workspace's own bucket is a read of its settings.
+  const stores = new Map<string | null, ReturnType<ArtifactDeps["blobs"]["forConfig"]>>();
+  const forConfig: ArtifactDeps["blobs"]["forConfig"] = (org, id) => {
+    const store = stores.get(id) ?? deps.blobs.forConfig(org, id);
+    stores.set(id, store);
+    return store;
+  };
+  const batch = { ...deps, blobs: { ...deps.blobs, forConfig } };
+
+  const out: ArtifactDetailView[] = [];
+  await Promise.all(
+    readableRefs.map(async ({ ref, artifact: a }) => {
+      try {
+        if (ref.version === undefined && isLiveArtifactKind(a.kind)) {
+          const head = await liveHeadContent(deps, a, a.kind);
+          if (head) {
+            out.push(detail(view(a, editableKind(a.kind)), a.currentVersion, head));
+            return;
+          }
+        }
+        const v = versionByKey.get(`${a.id}@${wantedOf(ref)}`);
+        if (!v) return;
+        out.push(detail(view(a, editableKind(a.kind)), v.version, await contentOf(batch, a, v)));
+      } catch (err) {
+        if (!(err instanceof NotFoundError || err instanceof ForbiddenError)) throw err;
+      }
+    }),
+  );
+  return out;
 }
 
 /** Longest sound a wave is kept for: past it, what an app sent is not a length. */
@@ -2339,6 +3264,10 @@ export interface ArtifactFilters {
   requesterUserId?: string | null;
   /** In this Drive folder; null = at the Drive's top level; absent = anywhere. */
   folderId?: string | null;
+  /** The trash instead: files deleted in the last `ARTIFACT_TRASH_DAYS`, for an agent to restore. */
+  inTrash?: boolean;
+  /** Only the files the whole workspace sees. */
+  everyMember?: boolean;
 }
 
 export type ArtifactSort = "recent" | "name" | "kind";
@@ -2350,11 +3279,12 @@ export const ARTIFACT_PAGE_MAX = 200;
 const KIND_ORDER = ["document", "spreadsheet", "slides", "canvas", "table", "diff", "diagram", "html", "file"];
 
 /** The files the actor can see that pass `filters` (all but the kinds), as SQL, and what an agent's DM reads. */
-async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, filters: ArtifactFilters) {
+export async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, filters: ArtifactFilters) {
   await requireMember(db, actor, orgId);
   let visible: string[];
   let dm: AgentsDmReads | null = null;
   let ownRoom: SQL | undefined;
+  let own: SQL | undefined;
   // What a file's sharing adds (ADR 0157).
   let widened: SQL;
   // The Drive's own files they read where they live (ADR 0157, amendment 2026-11-17).
@@ -2363,12 +3293,7 @@ async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, 
   // agent never lists it a file it doesn't reach otherwise: agents never widen who sees a file (ADR 0157).
   let closedToAgent: SQL | undefined;
   if (actor.type === "agent") {
-    const named = sql`(${actor.agentId}::uuid = any(${artifacts.agentViewIds}) or ${actor.agentId}::uuid = any(${artifacts.agentEditIds}))`;
-    closedToAgent = and(
-      sql`coalesce(${artifacts.agentBase}, '') = 'none'`,
-      sql`not ${named}`,
-      or(sql`${artifacts.createdByType} <> 'agent'`, sql`${artifacts.createdById} <> ${actor.agentId}`),
-    );
+    closedToAgent = fileClosedToAgent(actor.agentId);
     widened = runSharedSql(filters.requesterUserId ?? null, actor.channelId);
     drive = or(
       eq(artifacts.share, "everyone"),
@@ -2377,34 +3302,55 @@ async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, 
       eq(artifacts.conversationChannelId, actor.channelId),
     );
     dm = await agentsDmReads(db, orgId, actor.channelId, () => readerOfRun(db, orgId, actor.runId));
-    visible = await agentSearchChannels(db, orgId, actor.agentId, actor.channelId, { files: true });
+    visible = await agentSearchChannels(db, orgId, actor.agentId, actor.channelId, actor.runId);
     if (await agentRoom(db, orgId, actor.channelId)) ownRoom = madeInRoomSql(actor.channelId);
     if (filters.requesterUserId) {
       const shared = await requesterSharedChannels(db, orgId, actor.agentId, filters.requesterUserId);
-      // A run where the agent isn't a member (the right hand, called by name) still lists that conversation.
+      // A run where the agent isn't a member (the right hand, called by name) still lists that conversation, but not
+      // one asked from outside a channel: it opens a file its thread carries by id.
       const here =
+        !(await askedFromOutside(db, { orgId, agentId: actor.agentId, channelId: actor.channelId })) &&
         (await getMembership(db, filters.requesterUserId, orgId)) &&
         (await readsWhereItLives(db, filters.requesterUserId, orgId, actor.channelId));
       visible = [...new Set([...visible, ...shared, ...(here ? [actor.channelId] : [])])];
+      // Its own files in the conversations that person is in: what it made consulted by another agent lands in the
+      // conversation it was consulted from, which it isn't in (`peopleSee`).
+      own = and(
+        eq(artifacts.createdByType, "agent"),
+        eq(artifacts.createdById, actor.agentId),
+        sql`exists (select 1 from ${channelMembers} om where om.channel_id = ${artifacts.channelId}
+          and om.user_id = ${filters.requesterUserId})`,
+      );
     }
   } else {
     visible = await personReadableChannels(db, actor.userId, orgId);
     widened = fileSharedSql(sql`${actor.userId}::text`);
     drive = driveKeeperSql(sql`${actor.userId}::text`);
   }
-  const q = filters.q?.trim();
+  // Each word anywhere (its title, its text, its channel's name), not the words as one phrase.
+  const words = (filters.q ?? "")
+    .split(/[\s"'“”‘’]+/)
+    .filter(Boolean)
+    .slice(0, 12);
   const madeBy = (a: ArtifactAuthor) => and(eq(artifacts.createdByType, a.type), eq(artifacts.createdById, a.id));
+  // A private channel's name is not every member's: a word that finds its files would tell it.
+  const named = filters.everyMember ? sql` and ${channels.visibility} = 'public'` : sql``;
+  const closed = await closedToRun(db, orgId, actor.runId);
   const where = and(
     eq(artifacts.orgId, orgId),
-    isNull(artifacts.deletedAt),
+    filters.inTrash ? inTrash() : isNull(artifacts.deletedAt),
+    // Kept there alone (`keptFromRun`).
+    closed.length ? or(isNull(artifacts.channelId), notInArray(artifacts.channelId, closed), widened) : undefined,
     eq(artifacts.inDrive, true),
     or(
       and(isNull(artifacts.channelId), drive),
       visible.length > 0 ? inArray(artifacts.channelId, visible) : undefined,
       ownRoom,
+      own,
       widened,
     ),
     closedToAgent ? not(closedToAgent) : undefined,
+    filters.everyMember ? fileToHandOnSql() : undefined,
     filters.folderId === null
       ? isNull(artifacts.folderId)
       : filters.folderId
@@ -2426,9 +3372,10 @@ async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, 
       ? sql`exists (select 1 from ${artifactVersions} where ${artifactVersions.artifactId} = ${artifacts.id} and ${artifactVersions.authorType} = ${filters.changedBy.type} and ${artifactVersions.authorId} = ${filters.changedBy.id})`
       : undefined,
     filters.who ? eq(artifacts.createdByType, filters.who === "agents" ? "agent" : "person") : undefined,
-    q
-      ? sql`(${artifacts.title} ilike ${`%${q}%`} or ${artifacts.excerpt} ilike ${`%${q}%`} or exists (select 1 from ${channels} where ${channels.id} = ${artifacts.channelId} and ${channels.kind} = 'channel' and ${channels.name} ilike ${`%${q}%`}))`
-      : undefined,
+    ...words.map(
+      (w) =>
+        sql`(${artifacts.title} ilike ${`%${w}%`} or ${artifacts.excerpt} ilike ${`%${w}%`} or exists (select 1 from ${channels} where ${channels.id} = ${artifacts.channelId} and ${channels.kind} = 'channel' and ${channels.name} ilike ${`%${w}%`}${named}))`,
+    ),
   );
   return { where, dm, visible };
 }
@@ -2514,7 +3461,7 @@ export async function requesterSharedChannels(db: Database, orgId: string, agent
   return rows.map((r) => r.id);
 }
 
-/** Where artifacts came from, for agents picking one ("DM with Walter", "#general", "Drive"). */
+/** Where artifacts came from, for agents picking one ("DM with Walter and @ada", "#general", "Drive"). */
 export async function artifactOrigins(
   db: Database,
   orgId: string,
@@ -2532,9 +3479,10 @@ export async function artifactOrigins(
       : Promise.resolve([]),
     channelIds.length
       ? db
-          .select({ channelId: channelMembers.channelId, name: schema.users.name })
+          .select({ channelId: channelMembers.channelId, name: schema.users.name, handle: schema.agents.handle })
           .from(channelMembers)
-          .innerJoin(schema.users, eq(schema.users.id, channelMembers.userId))
+          .leftJoin(schema.users, eq(schema.users.id, channelMembers.userId))
+          .leftJoin(schema.agents, eq(schema.agents.id, channelMembers.agentId))
           .where(inArray(channelMembers.channelId, channelIds))
       : Promise.resolve([]),
     agentIds.length
@@ -2553,8 +3501,10 @@ export async function artifactOrigins(
   const channelLabel = new Map<string, string>(
     chans.map((c): [string, string] => {
       if (c.kind !== "dm") return [c.id, `#${c.name}`];
-      const people = dmPeople.filter((p) => p.channelId === c.id).map((p) => p.name);
-      return [c.id, people.length ? `DM with ${people.join(", ")}` : "a conversation between agents"];
+      const members = dmPeople.filter((p) => p.channelId === c.id);
+      const people = members.flatMap((p) => (p.name ? [p.name] : []));
+      const agentsIn = members.flatMap((p) => (p.handle ? [`@${p.handle}`] : []));
+      return [c.id, people.length ? `DM with ${andList([...people, ...agentsIn])}` : "a conversation between agents"];
     }),
   );
   const creator = new Map<string, string>([
@@ -2562,10 +3512,117 @@ export async function artifactOrigins(
     ...userRows.map((u) => [u.id, u.name] as [string, string]),
   ]);
   return {
-    origin: (a: Pick<ArtifactView, "channelId">) =>
-      a.channelId ? (channelLabel.get(a.channelId) ?? "another conversation") : "Drive (the whole organization)",
+    origin: (a: Pick<ArtifactView, "channelId"> & { sharing?: Pick<FileSharing, "mode"> }) =>
+      a.channelId
+        ? (channelLabel.get(a.channelId) ?? "another conversation")
+        : !a.sharing || a.sharing.mode === "everyone"
+          ? "Drive (the whole organization)"
+          : "the Drive's private section",
     creator: (a: Pick<ArtifactView, "createdBy">) => creator.get(a.createdBy.id) ?? a.createdBy.type,
   };
+}
+
+/**
+ * How listed files stand where the run answers (`list_artifacts`): a mark on each one not everyone who reads there sees,
+ * private (its name and where it is are said, never what it holds), and what to offer for those (`waysOut`). Those the
+ * person isn't in where they live (`inItsPlace`) are `unnamed`: left out of the list, only counted in the note.
+ */
+export async function privateMarks(
+  db: Database,
+  actor: Extract<ArtifactActor, { type: "agent" }>,
+  orgId: string,
+  ids: string[],
+  person: string | null,
+): Promise<{ mark: (id: string) => string; note: string; unnamed: Set<string> }> {
+  const none = { mark: () => "", note: "", unnamed: new Set<string>() };
+  if (ids.length === 0) return none;
+  const seen = await readersSee(db, ids, await runPlace(db, actor, orgId));
+  const hidden = ids.filter((id) => !seen.has(id));
+  if (hidden.length === 0) return none;
+  const keep = "Marked private: don't open it or tell what it holds.";
+  if (!person) {
+    return {
+      ...none,
+      mark: (id) => (seen.has(id) ? "" : "; private: not everyone here sees it"),
+      note: `${keep} Nobody is behind this run: say it is private, and that someone who sees it can share it with the people here.`,
+    };
+  }
+  const name = await makerName(db, orgId, "person", person);
+  const rows = await db.select().from(artifacts).where(inArray(artifacts.id, hidden));
+  const placed = await Promise.all(rows.map((a) => inItsPlace(db, person, a)));
+  const named = rows.filter((_, i) => placed[i]);
+  const unnamed = new Set(rows.filter((_, i) => !placed[i]).map((a) => a.id));
+  const onWord = new Set(named.filter((a) => !closedTo(a, actor.agentId)).map((a) => a.id));
+  return {
+    unnamed,
+    mark: (id) =>
+      seen.has(id)
+        ? ""
+        : `; private: not everyone here sees it${onWord.has(id) ? "" : `, and it can't come here on ${name}'s word`}`,
+    note: [
+      named.length > 0 ? `${keep} In one short sentence, say where it is private and offer:` : "",
+      onWord.size > 0 ? `${waysOut(name, true)}.` : "",
+      named.length > onWord.size
+        ? `${onWord.size > 0 ? "For one that can't come here on their word, offer instead: " : ""}${waysOut(name, false)}.`
+        : "",
+      unnamed.size > 0
+        ? `Not listed here: ${unnamed.size === 1 ? "a file" : `${unnamed.size} files`} private elsewhere, which not everyone here sees. If what they ask for isn't listed, say in one short sentence that it is private, without its name or where it is, and offer: ${waysOut(name, false)}.`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  };
+}
+
+/**
+ * What `list_artifacts` says when it lists nothing (`filters` as it asked): that the words found nothing, never that a
+ * file is out of reach. Then what the person behind the run sees elsewhere that matches, by id, name and place, those
+ * not everyone here sees marked private or only counted (`privateMarks`), so the agent can say a file exists without
+ * what it holds.
+ */
+export async function nothingListed(
+  db: Database,
+  actor: Extract<ArtifactActor, { type: "agent" }>,
+  orgId: string,
+  filters: ArtifactFilters,
+): Promise<string> {
+  const q = filters.q?.trim();
+  const none = q
+    ? `No file you can list here matches "${q}". Try fewer or other words, or no query.`
+    : "No files you can list here.";
+  const person = filters.requesterUserId;
+  if (!person) {
+    return (await runPerson(db, orgId, actor.runId ?? undefined))
+      ? none
+      : `${none} Nobody is behind this run, so you list only the files of the conversation you report to, of public channels you are in, the Drive files you made and what the whole workspace sees.`;
+  }
+  const theirs = await listArtifacts(db, { type: "person", userId: person, runId: actor.runId }, orgId, {
+    ...filters,
+    limit: 5,
+  }).catch(() => []);
+  if (theirs.length === 0) return none;
+  const { mark, note, unnamed } = await privateMarks(
+    db,
+    actor,
+    orgId,
+    theirs.map((f) => f.id),
+    person,
+  );
+  const listed = theirs.filter((f) => !unnamed.has(f.id));
+  const name = await makerName(db, orgId, "person", person);
+  const names = await artifactOrigins(db, orgId, listed);
+  return [
+    none,
+    listed.length === 0
+      ? ""
+      : listed.some((f) => mark(f.id))
+        ? `${name} sees these elsewhere:`
+        : `${name} sees these elsewhere, and so does everyone here: read_artifact and share_artifact take them.`,
+    ...listed.map((f) => `${f.id} "${f.title}" (${f.kind}) — from: ${names.origin(f)}${mark(f.id)}`),
+    note,
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /** Whether a run that answers agents only made a version: nothing of it reaches a person. */
@@ -2579,39 +3636,131 @@ async function madeForAgentsOnly(db: Database, orgId: string, artifactId: string
 }
 
 /**
- * An agent brings an artifact into its run's conversation (`share_artifact`):
- * allowed only when the person who asked can see where it came from (and the
- * agent was there too), or it was made for that person in the agents' DM.
- * Visible here already (same channel, org-wide, shared with the workspace or a public channel): the same
- * file is attached. From a DM or a private channel: a copy is saved here, so
- * the people here can open it; the original stays where it was. Audited
- * either way.
+ * A copy of a file as it is now, in `channelId` (an agent's: its run's conversation). A live file is copied whole: its
+ * document at its head and its pictures (ADR 0196 §8).
+ */
+async function copyArtifact(
+  deps: ArtifactDeps,
+  actor: ArtifactActor,
+  orgId: string,
+  a: ArtifactRow,
+  channelId: string | null,
+): Promise<ArtifactView> {
+  const kind = a.kind;
+  if (isLiveArtifactKind(kind)) return copyLiveArtifact(deps, actor, orgId, a, kind, { channelId });
+  const v = await versionRow(deps.db, a, undefined);
+  const body = (await readVersion(deps, a, v)).body;
+  if (kind !== "file") {
+    return createArtifact(deps, actor, orgId, { title: a.title, content: decode(kind, body), channelId });
+  }
+  return createFileArtifact(deps, actor, orgId, {
+    title: a.title,
+    name: v.fileName ?? "file",
+    bytes: body,
+    contentType: v.contentType,
+    channelId,
+  });
+}
+
+/**
+ * A file of a message a person forwards to `channelId` (ADR 0337): the same one when whoever reads there may open it
+ * already (it lives there, is shared with the workspace or lives in a public channel), else a copy placed there as the
+ * person's. Returns its id, or null for one that doesn't go: deleted, one they can't open, a poll or a choice card,
+ * which belong to the conversation that answers them.
+ */
+export async function bringArtifact(
+  deps: ArtifactDeps,
+  actor: Extract<ArtifactActor, { type: "person" }>,
+  orgId: string,
+  artifactId: string,
+  channelId: string,
+): Promise<string | null> {
+  const a = await loadArtifact(deps.db, orgId, artifactId);
+  if (!a || a.kind === "poll" || a.kind === "choices" || !(await canRead(deps.db, actor, orgId, a))) return null;
+  if (a.channelId === channelId || a.share === "everyone") return a.id;
+  const [origin] = a.channelId
+    ? await deps.db
+        .select({ kind: channels.kind, visibility: channels.visibility })
+        .from(channels)
+        .where(and(eq(channels.id, a.channelId), eq(channels.orgId, orgId)))
+    : [];
+  if (origin?.kind === "channel" && origin.visibility === "public") return a.id;
+  const copy = await copyArtifact(deps, actor, orgId, a, channelId);
+  await recordAudit(deps.db, {
+    orgId,
+    actor: { type: "person", id: actor.userId },
+    action: "artifact.shared",
+    target: { type: "artifact", id: a.id },
+    details: { fromChannelId: a.channelId, toChannelId: channelId, copyId: copy.id },
+  });
+  return copy.id;
+}
+
+/**
+ * An agent brings an artifact into its run's conversation (`share_artifact`). Visible here already (same channel,
+ * org-wide, shared with the workspace or a public channel, or already where a room's run saves its files): the same
+ * file is attached. From a DM or a private channel: a copy is saved here, so the people here can open it, when the
+ * person who asked can see where it came from (and the agent was there too), on `share_artifact` when that person says
+ * so (`bringsOnWord`), when it was made for that person in the agents' DM, or when the agent reads it and everyone who
+ * reads here sees it already; the original stays where it was. Audited either way.
  */
 export async function shareArtifact(
   deps: ArtifactDeps,
   actor: Extract<ArtifactActor, { type: "agent" }>,
   orgId: string,
   artifactId: string,
-  /** `alsoFrom`: a conversation the agent's run may take files from on its own (a routine's room). */
-  input: { requesterUserId: string | null; note?: string | null; alsoFrom?: string | null },
+  /**
+   * `alsoFrom`: a conversation the agent's run may take files from on its own (a routine's room). `onWord`:
+   * `share_artifact`, which the person who asked tells the agent to call (the agent alone picks a message's files).
+   */
+  input: { requesterUserId: string | null; note?: string | null; alsoFrom?: string | null; onWord?: boolean },
 ): Promise<{ artifact: ArtifactView; copied: boolean; from: { channelId: string | null; kind: string | null } }> {
   const { db } = deps;
   const a = await loadArtifact(db, orgId, artifactId);
-  if (!a) throw await agentRefusal(db, actor, orgId, artifactId);
+  if (!a) {
+    // A voice message's recording becomes a file only here, when asked for one (ADR 0100, addendum 2026-12-15).
+    const voice = await voiceRecording(deps, actor, orgId, artifactId, { requester: input.requesterUserId });
+    if (!voice) throw await agentRefusal(db, actor, orgId, artifactId, true);
+    const file = await createFileArtifact(deps, actor, orgId, {
+      title: voice.name,
+      name: voice.name,
+      bytes: await voice.read(),
+      contentType: voice.contentType,
+    });
+    await recordAudit(db, {
+      orgId,
+      actor: { type: "agent", id: actor.agentId },
+      action: "artifact.shared",
+      target: { type: "voice_clip", id: artifactId },
+      details: {
+        fromChannelId: voice.channelId,
+        toChannelId: actor.channelId,
+        copyId: file.id,
+        requesterUserId: input.requesterUserId,
+        note: input.note?.slice(0, 500) ?? null,
+      },
+    });
+    return { artifact: file, copied: true, from: { channelId: voice.channelId, kind: "voice" } };
+  }
+  if (await keptFromRun(db, actor, orgId, a)) throw await agentRefusal(db, actor, orgId, artifactId, true);
   const [origin] = a.channelId
     ? await db
         .select({ kind: channels.kind, visibility: channels.visibility })
         .from(channels)
         .where(and(eq(channels.id, a.channelId), eq(channels.orgId, orgId)))
     : [];
+  // Where the run's files land: its conversation, or where the people a room's run works for see them (`placeFile`).
+  const place = (await placeFile(db, actor, orgId, { title: a.title })).channelId;
   const openHere =
     (a.channelId !== null && a.channelId === actor.channelId) ||
     a.share === "everyone" ||
-    (origin?.kind === "channel" && origin.visibility === "public");
+    (origin?.kind === "channel" && origin.visibility === "public") ||
+    // Already where a consulted agent's or a routine's files land: a copy would only sit beside it.
+    (a.channelId !== null && a.channelId === place && (await canRead(db, actor, orgId, a)));
   if (!openHere) {
     // From a DM or a private channel: the requester and the agent must both be in it. Reading for a person is no
-    // reason to carry a file into another audience. From the Drive itself, not shared with everyone: its maker asks
-    // (ADR 0157, amendment 2026-11-17).
+    // reason to carry a file into another audience, unless that person says so. From the Drive itself, not shared
+    // with everyone: its maker asks (ADR 0157, amendment 2026-11-17).
     const requester = input.requesterUserId;
     const where = a.channelId;
     const dm = requester && where ? await agentsDmReads(db, orgId, where, async () => requester) : null;
@@ -2623,31 +3772,18 @@ export async function shareArtifact(
     const allowed =
       (input.alsoFrom != null && (where === input.alsoFrom || (await madeInRoom(db, a.id, input.alsoFrom)))) ||
       theirs ||
+      (input.onWord === true && requester !== null && (await bringsOnWord(db, actor.agentId, requester, a))) ||
       // No person is in the agents' DM: what a teammate made there for the person asking is theirs to have, unless
       // that teammate may only answer agents (`answersAgentsOnly`).
-      (dm !== null && (await madeForSamePerson(db, dm, a.id)) && !(await madeForAgentsOnly(db, orgId, a.id)));
-    if (!allowed) throw await agentRefusal(db, actor, orgId, artifactId);
+      (dm !== null && (await madeForSamePerson(db, dm, a.id)) && !(await madeForAgentsOnly(db, orgId, a.id))) ||
+      // A file it reads that everyone who reads where the copy goes sees already: it shows nobody anything new.
+      ((await readersSee(db, [a.id], place)).has(a.id) && (await canRead(db, actor, orgId, a)));
+    if (!allowed) throw await agentRefusal(db, actor, orgId, artifactId, true);
   }
   let shared: ArtifactView = view(a, editableKind(a.kind));
   let copied = false;
   if (!openHere) {
-    const kind = a.kind;
-    if (isLiveArtifactKind(kind)) {
-      // A live file is copied whole: its document at its head and its pictures (ADR 0196 §8).
-      shared = await copyLiveArtifact(deps, actor, orgId, a, kind, {});
-    } else {
-      const v = await versionRow(db, a, undefined);
-      const body = (await readVersion(deps, a, v)).body;
-      shared =
-        kind === "file"
-          ? await createFileArtifact(deps, actor, orgId, {
-              title: a.title,
-              name: v.fileName ?? "file",
-              bytes: body,
-              contentType: v.contentType,
-            })
-          : await createArtifact(deps, actor, orgId, { title: a.title, content: decode(kind, body) });
-    }
+    shared = await copyArtifact(deps, actor, orgId, a, null);
     copied = true;
   }
   await recordAudit(db, {
@@ -2743,23 +3879,35 @@ type Ownable = Pick<ArtifactRow, "id" | "createdByType" | "createdById">;
  */
 async function deletableIds(db: Database, userId: string, orgId: string, list: Ownable[]): Promise<Set<string>> {
   const membership = await requireActiveMembership(db, userId, orgId);
-  if (can(membership, "configure")) return new Set(list.map((a) => a.id));
-  const out = new Set(list.filter((a) => a.createdByType === "person" && a.createdById === userId).map((a) => a.id));
-  const byAgent = list.filter((a) => a.createdByType === "agent");
-  if (byAgent.length === 0) return out;
-  const [owned, asked] = await Promise.all([
-    db
+  const read =
+    madeByAgents(membership, list).length > 0
+      ? await readTogether(db, deletableReads(db, membership, userId, list))
+      : { owned: [], asked: [] };
+  return deletableOf(membership, userId, list, read);
+}
+
+/** The files whose deleting takes a read: an agent's, for whoever is no administrator. */
+const madeByAgents = (membership: Membership, list: Ownable[]) =>
+  can(membership, "configure") ? [] : list.filter((a) => a.createdByType === "agent");
+
+/** What `deletableOf` reads. */
+function deletableReads(db: Database, membership: Membership, userId: string, list: Ownable[]) {
+  const { orgId } = membership;
+  const byAgent = madeByAgents(membership, list);
+  return {
+    owned: db
       .select({ id: schema.agents.id })
       .from(schema.agents)
       .where(
         and(
-          eq(schema.agents.orgId, orgId),
           ownsAgentSql("agents", sql`${userId}::text`),
-          inArray(schema.agents.id, [...new Set(byAgent.map((a) => a.createdById))]),
+          isAnyOf(schema.agents.id, [...new Set(byAgent.map((a) => a.createdById))], {
+            check: eq(schema.agents.orgId, orgId),
+          }),
         ),
       ),
     // The person behind the run that made the first version.
-    db
+    asked: db
       .select({ artifactId: artifactVersions.artifactId })
       .from(artifactVersions)
       .innerJoin(schema.agentRuns, eq(schema.agentRuns.id, artifactVersions.runId))
@@ -2769,7 +3917,7 @@ async function deletableIds(db: Database, userId: string, orgId: string, list: O
       )
       .where(
         and(
-          inArray(
+          isAnyOf(
             artifactVersions.artifactId,
             byAgent.map((a) => a.id),
           ),
@@ -2777,15 +3925,83 @@ async function deletableIds(db: Database, userId: string, orgId: string, list: O
           eq(schema.messages.authorUserId, userId),
         ),
       ),
-  ]);
+  };
+}
+
+function deletableOf(
+  membership: Membership,
+  userId: string,
+  list: Ownable[],
+  { owned, asked }: { owned: { id: string }[]; asked: { artifactId: string }[] },
+): Set<string> {
+  if (can(membership, "configure")) return new Set(list.map((a) => a.id));
   const ownedAgents = new Set(owned.map((r) => r.id));
-  for (const a of byAgent) if (ownedAgents.has(a.createdById)) out.add(a.id);
-  for (const r of asked) out.add(r.artifactId);
-  return out;
+  const made = (a: Ownable) =>
+    a.createdByType === "person"
+      ? a.createdById === userId
+      : a.createdByType === "agent" && ownedAgents.has(a.createdById);
+  return new Set([...list.filter(made).map((a) => a.id), ...asked.map((r) => r.artifactId)]);
 }
 
 const canDeleteArtifact = async (db: Database, userId: string, orgId: string, a: Ownable) =>
   (await deletableIds(db, userId, orgId, [a])).has(a.id);
+
+/** A person's id stands for that person; an agent comes as itself. */
+export const actorFrom = (by: string | ArtifactActor): ArtifactActor =>
+  typeof by === "string" ? { type: "person", userId: by } : by;
+
+/**
+ * Who may delete a file, and bring it back from the trash: a person as `deletableIds` says; an agent where it changes
+ * the file (`agentLevel`), and then for the person behind its run only what that person may delete in the Drive
+ * themselves (their Undo of it runs with their own right), with nobody behind it only what it made. An agent hears why
+ * not. Returns the person an agent acts for (null: nobody).
+ */
+async function requireDeleter(
+  db: Database,
+  actor: ArtifactActor,
+  orgId: string,
+  a: ArtifactRow,
+  verb: "delete" | "restore",
+): Promise<string | null> {
+  const code = verb === "delete" ? "artifact.delete_forbidden" : "artifact.restore_forbidden";
+  if (actor.type === "person") {
+    if (await canDeleteArtifact(db, actor.userId, orgId, a)) return null;
+    throw verb === "delete"
+      ? new ForbiddenError(
+          "Only who created it, who asked the agent, the agent's owner or an admin can delete this",
+          code,
+        )
+      : new ForbiddenError("Only who could delete it can restore it", code);
+  }
+  if ((await agentLevel(db, actor, orgId, a)) !== "edit") {
+    const { why } = await whyAgentViews(db, actor, orgId, a);
+    throw new ForbiddenError(
+      `You can read this file but not ${verb} it: ${why}. Say so: who made it, who asked an agent for it or an admin can.`,
+      code,
+    );
+  }
+  const person = await runPerson(db, orgId, actor.runId ?? undefined);
+  if (person === null) {
+    if (a.createdByType === "agent" && a.createdById === actor.agentId) return null;
+    throw new ForbiddenError(
+      `You can't ${verb} this file: nobody is behind this run, so you ${verb} only files you made.`,
+      code,
+    );
+  }
+  if ((await personCanRead(db, person, orgId, a)) && (await canDeleteArtifact(db, person, orgId, a))) return person;
+  throw new ForbiddenError(
+    `You can't ${verb} this file: only who made it, who asked an agent for it, that agent's owner or an admin may, and the person who asked you is none of them. Say so: one of them can ${verb} it in the Drive.`,
+    code,
+  );
+}
+
+/** An agent's audit row says its run, its conversation and the person it acted for (`agent-audit.ts`). */
+export const auditRun = (actor: ArtifactActor, person: string | null = null) =>
+  actor.type === "agent" ? { runId: actor.runId ?? null, channelId: actor.channelId, onBehalfOfUserId: person } : {};
+
+/** `auditRun` with the person behind an agent's run read from the run. */
+export const auditRunOf = async (db: Database, actor: ArtifactActor, orgId: string) =>
+  actor.type === "agent" ? auditRun(actor, await runPerson(db, orgId, actor.runId ?? undefined)) : {};
 
 /**
  * Who can see a file, as the person looking at it reads it (ADR 0111). A
@@ -2823,97 +4039,78 @@ export interface PersonArtifactFacts {
   conversation: FileConversationSummary | null;
 }
 
+/** `list` with what the app adds for the person viewing; `known`: their active membership, when the request read it. */
 export async function withPersonFacts<
   T extends Pick<ArtifactView, "id" | "channelId" | "createdBy" | "inDrive" | "access" | "canEdit">,
->(db: Database, userId: string, orgId: string, list: T[]): Promise<(T & PersonArtifactFacts)[]> {
+>(db: Database, userId: string, orgId: string, list: T[], known?: Membership): Promise<(T & PersonArtifactFacts)[]> {
   if (list.length === 0) return [];
+  const membership = known ?? (await requireActiveMembership(db, userId, orgId));
   const channelIds = [...new Set(list.flatMap((a) => (a.channelId ? [a.channelId] : [])))];
-  const [deletable, chans, conversations] = await Promise.all([
-    deletableIds(
-      db,
-      userId,
-      orgId,
-      list.map((a) => ({ id: a.id, createdByType: a.createdBy.type, createdById: a.createdBy.id })),
-    ),
-    channelIds.length
-      ? db
-          .select({ id: channels.id, kind: channels.kind, name: channels.name, visibility: channels.visibility })
-          .from(channels)
-          .where(and(eq(channels.orgId, orgId), inArray(channels.id, channelIds)))
-      : Promise.resolve([]),
-    fileConversationSummaries(
-      db,
-      orgId,
-      list.map((a) => a.id),
-    ),
-  ]);
-  const dmIds = chans.filter((c) => c.kind === "dm").map((c) => c.id);
-  const dmMembers = dmIds.length
-    ? await db
-        .select({ channelId: channelMembers.channelId, userId: channelMembers.userId, agentId: channelMembers.agentId })
-        .from(channelMembers)
-        .where(inArray(channelMembers.channelId, dmIds))
-    : [];
-  const others = dmMembers.filter((m) => m.userId !== userId);
-  const otherAgents = [...new Set(others.flatMap((m) => (m.agentId ? [m.agentId] : [])))];
-  const otherPeople = [...new Set(others.flatMap((m) => (m.userId && !m.agentId ? [m.userId] : [])))];
-  // What `openDm` refuses: an archived agent, or a person no longer (or blocked) in the workspace.
-  const [liveAgents, livePeople] = await Promise.all([
-    otherAgents.length
-      ? db
-          .select({ id: schema.agents.id })
-          .from(schema.agents)
-          .where(
-            and(
-              eq(schema.agents.orgId, orgId),
-              inArray(schema.agents.id, otherAgents),
-              isNull(schema.agents.archivedAt),
-            ),
-          )
-      : Promise.resolve([]),
-    otherPeople.length
-      ? db
-          .select({ id: schema.organizationMembers.userId })
-          .from(schema.organizationMembers)
-          .innerJoin(schema.users, eq(schema.users.id, schema.organizationMembers.userId))
-          .where(
-            and(
-              eq(schema.organizationMembers.orgId, orgId),
-              inArray(schema.organizationMembers.userId, otherPeople),
-              accountInUse,
-            ),
-          )
-      : Promise.resolve([]),
-  ]);
-  const live = new Set([...liveAgents, ...livePeople].map((r) => r.id));
+  const ownable = list.map((a) => ({ id: a.id, createdByType: a.createdBy.type, createdById: a.createdBy.id }));
   // The Drive's own files: whoever made one and administrators change who sees it (`setFileSharing`).
   const mine = (a: T) => a.createdBy.type === "person" && a.createdBy.id === userId;
-  const admin = list.some((a) => a.inDrive && !a.channelId && !mine(a)) && (await sharedByRole(db, userId, orgId, []));
+  // Who edits (ADR 0202, `personEdits`): only files with limited editors ask more than who sees them.
+  const asksRoles = list.some((a) => !mine(a) && (a.access.limited || (a.inDrive && !a.channelId)));
+  const read = await readTogether(
+    db,
+    {
+      ...deletableReads(db, membership, userId, ownable),
+      chans: db
+        .select({ id: channels.id, kind: channels.kind, name: channels.name, visibility: channels.visibility })
+        .from(channels)
+        .where(isAnyOf(channels.id, channelIds, { check: eq(channels.orgId, orgId) })),
+      readable: readableChannelsRead(db, userId, orgId, channelIds),
+      // `live`: what `openDm` takes, not an archived agent, nor a person no longer (or blocked) in the workspace.
+      dmMembers: db
+        .select({
+          channelId: channelMembers.channelId,
+          userId: channelMembers.userId,
+          agentId: channelMembers.agentId,
+          live: sql<boolean>`case when ${channelMembers.agentId} is not null then ${schema.agents.id} is not null
+              else ${schema.organizationMembers.userId} is not null and ${schema.users.id} is not null end`,
+        })
+        .from(channelMembers)
+        .innerJoin(channels, and(eq(channels.id, channelMembers.channelId), eq(channels.orgId, orgId)))
+        .leftJoin(
+          schema.agents,
+          and(
+            eq(schema.agents.id, channelMembers.agentId),
+            eq(schema.agents.orgId, orgId),
+            isNull(schema.agents.archivedAt),
+          ),
+        )
+        .leftJoin(
+          schema.organizationMembers,
+          and(
+            eq(schema.organizationMembers.orgId, orgId),
+            eq(schema.organizationMembers.userId, channelMembers.userId),
+          ),
+        )
+        .leftJoin(schema.users, and(eq(schema.users.id, channelMembers.userId), accountInUse))
+        .where(and(isAnyOf(channelMembers.channelId, channelIds), eq(channels.kind, "dm"))),
+      talks: fileConversationsRead(
+        orgId,
+        list.map((a) => a.id),
+      ),
+      held: heldRolesRead(userId, orgId, asksRoles),
+    },
+    { planOnce: true },
+  );
+  const { chans, dmMembers } = read;
+  const deletable = deletableOf(membership, userId, ownable, read);
+  const conversations = fileConversationsOf(read.talks);
+  const admin = read.held[0]?.admin === true;
+  const myRoles = new Set(read.held[0]?.roles);
   const keeps = (a: T) => mine(a) || admin;
   const closed = new Set(chans.filter((c) => c.kind !== "channel" || c.visibility !== "public").map((c) => c.id));
-  const readsThere = closed.size ? new Set(await personReadableChannels(db, userId, orgId)) : closed;
+  const readsThere = new Set(read.readable.map((r) => r.id));
   // Shared with them from a conversation they don't read (ADR 0157): what's said is never "you and …", and there's no
   // way into it.
   const outside = (id: string) => closed.has(id) && !readsThere.has(id);
-  // Who edits (ADR 0202, `personEdits`): only files with limited editors ask more than who sees them.
-  const limited = list.filter((a) => a.access.limited && !mine(a));
-  const isAdmin = limited.length > 0 && (await sharedByRole(db, userId, orgId, []));
-  const myRoles = new Set(
-    limited.some((a) => a.access.roles.some((r) => r.level === "edit"))
-      ? (
-          await db
-            .select({ id: schema.organizationMemberRoles.roleId })
-            .from(schema.organizationMemberRoles)
-            .where(
-              and(eq(schema.organizationMemberRoles.orgId, orgId), eq(schema.organizationMemberRoles.userId, userId)),
-            )
-        ).map((r) => r.id)
-      : [],
-  );
   const edits = (a: T) =>
     !a.access.limited ||
     mine(a) ||
-    isAdmin ||
+    admin ||
     a.access.users.some((u) => u.id === userId && u.level === "edit") ||
     a.access.roles.some((r) => r.level === "edit" && myRoles.has(r.id)) ||
     (a.access.place === "edit" &&
@@ -2940,7 +4137,7 @@ export async function withPersonFacts<
         : other?.userId
           ? { type: "person", id: other.userId }
           : null;
-      return [c.id, who && !live.has(who.id) ? { kind: "dm", with: who, gone: true } : { kind: "dm", with: who }];
+      return [c.id, who && !other?.live ? { kind: "dm", with: who, gone: true } : { kind: "dm", with: who }];
     }),
   );
   return list.map((a) => ({
@@ -3032,7 +4229,7 @@ export async function setFileSharing(
     throw new ValidationError("Everyone in the workspace sees this file already", "artifact.sharing_open");
   }
   // Someone who only views it (ADR 0202) may not widen it through this older route either.
-  if (!(await readsItThere(db, userId, orgId, a)) || !(await personEdits(db, userId, orgId, a))) {
+  if (!(await changesSharing(db, userId, orgId, a))) {
     throw new ForbiddenError(
       a.channelId
         ? "Only who is in the conversation the file is in changes who sees it"
@@ -3099,7 +4296,7 @@ export async function setFileAccess(
   const { db } = deps;
   const a = await readable(deps, { type: "person", userId }, orgId, artifactId);
   if (!a.inDrive) throw new ValidationError(`a ${a.kind} lives in its conversation`, "artifact.not_in_drive");
-  if (!(await readsItThere(db, userId, orgId, a)) || !(await personEdits(db, userId, orgId, a))) {
+  if (!(await changesSharing(db, userId, orgId, a))) {
     throw new ForbiddenError(
       a.channelId
         ? "Only who edits the file in its conversation changes who sees and edits it"
@@ -3271,6 +4468,7 @@ export async function renameArtifact(
   const title = rawTitle.trim().slice(0, ARTIFACT_LIMITS.titleChars);
   if (!title) throw new ValidationError("title is required");
   if (title === a.title) return view(a, editableKind(a.kind));
+  const run = await auditRunOf(deps.db, actor, orgId);
   const row = await deps.db.transaction(async (tx) => {
     const [saved] = await tx
       .update(artifacts)
@@ -3285,6 +4483,7 @@ export async function renameArtifact(
       action: "artifact.renamed",
       target: { type: "artifact", id: a.id },
       details: { from: a.title, title },
+      ...run,
     });
     return saved;
   });
@@ -3297,34 +4496,45 @@ export async function renameArtifact(
 }
 
 /**
- * Deletes a file (people only; agents have no such tool). It leaves the Drive
- * and search; messages that show it say it was removed. It can be restored
- * for 30 days; then its contents are purged. Audited.
+ * Deletes a file, by a person or by an agent's `delete_files` (`requireDeleter` says who may). It leaves the Drive
+ * and search; messages that show it say it was removed. It can be restored for 30 days; then its contents are purged.
+ * Audited. `by` null: this server, for a file that goes with the message it was made for, whoever may still open it.
  */
-export async function deleteArtifact(deps: ArtifactDeps, userId: string, orgId: string, artifactId: string) {
-  const actor: ArtifactActor = { type: "person", userId };
-  const a = await readable(deps, actor, orgId, artifactId);
-  if (!(await canDeleteArtifact(deps.db, userId, orgId, a))) {
-    throw new ForbiddenError(
-      "Only who created it, who asked the agent, the agent's owner or an admin can delete this",
-      "artifact.delete_forbidden",
-    );
+export async function deleteArtifact(
+  deps: ArtifactDeps,
+  by: string | ArtifactActor | null,
+  orgId: string,
+  artifactId: string,
+): Promise<{ id: string; title: string }> {
+  const actor = by === null ? null : actorFrom(by);
+  const a = actor ? await readable(deps, actor, orgId, artifactId) : await loadArtifact(deps.db, orgId, artifactId);
+  if (!a) throw new NotFoundError("Artifact not found", "artifact.not_found");
+  // A poll or a block is part of its conversation's history, never the Drive's to throw away.
+  if (actor?.type === "agent" && !a.inDrive) {
+    throw new ValidationError(`a ${a.kind} lives in its conversation, not in the Drive`, "artifact.not_in_drive");
   }
+  const person = actor && (await requireDeleter(deps.db, actor, orgId, a, "delete"));
   await deps.db.transaction(async (tx) => {
     await tx.update(artifacts).set({ deletedAt: new Date() }).where(eq(artifacts.id, a.id));
+    // Restoring from the trash must never restore public access, nor lift an operator's end: that row stays, expired.
+    const publicLink = and(eq(schema.drivePublicLinks.orgId, orgId), eq(schema.drivePublicLinks.artifactId, a.id));
+    await tx.delete(schema.drivePublicLinks).where(and(publicLink, isNull(schema.drivePublicLinks.endedAt)));
+    await tx.update(schema.drivePublicLinks).set({ expiresAt: new Date() }).where(publicLink);
     await enqueueIndex(tx, { orgId, kind: "file", sourceId: a.id });
     await recordAudit(tx, {
       orgId,
-      actor: { type: "person", id: userId },
+      actor: actor ? authorOf(actor) : { type: "system", id: null },
       action: "artifact.deleted",
       target: { type: "artifact", id: a.id },
       details: { title: a.title },
+      ...(actor && auditRun(actor, person)),
     });
   });
   if (a.channelId) {
     await publishChannelEvent(deps.pubsub, { type: "artifact.deleted", channelId: a.channelId, artifactId: a.id });
   }
   await publishListChanged(deps.pubsub, orgId, "artifacts");
+  return { id: a.id, title: a.title };
 }
 
 /** A deleted file as the trash shows it. */
@@ -3339,13 +4549,31 @@ export interface TrashedArtifactView {
   purgeAt: string;
 }
 
-/** A trashed file this person can still read (as `readable` for live files), else null. */
-async function deletedRow(db: Database, userId: string, orgId: string, id: string) {
+/** A trashed file this person or agent can still read (as `readable` for live files), else null. */
+async function deletedRow(db: Database, actor: ArtifactActor | null, orgId: string, id: string) {
+  if (!UUID.test(id)) return null;
   const [a] = await db
     .select()
     .from(artifacts)
     .where(and(eq(artifacts.id, id), eq(artifacts.orgId, orgId), sql`${artifacts.deletedAt} is not null`));
-  return a && (await personCanRead(db, userId, orgId, a)) ? a : null;
+  return a && (!actor || (await canRead(db, actor, orgId, a))) ? a : null;
+}
+
+/** The titles of the files of `ids` that this person or agent reads, in the trash or not, in the order given. */
+export async function readableTitles(db: Database, actor: ArtifactActor, orgId: string, ids: readonly string[]) {
+  const valid = ids.filter((id) => UUID.test(id));
+  if (valid.length === 0) return [];
+  const rows = await db
+    .select()
+    .from(artifacts)
+    .where(and(eq(artifacts.orgId, orgId), inArray(artifacts.id, valid)));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const titles: string[] = [];
+  for (const id of valid) {
+    const a = byId.get(id);
+    if (a && (await canRead(db, actor, orgId, a))) titles.push(a.title);
+  }
+  return titles;
 }
 
 /** Still in the trash: deleted, and not longer ago than the trash keeps files. */
@@ -3397,18 +4625,22 @@ export async function listDeletedArtifacts(
   return out;
 }
 
-/** Brings a deleted file back (within 30 days), for the same people who may delete it. */
-export async function restoreArtifact(deps: ArtifactDeps, userId: string, orgId: string, artifactId: string) {
-  const a = await deletedRow(deps.db, userId, orgId, artifactId);
+/** Brings a deleted file back (within 30 days), for the same people and agents who may delete it (null: this server). */
+export async function restoreArtifact(
+  deps: ArtifactDeps,
+  by: string | ArtifactActor | null,
+  orgId: string,
+  artifactId: string,
+) {
+  const actor = by === null ? null : actorFrom(by);
+  const a = await deletedRow(deps.db, actor, orgId, artifactId);
   if (!a?.deletedAt) throw new NotFoundError("Artifact not found", "artifact.not_found");
   if (purgeAt(a.deletedAt).getTime() <= Date.now()) {
     throw new ConflictError("This file was deleted more than 30 days ago", "artifact.purged", {
       days: ARTIFACT_TRASH_DAYS,
     });
   }
-  if (!(await canDeleteArtifact(deps.db, userId, orgId, a))) {
-    throw new ForbiddenError("Only who could delete it can restore it", "artifact.restore_forbidden");
-  }
+  const person = actor && (await requireDeleter(deps.db, actor, orgId, a, "restore"));
   // Out of the trash, what it keeps on this server's storage counts against the limit again.
   const [kept] = await deps.db
     .select({ bytes: sql<string>`coalesce(sum(${artifactVersions.size}), 0)` })
@@ -3427,10 +4659,11 @@ export async function restoreArtifact(deps: ArtifactDeps, userId: string, orgId:
     await enqueueIndex(tx, { orgId, kind: "file", sourceId: a.id });
     await recordAudit(tx, {
       orgId,
-      actor: { type: "person", id: userId },
+      actor: actor ? authorOf(actor) : { type: "system", id: null },
       action: "artifact.restored",
       target: { type: "artifact", id: a.id },
       details: { title: a.title },
+      ...(actor && auditRun(actor, person)),
     });
     return updated;
   });
@@ -3456,6 +4689,9 @@ async function dropVersions(deps: ArtifactDeps, list: { version: VersionRow; org
  * messages can still say "File removed" with its title.
  */
 export async function purgeDeletedArtifacts(deps: ArtifactDeps, now = new Date()) {
+  await deps.db
+    .delete(schema.drivePublicLinks)
+    .where(and(sql`${schema.drivePublicLinks.expiresAt} <= ${now}`, isNull(schema.drivePublicLinks.endedAt)));
   const cutoff = new Date(now.getTime() - ARTIFACT_TRASH_DAYS * 86_400_000);
   const gone = sql`${artifacts.deletedAt} < ${cutoff.toISOString()}::timestamptz`;
   const versions = await deps.db
@@ -3487,7 +4723,7 @@ export async function purgeDeletedArtifacts(deps: ArtifactDeps, now = new Date()
  * would take them after 30 days. The same people who may restore it.
  */
 export async function purgeArtifactNow(deps: ArtifactDeps, userId: string, orgId: string, artifactId: string) {
-  const a = await deletedRow(deps.db, userId, orgId, artifactId);
+  const a = await deletedRow(deps.db, { type: "person", userId }, orgId, artifactId);
   if (!a?.deletedAt || purgeAt(a.deletedAt).getTime() <= Date.now()) {
     throw new NotFoundError("Artifact not found", "artifact.not_found");
   }
@@ -3523,22 +4759,29 @@ export async function purgeArtifactNow(deps: ArtifactDeps, userId: string, orgId
   await publishListChanged(deps.pubsub, orgId, "artifacts");
 }
 
-/** Message attachments (`meta.artifacts`) of deleted files, as `{ id, deleted: true, title }`. */
-export async function withDeletedArtifacts<T extends { meta: Record<string, unknown> }>(
-  db: Database,
-  orgId: string,
-  list: T[],
-): Promise<T[]> {
+/** Of the files attached to these messages (`meta.artifacts`), the deleted ones: for `markDeletedArtifacts`. */
+export function deletedArtifactsRead(db: Database, orgId: string, list: { meta: Record<string, unknown> }[]) {
   const ids = new Set<string>();
   for (const m of list) {
     const files = m.meta.artifacts;
     if (Array.isArray(files)) for (const f of files) if (f && typeof f.id === "string") ids.add(f.id);
   }
-  if (ids.size === 0) return list;
-  const gone = await db
+  return db
     .select({ id: artifacts.id, title: artifacts.title })
     .from(artifacts)
-    .where(and(eq(artifacts.orgId, orgId), inArray(artifacts.id, [...ids]), sql`${artifacts.deletedAt} is not null`));
+    .where(
+      and(
+        isAnyOf(artifacts.id, [...ids], { check: eq(artifacts.orgId, orgId) }),
+        sql`${artifacts.deletedAt} is not null`,
+      ),
+    );
+}
+
+/** Message attachments (`meta.artifacts`) of deleted files, as `{ id, deleted: true, title }`. */
+export function markDeletedArtifacts<T extends { meta: Record<string, unknown> }>(
+  list: T[],
+  gone: { id: string; title: string }[],
+): T[] {
   if (gone.length === 0) return list;
   const byId = new Map(gone.map((g) => [g.id, g]));
   return list.map((m) => {
@@ -3585,7 +4828,8 @@ export interface StoredDownload {
 /** Uploads download as they were sent (name and type); the other stored kinds as their stored form. */
 async function storedOf(deps: ArtifactDeps, a: ArtifactRow, v: VersionRow): Promise<StoredDownload> {
   const store = await deps.blobs.forConfig(a.orgId, v.storageConfigId);
-  const where = { store, key: v.blobKey, size: v.size, sha256: v.sha256 };
+  // A file uploaded in parts may have no hash of ours: its own id tells it from any other.
+  const where = { store, key: v.blobKey, size: v.size, sha256: v.sha256 || v.id };
   if (a.kind !== "file") {
     return { ...where, contentType: v.contentType, filename: fileName(a, v.version, EXTENSIONS[a.kind]) };
   }
@@ -3650,7 +4894,29 @@ export async function artifactFile(
   artifactId: string,
   options: { version?: number; format?: ArtifactFileFormat } = {},
 ): Promise<{ body: Uint8Array; contentType: string; filename: string }> {
-  const a = await readable(deps, { type: "person", userId }, orgId, artifactId);
+  return downloadOf(deps, await readable(deps, { type: "person", userId }, orgId, artifactId), options);
+}
+
+interface DownloadOptions {
+  version?: number;
+  format?: ArtifactFileFormat;
+  /**
+   * A live file on its way to another app (`fileBytesOf`): refused before its pictures are read when they alone pass
+   * `maxBytes`, and with `orWord` a document goes as Word when our PDFs can't draw its letters.
+   */
+  sent?: { maxBytes: number; orWord: boolean };
+}
+
+interface Download {
+  body: Uint8Array;
+  contentType: string;
+  filename: string;
+  /** A live file's: the number of the last change in it (0 with no live document). */
+  head?: number;
+}
+
+/** `artifactFile` of a file already checked for who reads it. */
+async function downloadOf(deps: ArtifactDeps, a: ArtifactRow, options: DownloadOptions): Promise<Download> {
   const v = await versionRow(deps.db, a, options.version);
   if (isLiveArtifactKind(a.kind)) return liveFile(deps, a, a.kind, v, options);
   if (a.kind === "file") {
@@ -3737,11 +5003,12 @@ export function setLiveExporter(exporter: LiveExporter | null) {
 }
 
 /** A live file's document at its head, or at its latest version when it has no live document (never one made here). */
-async function liveHeadDoc(deps: ArtifactDeps, a: ArtifactRow): Promise<Y.Doc> {
+async function liveHeadDoc(deps: ArtifactDeps, a: ArtifactRow): Promise<{ doc: Y.Doc; head: number }> {
   const stored = await loadStored(deps.db, a.orgId, a.id);
-  if (stored) return docOf(stored.state, stored.changes);
+  if (stored) return { doc: docOf(stored.state, stored.changes), head: stored.seq };
   const v = await versionRow(deps.db, a);
-  return versionDoc(a.kind as LiveArtifactKind, (await readVersion(deps, a, v)).body, v.contentType);
+  const { body } = await readVersion(deps, a, v);
+  return { doc: versionDoc(a.kind as LiveArtifactKind, body, v.contentType), head: 0 };
 }
 
 /** A live file's download: its head (no version asked) or a version's snapshot, as the exporter writes it. */
@@ -3750,26 +5017,29 @@ async function liveFile(
   a: ArtifactRow,
   kind: LiveArtifactKind,
   v: VersionRow,
-  options: { version?: number; format?: ArtifactFileFormat },
-): Promise<{ body: Uint8Array; contentType: string; filename: string }> {
-  const doc =
+  options: DownloadOptions,
+): Promise<Download> {
+  const { doc, head } =
     options.version === undefined
       ? await liveHeadDoc(deps, a)
-      : versionDoc(kind, (await readVersion(deps, a, v)).body, v.contentType);
+      : { doc: versionDoc(kind, (await readVersion(deps, a, v)).body, v.contentType), head: undefined };
   try {
-    const format = options.format ?? null;
+    const { sent } = options;
+    if (sent) assertFileSize(await exportPictureBytes(deps, a, kind, doc), sent.maxBytes);
+    const format =
+      sent?.orWord && kind === "document" && !documentFitsPdf(a.title, doc) ? "docx" : (options.format ?? null);
     if (kind === "document") {
       // Written here, with or without the Office exporter (ADR 0200).
       const out = await documentExport(deps, a, doc, format);
-      return { body: out.body, contentType: out.contentType, filename: fileName(a, v.version, out.ext) };
+      return { body: out.body, contentType: out.contentType, filename: fileName(a, v.version, out.ext), head };
     }
     if (liveExporter) {
       const out = await liveExporter({ deps, artifact: a, kind, doc, format });
-      return { body: out.body, contentType: out.contentType, filename: fileName(a, v.version, out.ext) };
+      return { body: out.body, contentType: out.contentType, filename: fileName(a, v.version, out.ext), head };
     }
     if (kind === "canvas" && (format === null || format === "json")) {
       const body = new TextEncoder().encode(JSON.stringify(doc.toJSON()));
-      return { body, contentType: "application/json", filename: fileName(a, v.version, "json") };
+      return { body, contentType: "application/json", filename: fileName(a, v.version, "json"), head };
     }
     const asked = (format ?? EXTENSIONS[kind]).toUpperCase();
     throw new ValidationError(`${asked} export is not available on this server`, "artifact.format_unavailable");
@@ -3850,8 +5120,12 @@ export async function requireLiveFile(
   }
   if (!options.write || access.mode === "edit") return access;
   if (actor.type === "agent") {
-    throw new ForbiddenError(
-      `You can read this file but not change it: ${outOfReach(access.artifact)}. Make your own with ${LIVE_TOOLS[access.kind].create} instead.`,
+    throw await viewOnlyForAgent(
+      deps.db,
+      actor,
+      orgId,
+      access.artifact,
+      `Make your own with ${LIVE_TOOLS[access.kind].create} instead.`,
     );
   }
   throw new ConflictError(
@@ -4097,7 +5371,7 @@ export async function copyLiveArtifact(
     sharing?: FileSharing;
   },
 ): Promise<ArtifactView> {
-  const doc = await liveHeadDoc(deps, a);
+  const { doc } = await liveHeadDoc(deps, a);
   try {
     return await insertLiveArtifact(deps, actor, orgId, {
       kind,

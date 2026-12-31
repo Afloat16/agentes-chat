@@ -11,11 +11,11 @@ import {
   InlineName,
   Input,
   Locked,
-  Menu,
   MenuHeading,
   MenuItem,
   MenuNote,
   MenuSeparator,
+  MoreMenu,
   OptionList,
   useDragScroll,
 } from "@agenteschat/ui";
@@ -34,6 +34,7 @@ import {
   useStageName,
 } from "@/lib/issues";
 import { useToast } from "@/lib/toast";
+import { fitSplit } from "@/lib/work-area";
 import type { DragEntry, IssueDrag } from "./issue-drag";
 
 /** The issue lists in the cache (every search): a move shows in all of them at once. */
@@ -287,7 +288,7 @@ export function Board({
       {/* As Trello's: the board fills the window under the page's head (under a tall one, a window's height the page
           scrolls down to), its scrollbar along the window's bottom, each column scrolling on its own (`.page-split`,
           over-pages.css); a press on its empty space and a drag slides it. */}
-      <div className="issues-boardframe page-split">
+      <div ref={fitSplit} className="issues-boardframe page-split">
         <div ref={wrap} className="issues-boardwrap" data-scroll-restoration-id="issues-board">
           <div className={cx("issues-board", grouped && "is-grouped")}>
             {stages ? (
@@ -474,19 +475,7 @@ function ColumnHead({
           )}
           {col.stage === "canceled" && fold}
           {col.stage !== "canceled" && (
-            <Menu
-              align="end"
-              label={t("issues.columns.options", { name })}
-              trigger={
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  iconOnly
-                  icon="more"
-                  aria-label={t("issues.columns.options", { name })}
-                />
-              }
-            >
+            <MoreMenu label={t("issues.columns.options", { name })}>
               <MenuHeading>{col.name ? `${name} · ${stageName(col.stage)}` : stageName(col.stage)}</MenuHeading>
               {index === 0 && <MenuNote>{t(`issues.columns.entry.${col.stage}`)}</MenuNote>}
               <MenuItem icon="edit" onSelect={onRename}>
@@ -517,7 +506,7 @@ function ColumnHead({
                 {t("issues.columns.delete")}
               </MenuItem>
               {only && <MenuNote>{t("issues.columns.onlyOne")}</MenuNote>}
-            </Menu>
+            </MoreMenu>
           )}
         </>
       )}
@@ -597,7 +586,7 @@ export function AddColumnDialog({
       title={t("issues.columns.newTitle")}
       description={where}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       <form
         style={{ display: "contents" }}
@@ -735,7 +724,7 @@ function DeleteColumnDialog({
       title={t("issues.columns.deleteTitle", { name })}
       description={n > 0 ? t("issues.columns.deleteBody", { count: n }) : t("issues.columns.deleteEmpty")}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       {n > 0 && (
         <Locked when={action.isPending}>

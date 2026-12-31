@@ -1,8 +1,8 @@
-import { everyoneWord, isEveryoneWord } from "@agenteschat/i18n/everyone";
+import { everyoneWord, isEveryoneWord, mentionsEveryone } from "@agenteschat/i18n/everyone";
 import { mentionsHandle } from "./markdown";
 import { can } from "./permissions";
 
-export { everyoneWord, isEveryoneWord };
+export { everyoneWord, isEveryoneWord, mentionsEveryone };
 
 /**
  * Whether the "@" list offers the mention of everyone (`@todos`), the server's rule (`insertMessageWithRuns`): the
@@ -21,8 +21,13 @@ export function everyoneSuggestion(query: string, locale: string): string | null
 export const isEveryoneMention = (meta: Record<string, unknown> | null | undefined, handle: string) =>
   meta?.mentionsEveryone === true && isEveryoneWord(handle);
 
-/** Whether a message is a mention of its reader: their `@handle`, or a mention of everyone. */
+/**
+ * Whether a message is a mention of its reader: their `@handle`, or a mention of everyone. Never an agent's note to
+ * itself (`meta.notice`), whoever it names.
+ */
 export const mentionsReader = (
   message: { body: string; meta?: Record<string, unknown> | null },
   handle?: string | null,
-) => message.meta?.mentionsEveryone === true || (!!handle && mentionsHandle(message.body, handle));
+) =>
+  !message.meta?.notice &&
+  (message.meta?.mentionsEveryone === true || (!!handle && mentionsHandle(message.body, handle)));

@@ -6,7 +6,7 @@ import type {
   BetaTextBlockParam,
   BetaTool,
 } from "@anthropic-ai/sdk/resources/beta/messages/messages";
-import { effortWithin, MODEL_CATALOG } from "./catalog";
+import { effortWithin, listedEffort, MODEL_CATALOG, refusesReasoning } from "./catalog";
 import {
   type ContentBlock,
   deniedError,
@@ -73,8 +73,8 @@ const INTERRUPTED_NOTE = "This part of the response was interrupted before it fi
  * (each caches prompt prefixes by itself), fallbacks, eager input
  * streaming, `countTokens` and `output_config.format`. Structured output is a
  * `structured_output` tool, forced where `tool_choice: any` is honored, and
- * its input comes back as the reply's JSON text. Medium effort is sent as
- * `high`: Kimi and GLM take only low, high and max. Tool results' images are left out too, unless `compat.images`
+ * its input comes back as the reply's JSON text. An endpoint's listed effort levels take precedence. Otherwise
+ * medium goes as `high` for Kimi and GLM. Tool results' images are left out too, unless `compat.images`
  * says the model reads them (Claude served by Amazon Bedrock), or pictures alone where the model's row says `images`.
  */
 export function createAnthropicProvider(
@@ -82,7 +82,7 @@ export function createAnthropicProvider(
     /** The provider's id in `PROVIDERS`. */
     id?: string;
     baseURL?: string;
-    compat?: { toolChoiceAny: boolean; images?: boolean };
+    compat?: { toolChoiceAny: boolean; images?: boolean; efforts?: readonly string[] };
     maxRetries?: number;
     /**
      * Ask models that hide their notes between tool calls for them (`thinking.display: "updates"`), sent to `onNote`.
@@ -109,12 +109,13 @@ export function createAnthropicProvider(
     id,
     async stream(input, { apiKey, workspaceId, onDelta, onNote }): Promise<ModelResult> {
       const request = laidOut(input);
+      const caching = request.promptCache !== false;
       const info = MODEL_CATALOG[request.model];
       const fallback = !compat && info?.serverSideFallback === true;
       const format = compat ? undefined : request.outputSchema;
       const answerSchema = compat ? request.outputSchema : undefined;
       const tools = [
-        ...toTools(request.tools ?? [], !compat, compat ? undefined : cacheControl(request)),
+        ...toTools(request.tools ?? [], !compat, compat || !caching ? undefined : cacheControl(request)),
         ...(answerSchema
           ? [
               {
@@ -131,9 +132,16 @@ export function createAnthropicProvider(
       // endpoint gets no effort: MiniMax takes one only on the model that always thinks. A forced tool is refused
       // while the model thinks, so that answer goes without thinking, or unforced on a model that always thinks.
       const thinkingOff = (request.effort === "none" || forced) && info?.leastThinking === "off";
-      const asked =
-        thinkingOff && compat ? undefined : request.effort === "none" ? "low" : effortWithin(request.effort, info);
-      const effort = compat && asked === "medium" ? "high" : asked;
+      const asked = thinkingOff && compat ? undefined : request.effort === "none" ? "low" : request.effort;
+      const effortKey = `${options.baseURL}|${request.model}`;
+      let effort =
+        compat && effortless.has(effortKey)
+          ? undefined
+          : compat?.efforts && asked
+            ? listedEffort(asked, compat.efforts)
+            : compat && asked === "medium"
+              ? "high"
+              : effortWithin(asked, info);
       const partial: PartialUsage = {
         inputTokens: null,
         cacheReadTokens: 0,
@@ -164,9 +172,9 @@ export function createAnthropicProvider(
             id,
             withThinking,
             // Anthropic behind a compatible endpoint refuses a 1-hour breakpoint after the system's 5-minute ones.
-            compat ? undefined : cacheControl(request),
+            !caching ? null : compat ? undefined : cacheControl(request),
           ),
-          ...(compat ? {} : { cache_control: { type: "ephemeral" as const } }),
+          ...(compat || !caching ? {} : { cache_control: { type: "ephemeral" as const } }),
           ...(tools.length > 0 ? { tools } : {}),
           ...(forced && thinkingOff ? { tool_choice: { type: "any" as const } } : {}),
           ...(thinkingOff
@@ -282,6 +290,18 @@ export function createAnthropicProvider(
           ...(leftOut ? { imagesLeftOut: true as const } : {}),
         };
       };
+      /** `call`, and once more with no effort where a compatible endpoint's model takes none. */
+      const answered = async (withThinking: boolean): Promise<ModelResult> => {
+        try {
+          return await call(withThinking);
+        } catch (error) {
+          if (!compat || !effort || !refusesReasoning(error)) throw error;
+          effort = undefined;
+          const result = await call(withThinking);
+          effortless.add(effortKey);
+          return result;
+        }
+      };
       const failure = (error: unknown) => {
         const mapped = toProviderError(error);
         if (partial.inputTokens !== null || partial.outputChars > 0) mapped.partial = partial;
@@ -289,13 +309,13 @@ export function createAnthropicProvider(
       };
       let refused: string;
       try {
-        return await call(true);
+        return await answered(true);
       } catch (error) {
         if (!refusesThinking(error)) throw failure(error);
         refused = toProviderError(error).message;
       }
       try {
-        return { ...(await call(false)), thinking: { refused } };
+        return { ...(await answered(false)), thinking: { refused } };
       } catch (error) {
         const last = failure(error);
         throw new ProviderError(
@@ -356,9 +376,9 @@ const room = (request: ModelRequest) => ({
  * within the 4 allowed). Without `breakpoints` (another company's endpoint) they stay plain 5-minute ones.
  */
 function toSystem(request: ModelRequest, breakpoints?: { control: CacheControl; max: number }): BetaTextBlockParam[] {
-  const control = breakpoints?.control ?? { type: "ephemeral" as const };
+  const control = request.promptCache === false ? null : (breakpoints?.control ?? { type: "ephemeral" as const });
   if (typeof request.system === "string") {
-    return [{ type: "text", text: request.system, cache_control: control }];
+    return [{ type: "text", text: request.system, ...(control ? { cache_control: control } : {}) }];
   }
   const blocks = request.system.filter((b) => b.text.length > 0);
   const marked = blocks.filter((b) => b.cache);
@@ -366,7 +386,7 @@ function toSystem(request: ModelRequest, breakpoints?: { control: CacheControl; 
   return blocks.map((b) => ({
     type: "text" as const,
     text: b.text,
-    ...(kept.has(b) ? { cache_control: control } : {}),
+    ...(control && kept.has(b) ? { cache_control: control } : {}),
   }));
 }
 
@@ -396,7 +416,7 @@ function toMessageParams(
   messages: ModelMessage[],
   provider: string,
   withThinking = true,
-  control: CacheControl = { type: "ephemeral" },
+  control: CacheControl | null = { type: "ephemeral" },
 ): BetaMessageParam[] {
   let from = 0;
   messages.forEach((m, i) => {
@@ -411,7 +431,7 @@ function toMessageParam(
   message: ModelMessage,
   provider: string,
   thinking: boolean,
-  control: CacheControl,
+  control: CacheControl | null,
 ): BetaMessageParam {
   if (typeof message.content === "string") return { role: message.role, content: message.content };
   return { role: message.role, content: message.content.flatMap((b) => toBlockParam(b, provider, thinking, control)) };
@@ -421,12 +441,12 @@ function toBlockParam(
   block: ContentBlock,
   provider: string,
   thinking: boolean,
-  control: CacheControl,
+  control: CacheControl | null,
 ): BetaContentBlockParam[] {
   switch (block.type) {
     case "text":
       // The history's end keeps the prompt's TTL: a message after a pause still reads the conversation (token-trim B8).
-      return [{ type: "text", text: block.text, ...(block.cache ? { cache_control: control } : {}) }];
+      return [{ type: "text", text: block.text, ...(control && block.cache ? { cache_control: control } : {}) }];
     case "tool_use":
       return [{ type: "tool_use", id: block.id, name: block.name, input: block.input }];
     case "tool_result":
@@ -471,6 +491,9 @@ function fromContentBlock(block: BetaContentBlock, provider: string): ContentBlo
     return { type: "tool_use", id: block.id, name: block.name, input: (block.input ?? {}) as Record<string, unknown> };
   return { type: "opaque", provider, data: block as unknown as Record<string, unknown> };
 }
+
+/** Compatible endpoints' models that answered only once no effort was sent, per `${baseURL}|${model}`: asked for none since. */
+const effortless = new Set<string>();
 
 /** A 400 about the thinking sent back (a signature it can't verify, a block out of place): worth a call without it. */
 const refusesThinking = (error: unknown) =>

@@ -1,0 +1,5 @@
+/* "Encaminhar mensagem" (ForwardDialog.tsx): what goes and the comment, which stay in sight while the list scrolls. */
+.fwd-compose.fwd-compose {
+  flex: none;
+  gap: var(--space-3);
+}

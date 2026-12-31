@@ -31,15 +31,35 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { type ComponentProps, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  Fragment,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { failedOffline } from "@/chat/offline";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import type { ConnectStart } from "@/components/devices/ConnectDialog";
 import { HelpLink } from "@/components/HelpLink";
-import { type ImportFocus, ImportSheet, type ImportSheetKind, useFocusOn } from "@/components/ImportSheet";
+import { accessOf, ImportAccess, WhoUses } from "@/components/ImportAccess";
+import {
+  type ImportFocus,
+  ImportSheet,
+  type ImportSheetKind,
+  type OneAgentImport,
+  useFocusOn,
+} from "@/components/ImportSheet";
 import { arrivals } from "@/components/lodi-cursor/arrivals";
 import { useOrg } from "@/components/org-context";
+import { SectorChip } from "@/components/SectorSelect";
+import { useZipDownload } from "@/hooks/useZipDownload";
 import {
   type AgentFile,
   type ImportFile,
@@ -54,11 +74,13 @@ import {
   agentsArrived,
   agentsSince,
   applyInChunks,
+  asksOf,
   blockedItems,
   bundleOrigin,
   CARD_MARK,
   cardName,
   choosable,
+  comesByDefault,
   copyAgentFiles,
   droppedFiles,
   type FileLeft,
@@ -73,18 +95,23 @@ import {
   importApplyErrorText,
   isGithubLink,
   itemId,
+  kindIds,
   kindsLine,
   MANY_FILES,
   madeByImport,
   NOT_GITHUB,
   picksOf,
   todoLine,
+  widerPicked,
 } from "@/lib/import-flow";
+import { lazyDialog } from "@/lib/lazy-dialog";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { hasFiles } from "@/lib/obsidian";
 import { useTheme } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
-import { saveExport } from "@/lib/workspace-export";
 import "./import-flow.css";
+
+const ConnectDialog = lazyDialog(() => import("@/components/devices/ConnectDialog").then((m) => m.ConnectDialog));
 
 const KIND_ICON: Record<ImportItemKind, IconName> = {
   agent: "agent",
@@ -101,6 +128,7 @@ const TODO_ICON: Record<BundleTodo["kind"], IconName> = {
   file: "file",
   path: "file",
   webhook: "link",
+  computer: "computer",
 };
 /** Why the agents' files stay behind, in the order they're listed. */
 const FILE_LEFT: Record<FileLeft, IconName> = {
@@ -130,12 +158,13 @@ type ReadInput = { files: PickedFile[] | Promise<PickedFile[]> } | { url: string
  * linked or pasted into a bundle; plan it on the server (dry run); the person
  * picks; apply. Nothing is written before `apply`.
  */
-export function useImportFlow(orgId: string | null) {
+export function useImportFlow(orgId: string | null, startCard: ImportCard | null = null) {
   const api = useApi();
   const qc = useQueryClient();
   const { t } = useTranslation();
   const toast = useToast();
-  const [card, pickCard] = useState<ImportCard | null>(null);
+  // `startCard`: the source picked before the flow opened (the onboarding's "Start from what you already use").
+  const [card, pickCard] = useState<ImportCard | null>(startCard);
   const [busy, setBusy] = useState<"reading" | "planning" | null>(null);
   const [failure, setFailure] = useState<ImportFailure | null>(null);
   const [planned, setPlanned] = useState<{
@@ -157,6 +186,10 @@ export function useImportFlow(orgId: string | null) {
   const [report, setReport] = useState<ImportItemResult[] | null>(null);
   // "Copiar os arquivos para o Drive", on until turned off; then the copy, which runs after the import.
   const [copyFiles, setCopyFiles] = useState(true);
+  // "Keep who could use each agent", on until turned off.
+  const [keepAccess, setKeepAccess] = useState(true);
+  // Asked for once, it stays: a try that failed may have made agents with it, and a later one never changes theirs.
+  const [accessSent, setAccessSent] = useState(false);
   const [copy, setCopy] = useState<{
     done: number;
     total: number;
@@ -172,12 +205,7 @@ export function useImportFlow(orgId: string | null) {
   const agentIds = useRef(new Map<string, string>());
   // Closing the page stops the copy (the browser sends each file): ask first.
   const copying = !!copy?.running;
-  useEffect(() => {
-    if (!copying) return;
-    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [copying]);
+  useLeaveGuard(copying);
   // Agents whose files were sent to the Drive, so a later apply (a retry) sends only those it brought.
   const sent = useRef(new Set<string>());
   // Connect with MCP or Prompt only, per source, once the person picks one (until then, the source's default).
@@ -263,7 +291,7 @@ export function useImportFlow(orgId: string | null) {
       if (!current()) return;
       step = "plan";
       setBusy("planning");
-      const plan = await api.imports.apply(orgId, { bundle, dryRun: true });
+      const plan = await api.imports.apply(orgId, { bundle, dryRun: true, keepAccess: true });
       if (!current()) return;
       done.current = new Map();
       agentIds.current = new Map();
@@ -278,15 +306,51 @@ export function useImportFlow(orgId: string | null) {
         workflows: parsed.workflows,
         passes: parsed.passes,
       });
-      setPick(new Set(plan.items.filter(choosable).map(itemId)));
+      setPick(new Set(plan.items.filter(comesByDefault).map(itemId)));
       setReport(null);
       setCopyFiles(parsed.files.filter((f) => !f.skip).length <= MANY_FILES);
+      setKeepAccess(true);
+      setAccessSent(false);
       setCopy(null);
       setCard(bundleOrigin(bundle).card);
     } catch (cause) {
       if (current()) setFailure({ from, step, cause });
     } finally {
       if (current()) setBusy(null);
+    }
+  };
+
+  /**
+   * Plans a bundle already read, as a read does after parsing: the agents an onboarding import left for later (ADR
+   * 0264 addendum of 2026-11-29), which the first agent's checklist brings. Everything it can bring is picked; what the
+   * onboarding brought shows as already here. Its files, read only from a folder, aren't kept: none to copy.
+   */
+  const load = async (bundle: MigrationBundle) => {
+    if (!orgId) return;
+    setTouched(true);
+    const mine = ++run.current;
+    last.current = null;
+    setFailure(null);
+    setBusy("planning");
+    try {
+      const plan = await api.imports.apply(orgId, { bundle, dryRun: true, keepAccess: true });
+      if (mine !== run.current) return;
+      done.current = new Map();
+      agentIds.current = new Map();
+      sent.current = new Set();
+      focus.current = "preview";
+      setPlanned({ bundle, items: plan.items, skipped: [], files: [], junk: 0, workflows: [], passes: {} });
+      setPick(new Set(plan.items.filter(comesByDefault).map(itemId)));
+      setReport(null);
+      setCopyFiles(false);
+      setKeepAccess(true);
+      setAccessSent(false);
+      setCopy(null);
+      setCard(bundleOrigin(bundle).card);
+    } catch (cause) {
+      if (mine === run.current) setFailure({ from: "paste", step: "plan", cause });
+    } finally {
+      if (mine === run.current) setBusy(null);
     }
   };
 
@@ -340,11 +404,17 @@ export function useImportFlow(orgId: string | null) {
     const ids = picksOf(planned.items, pick, blockedItems(planned.bundle, planned.items, pick));
     if (ids.length === 0) return [];
     setProgress({ done: 0, total: ids.length });
+    setAccessSent(true);
     try {
       const items = await applyInChunks(
         api,
         orgId,
-        { bundle: prepare ? prepare(planned.bundle) : planned.bundle, pick: ids },
+        {
+          bundle: prepare ? prepare(planned.bundle) : planned.bundle,
+          pick: ids,
+          keepAccess,
+          acceptWider: widerPicked(planned.items, pick),
+        },
         done.current,
         (n) => setProgress({ done: n, total: ids.length }),
       );
@@ -365,6 +435,9 @@ export function useImportFlow(orgId: string | null) {
       void qc.invalidateQueries({ queryKey: keys.org(orgId) });
     }
   };
+
+  /** Picks exactly these, the rest unpicked: the onboarding's one agent and what is its own (`agentOwn`). */
+  const only = useCallback((ids: Iterable<string>) => setPick(new Set(ids)), []);
 
   const toggle = (ids: string[], on: boolean, set = setPick) =>
     set((p) => {
@@ -414,9 +487,14 @@ export function useImportFlow(orgId: string | null) {
       setBusy(null);
     },
     apply,
+    load,
     toggle: (ids: string[], on: boolean) => toggle(ids, on),
+    only,
     copyFiles,
     setCopyFiles,
+    keepAccess,
+    setKeepAccess,
+    accessSent,
     copy,
     /** The agents here after the import, by key (for links to their files). */
     agentIds: agentIds.current,
@@ -446,6 +524,8 @@ export function useImportFlow(orgId: string | null) {
 }
 
 export type ImportFlowState = ReturnType<typeof useImportFlow>;
+/** The onboarding's way (`OneAgentImport`), for the dialogs around the flow: the sheet itself loads only with it. */
+export type { OneAgentImport };
 
 const applyErrorText = (t: TFunction, error: unknown) => importApplyErrorText(t, error, failedOffline);
 
@@ -458,21 +538,25 @@ function whyText(t: TFunction, kind: ImportItemKind, reason: ImportSkipReason) {
 
 /**
  * The whole flow: the source cards and the drop zone, the plan to pick from,
- * then the report. `standalone` (Configurações) has its own Importar button and
- * links to the workspace's pages; onboarding applies when its agents step
- * continues, and links nowhere (until it's finished, every page of the workspace
- * leads back to it). `level` is the flow's top heading level.
+ * its Importar button, then the report. `standalone` (Configurações, a new agent's
+ * card) links to the workspace's pages; the onboarding's links nowhere (until it's
+ * finished, every page of the workspace leads back to it), and what it brings
+ * becomes the first agent as its dialog closes (ADR 0264 addendum). `level` is the
+ * flow's top heading level.
  */
 export function ImportFlow({
   flow,
   orgId,
   standalone = false,
   level = 2,
+  one,
 }: {
   flow: ImportFlowState;
   orgId: string;
   standalone?: boolean;
   level?: 2 | 3;
+  /** The onboarding's: one agent comes, and the others wait (`OneAgentImport`). */
+  one?: OneAgentImport;
 }) {
   // Every source has its sheet, over whichever step shows (ADR 0055, addendum 2026-11-16). Picked before this showed
   // (the onboarding's own cards): its sheet is open from the start.
@@ -482,6 +566,11 @@ export function ImportFlow({
     setSheet(kind);
   };
   const close = () => {
+    // The onboarding's one agent is chosen on the sheet only: once read, closing it leaves the import.
+    if (one && flow.planned && !flow.report) {
+      one.onLeave();
+      return;
+    }
     // Back on the page, what it shows now takes the focus: the sheet's own opener may be gone.
     if (flow.planned) flow.focus.current = flow.report ? "report" : "preview";
     setSheet(null);
@@ -493,7 +582,7 @@ export function ImportFlow({
       {flow.planned && flow.report ? (
         <ImportReport flow={flow} orgId={orgId} level={level} onAnother={flow.reset} linked={standalone} />
       ) : flow.planned ? (
-        <Preview flow={flow} orgId={orgId} standalone={standalone} level={level} />
+        <Preview flow={flow} orgId={orgId} level={level} />
       ) : (
         <Picker flow={flow} open={sheet} onOpen={open} />
       )}
@@ -503,6 +592,7 @@ export function ImportFlow({
         orgId={orgId}
         onClose={close}
         standalone={standalone}
+        one={one}
         todos={
           todo.length > 0 ? (
             <Todos todo={todo} nameOf={index.nameOf} orgId={orgId} linked={standalone && flow.report !== null} />
@@ -584,7 +674,7 @@ function Picker({
       {/* biome-ignore lint/a11y/useSemanticElements: pressable cards, not a native fieldset */}
       <div className="imp-sources" role="group" aria-label={t("onboarding.import.sourcesLabel")}>
         {IMPORT_CARDS.map((c) => (
-          <OptionCard key={c} stacked pressed={open === c} onClick={() => onOpen(c)} className="imp-source">
+          <OptionCard key={c} pressed={open === c} onClick={() => onOpen(c)} className="imp-source imp-source--line">
             <SourceMark card={c} />
             <span className="ac-option__title">{cardName(t, c)}</span>
           </OptionCard>
@@ -637,17 +727,7 @@ function useBundleIndex(flow: ImportFlowState) {
 const RANK: Record<ImportItemResult["action"], number> = { create: 0, update: 0, unchanged: 1, skip: 2 };
 
 /** The dry run, to pick from: groups with a status per row, then what to do after and what stays behind. */
-export function Preview({
-  flow,
-  orgId,
-  standalone,
-  level,
-}: {
-  flow: ImportFlowState;
-  orgId: string;
-  standalone: boolean;
-  level: 2 | 3;
-}) {
+export function Preview({ flow, orgId, level }: { flow: ImportFlowState; orgId: string; level: 2 | 3 }) {
   const { t } = useTranslation();
   const heading = useFocusOn<HTMLHeadingElement>(flow, "preview");
   const index = useBundleIndex(flow);
@@ -697,7 +777,10 @@ export function Preview({
         {IMPORT_KINDS.map((kind) => {
           const rows = items.filter((i) => i.kind === kind).sort((a, b) => RANK[a.action] - RANK[b.action]);
           return rows.length > 0 ? (
-            <Group key={kind} kind={kind} rows={rows} flow={flow} blocked={blocked} index={index} level={sub} />
+            <Fragment key={kind}>
+              <Group kind={kind} rows={rows} flow={flow} blocked={blocked} index={index} orgId={orgId} level={sub} />
+              {kind === "agent" && <ImportAccess flow={flow} />}
+            </Fragment>
           ) : null;
         })}
         <FilesGroup flow={flow} index={index} level={sub} />
@@ -728,19 +811,12 @@ export function Preview({
         <span>{t("onboarding.import.never")}</span>
       </p>
 
-      {standalone ? (
-        <ApplyBar flow={flow} count={picks.length} />
-      ) : (
-        <p className="imp-note ac-iconline">
-          <Icon name="info" size={16} />
-          <span>{t("onboarding.import.withTeam")}</span>
-        </p>
-      )}
+      <ApplyBar flow={flow} count={picks.length} />
     </section>
   );
 }
 
-/** Importar (Configurações): the count, the progress while it runs, and what to do when it fails. */
+/** Importar: the count, the progress while it runs, and what to do when it fails. */
 function ApplyBar({ flow, count }: { flow: ImportFlowState; count: number }) {
   const { t } = useTranslation();
   const apply = useMutation({ mutationFn: () => flow.apply(), meta: { silent: true } });
@@ -782,6 +858,7 @@ function Group({
   flow,
   blocked,
   index,
+  orgId,
   level,
 }: {
   kind: ImportItemKind;
@@ -789,21 +866,23 @@ function Group({
   flow: ImportFlowState;
   blocked: Map<string, ImportSkipReason>;
   index: Index;
+  orgId: string;
   level: 3 | 4;
 }) {
   const { t } = useTranslation();
   const long = rows.length > SHOWN + 2;
   const [open, setOpen] = useState(!long);
-  const free = rows.filter((i) => choosable(i) && !blocked.has(itemId(i))).map(itemId);
-  const on = free.filter((id) => flow.pick.has(id)).length;
+  // What starts unticked is ticked on its own row, never by the group's box.
+  const all = rows.filter((i) => comesByDefault(i) && !blocked.has(itemId(i))).map(itemId);
+  const on = all.filter((id) => flow.pick.has(id)).length;
   const title = t(`onboarding.import.groups.${kind}`);
   return (
     <section className="imp-group" aria-labelledby={`imp-group-${kind}`}>
       <div className="imp-group__head">
-        {free.length > 0 ? (
+        {all.length > 0 ? (
           <Checkbox
-            checked={on === 0 ? false : on === free.length ? true : "indeterminate"}
-            onCheckedChange={(v) => flow.toggle(free, v)}
+            checked={on === 0 ? false : on === all.length ? true : "indeterminate"}
+            onCheckedChange={(v) => flow.toggle(kindIds(rows, v), v)}
             aria-label={t("onboarding.import.bringAll", { group: title })}
           />
         ) : (
@@ -823,6 +902,7 @@ function Group({
             flow={flow}
             reason={item.action === "skip" ? item.reason : blocked.get(itemId(item))}
             index={index}
+            orgId={orgId}
           />
         ))}
       </ul>
@@ -950,6 +1030,7 @@ function Row({
   flow,
   reason,
   index,
+  orgId,
 }: {
   rowId: string;
   item: ImportItemResult;
@@ -957,6 +1038,7 @@ function Row({
   /** Why it won't come: the plan's skip, or something it needs that was unchecked. */
   reason: ImportSkipReason | undefined;
   index: Index;
+  orgId: string;
 }) {
   const { t } = useTranslation();
   const id = itemId(item);
@@ -1016,6 +1098,8 @@ function Row({
   else {
     if (item.reason === "model_not_in_catalog") notes.push(t("onboarding.import.why.model_not_in_catalog"));
     if (item.action === "update") notes.push(t("onboarding.import.updates"));
+    const asks = item.kind === "agent" ? asksOf(item, index.agents.get(item.key)?.approvals) : null;
+    if (asks) notes.push(t(`onboarding.import.asks.${asks}`));
   }
   if (item.renamedTo && !reason) {
     const wanted = index.agents.get(item.key)?.handle ?? item.key;
@@ -1036,6 +1120,7 @@ function Row({
           {l}
         </span>
       ))}
+      {!reason && <WhoUses who={accessOf(flow, item, t)} />}
       {notes.map((n) => (
         <span key={n} className="imp-row__note">
           {n}
@@ -1068,16 +1153,18 @@ function Row({
       ) : (
         <span className="imp-row__text ac-actrow__text">{text}</span>
       )}
-      {status && (
+      {status ? (
         <Chip id={`${rowId}-status`} icon={status.icon} tone={status.tone} className="imp-row__chip ac-tail">
           {t(`onboarding.import.status.${status.key}`)}
         </Chip>
+      ) : (
+        item.department && <SectorChip orgId={orgId} name={item.department} className="imp-row__chip ac-tail" />
       )}
     </li>
   );
 }
 
-/** Where a to-do is done: Conectores, the team or the Drive. A secret has no page: the agent asks for it in the chat. */
+/** Where a to-do is done: Conectores, the team, the Drive, or the dialog that connects a computer. A secret has no page: the agent asks for it in the chat. */
 function TodoLink({ kind, orgId }: { kind: BundleTodo["kind"]; orgId: string }) {
   const { t } = useTranslation();
   if (kind === "secret") return null;
@@ -1103,6 +1190,7 @@ function TodoLink({ kind, orgId }: { kind: BundleTodo["kind"]; orgId: string }) 
       </Link>
     );
   }
+  if (kind === "computer") return <ConnectComputerTodo label={label} />;
   return (
     <Link
       to="/org/$orgId/settings/$section"
@@ -1111,6 +1199,25 @@ function TodoLink({ kind, orgId }: { kind: BundleTodo["kind"]; orgId: string }) 
     >
       {label}
     </Link>
+  );
+}
+
+/** Connects a computer over the report, which stays under it; nothing for who may not connect one. */
+function ConnectComputerTodo({ label }: { label: string }) {
+  const { org } = useOrg();
+  const [start, setStart] = useState<ConnectStart | null>(null);
+  if (!can(org, "pair_computers")) return null;
+  return (
+    <>
+      <Button variant="link" className="imp-todo__link" onClick={() => setStart({ step: "choose" })}>
+        {label}
+      </Button>
+      {start && (
+        <Suspense fallback={null}>
+          <ConnectDialog start={start} onClose={() => setStart(null)} />
+        </Suspense>
+      )}
+    </>
   );
 }
 
@@ -1395,8 +1502,8 @@ export function ImportExportSection() {
   const { org } = useOrg();
   const api = useApi();
   const flow = useImportFlow(org.id);
+  const zip = useZipDownload();
   if (!can(org, "create_agents")) return null;
-  const download = () => saveExport(api, org.id);
   return (
     <>
       {makesAgents(org) && (
@@ -1411,14 +1518,14 @@ export function ImportExportSection() {
           id="imp-export-title"
           title={t("settings.import.exportTitle")}
           action={
-            <Button icon="download" onClick={download}>
+            <Button icon="download" loading={zip.busy} onClick={() => zip.save(() => api.imports.exportZip(org.id))}>
               {t("settings.import.download")}
             </Button>
           }
         />
         <p className="imp-note ac-iconline">
           <Icon name="lock" size={16} />
-          <span>{t("settings.import.neverLine")}</span>
+          <span>{t("settings.import.holdsLine")}</span>
         </p>
         <p className="imp-help">
           <HelpLink slug="import" section="export">

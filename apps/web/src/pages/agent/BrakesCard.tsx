@@ -1,4 +1,4 @@
-import { type AgentBrakes, BRAKES_DEFAULTS, useAgents, useUpdateAgent } from "@agenteschat/client";
+import { type AgentBrakes, BRAKES_DEFAULTS, useAgents, useAgentsCallPeople, useUpdateAgent } from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { Button, Card, CheckboxPill, Input, Segmented, Select, SettingNote, SettingRow, Switch } from "@agenteschat/ui";
 import { useEffect, useState } from "react";
@@ -12,8 +12,9 @@ const PRS = ["0", "1", "2", "3", "5", "10"];
 
 /**
  * Configurações → Autonomia sem pedido (ADR 0131): what the agent may start that nobody asked for directly (costly
- * work asks first, how many jobs at once, PRs an hour) and which agents it may call. Saved at once, outside the page's
- * save bar, by who manages the agent (`managesAgent`); everyone else reads it. The defaults keep today's autonomy for normal use.
+ * work asks first, how many jobs at once, PRs an hour), which agents it may call and whether it may ring people. Saved
+ * at once, outside the page's save bar, by who manages the agent (`managesAgent`); everyone else reads it. The defaults
+ * keep today's autonomy for normal use.
  */
 export function BrakesCard() {
   const { t } = useTranslation();
@@ -21,6 +22,7 @@ export function BrakesCard() {
   const { agent } = useAgentEdit();
   const update = useUpdateAgent(org.id, agent.id);
   const agents = useAgents(org.id);
+  const callsPeople = useAgentsCallPeople(org.id);
   const toast = useToast();
   const editable = managesAgent(agent);
   const saved: AgentBrakes = agent.brakes ?? BRAKES_DEFAULTS;
@@ -39,7 +41,13 @@ export function BrakesCard() {
   ];
   return (
     <Card as="section" className="agp-card" aria-labelledby="agp-brakes">
-      <CardHead id="agp-brakes" icon="shield" title={t("brakes.title")} subtitle={t("brakes.subtitle")} />
+      <CardHead
+        id="agp-brakes"
+        icon="shield"
+        title={t("brakes.title")}
+        subtitle={t("brakes.subtitle")}
+        hint={{ name: t("common.about", { label: t("brakes.title") }), text: t("brakes.peopleNote") }}
+      />
       <SettingRow
         title={t("brakes.costly")}
         hint={{ name: t("common.about", { label: t("brakes.costly") }), text: t("brakes.costlyHelp") }}
@@ -130,6 +138,20 @@ export function BrakesCard() {
           ))}
         </div>
       )}
+      {callsPeople && (
+        <SettingRow
+          title={t("brakes.callPeople")}
+          hint={{ name: t("common.about", { label: t("brakes.callPeople") }), text: t("brakes.callPeopleHelp") }}
+          htmlFor="agp-brakes-people"
+        >
+          <Switch
+            id="agp-brakes-people"
+            checked={b.callPeople}
+            disabled={!editable}
+            onCheckedChange={(callPeople) => save({ callPeople })}
+          />
+        </SettingRow>
+      )}
       <SettingRow
         title={t("brakes.project")}
         hint={{ name: t("common.about", { label: t("brakes.project") }), text: t("brakes.projectHelp") }}
@@ -155,9 +177,6 @@ export function BrakesCard() {
           />
         </SettingRow>
       )}
-      <SettingNote icon="info" quiet>
-        {t("brakes.peopleNote")}
-      </SettingNote>
     </Card>
   );
 }
