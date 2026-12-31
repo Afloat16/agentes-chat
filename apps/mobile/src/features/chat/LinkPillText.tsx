@@ -62,7 +62,7 @@ export function LinkPillText({
           )}
         </InlineMark>
       ) : null}
-      {uri ? MARK_GAP : null}
+      {uri ? SITE_GAP : null}
       {kind ? (
         <>
           <RNText style={look.words}>{pill.name}</RNText>{" "}
@@ -111,15 +111,17 @@ export function SitePillText({
           />
         )}
       </InlineMark>
-      {MARK_GAP}
+      {SITE_GAP}
       <RNText style={look.words}>{pill.text}</RNText>
     </LinkWords>
   );
 }
 
-/** Between a pill's mark and its words, a third of the letters' size, about the web's 6: a site's icon fills its box, so
- * a plain space set it against the first word. */
-const MARK_GAP = "\u2004";
+/**
+ * `MARK_GAP` after a site's icon: a third of the letters' size, about the web's 6. The icon fills its box, so a plain
+ * space set it against the first word.
+ */
+const SITE_GAP = "\u2004\u2060";
 
 const styles = StyleSheet.create({
   // Raw text in the message's paragraph, which the kit's `Text` doesn't reach: semibold on iOS, Material's medium on

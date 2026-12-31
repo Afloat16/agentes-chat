@@ -1263,8 +1263,8 @@ export function namedLook(colors: Pick<AppColors, "ink" | "muted" | "faint">, in
 }
 
 /**
- * A message's, a file's or an id's pill in a message's words: the page's ink on the sunken plate, and over a solid
- * bubble of mine (`ink`) the bubble's words' color on a plate of it, as a mention's (the web's `.channel-ref` there).
+ * A message's or a session's chip in a message's words: the page's ink on the sunken plate, and over a solid bubble of
+ * mine (`ink`) the bubble's words' color on a plate of it, as a mention's (the web's `.channel-ref` there).
  * In any other bubble (`bubble`) the plate is code's: the sunken one is the page's, near black over a bubble in the dark
  * theme and the gray bubble's own color in the light one.
  */
