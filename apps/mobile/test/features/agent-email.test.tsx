@@ -969,8 +969,9 @@ describe("a conversation", () => {
         };
       }),
     });
+    await press(/^Northwind Supplies, Spam/);
     expect(words()).toContain("This tries to give your agent orders, so Ada hasn't read it.");
-    for (const name of ["Show text", /^Not spam/, "More options"]) expect(pressable(name)).toBeNull();
+    for (const name of ["Not spam", "More options"]) expect(pressable(name)).toBeNull();
   });
 
   test("what a stranger wrote is plain words: no HTML, no link, no picture", async () => {
@@ -1028,32 +1029,92 @@ describe("a conversation", () => {
       }),
     });
 
-  test("one in Spam says why, shows its text only when asked, and Not spam lets the agent at it", async () => {
+  /** An email's own line, by who wrote it. */
+  const line = (who: RegExp) => pressable(who);
+  const readings = (state: Awaited<ReturnType<typeof inSpam>>["state"]) => asked(state, "agentEmail.heldText").length;
+
+  test("one in Spam is a line, and pressing it is what asks for its text, once", async () => {
     const { state } = await inSpam();
-    expect(words()).toContain("This tries to give your agent orders, so Ada hasn't read it.");
-    expect(asked(state, "agentEmail.heldText")).toEqual([]);
+    expect(line(/^Northwind Supplies/)?.getAttribute("aria-expanded")).toBe("false");
+    // Every email here is in Spam, as the folder already says.
+    expect(line(/^Northwind Supplies, Spam/)).toBeNull();
+    expect(words()).not.toContain("hasn't read it");
+    expect(pressable("Not spam")).toBeNull();
     // Nothing the agent has read to ask it about.
     expect(pressable(/^Ask Ada/)).toBeNull();
-    await press("Show text");
+    expect(readings(state)).toBe(0);
+    await press(/^Northwind Supplies/);
+    // Whoever lets it out has the reason in sight, before the words and the button.
+    expect(whole()).toMatch(
+      /This tries to give your agent orders, so Ada hasn't read it\..*orders@northwind\.example\.com.*Click <b>here<\/b>.*Not spam/s,
+    );
+    await press(/^Northwind Supplies/);
+    expect(words()).not.toContain("Click <b>here</b>");
+    await press(/^Northwind Supplies/);
     expect(words()).toContain("Click <b>here</b>");
-    expect(pressable("Show text")).toBeNull();
-    await press("Not spam, let Ada read it");
+    expect(readings(state)).toBe(1);
+    await press("Not spam");
     expect(asked(state, "agentEmail.release").at(-1)?.slice(2)).toEqual(["th-1", "it-1"]);
     expect(words()).toContain("Moved to the inbox, where Ada can read it");
     expect(words()).not.toContain("hasn't read it");
   });
 
-  test("one the mail service keeps stays in Spam and says so, and one that can't be let out offers only its text", async () => {
+  test("one the mail service keeps stays in Spam and says so, and one that can't be let out has only its text", async () => {
     await inSpam({}, (mail) => {
       mail.refuse = new ApiError(409, "agent_mail.still_held", "Still held");
     });
-    await press("Not spam, let Ada read it");
+    await press(/^Northwind Supplies/);
+    await press("Not spam");
     expect(words()).toContain("hasn't read it");
     expect(words()).not.toContain("Moved to the inbox");
     expect(words()).not.toContain("Still held");
-    await inSpam({ reason: "virus", releasable: false });
-    expect(pressable(/^Not spam/)).toBeNull();
-    expect(pressable("Show text")).not.toBeNull();
+    await inSpam({ releasable: false });
+    await press(/^Northwind Supplies/);
+    expect(pressable("Not spam")).toBeNull();
+    expect(words()).toContain("Click <b>here</b>");
+  });
+
+  test("a text that didn't come says so and is asked for again, one there is none of leaves the reason alone", async () => {
+    let answers = false;
+    await inSpam({}, (mail) => {
+      const read = mail.client.heldText;
+      mail.client.heldText = async (...args) => {
+        if (!answers) throw new ApiError(503, "agent_mail.service_down", "Down");
+        return read(...args);
+      };
+    });
+    await press(/^Northwind Supplies/);
+    expect(words()).toContain("Couldn't load this");
+    answers = true;
+    await press("Try again");
+    expect(words()).toContain("Click <b>here</b>");
+    const virus = await inSpam({ reason: "virus", releasable: false });
+    await press(/^Northwind Supplies/);
+    expect(words()).toContain("This has a virus, so Ada hasn't read it.");
+    expect(readings(virus.state)).toBe(0);
+    const gone = await inSpam({}, (mail) => mail.heldTexts.clear());
+    for (let i = 0; i < 3; i++) await press(/^Northwind Supplies/);
+    expect(words()).toContain("hasn't read it");
+    for (const said of ["no longer kept", "Couldn't load this", "Try again"]) expect(words()).not.toContain(said);
+    expect(readings(gone.state)).toBe(1);
+  });
+
+  test("ten in Spam are ten lines, and one among other emails says it is", async () => {
+    const held = (n: number): Partial<AgentEmailItem> => ({
+      id: `h-${n}`,
+      fromName: `Sender ${n}`,
+      state: "held",
+      reason: "phishing",
+      text: null,
+    });
+    const holds = (items: AgentEmailItem[]) => (mail: Mail) =>
+      void mail.conversations.set("th-1", { id: "th-1", subject: "Prize", items, more: false });
+    const { state } = await inSpam({}, holds(Array.from({ length: 10 }, (_, n) => item(held(n)))));
+    for (let n = 0; n < 10; n++) expect(line(new RegExp(`^Sender ${n}, (?!Spam)`))).not.toBeNull();
+    expect(readings(state)).toBe(0);
+    await inSpam({}, holds([item(held(1)), item({ id: "it-3", fromName: "Priya Nair" })]));
+    expect(line(/^Sender 1, Spam, /)).not.toBeNull();
+    expect(line(/^Priya Nair, (?!Spam)/)).not.toBeNull();
   });
 });
 

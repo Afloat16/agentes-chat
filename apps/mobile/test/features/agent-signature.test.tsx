@@ -366,6 +366,10 @@ describe("where it leaves", () => {
     await openEmail(item({ direction: "in", fromAddress: "orders@northwind.example.com", state: "received" }));
     expect(pictureOf("Ada, Acme")).toBeNull();
     expect(words()).toContain(TEXT);
+    await openEmail(item({ direction: "in", fromName: "Lin", state: "held", reason: "phishing", text: null }));
+    await press(/^Lin/);
+    expect(words()).toContain("This looks like phishing");
+    expect(pictureOf("Ada, Acme")).toBeNull();
     // Nor one at an address that isn't the server's.
     await openEmail(item({ signature: { ...SHOWN, picture: "https://example.net/x.png" } }));
     expect(pictureOf("Ada, Acme")).not.toContain("example.net");
