@@ -4182,7 +4182,7 @@ export const ptBR = {
     applyAll_one: "Aplicar a sugestão",
     applyAll_other: "Aplicar {{count}} sugestões",
     notNow: "Agora não",
-    dismissed: "Nada muda por agora. Pergunte qualquer coisa sobre a semana aqui.",
+    dismissed: "Nada muda por agora.",
     change: "Mudar",
     every: {
       sun: "Todo domingo às {{time}}",
@@ -5228,7 +5228,6 @@ export const ptBR = {
       save: "Salvar",
       for: "Para {{where}}",
       everyComputer: "todos os computadores do workspace",
-      saved: "{{proxy}} salvo para {{where}}",
       adminOnly: "Um admin salva",
     },
     connect_ai: {
@@ -14190,11 +14189,10 @@ export const ptBR = {
     },
     offer: {
       title: "Mensagens de voz",
-      download: "Baixar {{size}} e ligar",
+      download: "Baixar {{size}}",
       choose: "Escolher como",
       askOwner: "Transformar voz em texto neste servidor",
       askMember: "Pedir para ligar as mensagens de voz",
-      on: "As mensagens de voz estão ligadas: os agentes leem como texto.",
     },
     setup: {
       memberTitle: "A voz ainda não está ligada aqui",

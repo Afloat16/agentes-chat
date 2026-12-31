@@ -3889,7 +3889,7 @@
     "applyAll_one": "Vorschlag anwenden",
     "applyAll_other": "{{count}} Vorschläge anwenden",
     "notNow": "Jetzt nicht",
-    "dismissed": "Vorerst ändert sich nichts. Frag hier alles zur Woche.",
+    "dismissed": "Vorerst ändert sich nichts.",
     "change": "Ändern",
     "every": {
       "sun": "Jeden Sonntag um {{time}}",
@@ -4799,7 +4799,6 @@
       "save": "Speichern",
       "for": "Für {{where}}",
       "everyComputer": "alle Computer des Workspace",
-      "saved": "{{proxy}} für {{where}} gespeichert",
       "adminOnly": "Ein Admin speichert ihn"
     },
     "connect_ai": {
@@ -13273,11 +13272,10 @@
     },
     "offer": {
       "title": "Sprachnachrichten",
-      "download": "{{size}} herunterladen und einschalten",
+      "download": "{{size}} herunterladen",
       "choose": "Auswählen, wie",
       "askOwner": "Sprache auf diesem Server in Text umwandeln",
-      "askMember": "Bitten, Sprachnachrichten einzuschalten",
-      "on": "Sprachnachrichten sind eingeschaltet: Agenten lesen sie als Text."
+      "askMember": "Bitten, Sprachnachrichten einzuschalten"
     },
     "setup": {
       "memberTitle": "Sprache ist hier noch nicht eingeschaltet",

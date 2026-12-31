@@ -3726,7 +3726,7 @@
     "gone": "已不适用",
     "applyAll_other": "应用 {{count}} 条建议",
     "notNow": "以后再说",
-    "dismissed": "目前没有变化。关于这一周的问题都可以在这里问。",
+    "dismissed": "目前没有变化。",
     "change": "更改",
     "every": {
       "sun": "每周日 {{time}}",
@@ -4603,7 +4603,6 @@
       "save": "保存",
       "for": "用于：{{where}}",
       "everyComputer": "工作区的所有电脑",
-      "saved": "已为{{where}}保存 {{proxy}}",
       "adminOnly": "由管理员保存"
     },
     "connect_ai": {
@@ -12806,11 +12805,10 @@
     },
     "offer": {
       "title": "语音消息",
-      "download": "下载 {{size}} 并开启",
+      "download": "下载 {{size}}",
       "choose": "选择方式",
       "askOwner": "在这台服务器上把语音转成文字",
-      "askMember": "请求开启语音消息",
-      "on": "语音消息已开启：智能体会以文字形式读取。"
+      "askMember": "请求开启语音消息"
     },
     "setup": {
       "memberTitle": "这里还没有开启语音",

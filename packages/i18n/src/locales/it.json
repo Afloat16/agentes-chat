@@ -4039,7 +4039,7 @@
     "applyAll_many": "Applica {{count}} suggerimenti",
     "applyAll_other": "Applica {{count}} suggerimenti",
     "notNow": "Non ora",
-    "dismissed": "Per ora non cambia nulla. Chiedi qui qualsiasi cosa sulla settimana.",
+    "dismissed": "Per ora non cambia nulla.",
     "change": "Cambia",
     "every": {
       "sun": "Ogni domenica alle {{time}}",
@@ -4971,7 +4971,6 @@
       "save": "Salva",
       "for": "Per {{where}}",
       "everyComputer": "tutti i computer del workspace",
-      "saved": "{{proxy}} salvato per {{where}}",
       "adminOnly": "Lo salva un admin"
     },
     "connect_ai": {
@@ -13803,11 +13802,10 @@
     },
     "offer": {
       "title": "Messaggi vocali",
-      "download": "Scarica {{size}} e attiva",
+      "download": "Scarica {{size}}",
       "choose": "Scegli come",
       "askOwner": "Trasforma la voce in testo su questo server",
-      "askMember": "Chiedi di attivare i messaggi vocali",
-      "on": "I messaggi vocali sono attivi: gli agenti li leggono come testo."
+      "askMember": "Chiedi di attivare i messaggi vocali"
     },
     "setup": {
       "memberTitle": "La voce non è ancora attiva qui",

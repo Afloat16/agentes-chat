@@ -2773,7 +2773,37 @@ html:not([data-pointer]) .ac-msg__time--details:focus-visible {
 .ac-eventpill__action.ac-link--action::after {
   inset-block: calc((100% - var(--touch-target)) / 2);
 }
-/* A request waiting for someone: its words in ink, what it asks for the kit's small button. */
+/* Done, or on its way: a check or the spinner past the last word, drawn over the room after it. The check's box has air
+   of its own around its ink, the spinner's none. */
+.ac-eventpill__done {
+  display: inline-block;
+  width: 0;
+}
+/* Done, a tab in Bolhas is a plain line: its box goes and its room stays, the line nearer what stands under it. */
+.ac-eventpill--done {
+  --pill-ground: transparent;
+  --pill-drop: var(--action-clear);
+}
+.ac-eventpill__done > .ac-icon {
+  margin-inline-start: var(--space-1);
+}
+.ac-eventpill__done > .ac-pixspin {
+  margin-inline-start: var(--space-2);
+}
+.ac-eventpill__result {
+  gap: var(--space-1);
+  color: var(--muted);
+}
+/* The check's ink on the edge its words' line starts from: it stands 3 in from its box. */
+.ac-eventpill__result > .ac-icon {
+  position: relative;
+  inset-inline-start: -3px;
+}
+/* A request waiting for someone: its words in ink, what it asks for the kit's small button. Its words start on one
+   edge whichever mark it has (the waiting square is 12, an icon 14). */
+.ac-eventpill--waiting .ac-eventpill__mark {
+  min-width: 14px;
+}
 .ac-eventpill--waiting .ac-eventpill__text {
   color: var(--ink);
 }
@@ -2785,11 +2815,21 @@ html:not([data-pointer]) .ac-msg__time--details:focus-visible {
   min-width: 0;
   max-width: max-content;
 }
-.ac-msg[data-look="bubbles"] .ac-eventpill--waiting:has(.ac-eventpill__actions > :only-child) .ac-eventpill__main {
-  flex-basis: 22ch;
+/* A request's in every look: once taken it keeps its action's room, which on a row of its own would stay empty between
+   its words and its reason. */
+.ac-msg .ac-eventpill.ac-eventpill--waiting:has(.ac-eventpill__actions > :only-child) .ac-eventpill__main {
+  flex: 1 1 22ch;
+  max-width: max-content;
+}
+/* Compact runs a line's words and its actions on as text, where that room would be a line of its own. */
+.ac-msg[data-look="compact"] .ac-eventpill--waiting:has(.ac-eventpill__actions > :only-child) > .ac-eventpill__frame {
+  display: flex;
+  align-items: baseline;
+  gap: 0;
 }
 /* "anywhere" would count a word cut at any letter as fitting. */
-.ac-msg[data-look="bubbles"] .ac-eventpill:has(.ac-eventpill__actions > :only-child) .ac-eventpill__text {
+.ac-msg[data-look="bubbles"] .ac-eventpill:has(.ac-eventpill__actions > :only-child) .ac-eventpill__text,
+.ac-msg .ac-eventpill--waiting:has(.ac-eventpill__actions > :only-child) .ac-eventpill__text {
   overflow-wrap: break-word;
 }
 .ac-msg[data-look="bubbles"] .ac-eventpill .ac-eventpill__actions:has(> :only-child) {

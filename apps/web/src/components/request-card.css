@@ -1159,6 +1159,17 @@ html:not([data-pointer]) .rq__choice-linked > .rq__choice:focus-visible::after {
   color: var(--ink-muted);
   overflow-wrap: anywhere;
 }
+.offer__held {
+  display: contents;
+  visibility: hidden;
+}
+/* An offer's reason starts where its line does: in Bolhas its tab's room in. */
+.offer > .rq-open__below {
+  padding-inline: 0;
+}
+.ac-msg[data-look="bubbles"] .offer > .rq-open__below {
+  padding-inline: var(--action-clear);
+}
 .rq-open__below p {
   margin: 0;
 }
