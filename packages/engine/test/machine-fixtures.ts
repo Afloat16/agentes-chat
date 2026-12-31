@@ -14,11 +14,13 @@ import type { Database } from "@agenteschat/db";
 import {
   confirmDeviceCode,
   grantScopes,
+  HANDOVER_EVERY_MS,
   type MachineHub,
   MachineRequestError,
   openFilePull,
   pollDeviceToken,
   receiveMachineUpload,
+  SERVER_HANDOVER_CLOSE,
   setAgentComputerTarget,
   startDeviceCode,
 } from "../src";
@@ -242,10 +244,21 @@ export function fakeRunner(hub: MachineHub, options: FakeRunnerOptions = {}) {
         return ok({ size: files.get(req.path)?.byteLength });
       case "read": {
         const data = files.get(req.path);
+        if (data && data.byteLength > req.maxBytes) return fail("too_large", "File exceeds the inline read limit");
         return ok({ base64: data ? Buffer.from(data).toString("base64") : null, size: data?.byteLength ?? 0 });
       }
       case "list":
         return ok({ entries: [...files.entries()].map(([path, d]) => ({ path, isDir: false, size: d.byteLength })) });
+      case "search": {
+        const under = [...files.entries()].filter(([p]) => !req.path || p === req.path || p.startsWith(`${req.path}/`));
+        const hits = under.flatMap(([p, d]) =>
+          Buffer.from(d)
+            .toString("utf8")
+            .split("\n")
+            .flatMap((text, i) => (text.includes(req.pattern) ? [{ path: p, line: i + 1, text }] : [])),
+        );
+        return ok({ hits: hits.slice(0, req.maxResults), truncated: hits.length > req.maxResults });
+      }
       case "push": {
         const data = files.get(req.path);
         if (!data) return fail("not_found", `no ${req.path}`);
@@ -258,12 +271,16 @@ export function fakeRunner(hub: MachineHub, options: FakeRunnerOptions = {}) {
           contentType: "",
         });
       }
+      case "egress.proxy":
+        return ok({ on: req.on });
       case "keep.start":
       case "keep.end": {
         const refused = options.keep?.(req);
         if (refused) return fail(refused.fail.code, refused.fail.message);
         return ok(req.op === "keep.start" ? { held: true } : { ended: true });
       }
+      case "browser.picture":
+        return ok({ picture: { data: Buffer.from("a page").toString("base64"), width: 1, height: 1 } });
       case "pull": {
         try {
           const data = (await options.pull?.(req)) ?? new Uint8Array();
@@ -318,6 +335,53 @@ export function fakeRunner(hub: MachineHub, options: FakeRunnerOptions = {}) {
     frame: (frame: Record<string, unknown>) => reply(frame),
   };
 }
+
+/**
+ * A computer whose runner dials again as a real one does once its link was handed over: at once, to the process `on`
+ * names then (null: none answers). `answer`: its reply to a request `fakeRunner` has none for.
+ */
+export async function dialingComputer(
+  paired: { machineId: string; token: string; hello?: Record<string, unknown> },
+  on: () => MachineHub | null,
+  options: FakeRunnerOptions = {},
+  answer?: (request: Request) => unknown,
+) {
+  const links: ReturnType<typeof fakeRunner>[] = [];
+  const closes: { orgId: string | null; code?: number; at: number }[] = [];
+  const dial = async () => {
+    const hub = on();
+    if (!hub) return;
+    const runner = fakeRunner(hub, options);
+    const { socket } = runner.conn;
+    const { close, send } = socket;
+    socket.close = (code, reason) => {
+      closes.push({ orgId: runner.conn.orgId, code, at: Date.now() });
+      close(code, reason);
+      if (code === SERVER_HANDOVER_CLOSE.code) setTimeout(() => void dial(), 20);
+    };
+    socket.send = (text) => {
+      send(text);
+      const request = JSON.parse(text) as Request;
+      const data = request.type === "request" ? answer?.(request) : undefined;
+      if (data !== undefined)
+        setTimeout(() => void runner.frame({ type: "result", id: request.id, ok: true, data }), 1);
+    };
+    links.push(runner);
+    await runner.hello(paired.token, paired.hello);
+  };
+  await dial();
+  return {
+    id: paired.machineId,
+    links,
+    closes,
+    /** Its link was up for the minute between two hand-overs. */
+    upAMinute() {
+      const conn = links.at(-1)?.conn as { openedAt: number };
+      conn.openedAt -= HANDOVER_EVERY_MS;
+    },
+  };
+}
+export type DialingComputer = Awaited<ReturnType<typeof dialingComputer>>;
 
 /** A connected computer for `f`'s agent: paired, `sandbox:run` granted, the agent on it, its runner said hello. */
 export async function connectedComputer(f: Fixture, options: FakeRunnerOptions = {}, name = "Build box") {

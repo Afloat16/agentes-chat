@@ -1,10 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { PEEK_AT, PEEK_RISE, PEEK_SIZE } from "../../src/features/chat/peek";
-import { TEAM_PEEK_MAX, TEAM_PEEK_STEP, teamFacePose, teamPeekers, teamRow } from "../../src/features/chats/team-peek";
-
-const src = (file: string) => readFileSync(join(import.meta.dir, "../../src", file), "utf8");
+import {
+  TEAM_PEEK_MAX,
+  TEAM_PEEK_OVER_END,
+  TEAM_PEEK_STEP,
+  teamFacePose,
+  teamPeekers,
+  teamPeekSpan,
+  teamRow,
+  teamRowWidth,
+} from "../../src/features/chats/team-peek";
+import { BAR } from "../../src/features/tabs/bar";
 
 const dm = (id: string, type = "agent") => ({ kind: "dm", with: { type, id } });
 const channel = { kind: "channel" };
@@ -63,36 +69,45 @@ describe("where each face stands", () => {
   });
 });
 
-describe("the wiring", () => {
-  const home = src("features/chats/ChatsScreen.tsx");
-  const peek = src("features/chats/TeamPeek.tsx");
-  const math = src("features/chats/team-peek.ts");
-
-  test("iOS only, never under the work-along accessory, and no archived link left at the list's end", () => {
-    expect(home).toContain('const PEEK = Platform.OS === "ios";');
-    expect(home).toContain("PEEK && !(ACCESSORY && along) && !list.loading && !failed");
-    expect(home).toContain("pastEnd: (scroll) => <TeamPeek scroll={scroll} agents={peekers} />");
-    expect(home).not.toContain("archivedCount");
+describe("where the row stands at the foot", () => {
+  test("across the screen on the tab bar, all of them: the bar's straight top runs under the whole row", () => {
+    for (const width of [744, 820, 1024]) expect(teamPeekSpan(width, false)).toEqual({ left: 0, right: 0, faces: 5 });
   });
 
-  test("the conversation's pull and tap, transform and opacity only, still faces taking no touch", () => {
-    expect(peek).toContain("const pull = usePullPastEnd(scroll, row.length > 0);");
-    expect(peek).toContain("const next = armedAfter(was, now);");
-    expect(peek).toContain("if (next) scheduleOnRN(tap);");
-    expect(peek).not.toMatch(/withSpring|withTiming|entering=|layout=|useState/);
-    expect(peek).toContain("return { opacity: pose.opacity, transform: [{ translateY: pose.y }] };");
-    expect(peek).toContain('<AgentFace agentId={agentId} size={PEEK_SIZE} live={false} framed={false} gaze="up" />');
-    expect(peek).toContain('pointerEvents="none"');
-    expect(peek).toContain('overflow: "hidden",');
-    // The tab bar's top is where a tab's bottom safe area ends: nothing added for the bar, or they float above it.
-    expect(peek).toContain("bottom: safe.bottom + (foot?.height ?? 0)");
-    expect(math.match(/"worklet";/g)?.length).toBe(1);
+  /** Where the drawn row stands on the field, from the screen's left: centered in its box, as `TeamPeek` lays it. */
+  const drawn = (width: number) => {
+    const span = teamPeekSpan(width, true);
+    const left = span.left + (width - span.left - span.right - teamRowWidth(span.faces)) / 2;
+    return { left, right: left + teamRowWidth(span.faces), faces: span.faces };
+  };
+  /** How much lower than its straight top the field's round end is, this far in over it (none on the straight top). */
+  const drop = (over: number) => {
+    const end = BAR.field / 2;
+    return over <= 0 ? 0 : end - Math.sqrt(end * end - over * over);
+  };
+
+  test("on the bar's field, between its sides, in its middle", () => {
+    // A face is drawn 38 wide in its 44 box (its body), so five stand 246 wide.
+    expect(teamRowWidth(5)).toBeCloseTo(245.84, 2);
+    for (const width of [320, 375, 390, 393, 402, 420, 440]) {
+      const row = drawn(width);
+      expect(row.left).toBeGreaterThan(BAR.side);
+      expect(row.left).toBeCloseTo(width - row.right, 6);
+    }
   });
 
-  test("the screen hands its list's scroll view over, drawn fixed under the bar's band", () => {
-    const screen = src("ui/LargeTitleScreen.tsx");
-    expect(screen).toContain("{pastEnd?.(scroll.ref)}");
-    expect(screen.indexOf("{pastEnd?.(scroll.ref)}")).toBeLessThan(screen.indexOf("<CoverBarBackdrop y={y}"));
-    expect(src("ui/LargeTitleHead.tsx")).toContain("const ref = useAnimatedRef<Animated.ScrollView>();");
+  test("as many faces as the field's straight top holds, each cut on its edge: five on every phone but a narrow one", () => {
+    expect([320, 375, 390, 402, 440].map((width) => drawn(width).faces)).toEqual([4, 5, 5, 5, 5]);
+    for (const width of [320, 340, 360, 375, 440]) {
+      const row = drawn(width);
+      const flat = { left: BAR.side + BAR.field / 2, right: width - BAR.side - BAR.field / 2 };
+      // At most a few points over a round end, where it is a third of a point lower: about a pixel.
+      const over = Math.max(flat.left - row.left, row.right - flat.right);
+      expect(over).toBeLessThanOrEqual(TEAM_PEEK_OVER_END);
+      expect(drop(over)).toBeLessThan(1 / 3);
+      // One more would reach over the round ends, its flat cut hanging over them.
+      if (row.faces < TEAM_PEEK_MAX)
+        expect(teamRowWidth(row.faces + 1)).toBeGreaterThan(flat.right - flat.left + 2 * TEAM_PEEK_OVER_END);
+    }
   });
 });

@@ -10,6 +10,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useCallback, useContext, useEffect, useRef } from "react";
+import { useCalls } from "@/calls/CallProvider";
 import { requestBrowserCard } from "@/components/browser/open";
 import { useOpenComputer } from "@/components/computer/open";
 import { useConnectAi } from "@/components/connect-ai-context";
@@ -34,6 +35,12 @@ export const targetOptions = (orgId: string, target: OpenTarget, replace = false
     search: ("search" in target && target.search) || {},
     replace,
   }) as never;
+
+/**
+ * Asks the conversation on screen to scroll to a message and light it (`detail`: its id): what opening a notification
+ * of that same conversation does, where moving to its address would change nothing.
+ */
+export const JUMP_TO_MESSAGE = "agentes:jump-to-message";
 
 /** Moves to where a notification opens, in its workspace (`replace`: instead of the page this tab is on). */
 export function goToTarget(navigate: Navigate, orgId: string, target: OpenTarget, replace = false) {
@@ -68,6 +75,7 @@ export type Opened = "page" | "dialog" | null;
  */
 export function useNotificationOpener() {
   const navigate = useNavigate();
+  const router = useRouter();
   const qc = useQueryClient();
   const connect = useConnectAi();
   const openDetails = useContext(OpenDetailsContext);
@@ -108,10 +116,17 @@ export function useNotificationOpener() {
       }
       // An agent asked for help in its browser: its card opens there, in control (no page of its own).
       if (n.kind === "browser_handoff" && n.source.handoffId) requestBrowserCard({ handoffId: n.source.handoffId });
+      // Its message in the conversation already on screen: the address wouldn't change, so nothing would happen.
+      const search: Record<string, unknown> | undefined = "search" in target ? target.search : undefined;
+      const at = typeof search?.m === "string" ? search.m : undefined;
+      if (at && router.buildLocation(targetOptions(orgId, target)).pathname === router.state.location.pathname) {
+        window.dispatchEvent(new CustomEvent(JUMP_TO_MESSAGE, { detail: at }));
+        return "page";
+      }
       goToTarget(navigate, orgId, target, options.replace ?? false);
       return "page";
     },
-    [navigate, qc, connect, openDetails, openComputer],
+    [navigate, router, qc, connect, openDetails, openComputer],
   );
 }
 
@@ -145,10 +160,13 @@ export function useOpenPushed() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const open = useNotificationOpener();
+  const openRing = useCalls()?.openRing;
   return useCallback(
     async (data: PushOpenData, replace: boolean): Promise<void> => {
       const { orgId, notificationId } = data;
       const n = await api.notifications.read(orgId, notificationId, true).catch(() => null);
+      // A ring over the page its call opens at, or why it is over.
+      if ((n?.kind ?? data.kind) === "call_incoming") void openRing?.(notificationId);
       if (n) {
         cacheNotification(qc, orgId, n);
         const ai =
@@ -175,38 +193,39 @@ export function useOpenPushed() {
       if (target) goToTarget(navigate, orgId, target, replace);
       else goToInbox(navigate, orgId, replace);
     },
-    [api, qc, navigate, open],
+    [api, qc, navigate, open, openRing],
   );
 }
 
 /**
  * In the workspace shell: a click on a browser notification while this tab is open (`listenForPushOpens`).
  * One of this workspace opens at once, with no stop at the inbox; one of another workspace goes to that
- * workspace's inbox with `?open=`, which opens it there (`OpeningNotification`).
+ * workspace's inbox with `?open=`, which opens it there (`OpeningNotification`). A call's ring, in any workspace, shows
+ * over the page the person is on; it goes its notification's way only when the server can't say how it stands.
  */
 export function PushOpens() {
   const { org } = useOrg();
   const navigate = useNavigate();
   const openPushed = useOpenPushed();
-  useEffect(
-    () =>
-      setPushOpenHandler((click) => {
-        const data = click.data;
-        // A push that names no notification: the tab just goes to its address.
-        if (!data) return false;
-        if (data.orgId !== org.id) {
-          void navigate({
-            to: "/org/$orgId/notifications",
-            params: { orgId: data.orgId },
-            search: { open: data.notificationId },
-          });
-          return true;
-        }
-        void openPushed(data, false);
-        return true;
-      }),
-    [org.id, navigate, openPushed],
-  );
+  const openRing = useCalls()?.openRing;
+  useEffect(() => {
+    const go = (data: PushOpenData) => {
+      if (data.orgId === org.id) return void openPushed(data, false);
+      void navigate({
+        to: "/org/$orgId/notifications",
+        params: { orgId: data.orgId },
+        search: { open: data.notificationId },
+      });
+    };
+    return setPushOpenHandler(({ data }) => {
+      // A push that names no notification: the tab just goes to its address.
+      if (!data) return false;
+      if (data.kind === "call_incoming" && openRing)
+        void openRing(data.notificationId).then((settled) => !settled && go(data));
+      else go(data);
+      return true;
+    });
+  }, [org.id, navigate, openPushed, openRing]);
   return null;
 }
 

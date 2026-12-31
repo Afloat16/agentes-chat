@@ -1,5 +1,6 @@
 import { audioExtensionOf, type RateLimiter, retryInSeconds } from "@agenteschat/adapters";
 import { and, type Database, eq, isNull, schema } from "@agenteschat/db";
+import { looksLikeApiKey, withoutApiKeys } from "@agenteschat/providers/key-shapes";
 import { type ArtifactDeps, createFileArtifact, deleteArtifact } from "../artifacts";
 import { sha256 } from "../crypto";
 import { markChannelRead, openPersonAgentDm } from "../dms";
@@ -10,15 +11,26 @@ import { getMembership } from "../organizations";
 import { personLocale } from "../requester";
 import { lodiFor } from "../right-hand-proactive";
 import { acceptVoiceClip, type VoiceDeps } from "../voice";
-import { surfaceAllowed, surfaceOn } from "./config";
-import { activeLink, takeSurfaceCap } from "./links";
+import { type SurfaceConfig, surfaceOn } from "./config";
+import {
+  accountAmong,
+  requireSenderLink,
+  type SenderLink,
+  type SurfaceSpeaker,
+  senderLinks,
+  surfaceWorkspaces,
+  switchLinkWorkspace,
+  takeSurfaceCap,
+} from "./links";
+import { SURFACE_CONTEXT_CHARS } from "./outside-posts";
+import { routeSurfacePost } from "./place";
 
 /**
  * A linked sender's message from the outside chat surface (ADR 0187), posted as that person in their DM with the
  * workspace's right hand, so its run starts as for any DM message.
  */
 
-const { voiceClips, surfaceLinks, users } = schema;
+const { voiceClips, surfaceLinks, surfaceDeliveries } = schema;
 
 /** A voice note's bytes may not outgrow its stated length by more than this: a bigger one is a file in disguise. */
 export const VOICE_BYTES_PER_SECOND = 8192;
@@ -44,13 +56,38 @@ export interface SurfacePost {
   externalId: string;
   inboundId: string;
   text?: string | null;
+  /** The address of the sender's own post on the surface (https, checked by the route): kept as `meta.via.url`. */
+  url?: string | null;
   /** Marked as forwarded from another chat: someone else's words, read as quoted text. */
   forwarded?: boolean;
   /** One of our message ids the sender quoted; dropped when it isn't in their DM. */
   replyTo?: string | null;
   files: { name: string; type: string; bytes: Uint8Array }[];
   voice?: { type: string; bytes: Uint8Array; durationMs: number } | null;
+  /**
+   * The nudge delivery whose summary button the person tapped: the message goes to that nudge's place, its link and
+   * workspace, instead of the current one, and the sender's choice of place stays as it was.
+   */
+  nudge?: string | null;
+  /** Someone else's posts the message replied to or quoted there (ADR 0322): kept beside it as outside content. */
+  context?: SurfaceContextItem[];
 }
+
+/** One post a message from the surface replied to or quoted (ADR 0322). Every field is that post's, untrusted. */
+export interface SurfaceContextItem {
+  kind: "replied_to" | "quoted";
+  /** How the surface names its author, as "@handle". */
+  author: string;
+  name?: string | null;
+  text: string;
+  url?: string | null;
+  createdAt?: string | null;
+  /** Set by core (`contextItem`): `text` is only the start of the post. */
+  cut?: true;
+}
+
+/** At most this many posts beside a message, each cut to `SURFACE_CONTEXT_CHARS`. */
+export const SURFACE_CONTEXT_ITEMS = 3;
 
 export type SurfacePosted = {
   /** `queued`: a voice note, posted by its job when its words are ready. */
@@ -60,7 +97,24 @@ export type SurfacePosted = {
   orgId: string;
   orgName: string;
   locale: string;
+  /** How many workspaces the account can be answered in: past one, the service names the workspace it speaks for. */
+  workspaces: number;
+  /** How many accounts the sender is linked to: past one, the service names the account too, by `account`. */
+  accounts: number;
+  account: SurfaceSpeaker | null;
+  /**
+   * Where the message went (ADR 0326): `switched` when it looked like it was about another of the sender's places than
+   * the current one, which it now is.
+   */
+  workspace: { id: string; name: string; linkId: string; switched: boolean };
+  /** For the bridge's audit, never sent: how the place was picked, when the sender has several. */
+  routedBy?: "judge" | "current";
+  /** A key pasted in the text was taken out before it was kept: the service keeps nothing of the text either. */
+  keyHidden?: true;
 };
+
+/** What a pasted key is put as, in the message kept and in every copy of it. */
+const HIDDEN_KEY = "•••";
 
 export type SurfaceInboundDeps = Parameters<typeof postPersonMessage>[0] & {
   artifacts: ArtifactDeps;
@@ -80,20 +134,49 @@ async function takeLimit(rateLimiter: RateLimiter, key: string, rule: typeof PER
 }
 
 /** Order and answers: the bridge contract's `POST /messages`. */
-export async function postFromSurface(deps: SurfaceInboundDeps, input: SurfacePost): Promise<SurfacePosted> {
+export async function postFromSurface(
+  deps: SurfaceInboundDeps,
+  input: SurfacePost,
+  surface: SurfaceConfig | null = surfaceOn(),
+): Promise<SurfacePosted> {
   const { db } = deps;
-  const surface = surfaceOn();
-  const link = surface ? await activeLink(db, input.externalId) : null;
-  if (!surface || !link) throw new NotFoundError("This sender is not linked", "surface.unlinked");
+  if (!surface) throw new NotFoundError("This sender is not linked", "surface.unlinked");
+  // A key pasted in the chat is taken out here, before the message is kept, read by a model or shown in the app.
+  const found = input.text ? looksLikeApiKey(input.text) : null;
+  const text = found && input.text ? withoutApiKeys(input.text, HIDDEN_KEY) : (input.text ?? null);
+  const place = input.nudge ? await nudgePlace(db, input.externalId, input.nudge, surface) : null;
+  const current = place?.link ?? (await requireSenderLink(db, input.externalId, surface));
+  const clientId = surfaceClientId(surface.id, input.inboundId);
+  const outsideContext = (input.context ?? []).slice(0, SURFACE_CONTEXT_ITEMS).map(contextItem);
+  let admitted = false;
+  // The post's limits, taken once: before the workspace judgment when there is one, so a refused post costs none.
+  // Keyed on the account the sender talks to now, wherever the message then goes.
+  const admit = async () => {
+    if (admitted) return;
+    admitted = true;
+    if (input.files.length > MAX_MESSAGE_ATTACHMENTS) {
+      throw new ValidationError(`At most ${MAX_MESSAGE_ATTACHMENTS} files per message`, "message.too_many_attachments");
+    }
+    await takeLimit(deps.rateLimiter, `surface:post:${current.userId}`, PER_MINUTE, "minute");
+    await takeLimit(deps.rateLimiter, `surface:post-day:${current.userId}`, PER_DAY, "day");
+    await takeSurfaceCap({ db, rateLimiter: deps.rateLimiter, warn: deps.warn }, "posts", surface);
+  };
+  // The place is the sender's current link and its workspace, or the one of their places the message is about
+  // (ADR 0326), never the service's choice: what a quote or a tap names can't move a message. A nudge's button is the
+  // one exception, and its place is core's own row.
+  const routed =
+    !place && current.orgId
+      ? await routeSurfacePost(
+          { db, judge: deps.judge, admit },
+          { current: { ...current, orgId: current.orgId }, surface, text, context: outsideContext, clientId },
+        )
+      : null;
+  const link = routed?.link ?? current;
   const { userId } = link;
-  // Taken off the list of who may use it while it is tried: the link stays, but no longer carries messages.
-  const [person] = await db.select({ email: users.email }).from(users).where(eq(users.id, userId));
-  if (!person || !surfaceAllowed(person.email))
-    throw new NotFoundError("This sender is not linked", "surface.unlinked");
-  const orgId = link.orgId;
+  const orgId = place ? place.orgId : (routed?.orgId ?? link.orgId);
   const membership = orgId ? await getMembership(db, userId, orgId) : null;
   if (!orgId || !membership) throw new ConflictError("The person is not in this workspace", "surface.no_workspace");
-  const clientId = surfaceClientId(surface.id, input.inboundId);
+  let moved = false;
   const answer = async (status: SurfacePosted["status"], messageId: string | null, voiceAsFile = false) => ({
     status,
     messageId,
@@ -101,6 +184,12 @@ export async function postFromSurface(deps: SurfaceInboundDeps, input: SurfacePo
     orgId,
     orgName: membership.orgName,
     locale: await personLocale(db, userId),
+    workspaces: (await surfaceWorkspaces(db, userId)).length,
+    ...(await accountAmong(db, link)),
+    // The sender's link that is current after this message: the routed one once the switch held.
+    workspace: { id: orgId, name: membership.orgName, linkId: moved ? link.id : current.id, switched: moved },
+    ...(routed ? { routedBy: routed.routedBy } : {}),
+    ...(found ? { keyHidden: true as const } : {}),
   });
 
   const sent = await sentWithClientId(db, orgId, userId, clientId);
@@ -117,12 +206,7 @@ export async function postFromSurface(deps: SurfaceInboundDeps, input: SurfacePo
   const lodi = await lodiFor(db, orgId, userId);
   if (!lodi)
     throw new ConflictError("The assistant of this workspace can't talk to this person", "surface.no_assistant");
-  if (input.files.length > MAX_MESSAGE_ATTACHMENTS) {
-    throw new ValidationError(`At most ${MAX_MESSAGE_ATTACHMENTS} files per message`, "message.too_many_attachments");
-  }
-  await takeLimit(deps.rateLimiter, `surface:post:${userId}`, PER_MINUTE, "minute");
-  await takeLimit(deps.rateLimiter, `surface:post-day:${userId}`, PER_DAY, "day");
-  await takeSurfaceCap({ db, rateLimiter: deps.rateLimiter, warn: deps.warn }, "posts");
+  await admit();
 
   const dm = await openPersonAgentDm(db, orgId, userId, lodi.id);
   const actor = { type: "person" as const, userId };
@@ -141,7 +225,19 @@ export async function postFromSurface(deps: SurfaceInboundDeps, input: SurfacePo
     kind: "surface",
     surface: surface.id,
     linkId: link.id,
+    // What the service knows the person's chat message by, for a reaction to it either way (§14): a voice note's core
+    // message comes later, from its job, so the service never learns its id.
+    inboundId: input.inboundId,
+    ...(input.url ? { url: input.url } : {}),
     ...(input.forwarded ? { forwarded: true } : {}),
+    // Why it landed here when the sender has several places (ADR 0326); never a word of the others.
+    ...(routed
+      ? {
+          routedBy: routed.routedBy,
+          ...(routed.probability === undefined ? {} : { routedP: Math.round(routed.probability * 100) / 100 }),
+          ...(routed.switched ? { switched: true } : {}),
+        }
+      : {}),
   };
   // Files this call stored that no message will show: a refused post, or a resend that lost the race to the first.
   const discard = (keep: string[] = []) =>
@@ -150,7 +246,19 @@ export async function postFromSurface(deps: SurfaceInboundDeps, input: SurfacePo
         .filter((id) => !keep.includes(id))
         .map((id) => deleteArtifact(deps.artifacts, userId, orgId, id).catch(() => null)),
     );
-  const seen = () => db.update(surfaceLinks).set({ lastSeenAt: new Date() }).where(eq(surfaceLinks.id, link.id));
+  // Once it is in: the sender moves to where it went, as `/workspaces` would move them, so what follows goes there too.
+  const seen = async () => {
+    await db.update(surfaceLinks).set({ lastSeenAt: new Date() }).where(eq(surfaceLinks.id, link.id));
+    // The message is in either way: a place that changed since the pick (membership, assistant, link) only keeps the
+    // sender where they were, and `switched` says so.
+    if (routed?.switched) {
+      await switchLinkWorkspace({ db, pubsub: deps.pubsub }, { externalId: input.externalId, surface }, link.id, orgId)
+        .then(() => {
+          moved = true;
+        })
+        .catch((error: unknown) => deps.warn?.("surface switch failed", { error }));
+    }
+  };
 
   let voiceAsFile = false;
   if (input.voice) {
@@ -167,10 +275,11 @@ export async function postFromSurface(deps: SurfaceInboundDeps, input: SurfacePo
           durationMs: voice.durationMs,
           peaks: [],
           clientId,
-          text: input.text ?? null,
+          text,
           attachments,
           replyTo: await replyInDm(db, orgId, dm.id, input.replyTo),
           via,
+          keyHidden: found ? { name: found.name } : null,
         });
         await seen();
         return answer("queued", null);
@@ -199,12 +308,17 @@ export async function postFromSurface(deps: SurfaceInboundDeps, input: SurfacePo
     orgId,
     dm.id,
     {
-      body: input.text ?? "",
+      body: text ?? "",
       attachments,
       replyTo: await replyInDm(db, orgId, dm.id, input.replyTo),
       clientId,
       origin: "surface",
-      meta: { via, ...surfaceWordsMeta(via) },
+      meta: {
+        via,
+        ...surfaceWordsMeta(via),
+        ...(found ? { keyHidden: { name: found.name } } : {}),
+        ...(outsideContext.length ? { outsideContext } : {}),
+      },
     },
   ).catch(async (error: unknown) => {
     await discard();
@@ -214,6 +328,27 @@ export async function postFromSurface(deps: SurfaceInboundDeps, input: SurfacePo
   await markChannelRead(db, userId, orgId, dm.id, new Date(message.createdAt), deps.pubsub);
   await seen();
   return answer("posted", message.id, voiceAsFile);
+}
+
+/**
+ * The place a nudge spoke for: its link, still one of the sender's that carries something, and the workspace it was
+ * sent for. `surface.no_workspace` when the nudge is gone, isn't this sender's, or its link ended.
+ */
+async function nudgePlace(
+  db: Database,
+  externalId: string,
+  deliveryId: string,
+  surface: SurfaceConfig,
+): Promise<{ link: SenderLink; orgId: string }> {
+  const links = await senderLinks(db, externalId, surface);
+  if (links.length === 0) throw new NotFoundError("This sender is not linked", "surface.unlinked");
+  const [nudge] = await db
+    .select({ linkId: surfaceDeliveries.linkId, orgId: surfaceDeliveries.orgId })
+    .from(surfaceDeliveries)
+    .where(and(eq(surfaceDeliveries.id, deliveryId), eq(surfaceDeliveries.kind, "nudge")));
+  const link = nudge && links.find((l) => l.id === nudge.linkId);
+  if (!nudge || !link) throw new ConflictError("That nudge's place is gone", "surface.no_workspace");
+  return { link, orgId: nudge.orgId };
 }
 
 /** The quoted message when it is in this DM; anything else is dropped rather than refusing the whole message. */
@@ -232,4 +367,21 @@ async function replyInDm(db: Database, orgId: string, channelId: string, replyTo
       ),
     );
   return row?.id ?? null;
+}
+
+/** What a context item keeps: its fields cut to size, a key in its text hidden as in the person's own. */
+function contextItem(item: SurfaceContextItem): SurfaceContextItem {
+  const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+  const text = cut(item.text, SURFACE_CONTEXT_CHARS);
+  return {
+    kind: item.kind,
+    author: cut(item.author, 64),
+    ...(item.name ? { name: cut(item.name, 64) } : {}),
+    text: looksLikeApiKey(text) ? withoutApiKeys(text, HIDDEN_KEY) : text,
+    ...(item.url ? { url: cut(item.url, 512) } : {}),
+    ...(item.createdAt ? { createdAt: item.createdAt } : {}),
+    // Cut here or by the service, which may stop a character short to keep one whole. Told before a key is hidden,
+    // which shortens the text.
+    ...(text.length >= SURFACE_CONTEXT_CHARS - 1 && text.endsWith("…") ? { cut: true as const } : {}),
+  };
 }

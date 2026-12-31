@@ -9,6 +9,8 @@ export const FIELD_LIMITS = {
   instructions: 50_000,
   /** `memory.ts` text. */
   memory: 8000,
+  /** `memory.ts` notebook page (`NOTEBOOK_MAX`). */
+  notebook: 8000,
   /** `account.ts` Context. */
   workspaceContext: 20_000,
   /** `routines.ts` prompt. */
@@ -19,4 +21,7 @@ export const FIELD_LIMITS = {
   issueDescription: 50_000,
   /** `approvals.ts` right-hand guidance (`RIGHT_HAND_CAPS.guidanceChars`). */
   rightHandGuidance: 2000,
+  /** `agent-mail.ts` a signature's one line under its picture, and its whole text (`SIGNATURE_LINES`). */
+  signatureLine: 60,
+  signatureText: 120,
 } as const;

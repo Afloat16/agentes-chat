@@ -2,11 +2,21 @@ import { radius } from "@agenteschat/tokens";
 
 /**
  * The phone's corner radii: the design system's scale (`@agenteschat/tokens`, the web's `--radius-*`), so a corner here
- * is one the web draws too: `sm` (6) the cards' cut corner and a run's joined one, `xl` (18) a conversation's bubbles and
- * the cards in its messages, `section` (20) the app's raised cards (`Card`). Pure (no React Native import), so tests
+ * is one the web draws too: `sm` (6) the cards' cut corner and a run's joined one, `xl` (18) the web's bubbles and the
+ * cards in its messages (the phone's bubbles and their cards are rounder: `BUBBLE_RADIUS`), `section` (20) the app's raised cards (`Card`). Pure (no React Native import), so tests
  * read it.
  */
 export const RADIUS = radius;
+
+/** A soft card's corner on a screen's paper (`Paper`, ADR 0339), whatever it holds: a list, a fact, a preview. */
+export const SOFT_RADIUS = 24;
+
+/**
+ * The corner of a control that is a square or a plate: 30% of its height, the house rule on every platform (the web's
+ * `--control-r-*`: 32 → 10, 40 → 12, 48 → 14). What a finger presses alone (a button, a field, a segmented choice) is a
+ * capsule on the phone (ADR 0339).
+ */
+export const controlRadius = (height: number) => Math.round(height * 0.3);
 
 /**
  * A shape with its four corners named (top left, top right, bottom right, bottom left). React Native draws a corner's

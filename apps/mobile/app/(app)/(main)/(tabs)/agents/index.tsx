@@ -1,6 +1,13 @@
 import { AgentsScreen } from "@/features/agents/AgentsScreen";
+import { TabRoot } from "@/features/launch/tab-root";
+import { useBarTab } from "@/features/tabs/use-bar";
 
-/** Agentes. */
+/** Agents. Drawn once shown or once the app has launched (`TabRoot`). */
 export default function AgentsTab() {
-  return <AgentsScreen />;
+  useBarTab("agents");
+  return (
+    <TabRoot>
+      <AgentsScreen />
+    </TabRoot>
+  );
 }

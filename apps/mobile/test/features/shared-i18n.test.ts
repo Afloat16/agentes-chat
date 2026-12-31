@@ -4,13 +4,12 @@ import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
 import {
   agentLook,
   firstName,
-  fuseRemaining,
   genderOf,
   greetingKey,
   initialOf,
   isSafeId,
-  minutesLeft,
   previewOf,
+  saidOnce,
   whenKind,
 } from "../../src/features/shared/logic";
 import { mobilePtBR } from "../../src/i18n/keys.pt-BR";
@@ -55,15 +54,13 @@ describe("shared helpers", () => {
     expect(greetingKey(new Date(2026, 9, 17, 22))).toBe("evening");
   });
 
-  test("the fuse of a request", () => {
-    const start = Date.parse("2026-10-17T10:00:00.000Z");
-    const created = new Date(start).toISOString();
-    const expires = new Date(start + 60 * 60_000).toISOString();
-    expect(fuseRemaining(created, expires, start + 15 * 60_000)).toBeCloseTo(0.75);
-    expect(fuseRemaining(created, expires, start + 90 * 60_000)).toBe(0);
-    expect(fuseRemaining(expires, created, start)).toBe(0);
-    expect(minutesLeft(expires, start + 59 * 60_000 + 1)).toBe(1);
-    expect(minutesLeft(expires, start + 61 * 60_000)).toBe(0);
+  test("a row is read by what it holds, each thing once", () => {
+    // An agent whose line is its role said it twice.
+    expect(saidOnce("Flor", false, "Pesquisa e blog", null, "Pesquisa e blog")).toBe("Flor, Pesquisa e blog");
+    expect(saidOnce("Otto, esperando você", "Financeiro", "Pedir 400 caixas pequenas", "30 min")).toBe(
+      "Otto, esperando você, Financeiro, Pedir 400 caixas pequenas, 30 min",
+    );
+    expect(saidOnce("", undefined)).toBe("");
   });
 
   test("ids safe for routes, previews without Markdown", () => {

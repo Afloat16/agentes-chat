@@ -6,7 +6,9 @@ import {
   type WikiImportSource,
   type WikiPageSummary,
 } from "@agenteschat/client";
+import { MAX_UPLOAD_BYTES } from "@agenteschat/client/lib/files";
 import { readZip } from "@agenteschat/client/lib/zip";
+import { folderFiles } from "@agenteschat/ui";
 
 /*
  * Notes to import in the browser: an Obsidian vault or plain Markdown as a
@@ -63,7 +65,7 @@ export interface VaultReport {
 }
 
 export const MAX_VAULT_BYTES = 500 * 1024 * 1024;
-const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
+const MAX_ATTACHMENT_BYTES = MAX_UPLOAD_BYTES;
 const MAX_ATTACHMENTS = 300;
 const BATCH = 200;
 
@@ -114,37 +116,10 @@ export async function filesFromList(list: FileList | File[]): Promise<VaultFile[
     .map((f) => fromFile(f, (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name));
 }
 
-type Entry = {
-  isFile: boolean;
-  isDirectory: boolean;
-  fullPath: string;
-  file?: (ok: (f: File) => void, no: (e: unknown) => void) => void;
-  createReader?: () => { readEntries: (ok: (e: Entry[]) => void, no: (e: unknown) => void) => void };
-};
-
-/** A drop: a .zip, files, or whole folders (walked with the entries API). */
+/** A drop: a .zip, files, or whole folders. */
 export async function filesFromDrop(dt: DataTransfer): Promise<VaultFile[]> {
-  const entries = Array.from(dt.items ?? [])
-    .map((i) => (i.webkitGetAsEntry?.() ?? null) as unknown as Entry | null)
-    .filter((e): e is Entry => e !== null);
-  if (entries.length === 0 || entries.every((e) => e.isFile)) return filesFromList(dt.files);
-  const out: VaultFile[] = [];
-  const walk = async (e: Entry): Promise<void> => {
-    if (e.isFile && e.file) {
-      const f = await new Promise<File>((ok, no) => e.file?.(ok, no));
-      if (f.name !== ".DS_Store") out.push(fromFile(f, e.fullPath));
-      return;
-    }
-    const reader = e.createReader?.();
-    if (!reader) return;
-    for (;;) {
-      const batch = await new Promise<Entry[]>((ok, no) => reader.readEntries(ok, no));
-      if (batch.length === 0) break;
-      for (const c of batch) await walk(c);
-    }
-  };
-  for (const e of entries) await walk(e);
-  return out;
+  const inside = folderFiles(dt, (name) => name !== ".DS_Store");
+  return inside ? (await inside).map((f) => fromFile(f.file, f.path)) : filesFromList(dt.files);
 }
 
 export const hasFiles = (dt: DataTransfer | null) => Array.from(dt?.types ?? []).includes("Files");
@@ -483,7 +458,7 @@ export async function sendVaultNotes(
 }
 
 /**
- * Sends the embedded attachments to the Drive (each once, ≤ 50 MB), then
+ * Sends the embedded attachments to the Drive (each once, ≤ 256 MB), then
  * the notes in batches. Returns what the server made, what didn't come in
  * and why, and how many attachments went up.
  */

@@ -5,6 +5,7 @@ import {
   createGeminiProvider,
   createOpenAIProvider,
   createOpenRouterProvider,
+  currentImageModelId,
   IMAGE_ASPECTS,
   IMAGE_CATALOG,
   IMAGE_MODEL_IDS,
@@ -12,14 +13,17 @@ import {
   imageCostNanoUsd,
   imageModelInfo,
   imagePixels,
+  imageReferencesAtMost,
   imageTypeOf,
   isImageBlocked,
   looksLikeImageModel,
+  MAX_IMAGE_REFERENCES,
   MODEL_CATALOG,
   type ModelProvider,
   maxImageCostNanoUsd,
   nearestAspect,
   ProviderError,
+  providerCause,
   typicalImageCostNanoUsd,
 } from "../src";
 import { createFakeProvider, fakeImagePng } from "../src/fake";
@@ -97,6 +101,16 @@ describe("the image catalog", () => {
     );
   });
 
+  test("pictures to start from stay within what each model's API takes", () => {
+    const flash = imageModelInfo("openrouter:google/gemini-2.5-flash-image");
+    const banana = imageModelInfo("gemini-nano-banana-2.1");
+    if (!flash || !banana) throw new Error("not in the catalog");
+    expect(imageReferencesAtMost(flash)).toBe(3);
+    expect(flash.perCall).toBe(1);
+    expect(imageReferencesAtMost(banana)).toBe(MAX_IMAGE_REFERENCES);
+    expect(imageReferencesAtMost({ refs: false, maxRefs: 3 })).toBe(0);
+  });
+
   test("a workspace endpoint's model is priced by the workspace; anything else is unknown", () => {
     const id = "custom:5b0a3c66-7a35-4b8e-9d3b-2f6a1c9e8d10:flux.1-schnell";
     expect(imageModelInfo(id)).toMatchObject({
@@ -112,11 +126,10 @@ describe("the image catalog", () => {
   });
 
   test("an aspect a model doesn't take goes to its nearest; pixels are steps of 16 with the right shape", () => {
-    const mini = IMAGE_CATALOG["gpt-image-1-mini"];
-    if (!mini) throw new Error("missing gpt-image-1-mini");
-    expect(nearestAspect(mini, "16:9")).toBe("3:2");
-    expect(nearestAspect(mini, "9:16")).toBe("2:3");
-    expect(nearestAspect(mini, "1:1")).toBe("1:1");
+    const three = { aspects: ["1:1", "3:2", "2:3"] as const };
+    expect(nearestAspect(three, "16:9")).toBe("3:2");
+    expect(nearestAspect(three, "9:16")).toBe("2:3");
+    expect(nearestAspect(three, "1:1")).toBe("1:1");
     expect(imagePixels("1:1")).toBe("1024x1024");
     expect(imagePixels("3:2")).toBe("1536x1024");
     expect(imagePixels("16:9")).toBe("1536x864");
@@ -129,6 +142,23 @@ describe("the image catalog", () => {
       expect((w ?? 0) % 16).toBe(0);
       expect((h ?? 0) % 16).toBe(0);
     }
+  });
+
+  test("a retired model is gone from the catalog; a stored selection maps to its replacement", () => {
+    expect(IMAGE_CATALOG["gpt-image-1-mini"]).toBeUndefined();
+    expect(IMAGE_MODEL_IDS).not.toContain("gpt-image-1-mini");
+    expect(imageModelInfo("gpt-image-1-mini")).toBeUndefined();
+    expect(currentImageModelId("gpt-image-1-mini")).toBe("gpt-image-2.5-flare");
+    expect(currentImageModelId("gpt-image-2")).toBe("gpt-image-2");
+  });
+
+  test("models with an announced retirement are marked, and the OpenAI default is not one", () => {
+    expect(IMAGE_CATALOG["gpt-image-2"]?.deprecated).toEqual({
+      on: "2027-02-10",
+      replacement: "gpt-image-2.5-flare",
+    });
+    expect(IMAGE_CATALOG["openrouter:openai/gpt-image-2"]?.deprecated?.on).toBe("2027-02-10");
+    expect(IMAGE_MODEL_IDS.indexOf("gpt-image-2.5-flare")).toBeLessThan(IMAGE_MODEL_IDS.indexOf("gpt-image-2"));
   });
 });
 
@@ -281,7 +311,7 @@ describe("OpenAI (GPT Image)", () => {
   test("the first GPT Image models get their nearest fixed size", async () => {
     const { fetcher, sent } = answers(json(imagesResponse()));
     await createOpenAIProvider({ fetch: fetcher, maxRetries: 0 }).generateImage?.(
-      request({ model: "gpt-image-1-mini", aspect: "16:9" }),
+      request({ model: "gpt-image-1", aspect: "16:9" }),
       { apiKey: "sk-test" },
     );
     expect((sent[0]?.body as Record<string, unknown> | undefined)?.size).toBe("1536x1024");
@@ -335,6 +365,7 @@ describe("OpenRouter (Images API)", () => {
         model: "openai/gpt-image-2",
         count: 2,
         aspect: "3:2",
+        size: "1K",
         references: [{ mediaType: "image/png", data: "AAAA" }],
       }),
       { apiKey: "sk-or-test" },
@@ -366,7 +397,18 @@ describe("OpenRouter (Images API)", () => {
     expect((sent[1]?.body as Record<string, unknown> | undefined)?.n).toBe(1);
   });
 
-  test("its moderation refusing the prompt is a refusal; no credit is the usual failure", async () => {
+  test("a model that makes one picture a call is asked once for each", async () => {
+    const one = json({ data: [{ b64_json: PNG_B64 }], usage: { cost: 0.039 } });
+    const { fetcher, sent } = answers(one, one);
+    const result = await createOpenRouterProvider({ fetch: fetcher }).generateImage?.(
+      request({ model: "google/gemini-2.5-flash-image", count: 2, perCall: 1 }),
+      { apiKey: "k" },
+    );
+    expect(result?.images).toHaveLength(2);
+    expect(sent.map((s) => (s.body as Record<string, unknown> | null)?.n)).toEqual([1, 1]);
+  });
+
+  test("its moderation refusing the prompt is a refusal; any other failure keeps OpenRouter's words", async () => {
     const refused = answers(json({ error: { code: 403, message: "Input was flagged by moderation" } }, 403));
     const one = await failure(
       imagesOf(createOpenRouterProvider({ fetch: refused.fetcher }))(request(), { apiKey: "k" }),
@@ -374,7 +416,13 @@ describe("OpenRouter (Images API)", () => {
     expect(isImageBlocked(one)).toBe(true);
     const broke = answers(json({ error: { code: 402, message: "Insufficient credits" } }, 402));
     const two = await failure(imagesOf(createOpenRouterProvider({ fetch: broke.fetcher }))(request(), { apiKey: "k" }));
-    expect(two?.status).toBe(402);
+    expect(two).toMatchObject({ status: 402, said: "Insufficient credits" });
+    expect(two && providerCause(two)).toBe("no_credit");
+    const ruled = answers(json({ error: { code: 404, message: "No endpoints found matching your data policy" } }, 404));
+    const viaRuled = imagesOf(createOpenRouterProvider({ fetch: ruled.fetcher }));
+    const three = await failure(viaRuled(request(), { apiKey: "k" }));
+    expect(three).toMatchObject({ status: 404, said: "No endpoints found matching your data policy" });
+    expect(three && providerCause(three)).toBe("model_unavailable");
   });
 
   test("a workspace endpoint speaking Chat Completions makes no pictures through this route", () => {

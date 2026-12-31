@@ -1,51 +1,5 @@
 /* Configurações → Apps de IA and the consent page (ADR 0119). */
 
-/* A card's head: the title and its line on the left, its action on the right; the action wraps under on a phone. */
-.apps-server__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-.apps-server__head > .list-col {
-  flex: 1 1 240px;
-  gap: 2px;
-}
-
-/*
- * The server's card: its title and line with "Conectar um app" on the right, the address under both. On a phone the
- * button goes under the address, so "Cole no app…" sits right above what it names.
- */
-.ac-card.apps-server {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-3) 12px;
-}
-.apps-server__text {
-  grid-area: 1 / 1;
-  gap: 2px;
-}
-.apps-server__connect {
-  grid-area: 1 / 2;
-}
-.apps-server__address {
-  grid-column: 1 / -1;
-  min-width: 0;
-  display: grid;
-  gap: var(--space-2);
-}
-@media (max-width: 560px) {
-  .ac-card.apps-server {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  /* Its lone main button takes the card's width (rule 23). */
-  .apps-server__connect {
-    grid-area: 3 / 1;
-    justify-self: stretch;
-  }
-}
-
 /* A label and what it names, stacked (a list-col grows in a column, this one doesn't). */
 .apps-field {
   display: flex;
@@ -54,9 +8,6 @@
 }
 
 /* A MediaRow: the mark, the name and its access on one line with the menu at its end, the facts under them. */
-.app-row {
-  padding-block: var(--row-py);
-}
 .app-row__name {
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -93,9 +44,17 @@ html:not([data-pointer]) .apps-client:focus-visible {
 .apps-client__go {
   color: var(--faint);
 }
-@media (max-width: 520px) {
+/* Two to a row, where it runs goes under the name, so cards side by side say the same two lines: on the name's line,
+   one that wrapped stretched its neighbour around a blank line. One to a row (a phone), they share a line. */
+.apps-client .ac-mediarow__head > .small {
+  flex-basis: 100%;
+}
+@media (max-width: 640px) {
   .apps-clients {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .apps-client .ac-mediarow__head > .small {
+    flex-basis: auto;
   }
 }
 
@@ -124,6 +83,7 @@ html:not([data-pointer]) .apps-client:focus-visible {
 .apps-step code,
 .ac-setnote code {
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 0.92em;
 }
 .apps-watch {
@@ -156,35 +116,10 @@ html:not([data-pointer]) .apps-client:focus-visible {
   gap: var(--form-gap);
 }
 
-/* The consent page. */
-.consent-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.consent {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-/* The app's mark on a line of its own, what it asks under it at the column's width: a mark never owns a column beside
-   a title that wraps. */
-.consent__app {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-}
-.consent__app > .list-col {
-  align-self: stretch;
-  min-width: 0;
-  gap: 4px;
-}
-.consent__title {
-  margin: 0;
-  font-size: 20px;
-  line-height: 26px;
-  font-weight: 500;
+/* The consent page: the sign-in screen's bubble, a night-sky band across its top. A name is shown whole (64 characters
+   at most): with no space in it, it breaks where it must, in the title and under it. */
+.consent__title,
+.consent__second {
   overflow-wrap: anywhere;
 }
 /* The name or address moves to the next line whole (never split at its hyphen), and breaks only when it can't fit. */
@@ -198,55 +133,38 @@ html:not([data-pointer]) .apps-client:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 8px;
-  margin: 0;
+  gap: var(--space-1) var(--space-2);
+  margin: var(--space-3) 0 0;
 }
-.consent__lists {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-@media (max-width: 520px) {
-  .consent__lists {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-.consent__list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.consent__list--can > li > .ac-icon {
-  color: var(--ok);
-}
-.consent__list--never > li > .ac-icon {
-  color: var(--faint);
-}
-.consent__returns {
-  margin: 0;
+/* An address with no break in it breaks where it must at 320 instead of running out of the bubble. */
+.consent__account > span {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
-.consent__actions {
+/* One access asked for: its title and its line, no card to pick. */
+.consent__only {
   display: flex;
-  justify-content: flex-end;
-  gap: 8px;
+  flex-direction: column;
+  gap: var(--space-1);
 }
-/* An end state is the card's content: no dashed box inside the card. */
-.consent__state {
-  border: 0;
-  padding: 16px 8px;
+/* The one quiet note before the buttons: when to go on, and where the browser goes back. `pretty`: a program's name
+   never leaves its last word alone on a line ("Claude / Code."). */
+.consent__note {
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
-.consent__state--ok .ac-empty__icon {
-  color: var(--ok);
-  background: color-mix(in srgb, var(--ok) 14%, transparent);
+/* Edge to edge: out by the bubble's padding, under its corners. */
+.consent__band {
+  height: 112px;
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--bubble-pad)) var(--space-4);
+  overflow: hidden;
+  border-radius: var(--radius-sm) var(--radius-section) 0 0;
 }
-.consent__lang {
-  display: flex;
-  justify-content: center;
-  gap: 4px;
+.consent__workspace {
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 /* Settings › Integrations (ADR 0251): a channel and what the app does there, on one row. */

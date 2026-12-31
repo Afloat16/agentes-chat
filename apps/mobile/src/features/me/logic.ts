@@ -1,9 +1,10 @@
-import { ApiError, type AuthConfig, type StartChoice } from "@agenteschat/client";
+import type { AuthConfig, OrgSummary, StartChoice } from "@agenteschat/client";
+import { showsCloudAffiliates } from "@agenteschat/client/lib/about";
 import { startPlace } from "@agenteschat/client/lib/home";
+import { tooLongToSend } from "@agenteschat/client/lib/message-length";
 
 /**
- * Você's pure logic: the Conta form (what changed, what is wrong with it, the server's error as our
- * text), the photo's upload type and the app's version line.
+ * Você's account form, photo uploads, help and what else its pages decide.
  */
 
 /** A person's @ (the server's rule, `PERSON_HANDLE_PATTERN`): 2 to 32 lowercase letters, numbers, - or _. */
@@ -79,25 +80,6 @@ export function photoContentType(
  */
 export const PHOTO_MAX_BASE64 = 2_796_000;
 
-/** "N com você" in Do workspace: open issues (not done or canceled) I am one of the assignees of. */
-export function openIssuesWithMe(
-  issues: readonly { status: string; assignees: readonly { type: string; id: string }[] }[] | undefined,
-  meId: string | null,
-): number {
-  if (!issues || !meId) return 0;
-  return issues.filter(
-    (i) =>
-      i.assignees.some((a) => a.type === "person" && a.id === meId) && i.status !== "done" && i.status !== "canceled",
-  ).length;
-}
-
-/**
- * A server from before account deletion had a preflight (`GET /account/deletion` answers 404): it deletes with no
- * proof within 10 minutes of a sign-in and says the rest itself, so the screen falls back to its fixed lines and the
- * hold (pure).
- */
-export const preflightMissing = (error: unknown) => error instanceof ApiError && error.status === 404;
-
 // ── What opens when the app starts (ADR 0108) ───────────────────────────────
 
 /** The last conversation opened in each workspace on this phone (`STORED.lastPlace`, JSON by workspace id). */
@@ -127,18 +109,21 @@ export function inConversation(
 }
 
 /**
- * What the app pushes over Conversas when it starts: the chosen channel, or the last conversation opened here, while
- * the person is still in it; null for Conversas itself.
+ * What the app pushes over Conversas when it starts: the chosen channel, or where the person was last on any device
+ * (`newest`, from `GET …/recents`, already checked by the server), else the last conversation opened here while they
+ * are still in it; null for Conversas itself.
  */
 export function startHref(
   choice: StartChoice | undefined,
   places: string | null,
   orgId: string,
   inChannel: (channelId: string) => boolean,
+  newest: string | null = null,
 ): string | null {
   const last = placesOf(places)[orgId];
   const lastChannel = typeof last === "string" ? chatChannelOf(last) : null;
-  const place = startPlace(choice, { last: lastChannel && inChannel(lastChannel) ? (last ?? null) : null, inChannel });
+  const here = lastChannel && inChannel(lastChannel) ? (last ?? null) : null;
+  const place = startPlace(choice, { last: newest ?? here, inChannel });
   if (place.kind === "channel") return `/chat/${place.channelId}`;
   return place.kind === "last" ? place.place : null;
 }
@@ -162,5 +147,52 @@ export function workspacesBeyond(
   return { others, servers };
 }
 
-/** Refer and earn shows only where the server has a referral service (ADR 0192). */
+/** Affiliates shows only where the server has a referral service (ADR 0192). */
 export const offersReferrals = (server: AuthConfig | undefined) => Boolean(server?.referralsUrl);
+
+/**
+ * The Cloud's program on a self-hosted server (`showsCloudAffiliates`), on Android only: it leads to the Cloud's
+ * sign-up, a paid service, and the iPhone app leads to none (App Store 3.1.1).
+ */
+export const offersCloudAffiliates = (server: AuthConfig | undefined, org: OrgSummary | null, os: string) =>
+  os !== "ios" && showsCloudAffiliates(server, org);
+
+/** A row of Você's Help, in its order. */
+export type HelpRow = "contact" | "docs" | "feedback" | "news";
+
+/** Help on Você: Contact us and Send feedback only where the server has a support chat and takes feedback. */
+export const helpRows = (server: AuthConfig | undefined): HelpRow[] => [
+  ...(server?.supportChat ? (["contact"] as const) : []),
+  "docs",
+  ...(server?.feedback ? (["feedback"] as const) : []),
+  "news",
+];
+
+/**
+ * What a feedback from the phone tells whoever reads the email, as the web's form does (`deviceFacts`): labels in plain
+ * English, never shown on screen, empty values left out.
+ */
+export function phoneFeedbackFacts(phone: {
+  app: string;
+  os: string;
+  language: string;
+  theme: string;
+  zone: string;
+}): [string, string][] {
+  const facts: [string, string][] = [
+    ["App", phone.app],
+    ["System", phone.os],
+    ["Language", phone.language],
+    ["Theme", phone.theme],
+    ["Time zone", phone.zone],
+    ["Local time", new Date().toISOString()],
+  ];
+  return facts.filter(([, v]) => v !== "");
+}
+
+/** As the server takes a feedback (`FEEDBACK_MAX` in packages/engine/src/feedback.ts). */
+export const FEEDBACK_MAX = 4000;
+
+/** The feedback form sends only words within the limit, and never again while one is on its way. */
+export const feedbackReady = (text: string, sending: boolean) =>
+  text.trim() !== "" && !tooLongToSend(text, FEEDBACK_MAX) && !sending;

@@ -37,8 +37,12 @@ export const SF_SYMBOLS: Record<IconName, { sf: SFSymbolName; fill?: SFSymbolNam
   sound: { sf: "speaker.wave.2", fill: "speaker.wave.2.fill" },
   target: { sf: "scope" },
   list: { sf: "list.bullet" },
+  filter: { sf: "line.3.horizontal.decrease" },
+  menu: null,
+  gear: { sf: "gearshape", fill: "gearshape.fill" },
   reply: { sf: "text.bubble", fill: "text.bubble.fill" },
   copy: { sf: "doc.on.doc", fill: "doc.on.doc.fill" },
+  duplicate: { sf: "plus.square.on.square", fill: "plus.square.fill.on.square.fill" },
   link: { sf: "link" },
   expand: { sf: "arrow.up.left.and.arrow.down.right" },
   pin: { sf: "pin", fill: "pin.fill" },
@@ -49,6 +53,7 @@ export const SF_SYMBOLS: Record<IconName, { sf: SFSymbolName; fill?: SFSymbolNam
   globe: { sf: "globe" },
   out: { sf: "rectangle.portrait.and.arrow.right", fill: "rectangle.portrait.and.arrow.right.fill" },
   code: { sf: "chevron.left.forwardslash.chevron.right" },
+  terminal: { sf: "terminal", fill: "terminal.fill" },
   bold: { sf: "bold" },
   italic: { sf: "italic" },
   strike: { sf: "strikethrough" },
@@ -69,6 +74,10 @@ export const SF_SYMBOLS: Record<IconName, { sf: SFSymbolName; fill?: SFSymbolNam
   computerMac: null,
   computerWindows: null,
   computerLinux: null,
+  computerMacMini: null,
+  computerMacStudio: null,
+  computerImac: null,
+  computerLaptop: null,
   archive: { sf: "archivebox", fill: "archivebox.fill" },
   circle: { sf: "circle", fill: "circle.fill" },
   pause: { sf: "pause", fill: "pause.fill" },
@@ -79,13 +88,17 @@ export const SF_SYMBOLS: Record<IconName, { sf: SFSymbolName; fill?: SFSymbolNam
   flag: { sf: "flag", fill: "flag.fill" },
   help: { sf: "questionmark.circle", fill: "questionmark.circle.fill" },
   info: { sf: "info.circle", fill: "info.circle.fill" },
+  alert: { sf: "exclamationmark.circle", fill: "exclamationmark.circle.fill" },
   compose: { sf: "square.and.pencil" },
   checkc: { sf: "checkmark.circle", fill: "checkmark.circle.fill" },
   share: { sf: "square.and.arrow.up", fill: "square.and.arrow.up.fill" },
   photos: { sf: "photo.on.rectangle", fill: "photo.fill.on.rectangle.fill" },
   drive: { sf: "folder", fill: "folder.fill" },
+  inbox: { sf: "tray", fill: "tray.fill" },
+  cog: { sf: "gearshape", fill: "gearshape.fill" },
   undo: { sf: "arrow.uturn.backward" },
   issue: { sf: "smallcircle.filled.circle", fill: "smallcircle.filled.circle.fill" },
+  record: { sf: "record.circle", fill: "record.circle.fill" },
   gitPull: { sf: "arrow.triangle.pull" },
   brain: { sf: "brain", fill: "brain.fill" },
   bolt: { sf: "bolt", fill: "bolt.fill" },
@@ -98,10 +111,15 @@ export const SF_SYMBOLS: Record<IconName, { sf: SFSymbolName; fill?: SFSymbolNam
   text: { sf: "text.alignleft" },
   eye: { sf: "eye", fill: "eye.fill" },
   down: { sf: "arrow.down" },
+  download: { sf: "arrow.down.to.line" },
+  upload: { sf: "arrow.up.to.line" },
+  palette: { sf: "paintpalette", fill: "paintpalette.fill" },
   wifi: { sf: "wifi" },
   members: { sf: "person.2", fill: "person.2.fill" },
   person: { sf: "person", fill: "person.fill" },
+  personAdd: { sf: "person.badge.plus", fill: "person.fill.badge.plus" },
   replyTo: { sf: "arrowshape.turn.up.left", fill: "arrowshape.turn.up.left.fill" },
+  forward: { sf: "arrowshape.turn.up.right", fill: "arrowshape.turn.up.right.fill" },
   swap: { sf: "arrow.left.arrow.right" },
   updown: { sf: "chevron.up.chevron.down" },
   grip: { sf: "line.3.horizontal" },
@@ -112,7 +130,11 @@ export const SF_SYMBOLS: Record<IconName, { sf: SFSymbolName; fill?: SFSymbolNam
   pullRequest: { sf: "arrow.triangle.branch" },
   calendar: { sf: "calendar" },
   message: { sf: "message", fill: "message.fill" },
+  read: { sf: "checkmark.message", fill: "checkmark.message.fill" },
+  unread: { sf: "message.badge", fill: "message.badge.filled.fill" },
   plug: { sf: "powerplug", fill: "powerplug.fill" },
+  apps: { sf: "square.grid.2x2", fill: "square.grid.2x2.fill" },
+  grid: { sf: "square.grid.2x2", fill: "square.grid.2x2.fill" },
   audienceEveryone: { sf: "person.3", fill: "person.3.fill" },
   audienceOwner: { sf: "person.badge.key", fill: "person.badge.key.fill" },
   // Live files and their tools (ADR 0196).
@@ -123,6 +145,7 @@ export const SF_SYMBOLS: Record<IconName, { sf: SFSymbolName; fill?: SFSymbolNam
   note: { sf: "note.text" },
   shape: { sf: "square.on.circle" },
   textTool: { sf: "textformat" },
+  choose: { sf: "selection.pin.in.out" },
   follow: { sf: "eye", fill: "eye.fill" },
   present: { sf: "play.rectangle", fill: "play.rectangle.fill" },
   redo: { sf: "arrow.uturn.forward" },
@@ -137,10 +160,22 @@ export const SF_SYMBOLS: Record<IconName, { sf: SFSymbolName; fill?: SFSymbolNam
   line: { sf: "line.diagonal" },
   comment: { sf: "ellipsis.bubble", fill: "ellipsis.bubble.fill" },
   crop: { sf: "crop" },
+  draw: { sf: "pencil.tip" },
   marker: { sf: "highlighter" },
   curve: { sf: "point.topleft.down.to.point.bottomright.curvepath" },
   elbow: { sf: "arrow.turn.down.right" },
   heading: { sf: "textformat.size" },
+  call: { sf: "phone", fill: "phone.fill" },
+  callEnd: { sf: "phone.down", fill: "phone.down.fill" },
+  micOff: { sf: "mic.slash", fill: "mic.slash.fill" },
+  video: { sf: "video", fill: "video.fill" },
+  videoOff: { sf: "video.slash", fill: "video.slash.fill" },
+  captions: { sf: "captions.bubble", fill: "captions.bubble.fill" },
+  // Three waves: the iPhone's own mark for a call's loudspeaker.
+  speakerphone: { sf: "speaker.wave.3", fill: "speaker.wave.3.fill" },
+  headphones: { sf: "headphones" },
+  repeat: { sf: "repeat" },
+  hand: { sf: "hand.raised", fill: "hand.raised.fill" },
 };
 
 /** The symbol for an icon (its filled form when `filled` and the system has one), or null to draw our own. */
@@ -157,7 +192,7 @@ export function sfSymbolOf(name: IconName, filled = false): SFSymbolName | null 
  */
 export const SF_POINT_SCALE = 0.72;
 
-/** The colors of the system's own Settings tiles (iOS, the same names on Android): one per subject. */
+/** A tile's subject, named after the system's Settings colors; `IconTile` paints each in an agent color (`TILE_COLORS`). */
 export type TileTint =
   | "red"
   | "orange"
@@ -175,17 +210,19 @@ export type TileTint =
 
 /**
  * A row's tile color by its icon, fixed, as the system's Settings give each subject its own: the same icon has the
- * same color on every screen. Icons left out take the system's gray (the Settings' General); a destructive row is red
- * whatever its icon. The agent keeps the brand's blue, the only place the brand's color goes.
+ * same color on every screen. Icons left out take gray (graphite); a destructive row is red whatever its icon. The
+ * agent keeps the brand's own color (the workspace's accent when it has one).
  */
 export const TILE_TINTS: Partial<Record<IconName, TileTint>> = {
-  // Alerts, removing, stopping.
+  // Alerts, removing, stopping. Muting is a quiet, reversible choice: gray, never the red of the leaving beside it.
   bell: "red",
   trash: "red",
   stop: "red",
-  mute: "red",
+  // The calendar, as the system's own Calendar app.
+  calendar: "red",
   // What asks for attention or moves things along.
   flag: "orange",
+  alert: "orange",
   bolt: "orange",
   bulb: "orange",
   target: "orange",
@@ -205,6 +242,7 @@ export const TILE_TINTS: Partial<Record<IconName, TileTint>> = {
   eyeoff: "teal",
   reply: "teal",
   replyTo: "teal",
+  forward: "teal",
   message: "teal",
   join: "teal",
   // Files and media.
@@ -236,7 +274,6 @@ export const TILE_TINTS: Partial<Record<IconName, TileTint>> = {
   pullRequest: "blue",
   // Time and night.
   clock: "indigo",
-  calendar: "indigo",
   moon: "indigo",
   // Thinking.
   brain: "purple",

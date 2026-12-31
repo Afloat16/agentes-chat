@@ -5,18 +5,28 @@ import { matchesWords } from "@agenteschat/ui/search";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { EmptyState, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, SearchField, useToast } from "@/ui";
+import {
+  EmptyState,
+  GroupedFooter,
+  GroupedHeader,
+  GroupedList,
+  GroupedRow,
+  RowBones,
+  SearchField,
+  useRevealCount,
+  useToast,
+} from "@/ui";
 import { router } from "@/ui/navigation";
-import { RowBones } from "../roles/parts";
-import { SettingsPage } from "../settings/parts";
-import { LoadFailed } from "../shared/FirstUse";
+import { AppOnlyRepos } from "../connectors/AppOnlyRepos";
+import { Gap, SettingsPage } from "../settings/parts";
+import { LoadFailed, NoMatch } from "../shared/FirstUse";
 import { useDirectory, useOrgId } from "../shared/hooks";
 
 /** Opens where an agent merges with no approval card, on its own screen. */
 const openMergeRepos = (agentId: string) => router.push(`/agent-merge/${agentId}` as never);
 
 /**
- * "Pode fazer merge sem perguntar", as under GitHub on the web's Ferramentas e acesso: where the agent merges with no
+ * "Pode fazer merge sem perguntar", as under GitHub on the web's Aplicativos: where the agent merges with no
  * approval card. Its owner or an admin chooses on a screen of its own (`MergeReposScreen`). Shown only when there is
  * something chosen, or something to choose. A grouped list with its header and footer, as the profile's Access view.
  */
@@ -68,6 +78,7 @@ export function MergeReposScreen({ agentId }: { agentId: string }) {
   const orgId = useOrgId();
   const toast = useToast();
   const name = useDirectory().anyAgent(agentId)?.name ?? "";
+  const g = agentGrammar(name);
   const merge = useAgentMergeRepos(orgId, agentId);
   const save = useSetAgentMergeRepos(orgId, agentId);
   const reach = useAgentRepos(orgId, agentId);
@@ -80,6 +91,7 @@ export function MergeReposScreen({ agentId }: { agentId: string }) {
   const list = (save.isPending ? save.variables : undefined) ?? merge.data ?? [];
   const choices = mergeChoices(listing.data, reach.data ?? []);
   const shown = choices.filter((repo) => !q.trim() || matchesWords(repo, q));
+  const reveal = useRevealCount();
   const toggle = (repo: string) => {
     if (flipping.has(repo)) return;
     setFlipping((now) => new Set(now).add(repo));
@@ -97,10 +109,12 @@ export function MergeReposScreen({ agentId }: { agentId: string }) {
   const failed = (merge.isError && !merge.data) || (reach.isError && !reach.data);
   const loading = !merge.data || !reach.data || listing.isPending;
   return (
-    <SettingsPage title={t("repos.merge.dialogTitle", agentGrammar(name))}>
+    // The bar's title short enough to stay whole, the agent it is about on the page's line under it.
+    <SettingsPage title={t("repos.merge.label")} subtitle={name}>
       {failed ? (
         // What didn't load is never an empty list: what happened, and the way to ask again.
         <LoadFailed
+          error={merge.error ?? reach.error}
           onRetry={() => {
             void merge.refetch();
             void reach.refetch();
@@ -109,11 +123,14 @@ export function MergeReposScreen({ agentId }: { agentId: string }) {
         />
       ) : loading ? (
         // The rows' own shape while they load, never a spinner.
-        <GroupedList>
-          <RowBones />
-          <RowBones name={56} />
-          <RowBones name={34} />
-        </GroupedList>
+        <>
+          <Gap />
+          <GroupedList>
+            <RowBones />
+            <RowBones name={56} />
+            <RowBones name={34} />
+          </GroupedList>
+        </>
       ) : (
         <>
           {choices.length > 0 ? (
@@ -129,7 +146,7 @@ export function MergeReposScreen({ agentId }: { agentId: string }) {
             </View>
           ) : null}
           <GroupedList>
-            {shown.map((repo) => (
+            {shown.slice(0, reveal).map((repo) => (
               <GroupedRow
                 key={repo}
                 icon="code"
@@ -142,18 +159,14 @@ export function MergeReposScreen({ agentId }: { agentId: string }) {
           {/* What the switches do, under them: the search stays first under the title. With nothing it uses yet, the
               same words say why the page is empty. */}
           {choices.length === 0 ? (
-            <EmptyState icon="code" title={t("repos.none")} subtitle={t("repos.merge.dialogDesc")} />
+            <EmptyState icon="code" title={t("repos.none")} subtitle={t("repos.merge.dialogDesc", g)} />
           ) : shown.length > 0 ? (
-            <GroupedFooter>{t("repos.merge.dialogDesc")}</GroupedFooter>
+            <GroupedFooter>{t("repos.merge.dialogDesc", g)}</GroupedFooter>
           ) : null}
+          <AppOnlyRepos />
           {q.trim() && shown.length === 0 ? (
             // A search that names nothing says so, and offers to clear it.
-            <>
-              <GroupedFooter>{t("repos.noMatch", { q: q.trim() })}</GroupedFooter>
-              <GroupedList>
-                <GroupedRow icon="x" label={t("filters.clearSearch")} onPress={() => setQ("")} />
-              </GroupedList>
-            </>
+            <NoMatch q={q} onClear={() => setQ("")} />
           ) : null}
         </>
       )}

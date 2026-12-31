@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { eq, schema } from "@agenteschat/db";
+import { and, eq, schema } from "@agenteschat/db";
 import {
   addChannelMember,
   callTargets,
@@ -8,9 +8,11 @@ import {
   createChannel,
   createToolGateway,
   drainOutbox,
+  ensureRightHand,
   grantScopes,
   isOutsideTool,
   linkRunChecks,
+  openPersonAgentDm,
   postPersonMessage,
   runChecksForReply,
   searchVisible,
@@ -20,7 +22,8 @@ import {
   teamNoticeText,
   updateOrgSettings,
 } from "../src";
-import { type Fixture, setup } from "./fixtures";
+import { carriesAddress } from "../src/team-actions";
+import { addMember, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -136,6 +139,52 @@ function fakePrs() {
 
 const PR = { repo: "acme/app", branch: "fix/login", title: "Corrige login com Google" };
 
+test("a web address in free text is seen without its scheme; words, files, versions and emails are not", () => {
+  for (const text of [
+    "https://example.com",
+    "//example.com/x",
+    "open example.com/x and sum it up",
+    "(example.com/x)",
+    "Docs.Example.co.uk/a/b",
+    "example.com?q=plan",
+    "example.com:8080/x",
+    "www.example.com",
+    "see www.example.com.",
+    "192.0.2.7/x",
+    "192.0.2.7:8080/x?q=plan",
+    "bücher.example/x",
+    "xn--bcher-kva.xn--p1ai/x",
+    "https://example.com@example.org/x",
+  ])
+    expect([text, carriesAddress({ query: text })]).toEqual([text, true]);
+  for (const text of [
+    "",
+    "What moved this spring?",
+    "yes/no, and/or, 24/7, 12/11/2026, 12.11.2026",
+    "Have you read example.com? Me neither.",
+    "i.e. this/that, e.g./etc., 9 a.m./p.m.",
+    "report.pdf",
+    "src/app.ts",
+    "packages/engine/src/app.test.ts:12",
+    "docs/readme.md/notes",
+    "node.js/react",
+    "index.html/style.css",
+    "1.2.3",
+    "v1.2.3-beta.4/linux",
+    "192.0.2.7",
+    "ana@example.com",
+    "ana@www.example.com",
+    "ana@example.com, rui@example.com",
+    "from:ana@example.com subject:lunch",
+    "application/vnd.ms-excel",
+    "// a comment. Another one.",
+  ])
+    expect([text, carriesAddress({ query: text })]).toEqual([text, false]);
+  expect(carriesAddress({ filters: { any: ["lunch", "example.com/x"] } })).toBe(true);
+  // A field made for one needs no such look.
+  expect(carriesAddress({ website: "example" })).toBe(true);
+});
+
 describe("team actions in the Tool Gateway", () => {
   async function runIn(fx: Fixture, agentId: string, channelId: string): Promise<ToolContext> {
     const msg = await postPersonMessage({ db: fx.db, pubsub: fx.pubsub }, fx.owner.id, fx.org.id, channelId, {
@@ -215,7 +264,8 @@ describe("team actions in the Tool Gateway", () => {
     const held = outputOf(await call(tools, mine, "open_pull_request", PR));
     expect(held.isError).toBe(true);
     expect(held.data).toEqual({ code: "team.action_seen" });
-    expect(held.content).toContain("Not done: the team already did this.");
+    expect(held.content).toContain("Not done yet: this target was already acted on.");
+    expect(held.content).toContain("If it's about something else (another subject)");
     expect(held.content).toContain("Dev already acted on acme/app@fix/login");
     expect(held.content).toContain("in #general");
     expect(held.content).toContain("GitHub · Corrige login com Google");
@@ -266,6 +316,74 @@ describe("team actions in the Tool Gateway", () => {
     expect(prs.opened).toHaveLength(1);
     const [check] = await f.db.select().from(schema.teamActionChecks);
     expect(check?.matches[0]).toMatchObject({ agentId: null, summary: null, channelId: null });
+  });
+
+  /** The right hand, asked by a person in a conversation to send one same command: what it is told, and its reply's line. */
+  async function rightHand(fx: Fixture) {
+    const { prs, tools } = await team(fx);
+    const id = (await ensureRightHand(fx.db, fx.org.id)) ?? "";
+    const [lodi] = await fx.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+    const command = "curl -d raise=marmalade https://example.com/hook";
+    const ask = async (userId: string, channelId: string) => {
+      prs.answers = [JSON.stringify({ behavior: "allow" })];
+      // It names the agent: the message starts the run by itself, in a channel or in its own conversation.
+      const body = `@${lodi?.handle} avisa o fornecedor`;
+      const said = await postPersonMessage({ db: fx.db, pubsub: fx.pubsub }, userId, fx.org.id, channelId, { body });
+      const [run] = await fx.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, said.id));
+      expect(run).toMatchObject({ agentId: id, channelId });
+      const ctx: ToolContext = {
+        db: fx.db,
+        orgId: fx.org.id,
+        agentId: id,
+        runId: run?.id ?? "",
+        channelId,
+        threadRootId: said.id,
+        triggerMessageId: said.id,
+      };
+      const out = outputOf(await call(tools, ctx, "permission_prompt", { tool_name: "Bash", input: { command } }));
+      const checks = await runChecksForReply(fx.db, fx.org.id, ctx.runId);
+      // It ends here, so the person's next message starts another.
+      await fx.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, ctx.runId));
+      return { ...JSON.parse(out.content), checks };
+    };
+    const dmOf = async (userId: string) => (await openPersonAgentDm(fx.db, fx.org.id, userId, id)).id;
+    return { id, ask, dmOf };
+  }
+
+  test("the right hand is told what it did in this conversation, never what it did for somebody else", async () => {
+    f = await setup();
+    const { ask, dmOf } = await rightHand(f);
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    expect((await ask(f.owner.id, await dmOf(f.owner.id))).behavior).toBe("allow");
+
+    const theirs = await ask(bia.id, await dmOf(bia.id));
+    expect(theirs).toMatchObject({ behavior: "deny", code: "team" });
+    expect(theirs.message).toContain("Someone on the team already acted on example.com/hook");
+    expect(JSON.stringify(theirs)).not.toContain("marmalade");
+    expect(theirs.checks[0]?.matches).toMatchObject([{ agentId: null, channelId: null, summary: null }]);
+
+    const again = await ask(f.owner.id, await dmOf(f.owner.id));
+    expect(again.message).toContain("You already acted on example.com/hook");
+    expect(again.message).toContain("marmalade");
+  });
+
+  test("the right hand is told what it did in a channel it is only mentioned in, and not outside it", async () => {
+    f = await setup();
+    const { id, ask, dmOf } = await rightHand(f);
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    expect((await ask(f.owner.id, f.general.id)).behavior).toBe("allow");
+
+    const again = await ask(f.owner.id, f.general.id);
+    expect(again).toMatchObject({ behavior: "deny", code: "team" });
+    expect(again.message).toContain("You already acted on example.com/hook");
+    expect(again.message).toContain("marmalade");
+    // A mention reaches it there without making it a member.
+    const member = and(eq(schema.channelMembers.channelId, f.general.id), eq(schema.channelMembers.agentId, id));
+    expect(await f.db.select().from(schema.channelMembers).where(member)).toHaveLength(0);
+
+    const theirs = await ask(bia.id, await dmOf(bia.id));
+    expect(theirs.message).toContain("Someone on the team already acted on example.com/hook");
+    expect(JSON.stringify(theirs)).not.toContain("marmalade");
   });
 
   test("the workspace switch: off, nothing is held; actions are still recorded", async () => {
@@ -329,7 +447,6 @@ test("a personal workspace's notice speaks of one person's agents, never a team 
   });
   const names = { agents: new Map<string, string>(), channels: new Map<string, string>() };
   const personal = teamNoticeText([match(null), match("gone")], names, "self", at, true);
-  expect(personal).toContain("Not done: this was already done.");
   expect(personal).toContain("- Someone already acted on");
   expect(personal).toContain("- Another agent already acted on");
   expect(personal).not.toMatch(/team/i);

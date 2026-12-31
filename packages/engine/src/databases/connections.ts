@@ -13,6 +13,7 @@ import { openSecret, sealSecret } from "../crypto";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { publicHostAddress, type ResolveHost, resolveHostDns } from "../net-guard";
 import { requirePermission } from "../organizations";
+import { firstIn, productEvent } from "../product-events";
 import { identPath } from "./identifiers";
 
 const { dbConnections, agentScopes } = schema;
@@ -188,14 +189,36 @@ interface Settings {
 
 type Address = Omit<Settings, "wholeServer" | "databasePrefix">;
 
+/**
+ * The address as a URL, or null. A password written as it is may hold `#`, `/` or `?`, which end a URL's server: such
+ * an address doesn't read, or reads with no user, so its password (up to the last `@`) is encoded and it is read again.
+ */
+function addressUrl(address: string): URL | null {
+  const url = URL.canParse(address) ? new URL(address) : null;
+  if (url?.username) return url;
+  const [, user, password, rest] = /^(postgres(?:ql)?:\/\/[^:@/?#]+):(.+)@([^@]+)$/i.exec(address) ?? [];
+  const encoded = password === undefined ? "" : `${user}:${encodeURIComponent(password)}@${rest}`;
+  return URL.canParse(encoded) ? new URL(encoded) : url;
+}
+
+/** A part of the address, decoded. A `%` that starts no escape stands for itself. */
+function decodedPart(part: string): string {
+  try {
+    return decodeURIComponent(part.replace(/%(?![0-9a-f]{2})/gi, "%25"));
+  } catch {
+    throw new ValidationError(
+      "The address has a % that can't be read: write it as %25, or give the user and password in their own fields",
+      "database.url",
+    );
+  }
+}
+
 /** The address and fields as one set of settings; throws on anything missing or malformed. */
 export function databaseSettings(input: DatabaseConnectionInput, fallback?: Partial<Settings>): Settings {
   let fromUrl: Partial<Settings> = {};
   if (input.url?.trim()) {
-    let url: URL;
-    try {
-      url = new URL(input.url.trim());
-    } catch {
+    const url = addressUrl(input.url.trim());
+    if (!url) {
       throw new ValidationError(
         "The address must look like postgres://user:password@host:5432/database",
         "database.url",
@@ -207,9 +230,9 @@ export function databaseSettings(input: DatabaseConnectionInput, fallback?: Part
     fromUrl = {
       host: url.hostname.replace(/^\[|\]$/g, ""),
       port: url.port ? Number(url.port) : undefined,
-      database: decodeURIComponent(url.pathname.replace(/^\//, "")) || undefined,
-      username: url.username ? decodeURIComponent(url.username) : undefined,
-      password: url.password ? decodeURIComponent(url.password) : undefined,
+      database: decodedPart(url.pathname.replace(/^\//, "")) || undefined,
+      username: url.username ? decodedPart(url.username) : undefined,
+      password: url.password ? decodedPart(url.password) : undefined,
       sslmode: ssl === "disable" ? "disable" : ssl ? "require" : undefined,
     };
   }
@@ -298,6 +321,8 @@ export interface DatabaseTestResult {
   tables: number;
   canWrite: boolean;
   suggestedHidden: string[];
+  /** Every other database of the server the user can open, but its own `postgres`: whether there is a choice to make. */
+  others: number;
   /** Whole server: the sample database read, and every database found. */
   database?: string;
   databases?: string[];
@@ -316,7 +341,11 @@ async function testDatabase(deps: DatabaseDeps, s: Address): Promise<Tested> {
       const version = String((await run("select version()")).rows[0]?.[0] ?? "");
       const tables = (await run(LIST_TABLES_SQL)).rows.length;
       const canWrite = (await run(CAN_WRITE_SQL)).rows[0]?.[0] === true;
-      return { version, tables, canWrite, suggestedHidden: await sensitiveColumns(run) };
+      const suggestedHidden = await sensitiveColumns(run);
+      // Last: a refused read ends the transaction, and connecting never fails for not knowing this.
+      const names = await readDatabases(run, null).catch(() => []);
+      const others = names.filter((n) => n !== s.database && n !== "postgres").length;
+      return { version, tables, canWrite, suggestedHidden, others };
     });
     return { ok: true, result };
   } catch (error) {
@@ -550,7 +579,9 @@ export async function createDatabaseConnection(
   actorId: string,
   orgId: string,
   input: DatabaseConnectionInput,
-): Promise<{ ok: true; connection: DatabaseConnectionView } | { ok: false; error: DbTestError }> {
+): Promise<
+  { ok: true; connection: DatabaseConnectionView; otherDatabases: number } | { ok: false; error: DbTestError }
+> {
   await requirePermission(deps.db, actorId, orgId, "manage_connectors");
   driverOf(deps);
   const s = databaseSettings(input);
@@ -600,7 +631,14 @@ export async function createDatabaseConnection(
       ...wholeServerDetails(s, tested.result),
     },
   });
-  return { ok: true, connection: dbConnectionView(row) };
+  await productEvent(deps.db, {
+    orgId,
+    userId: actorId,
+    event: "connector_connected",
+    props: { app: "database", provider: provider ?? "other", personal: false },
+    first: { event: "first_connector_connected", is: firstIn.connector(orgId) },
+  });
+  return { ok: true, connection: dbConnectionView(row), otherDatabases: tested.result.others };
 }
 
 const wholeServerDetails = (s: Settings, result: DatabaseTestResult) =>
@@ -662,6 +700,7 @@ export async function updateDatabaseConnection(
       wrappedDataKey: sealed.wrappedDataKey,
       kekId: sealed.kekId,
       canWrite: tested.canWrite,
+      suggestedHidden: tested.suggestedHidden,
       status: "active",
       lastError: null,
     });

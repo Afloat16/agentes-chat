@@ -1,24 +1,28 @@
 import type { PubSub, RateLimiter } from "@agenteschat/adapters";
-import { retryInSeconds } from "@agenteschat/adapters";
+import { limitHit } from "@agenteschat/adapters";
 import { and, asc, type Database, eq, gt, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { ForbiddenError, NotFoundError, TooManyError, ValidationError } from "../errors";
 import { publishChannelEvent, publishMessageCreated } from "../events";
+import { wakeForRuns } from "../machine-wake";
 import { insertMessageWithRuns, messageView } from "../messages";
+import { holdsMessages, RELAYED } from "../run-hold";
+import { handOnMessages } from "../run-inbox";
 import { standingRefusal } from "../standing";
 import { cleanName, INTEGRATION_LIMITS, type IntegrationPrincipal } from "./apps";
-import { appAuthorOf } from "./author";
+import { appAuthorOf, teamOnlySql } from "./author";
 
-const { agents, channels, messages, users } = schema;
+const { agentRuns, agents, channels, messages, users } = schema;
 
 /**
  * Limits of an integration app's own calls (ADR 0251), on top of its token: everything it calls, and what it posts.
- * Per app, so one busy relay never slows another.
+ * Per app, so one busy relay never slows another. The longer windows are 10 minutes, never a day: past one, an app
+ * waits minutes, not hours.
  */
 export const INTEGRATION_RATE = {
   callsMinute: { limit: 120, windowMs: 60_000 },
-  callsDay: { limit: 10_000, windowMs: 86_400_000 },
+  calls10Min: { limit: 1_000, windowMs: 600_000 },
   postsMinute: { limit: 30, windowMs: 60_000 },
-  postsDay: { limit: 2_000, windowMs: 86_400_000 },
+  posts10Min: { limit: 200, windowMs: 600_000 },
   /** Calls with a token that names no app, per address. */
   badTokenMinute: { limit: 30, windowMs: 60_000 },
 } as const;
@@ -40,18 +44,20 @@ export async function consumeIntegration(
   for (const [what, rule] of rules) {
     const r = await limiter.consume(`integration:${what}:${appId}`, rule);
     if (!r.allowed) {
-      throw new TooManyError("Too many requests from this app", "rate_limited", {
-        retryAfter: retryInSeconds(r.resetAt),
+      const hit = limitHit(rule, r.resetAt);
+      throw new TooManyError(`Too many requests from this app: at most ${hit.words}`, "rate_limited", {
+        retryAfter: hit.retryAfter,
+        words: hit.words,
       });
     }
   }
 }
 
-/** Counts one request of the app (the public API's and `/mcp`'s), per minute and per day. */
+/** Counts one request of the app (the public API's and `/mcp`'s), per minute and per 10 minutes. */
 export const consumeIntegrationCall = (limiter: RateLimiter, appId: string) =>
   consumeIntegration(limiter, appId, [
     ["m", INTEGRATION_RATE.callsMinute],
-    ["d", INTEGRATION_RATE.callsDay],
+    ["t", INTEGRATION_RATE.calls10Min],
   ]);
 
 /** Nothing is read or posted while the workspace is paused, suspended or being deleted. */
@@ -147,7 +153,7 @@ export async function postAsApp(deps: TrafficDeps, p: IntegrationPrincipal, inpu
   }
   await consumeIntegration(deps.rateLimiter, p.appId, [
     ["pm", INTEGRATION_RATE.postsMinute],
-    ["pd", INTEGRATION_RATE.postsDay],
+    ["pt", INTEGRATION_RATE.posts10Min],
   ]);
   const { message, runs, steered } = await insertMessageWithRuns(
     deps.db,
@@ -166,12 +172,19 @@ export async function postAsApp(deps: TrafficDeps, p: IntegrationPrincipal, inpu
     },
     { startRuns: true },
   );
+  void wakeForRuns(deps.db, p.orgId, message.id, runs);
   const view = messageView(message);
   await publishMessageCreated(deps.pubsub, view);
-  const answering = [
-    ...runs.map((r) => ({ agentId: r.agentId, runId: r.id })),
-    ...steered.map((s) => ({ agentId: s.agentId, runId: s.id })),
-  ];
+  const answering = runs.map((r) => ({ agentId: r.agentId, runId: r.id }));
+  for (const s of steered) {
+    // An app's message answers no question: a run that waits on one hands it on, as with a person's (`afterSteered`).
+    const [run] = await deps.db.select().from(agentRuns).where(eq(agentRuns.id, s.id));
+    const taken =
+      run && (await holdsMessages(deps.db, run, RELAYED))
+        ? await handOnMessages(deps.db, deps.pubsub, run, [message.id]).catch(() => null)
+        : null;
+    answering.push({ agentId: s.agentId, runId: taken?.runId ?? s.id });
+  }
   if (answering.length > 0) {
     await publishChannelEvent(deps.pubsub, {
       type: "message.routed",
@@ -249,9 +262,13 @@ async function toAppMessages(db: Database, orgId: string, list: StoredMessage[])
   });
 }
 
-/** What a list may not show an app: a notice for an agent, a confidential thread's words, a deleted message. */
+/**
+ * What a list may not show an app: a notice for an agent, a confidential thread's words, a deleted message, a card
+ * or a pause's words for the team.
+ */
 const readable = sql`${messages.deletedAt} is null and ${messages.meta} -> 'notice' is null
-  and coalesce(${messages.meta} ->> 'confidential', '') <> 'true' and ${messages.body} <> ''`;
+  and coalesce(${messages.meta} ->> 'confidential', '') <> 'true' and ${messages.body} <> ''
+  and not ${teamOnlySql(sql`${messages.meta}`)}`;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

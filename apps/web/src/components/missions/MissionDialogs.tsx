@@ -8,6 +8,7 @@ import {
   useCreateMission,
   useDecideJoin,
   useEligibleAgents,
+  useMachines,
   useMissionJoinRequests,
   useMissionParticipants,
 } from "@agenteschat/client";
@@ -15,7 +16,6 @@ import { canTalk } from "@agenteschat/client/lib/audience";
 import { computerNameOf } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { executorName } from "@agenteschat/client/lib/missions";
 import { can } from "@agenteschat/client/lib/permissions";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
@@ -27,25 +27,27 @@ import {
   Icon,
   InfoHint,
   Locked,
-  Menu,
   MenuItem,
   MenuSeparator,
+  MoreMenu,
   overLimit,
   RadioCard,
   RadioGroup,
   SearchField,
   Segmented,
   Select,
+  SettingNote,
   Switch,
   Textarea,
   Toolbar,
 } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useId, useMemo, useState } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
+import { useConnectAi } from "@/components/connect-ai-context";
 import { MachineIcon } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
 import { ThisMacButton } from "@/components/ThisMac";
@@ -55,6 +57,7 @@ import { useTextLimit } from "@/hooks/useTextLimit";
 import { useToast } from "@/lib/toast";
 import { CommandApprovalSelect, executorOptions } from "./MissionBits";
 import "./missions.css";
+import { ErrorState, LoadingList } from "@/components/Loading";
 
 /**
  * The mission dialogs: "Nova missão" (objective, agent, where
@@ -63,8 +66,32 @@ import "./missions.css";
  * comment, handing it over; the computer never moves by itself).
  */
 
-/** The composer command (English, like the server's). */
-const MISSION_COMMAND = "/mission";
+/**
+ * A computer for an agent that has none: with none in the workspace yet, one is connected right here, over the mission
+ * being written; else the agent's page, where one of them is picked for it.
+ */
+function ComputerFor({ agentId, onLeave, children }: { agentId: string; onLeave: () => void; children: ReactNode }) {
+  const { org } = useOrg();
+  const connect = useConnectAi();
+  const machines = useMachines(org.id).data;
+  if (connect && machines?.length === 0 && can(org, "pair_computers"))
+    return (
+      <Button variant="link" className="mi-lnk" onClick={connect.pairComputer}>
+        {children}
+      </Button>
+    );
+  return (
+    <Link
+      className="ac-link mi-lnk"
+      to="/org/$orgId/agents/$agentId"
+      params={{ orgId: org.id, agentId }}
+      search={{ tab: "settings", sec: "computer" }}
+      onClick={onLeave}
+    >
+      {children}
+    </Link>
+  );
+}
 
 // ── Nova missão ───────────────────────────────────────────────────────────────
 
@@ -172,20 +199,8 @@ export function NewMissionDialog({
       },
     );
   };
-  const approvalsNote = (
-    <span className="ac-iconline">
-      <Icon name="shield" size={14} />
-      <span>{t("missions.new.approvals")}</span>
-    </span>
-  );
   return (
-    <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={t("missions.new.title")}
-      description={t("missions.new.text")}
-      closeLabel={t("common.close")}
-    >
+    <Dialog open={open} onOpenChange={onOpenChange} title={t("missions.new.title")} closeLabel={t("common.close")}>
       <Locked when={create.isPending}>
         <DialogBody>
           <div className="ac-field">
@@ -209,18 +224,11 @@ export function NewMissionDialog({
               </span>
               <span>{cloud ? waitWords : t("missions.new.noEligibleText")}</span>
               {/* agentes for Mac: this Mac first, then the agent points at it (ADR 0036). */}
-              {!cloud && <ThisMacButton orgId={org.id} canPair={can(org, "pair_computers")} folders={false} />}
+              {!cloud && <ThisMacButton orgId={org.id} canPair={can(org, "pair_computers")} />}
               {setupAgent && !cloud && (
-                <Link
-                  className="ac-link mi-lnk"
-                  to="/org/$orgId/agents/$agentId"
-                  params={{ orgId: org.id, agentId: setupAgent.id }}
-                  search={{ tab: "settings", sec: "computer" }}
-                  onClick={() => onOpenChange(false)}
-                >
-                  <Icon name="settings" size={14} />
+                <ComputerFor agentId={setupAgent.id} onLeave={() => onOpenChange(false)}>
                   {t("missions.new.connectComputer", agentGrammar(setupAgent.name))}
-                </Link>
+                </ComputerFor>
               )}
             </div>
           ) : (
@@ -288,15 +296,9 @@ export function NewMissionDialog({
                     </span>
                     {!cloud && (
                       <span className="ac-mediarow__end">
-                        <Link
-                          className="ac-link mi-lnk"
-                          to="/org/$orgId/agents/$agentId"
-                          params={{ orgId: org.id, agentId: a.id }}
-                          search={{ tab: "settings", sec: "computer" }}
-                          onClick={() => onOpenChange(false)}
-                        >
+                        <ComputerFor agentId={a.id} onLeave={() => onOpenChange(false)}>
                           {t("missions.new.connect")}
-                        </Link>
+                        </ComputerFor>
                       </span>
                     )}
                   </li>
@@ -329,7 +331,6 @@ export function NewMissionDialog({
             </span>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               <Segmented
-                size="sm"
                 label={t("missions.new.home")}
                 value={home}
                 onValueChange={setHome}
@@ -341,7 +342,6 @@ export function NewMissionDialog({
               {home === "channel" ? (
                 <div style={{ flex: 1, minWidth: 160 }}>
                   <Select
-                    size="sm"
                     aria-label={t("missions.new.channel")}
                     value={channelId || undefined}
                     onValueChange={setChannelId}
@@ -360,12 +360,6 @@ export function NewMissionDialog({
               <span>{t("missions.new.offline", { name: machine.name })}</span>
             </div>
           )}
-          <div className="mi-notes ac-iconline">
-            <Icon name="bolt" size={14} />
-            <span>
-              {t("missions.new.commandHint")} <code className="mi-mono">{MISSION_COMMAND}</code>
-            </span>
-          </div>
           {error && (
             <p className="ac-field__error" role="alert">
               {error}
@@ -373,7 +367,7 @@ export function NewMissionDialog({
           )}
         </DialogBody>
       </Locked>
-      <DialogFooter note={approvalsNote}>
+      <DialogFooter>
         <Button onClick={() => onOpenChange(false)}>{t("common.cancel")}</Button>
         <Button
           variant="primary"
@@ -436,7 +430,6 @@ export function CloseMissionDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      width={520}
       title={t("missions.close.title")}
       description={t("missions.close.text", {
         title: mission.title,
@@ -499,17 +492,14 @@ export function CloseMissionDialog({
             <Switch id={wikiId} checked={wiki} onCheckedChange={setWiki} />
           </div>
           {mission.runningTasks > 0 && (
-            <div className="mi-notes ac-iconline">
-              <Icon name="stop" size={14} />
-              <span>
-                {names
-                  ? t("missions.close.running", {
-                      count: mission.runningTasks,
-                      computer: computerNameOf(t, org.name, mission.machine?.name ?? "", isPersonal(org)),
-                    })
-                  : t("missions.close.runningNoComputer", { count: mission.runningTasks })}
-              </span>
-            </div>
+            <SettingNote icon="alert">
+              {names
+                ? t("missions.close.running", {
+                    count: mission.runningTasks,
+                    computer: computerNameOf(t, org.name, mission.machine?.name ?? "", isPersonal(org)),
+                  })
+                : t("missions.close.runningNoComputer", { count: mission.runningTasks })}
+            </SettingNote>
           )}
         </DialogBody>
       </Locked>
@@ -547,7 +537,13 @@ export function ShareMissionDialog({
   const [lend, setLend] = useState(true);
   const [busy, setBusy] = useState(false);
   const lendId = useId();
-  const executor = executorName(mission.executor, dir.agentById.get(mission.agentId)?.name ?? "");
+  // The workspace's own computer, or one the next owner paired, stays with the mission whoever runs it: only someone
+  // else's is lent.
+  const computer = useMachines(org.id).data?.find((x) => x.id === mission.machine?.id);
+  const lends =
+    Boolean(mission.machine) &&
+    (!computer || ((computer.kind ?? "connected") === "connected" && computer.pairedBy?.id !== handing?.userId));
+  const lentName = computerNameOf(t, org.name, mission.machine?.name ?? "", isPersonal(org));
   const list = people.data;
   const taken = new Set([list?.owner?.userId, ...(list?.participants ?? []).map((p) => p.userId)].filter(Boolean));
   const query = q.trim().toLowerCase();
@@ -613,7 +609,6 @@ export function ShareMissionDialog({
         title={t("missions.share.title")}
         description={t("missions.share.text")}
         closeLabel={t("common.close")}
-        width={520}
       >
         <Locked when={busy}>
           <DialogBody>
@@ -663,85 +658,86 @@ export function ShareMissionDialog({
                     ))}
                   </ul>
                 )}
-                {query && matches.length === 0 && <p className="mi-hint">{t("missions.share.noMatch")}</p>}
+                {query && matches.length === 0 && <p className="mi-hint">{t("common.noMatch", { q: q.trim() })}</p>}
               </>
             )}
             {mission.canAct && <JoinRequests mission={mission} enabled={open} />}
-            <GroupHeading level={3} title={t("missions.share.who")} />
-            <ul className="mi-people">
-              {list?.owner && (
-                <li className="mi-person">
-                  <ActorAvatar actor={{ type: "person", id: list.owner.userId }} name={list.owner.name} size="sm" />
-                  <span className="mi-person__name">
-                    {list.owner.name}
-                    {list.owner.userId === me.user.id && <small> · {t("missions.share.you")}</small>}
+            {/* The heading and its rows in one section: the heading 8 above its list, not the body's gap more. */}
+            <section aria-label={t("missions.share.who")}>
+              <GroupHeading
+                level={3}
+                title={
+                  <span className="ac-hintline">
+                    {t("missions.share.who")}
+                    <InfoHint name={t("common.about", { label: t("missions.share.who") })}>
+                      {t("missions.share.seeing")}
+                    </InfoHint>
                   </span>
-                  <span className="mi-hint">{t("missions.share.owner")}</span>
-                </li>
+                }
+              />
+              {people.isLoading && <LoadingList count={2} />}
+              {people.isError && !people.data && (
+                <ErrorState error={people.error} onRetry={() => void people.refetch()} />
               )}
-              {(list?.participants ?? []).map((p) => (
-                <li key={p.userId} className="mi-person">
-                  <ActorAvatar actor={{ type: "person", id: p.userId }} name={p.name} size="sm" />
-                  <span className="mi-person__name">
-                    {p.name}
-                    {p.userId === me.user.id && <small> · {t("missions.share.you")}</small>}
-                  </span>
-                  {manage ? (
-                    <>
-                      <div style={{ width: 150 }}>
-                        <Select
-                          size="sm"
-                          aria-label={t("missions.share.roleOf", { name: p.name })}
-                          value={p.role}
-                          onValueChange={(v) =>
-                            void run(() => api.missions.setParticipant(org.id, mission.id, p.userId, v, true))
-                          }
-                          options={roleOptions}
-                        />
-                      </div>
-                      <Menu
-                        align="end"
-                        label={t("missions.share.more", { name: p.name })}
-                        trigger={
-                          <Button
+              <ul className="mi-people">
+                {list?.owner && (
+                  <li className="mi-person">
+                    <ActorAvatar actor={{ type: "person", id: list.owner.userId }} name={list.owner.name} size="sm" />
+                    <span className="mi-person__name">
+                      {list.owner.name}
+                      {list.owner.userId === me.user.id && <small> · {t("missions.share.you")}</small>}
+                    </span>
+                    <span className="mi-hint">{t("missions.share.owner")}</span>
+                  </li>
+                )}
+                {(list?.participants ?? []).map((p) => (
+                  <li key={p.userId} className="mi-person">
+                    <ActorAvatar actor={{ type: "person", id: p.userId }} name={p.name} size="sm" />
+                    <span className="mi-person__name">
+                      {p.name}
+                      {p.userId === me.user.id && <small> · {t("missions.share.you")}</small>}
+                    </span>
+                    {manage ? (
+                      <>
+                        <div style={{ width: 150 }}>
+                          <Select
                             size="sm"
-                            variant="ghost"
-                            iconOnly
-                            icon="more"
-                            aria-label={t("missions.share.more", { name: p.name })}
+                            aria-label={t("missions.share.roleOf", { name: p.name })}
+                            value={p.role}
+                            onValueChange={(v) =>
+                              void run(() => api.missions.setParticipant(org.id, mission.id, p.userId, v, true))
+                            }
+                            options={roleOptions}
                           />
-                        }
-                      >
-                        {mission.role === "owner" && (
-                          <MenuItem icon="arrowRight" onSelect={() => setHanding({ userId: p.userId, name: p.name })}>
-                            {t("missions.share.handOver")}
+                        </div>
+                        <MoreMenu label={t("missions.share.more", { name: p.name })}>
+                          {mission.role === "owner" && (
+                            <MenuItem icon="arrowRight" onSelect={() => setHanding({ userId: p.userId, name: p.name })}>
+                              {t("missions.share.handOver")}
+                            </MenuItem>
+                          )}
+                          {mission.role === "owner" && <MenuSeparator />}
+                          <MenuItem
+                            icon="trash"
+                            onSelect={() =>
+                              void run(
+                                () => api.missions.removeParticipant(org.id, mission.id, p.userId),
+                                t("missions.share.removed", { name: p.name }),
+                              )
+                            }
+                          >
+                            {t("missions.share.remove")}
                           </MenuItem>
-                        )}
-                        {mission.role === "owner" && <MenuSeparator />}
-                        <MenuItem
-                          icon="trash"
-                          onSelect={() =>
-                            void run(
-                              () => api.missions.removeParticipant(org.id, mission.id, p.userId),
-                              t("missions.share.removed", { name: p.name }),
-                            )
-                          }
-                        >
-                          {t("missions.share.remove")}
-                        </MenuItem>
-                      </Menu>
-                    </>
-                  ) : (
-                    <span className="mi-hint">{t(`missions.share.${p.role}`)}</span>
-                  )}
-                </li>
-              ))}
-            </ul>
+                        </MoreMenu>
+                      </>
+                    ) : (
+                      <span className="mi-hint">{t(`missions.share.${p.role}`)}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
             {list && list.participants.length === 0 && <p className="mi-hint">{t("missions.share.onlyOwner")}</p>}
-            <div className="mi-notes ac-iconline">
-              <Icon name="lock" size={14} />
-              <span>{t("missions.share.seeing")}</span>
-            </div>
           </DialogBody>
         </Locked>
         <DialogFooter>
@@ -753,34 +749,26 @@ export function ShareMissionDialog({
       <Dialog
         open={Boolean(handing)}
         onOpenChange={(o) => !o && setHanding(null)}
-        width={480}
+        size="sm"
         title={t("missions.share.handTitle", { name: handing?.name ?? "" })}
-        description={t("missions.share.handText", {
-          executor,
-          context: agentGrammar(executor).context,
-          name: handing?.name ?? "",
-        })}
+        description={t("missions.share.handText", { name: handing?.name ?? "" })}
         closeLabel={t("common.cancel")}
       >
         <Locked when={busy}>
           <DialogBody>
-            {mission.machine && (
+            {lends && (
               <div className="mi-optrow">
                 <div>
-                  <label htmlFor={lendId}>
-                    {t("missions.share.lend", {
-                      computer: computerNameOf(t, org.name, mission.machine.name, isPersonal(org)),
-                    })}
-                  </label>
-                  <small>{t("missions.share.lendText", { name: handing?.name ?? "" })}</small>
+                  <label htmlFor={lendId}>{t("missions.share.lend", { computer: lentName })}</label>
+                  <small>
+                    {lend
+                      ? t("missions.share.lendText", { computer: lentName })
+                      : t("missions.share.lendOffText", { name: handing?.name ?? "" })}
+                  </small>
                 </div>
                 <Switch id={lendId} checked={lend} onCheckedChange={setLend} />
               </div>
             )}
-            <div className="mi-notes ac-iconline">
-              <Icon name="info" size={14} />
-              <span>{t("missions.share.handNote")}</span>
-            </div>
           </DialogBody>
         </Locked>
         <DialogFooter>
@@ -817,7 +805,7 @@ function JoinRequests({ mission, enabled }: { mission: Mission; enabled: boolean
     );
   };
   return (
-    <>
+    <section aria-label={t("missions.join.title", { count: list.length })}>
       <GroupHeading level={3} title={t("missions.join.title", { count: list.length })} />
       <ul className="mi-people">
         {list.map((r) => (
@@ -844,6 +832,6 @@ function JoinRequests({ mission, enabled }: { mission: Mission; enabled: boolean
           </li>
         ))}
       </ul>
-    </>
+    </section>
   );
 }

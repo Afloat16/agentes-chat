@@ -1,7 +1,14 @@
-import { linkPillLabel, linkPillText, type LinkPill as Pill } from "@agenteschat/client/lib/link-pills";
-import { Icon, type IconName } from "@agenteschat/ui";
-import type { CSSProperties } from "react";
+import {
+  linkPillLabel,
+  linkPillText,
+  type LinkPill as Pill,
+  type SitePill as SitePillOf,
+} from "@agenteschat/client/lib/link-pills";
+import { DarkSurface, Icon, type IconName, SolidBubble, useDarkTheme } from "@agenteschat/ui";
+import { useContext } from "react";
 import { useTranslation } from "react-i18next";
+import { SiteIcon } from "@/components/browser/SiteIcon";
+import { markStyle } from "@/components/ConnectorIcon";
 
 const KIND_ICON: Record<NonNullable<Pill["kind"]>, IconName> = {
   pull: "gitPull",
@@ -16,10 +23,6 @@ const KIND_ICON: Record<NonNullable<Pill["kind"]>, IconName> = {
  */
 export function LinkPill({ href, pill }: { href: string; pill: Pill }) {
   const { t } = useTranslation();
-  const mark = {
-    "--connector-icon": `url("${pill.iconUrl}")`,
-    ...(pill.brandColor ? { "--connector-color": pill.brandColor } : {}),
-  } as CSSProperties;
   return (
     <a
       href={href}
@@ -29,18 +32,44 @@ export function LinkPill({ href, pill }: { href: string; pill: Pill }) {
       title={href}
       aria-label={linkPillLabel(t, pill)}
     >
-      <span className="link-pill__mark" style={mark} />
+      <span className="link-pill__mark ac-pillmark" style={markStyle(pill.iconUrl, pill.brandColor)} />
       {pill.kind ? (
         <>
           {pill.name}{" "}
           <span className="link-pill__ref">
-            <Icon name={KIND_ICON[pill.kind]} size={14} />
+            <Icon name={KIND_ICON[pill.kind]} size={14} inline />
             {pill.ref}
           </span>
         </>
       ) : (
         linkPillText(t, pill)
       )}
+    </a>
+  );
+}
+
+/**
+ * A bare address of any other site (`sitePill`), drawn as a known service's pill: the site's icon as this server keeps
+ * it (a globe when it has none) and a few words ("tiktok.com/@trips/…"). It stays an ordinary link: the same new tab,
+ * the full address on hover, in its context menu and when copied.
+ */
+export function SitePill({ href, pill }: { href: string; pill: SitePillOf }) {
+  const bubble = useContext(SolidBubble);
+  const dark = useDarkTheme();
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="channel-ref link-pill link-pill--site"
+      title={href}
+    >
+      <span className="link-pill__globe ac-pillmark" aria-hidden="true">
+        <DarkSurface.Provider value={bubble === "strong" || (bubble === "ink" ? !dark : dark)}>
+          <SiteIcon host={new URL(href).hostname} fallback={<Icon name="globe" size={14} />} />
+        </DarkSurface.Provider>
+      </span>
+      {pill.text}
     </a>
   );
 }

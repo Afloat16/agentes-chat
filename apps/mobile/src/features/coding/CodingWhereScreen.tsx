@@ -1,10 +1,11 @@
 import { looksLikeRepo } from "@agenteschat/client";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet, View } from "react-native";
-import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, SCREEN_X, SearchField, useTheme } from "@/ui";
+import { StyleSheet, View } from "react-native";
+import { EmptyState, GroupedHeader, GroupedList, GroupedRow, SCREEN_X, SearchField } from "@/ui";
 import { router } from "@/ui/navigation";
-import { PushedHeader } from "../shared/parts";
+import { NoResults } from "../shared/FirstUse";
+import { PaperScreen } from "../shared/PaperScreen";
 import { codeDraft } from "./draft";
 
 /** The shapes the server takes (ADR 0215 §1): a repository on a git host (`looksLikeRepo`), or a local project's name. */
@@ -18,7 +19,6 @@ const LOCAL_NAME = /^(?!\.)[A-Za-z0-9._-]{1,64}$/;
  */
 export function CodingWhereScreen() {
   const { t } = useTranslation();
-  const c = useTheme().colors;
   const draft = useSyncExternalStore(codeDraft.subscribe, codeDraft.now, codeDraft.now);
   const [q, setQ] = useState("");
   useEffect(() => {
@@ -39,20 +39,13 @@ export function CodingWhereScreen() {
     router.back();
   };
   return (
-    <>
-      <PushedHeader title={t("codeSessions.home.repo")} grouped />
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        style={{ backgroundColor: c.grouped }}
-        contentContainerStyle={styles.body}
-      >
+    <PaperScreen title={t("codeSessions.home.repo")}>
+      <View style={styles.body}>
         <View style={styles.search}>
           <SearchField
             value={q}
             onChangeText={setQ}
-            // One line on the phone: the web's "Search, or type owner/name or a new name" was cut; the note below says
-            // the rest.
+            // Shorter than the web's hint, to stay on one line in the phone's field: the note below says the rest.
             placeholder={t("mobile.coding.whereSearch")}
             accessibilityLabel={t("codeSessions.home.repoSearch")}
             autoCapitalize="none"
@@ -93,14 +86,26 @@ export function CodingWhereScreen() {
               ))}
             </GroupedList>
           </>
-        ) : null}
-        <GroupedFooter>{t("codeSessions.home.repoNote")}</GroupedFooter>
-      </ScrollView>
-    </>
+        ) : creates ? null : query ? (
+          <NoResults
+            title={t("common.noMatch", { q: query })}
+            label={t("filters.clearSearch")}
+            onPress={() => setQ("")}
+          />
+        ) : (
+          <EmptyState
+            size="panel"
+            icon="gitPull"
+            title={t("codeSessions.home.repoPlaceholder")}
+            subtitle={t("codeSessions.home.repoSearch")}
+          />
+        )}
+      </View>
+    </PaperScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { paddingHorizontal: SCREEN_X, paddingTop: 8, paddingBottom: 32 },
+  body: { paddingHorizontal: SCREEN_X },
   search: { paddingBottom: 12 },
 });

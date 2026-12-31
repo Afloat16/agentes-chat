@@ -15,18 +15,26 @@ import {
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, StyleSheet, View } from "react-native";
-import { Button, EmptyState, PixelOrbit, Segmented, SHEET_X, SkeletonList, Text } from "@/ui";
+import {
+  Button,
+  confirmAction,
+  EmptyState,
+  Segmented,
+  SHEET_PICTURE,
+  SHEET_X,
+  SheetTitle,
+  SkeletonList,
+  Text,
+} from "@/ui";
 import { router } from "@/ui/navigation";
 import { openAgentAi } from "../ai/AgentAiScreen";
 import { AnswerAnywayButton, DontRunButton } from "../ai/UsagePauseCard";
+import { useAiWayOut } from "../ai/way-out";
 import { chatHref } from "../links/logic";
 import { useFailed } from "../routines/hooks";
-import { confirmAction } from "../settings/parts";
 import { AgentFace, OpensAgent } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useMeId, useNow, useOrgId } from "../shared/hooks";
-import { agentLook } from "../shared/logic";
-import { SheetTitle } from "../shared/PromptForm";
 import { useSheetIfAny } from "../shared/SheetHost";
 
 /** The sheet's two lists: what it picks up when the limit is back, and what it skipped as already handled. */
@@ -45,11 +53,12 @@ export function UsageQueueSheet({ agentId, tab: initialTab = "queued" }: { agent
   const dir = useDirectory();
   const now = useNow(60_000);
   const q = useUsageQueue(orgId, agentId);
+  const way = useAiWayOut(agentId);
   const [chosen, setChosen] = useState<UsageQueueTab>(initialTab);
   const agent = dir.anyAgent(agentId)?.name ?? t("channel.unknownAgent");
   if (!q.data)
     return q.isError ? (
-      <LoadFailed onRetry={() => void q.refetch()} />
+      <LoadFailed error={q.error} onRetry={() => void q.refetch()} />
     ) : (
       // Loading: rows of the line's shape at the sheet's edges, as a list's rows, never a spinner.
       <View style={styles.bleed}>
@@ -77,7 +86,7 @@ export function UsageQueueSheet({ agentId, tab: initialTab = "queued" }: { agent
     <>
       <View>
         {queue.rows.map((row, i) => (
-          <WaitingRow key={row.runId} n={i + 1} row={row} agentId={agentId} now={now} />
+          <WaitingRow key={row.runId} n={i + 1} row={row} now={now} />
         ))}
         {queue.hidden > 0 ? (
           <Text variant="footnote" tone="faint" style={styles.hidden}>
@@ -97,6 +106,10 @@ export function UsageQueueSheet({ agentId, tab: initialTab = "queued" }: { agent
             />
           </View>
         </View>
+      ) : queue.reason === "plan" && way ? (
+        <View style={styles.ghostActs}>
+          <Button variant="secondary" size="sm" label={way.label} disabled={way.disabled} onPress={way.onPress} />
+        </View>
       ) : null}
     </>
   );
@@ -113,7 +126,11 @@ export function UsageQueueSheet({ agentId, tab: initialTab = "queued" }: { agent
         // Asleep while it waits on the limit, at work once it picks up.
         leading={
           <OpensAgent agentId={agentId}>
-            <AgentFace agentId={agentId} size={32} mode={resuming ? "run" : queue.reason ? "sleep" : "idle"} />
+            <AgentFace
+              agentId={agentId}
+              size={SHEET_PICTURE}
+              mode={resuming ? "run" : queue.reason ? "sleep" : "idle"}
+            />
           </OpensAgent>
         }
         title={usageQueueTitle(t, i18n.language, agent, queue, new Date(now))}
@@ -178,7 +195,7 @@ function useOpenConversation() {
 }
 
 /** "1 #suporte · Ana e Bruno · há 40 min", then "Não rodar" where the viewer may, or "Respondendo". */
-function WaitingRow({ n, row, agentId, now }: { n: number; row: UsageQueueRow; agentId: string; now: number }) {
+function WaitingRow({ n, row, now }: { n: number; row: UsageQueueRow; now: number }) {
   const { t, i18n } = useTranslation();
   const meId = useMeId() ?? "";
   const dir = useDirectory();
@@ -206,8 +223,8 @@ function WaitingRow({ n, row, agentId, now }: { n: number; row: UsageQueueRow; a
         </Text>
       </Pressable>
       {row.state === "answering" ? (
+        // The sheet's face, at work in its aura, says it works (ADR 0084 §26): the row says which, in words.
         <View style={styles.now}>
-          <PixelOrbit color={agentLook(dir.anyAgent(agentId)).color} size={12} />
           <Text variant="footnote" tone="ink2" style={styles.name}>
             {t("usageQueue.answering")}
           </Text>
@@ -276,7 +293,6 @@ function StopAll({ agentId, count }: { agentId: string; count: number }) {
         confirmAction({
           title: t("usageQueue.confirmAll", { count }),
           action: t("usageQueue.yesDontRun"),
-          cancel: t("usageQueue.keep"),
           onConfirm: () => stop.mutate(undefined, { onError: failed }),
         })
       }

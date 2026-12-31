@@ -20,14 +20,16 @@ import {
   sendsEmail,
   typedCode,
 } from "@agenteschat/client/lib/join-requests";
-import { emailTypoFix, isEmail } from "@agenteschat/client/lib/text";
+import { breaksAfterAt, emailTypoFix, isEmail } from "@agenteschat/client/lib/text";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { TFunction } from "i18next";
 import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AccessibilityInfo, ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { signOut } from "@/features/account";
 import { useNow } from "@/features/shared/hooks";
+import { firstName } from "@/features/shared/logic";
 import { useOrgGate } from "@/providers/org";
 import { useSession } from "@/providers/session";
 import { Button, haptics, Icon, InfoHint, Locked, Text, useTheme } from "@/ui";
@@ -36,13 +38,13 @@ import { AuthLink } from "@/ui/auth/AuthLink";
 import { AuthScaffold, CENTER } from "@/ui/auth/AuthScaffold";
 import { router } from "@/ui/navigation";
 import { AskWaiting } from "./AskWaiting";
-import { arriveIn } from "./arrive";
+import { arriveIn, welcomeNewcomer } from "./arrive";
 import { EmailSteps } from "./EmailSteps";
 import { useHumanCheck } from "./HumanCheck";
 import { CheckCancelled, failureText } from "./human-check";
-import { InviteGone, InviteLoadFailed, InviteLoading } from "./InviteGone";
+import { InviteGone, InviteLoadFailed, InviteLoading, InviteNoRoom } from "./InviteGone";
 import { forgetInvite, keepAsk, rememberInvite, waitingAsk } from "./invite";
-import { AgentsThere, CloseIfFirst, DidYouMean, LeaveButton, Said } from "./invite-parts";
+import { AgentsThere, CloseIfFirst, DidYouMean, ErrorLine, LeaveButton, Said } from "./invite-parts";
 import type { Asked } from "./invite-steps";
 import { LinkSteps } from "./LinkSteps";
 
@@ -98,7 +100,7 @@ function Invitation({ token, mail, onAsked }: { token: string; mail?: string; on
   // Paused, or being deleted: it takes nobody, as a closed link says.
   if (invitation.closed) {
     return (
-      <AuthScaffold title={t("invite.ask.closedTitle")} subtitle={t("invite.ask.closedText")} expression="closed">
+      <AuthScaffold {...closedWords(t, invitation)} expression="closed">
         <LeaveButton />
       </AuthScaffold>
     );
@@ -107,12 +109,12 @@ function Invitation({ token, mail, onAsked }: { token: string; mail?: string; on
   const org = invitation.orgName;
   if (invitation.full) {
     return (
-      <AuthScaffold title={t(modeKey(invitation, "invite.fullTitle"), { org })} subtitle={t("invite.fullLead")}>
-        <Text variant="small" tone="muted" style={CENTER}>
-          {t("invite.fullFine")}
-        </Text>
-        <LeaveButton />
-      </AuthScaffold>
+      <InviteNoRoom
+        token={token}
+        by={invitation.invitedBy}
+        title={t(modeKey(invitation, "invite.fullTitle"), { org })}
+        lead={t("invite.fullLead")}
+      />
     );
   }
 
@@ -123,6 +125,7 @@ function Invitation({ token, mail, onAsked }: { token: string; mail?: string; on
       const { orgId } = await api.orgs.acceptInvitation(token, mail);
       forgetInvite();
       await qc.invalidateQueries({ queryKey: keys.me });
+      welcomeNewcomer(qc, orgId);
       gate.choose(orgId);
       void arriveIn(api, orgId);
     } catch (e) {
@@ -164,42 +167,40 @@ function Invitation({ token, mail, onAsked }: { token: string; mail?: string; on
     <AuthScaffold title={title} subtitle={t("mobile.invite.joinAs", { role })}>
       <AgentsThere agents={invitation.agents ?? []} more={invitation.moreAgents ?? 0} />
       <View style={[styles.locked, { backgroundColor: c.sunken }]}>
-        <InfoHint name={t("common.about", { label: t("auth.email") })} text={t("invite.emailHelp")}>
-          <Text variant="body" numberOfLines={1}>
-            {invitation.email}
-          </Text>
+        <InfoHint name={t("common.about", { label: t("auth.email") })} text={t("invite.emailHelp")} variant="body">
+          <Text variant="body">{breaksAfterAt(invitation.email)}</Text>
         </InfoHint>
       </View>
-      {error ? (
-        <Text variant="small" tone="danger" accessibilityLiveRegion="polite" style={CENTER}>
-          {error}
-        </Text>
-      ) : null}
+      <ErrorLine error={error} />
       {matches ? (
-        <Button
-          variant="primary"
-          wide
-          label={personal ? t("invite.enterPersonal") : t("mobile.invite.accept", { org })}
-          loading={joining}
-          onPress={() => void join()}
-        />
+        <>
+          <Button
+            variant="primary"
+            wide
+            label={personal ? t("invite.enterPersonal") : t("mobile.invite.accept", { org })}
+            loading={joining}
+            onPress={() => void join()}
+          />
+          {joining ? null : <CloseIfFirst />}
+        </>
       ) : (
         <>
           <Text variant="small" tone="muted" style={CENTER}>
             {t("mobile.invite.wrongAccount", { email: invitation.email })}
           </Text>
-          <Button
-            variant="secondary"
-            wide
-            label={t("mobile.invite.otherAccount")}
-            // Signed out, this same screen goes on to the invited address's own step.
-            onPress={() => void signOut()}
-          />
+          {/* Signed out, this same screen goes on to the invited address's own step. */}
+          <LeaveButton stay />
         </>
       )}
     </AuthScaffold>
   );
 }
+
+/** Turned off or run out, or a workspace that takes nobody now (paused, being deleted): neither names who sent it. */
+const closedWords = (t: TFunction, preview: InvitationPreview) =>
+  preview.paused
+    ? { title: t("invite.pausedTitle"), subtitle: t("invite.pausedLead") }
+    : { title: t("invite.ask.closedTitle"), subtitle: t("invite.ask.closedText") };
 
 /**
  * Which way a link asks: one question per screen when signed out where email goes out (`LinkSteps`, ADR 0090 §1);
@@ -217,7 +218,8 @@ function LinkInvitation({
 }) {
   const session = useSession();
   const emails = sendsEmail(useAuthConfig().data);
-  if (session.signedIn || preview.closed || !emails) return <AskToJoin token={token} preview={preview} />;
+  if (session.signedIn || preview.closed || preview.full || !emails)
+    return <AskToJoin token={token} preview={preview} />;
   return <LinkSteps token={token} preview={preview} onAsked={onAsked} />;
 }
 
@@ -304,14 +306,25 @@ function AskToJoin({ token, preview }: { token: string; preview: InvitationPrevi
     }
   };
 
+  if (view.state === "full") {
+    const by = preview.invitedBy ? firstName(preview.invitedBy) : null;
+    return (
+      <InviteNoRoom
+        token={token}
+        by={preview.invitedBy}
+        title={t("invite.ask.fullTitle")}
+        lead={by ? t("invite.ask.fullLead", { name: by }) : t("invite.ask.fullLeadNoName")}
+      />
+    );
+  }
+
   let title: string;
   let subtitle: string | undefined;
   let expression: "happy" | "closed" | undefined;
   let body: ReactNode = null;
   switch (view.state) {
     case "closed":
-      title = t("invite.ask.closedTitle");
-      subtitle = t("invite.ask.closedText");
+      ({ title, subtitle } = closedWords(t, preview));
       expression = "closed";
       body = <LeaveButton />;
       break;
@@ -328,6 +341,7 @@ function AskToJoin({ token, preview }: { token: string; preview: InvitationPrevi
           label={t(modeKey(preview, "invite.ask.open"), { org })}
           onPress={() =>
             void qc.invalidateQueries({ queryKey: keys.me }).then(() => {
+              if (!view.already) welcomeNewcomer(qc, orgId);
               gate.choose(orgId);
               void arriveIn(api, orgId);
             })
@@ -441,11 +455,7 @@ function AskToJoin({ token, preview }: { token: string; preview: InvitationPrevi
               minHeight={84}
             />
           </Locked>
-          {error ? (
-            <Text variant="small" tone="danger" accessibilityLiveRegion="polite" style={CENTER}>
-              {error}
-            </Text>
-          ) : null}
+          <ErrorLine error={error} />
           <Button
             variant="primary"
             wide
@@ -483,7 +493,7 @@ function AskToJoin({ token, preview }: { token: string; preview: InvitationPrevi
     >
       {body}
       {/* Closed and let in have their own way on; the rest leave by the system's back, or Close with nothing under. */}
-      {view.state === "closed" || view.state === "in" || asking ? null : <CloseIfFirst />}
+      {view.state === "closed" || (view.state === "in" && view.orgId) || asking ? null : <CloseIfFirst />}
     </AuthScaffold>
   );
 }
@@ -491,18 +501,7 @@ function AskToJoin({ token, preview }: { token: string; preview: InvitationPrevi
 /** "Not you? Sign out", for the account the page asks as. */
 function NotYou() {
   const { t } = useTranslation();
-  return (
-    <Pressable
-      onPress={() => void signOut()}
-      accessibilityRole="link"
-      hitSlop={12}
-      style={({ pressed }) => (pressed ? styles.pressed : null)}
-    >
-      <Text variant="subhead" style={styles.link}>
-        {t("invite.ask.notYou")}
-      </Text>
-    </Pressable>
-  );
+  return <AuthLink label={t("invite.ask.notYou")} onPress={() => void signOut()} />;
 }
 
 /** What the slot inside the email's right edge shows: every one is laid out, so the slot never changes width. */
@@ -597,11 +596,7 @@ function EmailProof({
     if (digits.length === CODE_LENGTH) void checkCode(digits);
   };
 
-  const errorLine = (text: string) => (
-    <Text variant="small" tone="danger" accessibilityLiveRegion="polite" style={CENTER}>
-      {text}
-    </Text>
-  );
+  const errorLine = (text: string) => <ErrorLine error={text} />;
   return (
     <>
       <View style={styles.field}>

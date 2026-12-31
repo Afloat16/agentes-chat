@@ -8,6 +8,9 @@ import { sourceFiles } from "./maker-words";
  */
 export const MARKS = /[;—]/;
 
+/** "email" as a word (never an id, a placeholder or an address): Portuguese spells it "e-mail". */
+export const EMAIL_WITHOUT_HYPHEN = /(?:^E|(?<![\w{./@:-])(?!^)[Ee])mails?(?![\w}@:/-]|\.[a-z])/;
+
 /** Code keeps its marks: `code` spans, help code blocks (`….blocks.N.code`) and HTML entities (`&amp;`). */
 const outsideCode = (text: string) => text.replace(/&#?\w+;/g, "").replace(/`[^`]*`/g, "");
 
@@ -15,15 +18,13 @@ const outsideCode = (text: string) => text.replace(/&#?\w+;/g, "").replace(/`[^`
 const CODE_BLOCK = /\.blocks\.\d+\.code$/;
 
 /** Keys allowed a mark, each with its reason. */
-export const MARKS_ALLOWED: Readonly<Record<string, string>> = {
-  "members.column.group": "owner-approved Discord-style group header",
-};
+export const MARKS_ALLOWED: Readonly<Record<string, string>> = {};
 
-/** A string tree's leaves that break the rule, as "key: text", for one readable failure. */
-export const unplainLeaves = (tree: unknown) =>
+/** A string tree's leaves that break the rule (or hold one of `marks`), as "key: text", for one readable failure. */
+export const unplainLeaves = (tree: unknown, marks: RegExp = MARKS) =>
   leaves(tree)
     .filter((leaf): leaf is [string, string] => typeof leaf[1] === "string")
-    .filter(([key, text]) => !CODE_BLOCK.test(key) && !(key in MARKS_ALLOWED) && MARKS.test(outsideCode(text)))
+    .filter(([key, text]) => !CODE_BLOCK.test(key) && !(key in MARKS_ALLOWED) && marks.test(outsideCode(text)))
     .map(([key, text]) => `${key}: ${text}`);
 
 /**

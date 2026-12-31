@@ -28,12 +28,15 @@ import {
   type ToolContext,
   toTurns,
 } from "../src";
+import { saveTools } from "../src/context/tool-history";
 import {
   compactToolResults,
   cutOldToolSteps,
   cutResultIds,
+  estimateRequestTokens,
   fitContextWindow,
   KEEP_TOOL_STEPS,
+  sentToolSteps,
 } from "../src/context-budget";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
@@ -79,7 +82,14 @@ test("B3: rarely used conversation tools wait behind find_tools; the team block 
     f.db,
     f.owner.id,
     f.org.id,
-    { name: "Ops", handle: "ops", role: "DevOps", instructions: "", credentialId: f.credential.id },
+    {
+      name: "Ops",
+      handle: "ops",
+      role: "DevOps",
+      instructions: "",
+      credentialId: f.credential.id,
+      audienceMode: "everyone",
+    },
     { model: "claude-sonnet-5-5" },
   );
   await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body: "@dev oi" });
@@ -103,7 +113,14 @@ test("B5: two agents of a workspace send the same bytes up to the organization's
     f.db,
     f.owner.id,
     f.org.id,
-    { name: "Ops", handle: "ops", role: "DevOps", instructions: "Keep it up.", credentialId: f.credential.id },
+    {
+      name: "Ops",
+      handle: "ops",
+      role: "DevOps",
+      instructions: "Keep it up.",
+      credentialId: f.credential.id,
+      audienceMode: "everyone",
+    },
     { model: "claude-sonnet-5-5" },
   );
   // Each one's first message in its DM: no history yet, so the organization's breakpoint is sent (with history the
@@ -197,7 +214,7 @@ test("B8: a cut history starts at an anchor that stays while the window slides",
   for (const [k, id] of starts.entries()) expect(ids.indexOf(id as string) - k).toBeLessThan(12);
 });
 
-test("B9: long messages before the last eight read cut, with the id expand reopens them by", async () => {
+test("B9: long messages before the last eight read cut, with the id expand reopens them by; a person's stay whole up to a bound", async () => {
   const at = Date.now() - 60_000;
   const long = "relatório ".repeat(400);
   const history = Array.from(
@@ -205,26 +222,32 @@ test("B9: long messages before the last eight read cut, with the id expand reope
     (_, i) =>
       ({
         id: `00000000-0000-7000-8000-0000000000${String(i).padStart(2, "0")}`,
-        authorType: "person",
-        authorUserId: "u1",
-        authorAgentId: null,
-        body: i === 1 || i === 10 ? long : `m${i}`,
+        ...(i === 1
+          ? { authorType: "agent", authorUserId: null, authorAgentId: "a2" }
+          : { authorType: "person", authorUserId: "u1", authorAgentId: null }),
+        body: i === 1 || i === 2 || i === 10 ? long : i === 3 ? long.repeat(3) : `m${i}`,
         meta: {},
         createdAt: new Date(at + i * 1000),
       }) as unknown as Message,
   );
-  const names = new Map([["u1", "Ana"]]);
+  const names = new Map([
+    ["u1", "Ana"],
+    ["a2", "Bia"],
+  ]);
   const text = JSON.stringify(toTurns(history, "agent", names, history.at(-1)?.id, { cutOld: true }));
   expect(text).toContain(`more characters; expand ${history[1]?.id} reopens it`);
-  // In the last eight: whole.
+  // A person's own message, however old, and any in the last eight: whole.
+  expect(text).not.toContain(`expand ${history[2]?.id}`);
   expect(text).not.toContain(`expand ${history[10]?.id}`);
-  expect(text.split(long).length - 1).toBe(1);
+  expect(text.split(long).length - 1).toBe(2);
+  // Except a pasted log or document past LONG_OLD_PERSON_MESSAGE: it would ride whole in every later run.
+  expect(text).toContain(`more characters; expand ${history[3]?.id} reopens it`);
   // The cut moves at anchors, a few messages at a time: the cached history changes on few runs, not on every one.
   const reports = Array.from(
     { length: 40 },
     (_, i) =>
       ({
-        ...history[0],
+        ...history[1],
         id: `00000000-0000-7000-8000-${i.toString(16).padStart(12, "0")}`,
         body: long,
         createdAt: new Date(at + i * 1000),
@@ -286,7 +309,7 @@ const toolRun = (steps: number): ModelMessage[] => [
     ];
   }).flat(),
 ];
-const withExpand = [{ name: "expand" }, { name: "read_log" }];
+const withExpand = ["expand", "read_log"].map((name) => ({ name, description: name, inputSchema: { type: "object" } }));
 
 test("B12: old tool calls and results read cut, reopened by expand; the last steps, errors and answers whole", () => {
   const steps = 14;
@@ -332,6 +355,15 @@ test("B12: old tool calls and results read cut, reopened by expand; the last ste
   expect(size(cut)).toBeLessThan(size(run) * 0.8);
 });
 
+test("B12: another provider's run reads every tool result whole until it passes a quarter of its window", () => {
+  const run = toolRun(14);
+  expect(sentToolSteps(run, withExpand, "gpt-6-sol")).toBe(run);
+  // The agent's smaller limit is the window it reads.
+  const tight = 2 * estimateRequestTokens({ system: [], messages: run });
+  expect(sentToolSteps(run, withExpand, "gpt-6-sol", tight)).toEqual(cutOldToolSteps(run, withExpand));
+  expect(sentToolSteps(run, withExpand, "claude-sonnet-5-5", tight)).toBe(run);
+});
+
 test("B12: a compaction that removes old results keeps every cut one's text whole for expand", async () => {
   const run = toolRun(14);
   // A screenshot on a cut result: the only part of it a compaction may still take.
@@ -359,7 +391,13 @@ test("B12: a compaction that removes old results keeps every cut one's text whol
   for (const id of cut) expect(results.get(id)?.content, id).toBe(`linha ${id.slice(6)} `.repeat(400));
   expect(results.get("toolu_0")?.images).toBeUndefined();
   // A result the view shows whole may still go, with the placeholder.
-  expect([...(fitted?.removed ?? [])].some((id) => results.get(id)?.content.startsWith("[Result removed"))).toBe(true);
+  const placeholder = [...(fitted?.removed ?? [])]
+    .map((id) => results.get(id)?.content ?? "")
+    .find((c) => c.includes("[Removed to save space"));
+  // Its start and end, the call's name, and that only a new call brings the middle back.
+  expect(placeholder).toMatch(
+    /^.{500}\n\[…\]\n.{100}\n\[Removed to save space: \d+ of this \w+ result's \d+ characters, in the middle\. They can't be reopened: call the tool again only if you need them\.\]$/s,
+  );
 });
 
 /** Fixture @dev thinking with an OpenAI model (`f.openaiProvider` answers). */
@@ -375,7 +413,7 @@ async function devOnOpenAi(fx: Fixture) {
     .where(eq(schema.agents.id, fx.agent.id));
 }
 
-const logPage = (i: number) => `log ${i}: ${"erro de conexão ".repeat(300)}`;
+const logPage = (i: number) => `log ${i}: ${"erro de conexão ".repeat(1300)}`;
 
 /** An agent with a tool that reads long deploy log pages. */
 const logReads = () => ({
@@ -430,8 +468,9 @@ test("B12: an agent that needs a cut tool result calls expand and reads it whole
           ? { chunks: [], toolUses: [{ id: "toolu_expand", name: "expand", input: { item_id: "toolu_read_1" } }] }
           : { chunks: ["ok"] },
   });
-  // Claude's own API never cuts (above): another provider's does.
+  // Claude's own API never cuts (above): another provider's does, once the run passes a quarter of its window.
   await devOnOpenAi(f);
+  await f.db.update(schema.agents).set({ contextTokens: 200_000 }).where(eq(schema.agents.id, f.agent.id));
   await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
     body: "@dev lê os logs",
   });
@@ -493,7 +532,8 @@ test("B12: expand reopens a cut call from an earlier run of the same computer se
       triggerMessageId: said.id,
     };
   };
-  await runOf("session-a", toolRun(9));
+  const original = toolRun(9);
+  const first = await runOf("session-a", original);
   const later = await runOf("session-a", toolRun(0));
   const other = await runOf("session-b", toolRun(0));
   const expand = async (ctx: ToolContext) => {
@@ -503,7 +543,20 @@ test("B12: expand reopens a cut call from an earlier run of the same computer se
   expect((await expand(later))?.content).toBe(
     `Tool call read_log {"note":"xxxxxxxxxx","page":4}\n\nResult:\n${"linha 4 ".repeat(400)}`,
   );
-  expect(await expand(other)).toMatchObject({ isError: true, content: "Not found." });
+  expect((await expand(other))?.content).toStartWith("Nothing you can open here has that id");
+  if (!first.runId) throw new Error("missing first run");
+  const ids = new Set(["toolu_4"]);
+  const messages = compactToolResults(original, ids, new Set(), ids);
+  const savedTools = saveTools([], original, ids);
+  await f.db
+    .update(schema.agentRuns)
+    .set({ transcript: { messages, savedTools } })
+    .where(eq(schema.agentRuns.id, first.runId));
+  expect((await expand(first))?.content).toContain("linha 4 ".repeat(400));
+  expect((await expand(later))?.content).toStartWith("Nothing you can open here has that id");
+  // An evicted call must not tell the model to expand the same id again.
+  await f.db.update(schema.agentRuns).set({ transcript: { messages } }).where(eq(schema.agentRuns.id, first.runId));
+  expect((await expand(first))?.content).toStartWith("Nothing you can open here has that id");
 });
 
 test("B10: while the person is still typing, the first call's prompt is pre-warmed: the same request with no output", async () => {
@@ -551,7 +604,7 @@ test("B10: no pre-warm when nobody is typing: it would only delay the first call
  * Issues group for it) and a reply in its thread (a resumed session). Each turn keeps its `BrainTurn`, what it would
  * say, and the tools the bridge lists for its run.
  */
-async function claudeCodeTurns(fx: Fixture, loadIssues: () => void) {
+async function claudeCodeTurns(fx: Fixture, loadIssues: () => void, kind: "claude_code" | "codex" = "claude_code") {
   const paired = await pairMachine({ db: fx.db, pubsub: fx.pubsub }, fx.owner.id, fx.org.id, {
     name: "MacBook",
     hostname: "mac",
@@ -564,13 +617,20 @@ async function claudeCodeTurns(fx: Fixture, loadIssues: () => void) {
   });
   await fx.db
     .update(schema.agents)
-    .set({ machineId: paired.machineId, brain: "claude_code" })
+    .set({ machineId: paired.machineId, brain: kind })
     .where(eq(schema.agents.id, fx.agent.id));
   await createAgent(
     fx.db,
     fx.owner.id,
     fx.org.id,
-    { name: "Ops", handle: "ops", role: "DevOps", instructions: "", credentialId: fx.credential.id },
+    {
+      name: "Ops",
+      handle: "ops",
+      role: "DevOps",
+      instructions: "",
+      credentialId: fx.credential.id,
+      audienceMode: "everyone",
+    },
     { model: "claude-sonnet-5-5" },
   );
   const status = (id: string): MachineStatus => ({
@@ -581,15 +641,19 @@ async function claudeCodeTurns(fx: Fixture, loadIssues: () => void) {
     execAllowed: true,
     os: "darwin",
     protocol: MACHINE_PROTOCOL_VERSION,
-    executors: { claude: { version: "2.1.300", loggedIn: true }, detectedAt: new Date().toISOString() },
+    executors: {
+      claude: { version: "2.1.300", loggedIn: true },
+      codex: { version: "0.170.0", loggedIn: true },
+      detectedAt: new Date().toISOString(),
+    },
   });
   const seen: { turn: BrainTurn; prompt: string; tools: string }[] = [];
   const handlers = createJobHandlers({
     ...fx.jobDeps,
     brains: {
-      claude_code: () => ({
-        kind: "claude_code",
-        async *run(turn) {
+      [kind]: () => ({
+        kind,
+        async *run(turn: BrainTurn) {
           const tools = await bridgeToolsFor(
             { db: fx.db, pubsub: fx.pubsub, tools: fx.tools },
             { orgId: fx.org.id, agentId: fx.agent.id, runId: turn.runId, machineId: paired.machineId },
@@ -678,6 +742,25 @@ const toolsSetup = (judge?: NonNullable<Parameters<typeof setup>[0]>["judge"], t
     ...(judge ? { judge } : {}),
     reply: () => ({ chunks: ["ok"] }),
   });
+
+test("Codex: what a chat asks for every day is listed from its first turn, whatever the judge says", async () => {
+  // Its CLI restarts for a tool that comes later, and the provider then reads the whole prompt again (ADR 0043).
+  f = await toolsSetup(() => 0);
+  await grantScopes(
+    f.db,
+    f.org.id,
+    f.agent.id,
+    ["issues:write", "drive:write", "schedule:write"].map((scope) => ({ connectionId: null, scope })),
+  );
+  const { dmTurn, channelTurn } = await claudeCodeTurns(f, () => {}, "codex");
+  const listed = (turn: { tools: string }) => (JSON.parse(turn.tools) as { name: string }[]).map((t) => t.name);
+  // A greeting already has them, so the first task or reminder asked for adds no tool.
+  expect(listed(dmTurn)).toEqual(expect.arrayContaining(["create_issue", "schedule_reminder", "create_artifact"]));
+  expect(listed(channelTurn)).toEqual(listed(dmTurn));
+  // The rest stays a search away.
+  expect(listed(dmTurn)).toContain("find_tools");
+  expect(listed(dmTurn)).not.toContain("create_spreadsheet");
+});
 
 test("Claude Code: two sessions of one agent list the same tools, every one it has, whoever asks and whatever ran before", async () => {
   let issues = 0;
@@ -769,6 +852,9 @@ test("Claude Code: the system text is the same in every conversation; what holds
   expect(steps).toHaveLength(3);
   for (const step of steps)
     expect(step.data).toMatchObject({ calls: 3, maxUncached: 700, maxContext: 8200, toolSearches: 1 });
+  // Looking our tools up is no work it tried: the turn-end judge never reads it as one.
+  const runs = await f.db.select({ transcript: schema.agentRuns.transcript }).from(schema.agentRuns);
+  expect(runs.map((r) => r.transcript?.harnessTried ?? [])).toEqual([[], [], []]);
 }, 20_000);
 
 test("Claude Code: no rule is lost moving what holds for one conversation out of the system text", async () => {

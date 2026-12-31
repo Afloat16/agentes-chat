@@ -15,15 +15,24 @@ import {
   sql,
 } from "@agenteschat/db";
 import { recordAudit } from "./audit";
-import { routineBriefOfRun } from "./background";
+import { runTrigger } from "./authority";
+import { briefOfMessage } from "./background";
 import { connectorCallPasses, connectorTriggerAllowed, sourceOf } from "./connector-triggers";
 import { openSecret, randomToken, routineHookToken, sealSecret, sha256 } from "./crypto";
 import { ConflictError, NotFoundError, TooManyError, ValidationError } from "./errors";
 import { publishRoutineRuns } from "./events";
 import { cutText, shortenJson, textOfBytes, valueAtPath } from "./format";
 import { oneLine } from "./mail/text";
-import { type EventMerge, queueEventRun, type RoutineEventPayload, requeueEventRun } from "./routine-events";
-import { assertCanWork, closedOrg } from "./standing";
+import { BusyJobError } from "./outbox";
+import {
+  type EventMerge,
+  lockBriefly,
+  MAX_QUEUED_RUNS,
+  queueEventRun,
+  type RoutineEventPayload,
+  requeueEventRun,
+} from "./routine-events";
+import { assertAgentsOn, assertCanWork, closedOrg } from "./standing";
 import type { ToolContext, ToolDefinition, ToolSource } from "./tools/types";
 import { untrustedBlock } from "./untrusted";
 
@@ -36,7 +45,7 @@ import { untrustedBlock } from "./untrusted";
  * outside-content envelope.
  */
 
-const { routineHooks, routineHookCalls, routines, routineRuns, organizations, agentRuns } = schema;
+const { routineHooks, routineHookCalls, routines, routineRuns, organizations } = schema;
 
 /** The event a webhook routine listens to (`routines.event`): its calls come only through its own address. */
 export const WEBHOOK_EVENT = "webhook.received";
@@ -102,7 +111,7 @@ const SIGNATURE_HEADERS = ["x-agentes-signature", "x-hub-signature-256"];
 const LINEAR_SIGNATURE = "linear-signature";
 export const LINEAR_TIMESTAMP_MS = 60_000;
 /** A provider's own secret pasted in place of ours (Linear makes its own): its size, and no spaces. */
-const PASTED_SECRET = /^\S{8,512}$/;
+export const PASTED_SECRET = /^\S{8,512}$/;
 const KEPT_HEADERS = new Set(["content-type", "user-agent", "x-github-delivery", "x-event-key", "linear-delivery"]);
 /** Headers that say what happened: `X-GitHub-Event`, `X-Gitlab-Event`, `X-Shopify-Topic`, `Sentry-Hook-Resource`… */
 const EVENT_HEADER = /(?:^|-)(?:event|event-type|topic|hook-resource)$/;
@@ -154,17 +163,19 @@ export function hookGroupByOf(raw: string | null | undefined): string | null {
 /**
  * Gives a webhook routine its address when it has none. A routine keeps its address while its trigger changes, so
  * turning it back into a webhook routine (or undoing a change) brings the same one back. `methods`: the ones it
- * answers from now on, `groupBy` its calls' grouping (left out, what it had; `groupBy` null: one line).
+ * answers from now on, `groupBy` its calls' grouping, `trusted` whether the workspace's own systems call it (left out,
+ * what it had; `groupBy` null: one line).
  */
 export async function ensureRoutineHook(
   db: Executor,
   hooks: RoutineHookConfig,
   routine: { id: string; orgId: string },
-  chosen: { methods?: readonly string[]; groupBy?: string | null } = {},
+  chosen: { methods?: readonly string[]; groupBy?: string | null; trusted?: boolean } = {},
 ) {
   const set = {
     ...(chosen.methods ? { methods: hookMethodsOf(chosen.methods) } : {}),
     ...(chosen.groupBy !== undefined ? { groupBy: hookGroupByOf(chosen.groupBy) } : {}),
+    ...(chosen.trusted !== undefined ? { trusted: chosen.trusted } : {}),
   };
   const insert = db
     .insert(routineHooks)
@@ -188,6 +199,7 @@ export async function routineHookKeys(db: Executor, routineIds: string[]) {
             source: routineHooks.source,
             methods: routineHooks.methods,
             groupBy: routineHooks.groupBy,
+            trusted: routineHooks.trusted,
           })
           .from(routineHooks)
           .where(inArray(routineHooks.routineId, routineIds));
@@ -224,6 +236,8 @@ export interface RoutineHookView {
   methods: HookMethod[];
   /** "Group calls by" (null: one line for every call). */
   groupBy: string | null;
+  /** The workspace's own systems call it (ADR 0106 addendum). */
+  trusted: boolean;
   calls: RoutineHookCallView[];
 }
 
@@ -252,6 +266,7 @@ export async function routineHookView(
     signed: row.secretCiphertext !== null,
     methods: hookMethodsOf(row.methods),
     groupBy: row.groupBy,
+    trusted: row.trusted,
     calls: calls.map((c) => ({
       id: c.id,
       at: c.createdAt.toISOString(),
@@ -338,6 +353,45 @@ export async function removeRoutineHookSecret(deps: RoutineHookDeps, actorId: st
   return routineHookView(deps, routine);
 }
 
+/**
+ * The operator's switch (ADR 0106 addendum): marks whether the workspace's own systems call a webhook routine, for a
+ * workspace that asked through support. Recorded in the workspace's audit log as the operator's. Null: no webhook
+ * routine with this id in this workspace.
+ */
+export async function setRoutineHookTrusted(db: Database, orgId: string, routineId: string, trusted: boolean) {
+  const [routine] = await db
+    .select({ id: routines.id })
+    .from(routines)
+    .where(
+      and(
+        eq(routines.id, routineId),
+        eq(routines.orgId, orgId),
+        eq(routines.event, WEBHOOK_EVENT),
+        isNull(routines.deletedAt),
+      ),
+    );
+  if (!routine) return null;
+  const [before] = await db
+    .select({ trusted: routineHooks.trusted })
+    .from(routineHooks)
+    .where(and(eq(routineHooks.routineId, routineId), eq(routineHooks.orgId, orgId)));
+  if (!before) return null;
+  if (before.trusted !== trusted) {
+    await db
+      .update(routineHooks)
+      .set({ trusted, updatedAt: new Date() })
+      .where(and(eq(routineHooks.routineId, routineId), eq(routineHooks.orgId, orgId)));
+    await recordAudit(db, {
+      orgId,
+      actor: { type: "system", id: null },
+      action: "operator.routine_trusted_changed",
+      target: { type: "routine", id: routineId },
+      details: { from: before.trusted, to: trusted },
+    });
+  }
+  return { routineId, trusted };
+}
+
 /** What "Testar" sends. */
 const SAMPLE = { test: true, text: "A sample call sent with Testar on the routine's page." };
 
@@ -350,6 +404,7 @@ export async function sendRoutineHookTest(deps: RoutineHookDeps, routine: Routin
   if (!routine.active) throw new ConflictError("Turn the routine on to test it.", "routine.webhook_paused");
   // "Teste enviado" would be false: a slot on hold passes without running.
   await assertCanWork(deps.db, routine.orgId);
+  await assertAgentsOn(deps.db, routine.orgId);
   const hook = await hookRow(deps, routine);
   if (!(await underLimit(deps, hook))) {
     throw new TooManyError("Too many calls to this routine. Try again in a minute.", "routine.webhook_rate_limited");
@@ -357,6 +412,12 @@ export async function sendRoutineHookTest(deps: RoutineHookDeps, routine: Routin
   const body = new TextEncoder().encode(JSON.stringify(SAMPLE));
   const headers = new Headers({ "content-type": "application/json", "user-agent": "agentes.chat" });
   const answer = await accept(deps, hook, { headers, body, test: true });
+  if (answer.status === 429) {
+    throw new TooManyError(
+      "This routine has too many calls waiting. Try again in a minute.",
+      "routine.webhook_rate_limited",
+    );
+  }
   return { runId: answer.runId, hook: await routineHookView(deps, routine) };
 }
 
@@ -423,7 +484,7 @@ export async function receiveRoutineHook(
     method,
     ...(method === "GET" ? { query: input.query ?? {} } : {}),
   });
-  if (!answer.duplicate) await publishRoutineRuns(deps.pubsub, hook.orgId, hook.routineId);
+  if (answer.status === 202 && !answer.duplicate) await publishRoutineRuns(deps.pubsub, hook.orgId, hook.routineId);
   return answer;
 }
 
@@ -515,17 +576,44 @@ const idempotencyKeyOf = (headers: Headers) =>
     .trim()
     .slice(0, 200) || null;
 
-/** A call that passed the checks: a repeat answers with the first one's run, anything else joins the next run. */
+/**
+ * A call that passed the checks: a repeat answers with the first one's run, anything else joins the next run. A
+ * routine too busy to take it now (its lock held past `ROUTINE_LOCK_WAIT_MS`, or `MAX_QUEUED_RUNS` waiting) answers
+ * 429: the sender tries again later, and the routine's page shows the call refused.
+ */
 async function accept(
   deps: Pick<RoutineHookDeps, "db">,
   hook: HookRow,
   call: CallInput,
-): Promise<Extract<HookAnswer, { status: 202 }>> {
+): Promise<Extract<HookAnswer, { status: 202 }> | { status: 429; code: "rate_limited" }> {
+  const refused = async () => {
+    await logCall(deps.db, hook, {
+      outcome: "rate_limited",
+      status: 429,
+      bytes: call.body.byteLength,
+      test: call.test,
+    });
+    return { status: 429 as const, code: "rate_limited" as const };
+  };
+  try {
+    return (await acceptIn(deps, hook, call)) ?? (await refused());
+  } catch (error) {
+    if (error instanceof BusyJobError) return refused();
+    throw error;
+  }
+}
+
+/** `accept` in one transaction; null when the routine has `MAX_QUEUED_RUNS` waiting. */
+async function acceptIn(
+  deps: Pick<RoutineHookDeps, "db">,
+  hook: HookRow,
+  call: CallInput,
+): Promise<Extract<HookAnswer, { status: 202 }> | null> {
   const key = call.test ? null : idempotencyKeyOf(call.headers);
   const bytes = call.body.byteLength;
   return deps.db.transaction(async (tx) => {
     // Two copies of the same call at once: the second waits here, then finds the first.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`routine-hook:${hook.routineId}`}, 0))`);
+    await lockBriefly(tx, `routine-hook:${hook.routineId}`);
     if (key) {
       const [seen] = await tx
         .select({ runId: routineHookCalls.routineRunId })
@@ -546,7 +634,7 @@ async function accept(
     // Its log row's id goes with it, so a call given back to the queue still points to its run.
     const id = Bun.randomUUIDv7();
     const kept = { ...callOf(call), id };
-    const { runId } = await queueEventRun(
+    const { outcome, runId } = await queueEventRun(
       { db: tx },
       { id: hook.routineId, orgId: hook.orgId },
       {
@@ -554,8 +642,11 @@ async function accept(
         merge: mergeWebhookCalls,
         full: (event) => callsOf(event).length >= CALLS_PER_RUN,
         line: hook.groupBy ? groupKeyOf(call, hook.groupBy) : "",
+        maxQueued: MAX_QUEUED_RUNS,
+        refuseWhenBusy: true,
       },
     );
+    if (outcome === "backlogged") return null;
     await logCall(tx, hook, {
       id,
       outcome: "accepted",
@@ -801,11 +892,8 @@ export const READ_CALL_TOOL = "read_webhook_call";
 
 /** The calls of the webhook routine run behind this background run; null for any other run. */
 async function callsOfRun(ctx: Pick<ToolContext, "db" | "orgId" | "runId">): Promise<HookCall[] | null> {
-  const [run] = await ctx.db
-    .select({ orgId: agentRuns.orgId, triggerMessageId: agentRuns.triggerMessageId, background: agentRuns.background })
-    .from(agentRuns)
-    .where(and(eq(agentRuns.id, ctx.runId), eq(agentRuns.orgId, ctx.orgId)));
-  const brief = run?.background ? await routineBriefOfRun(ctx.db, run) : null;
+  const run = await runTrigger(ctx.db, ctx.orgId, ctx.runId);
+  const brief = run?.background ? await briefOfMessage(ctx.db, ctx.orgId, run.triggerMessageId) : null;
   if (!brief) return null;
   const [routineRun] = await ctx.db
     .select({ event: routineRuns.event })

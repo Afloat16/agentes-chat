@@ -1,7 +1,8 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { createMemoryRateLimiter } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import {
+  CONNECTOR_EVENTS,
   type ConnectorTriggerDeps,
   createdId,
   createRoutine,
@@ -9,12 +10,18 @@ import {
   duplicateRoutine,
   emailPasses,
   getRoutineView,
+  inboundOfRun,
+  inboundSource,
+  letGoOfRoutine,
   type McpSession,
   newRoutineHookAddress,
   newRoutineHookSecret,
+  ROUTINE_EVENT_TEXT,
+  ROUTINE_EVENTS,
   type RoutineHookDeps,
   receiveRoutineHook,
   setRoutineActive,
+  undoAgentAction,
   updateRoutine,
 } from "../src";
 import { addMember, type Fixture, SECRET, setup } from "./fixtures";
@@ -293,4 +300,97 @@ test("the filter reads addresses as payloads write them; a created id from JSON 
     "0193ffff-0000-4000-8000-000000000009",
   );
   expect(createdId("done")).toBeNull();
+});
+
+test("every connector event is outside text unless marked internal: a new one is a deliberate choice", () => {
+  const inbound = CONNECTOR_EVENTS.filter((event) => inboundSource({ connectionId: "c", event, filter: {} }));
+  expect(inbound).toEqual(["millionsend.email.received"]);
+  // A source that can't be read is outside text too.
+  expect(inboundSource({ event: "nothing" })).toBe(true);
+});
+
+test("every routine event says who writes it: a new one takes a side", () => {
+  expect(Object.keys(ROUTINE_EVENT_TEXT).sort()).toEqual([...ROUTINE_EVENTS].sort());
+  const sides = Object.fromEntries(
+    Object.entries(ROUTINE_EVENT_TEXT).map(([event, side]) => [event, typeof side === "function" ? "per event" : side]),
+  );
+  expect(sides).toEqual({
+    "sentry.issue_created": "outside",
+    "github.pr_opened": "per event",
+    "github.pr_updated": "per event",
+    "github.pr_comment": "per event",
+    "github.pr_closed": "per event",
+    "issue.created": "team",
+    "issue.updated": "team",
+    "deploy.succeeded": "team",
+    "email.received": "outside",
+    "webhook.received": "hook",
+    "telegram.message": "outside",
+  });
+});
+
+describe("what outside text fed a routine's run", () => {
+  const millionsend = { connectionId: "c", event: "millionsend.email.received" as const, filter: {} };
+  const hooked = { type: "webhook.received", summary: "", calls: [] };
+
+  test("emails, Telegram messages, Sentry errors and connector events are outside text", () => {
+    for (const type of ["email.received", "telegram.message", "sentry.issue_created"]) {
+      expect(inboundOfRun({ type, summary: "" }, null)).toBe(true);
+    }
+    expect(inboundOfRun(hooked, { source: millionsend, trusted: false })).toBe(true);
+    // A hook the team marked as its own, and a plain webhook (`webhook`), are no `inbound`.
+    expect(inboundOfRun(hooked, { source: millionsend, trusted: true })).toBe(false);
+    expect(inboundOfRun(hooked, { source: null, trusted: false })).toBe(false);
+  });
+
+  test("a pull request: outside text unless people with write access wrote it, from no fork", () => {
+    const pr = (trust: Record<string, unknown>) => ({ type: "github.pr_opened", summary: "", trust });
+    const member = { prAuthorAssociation: "MEMBER", fromFork: false };
+    expect(inboundOfRun(pr(member), null)).toBe(false);
+    expect(inboundOfRun(pr({ openedByOurAgent: true, prAuthorAssociation: "NONE" }), null)).toBe(false);
+    expect(inboundOfRun(pr({ ...member, fromFork: true }), null)).toBe(true);
+    expect(inboundOfRun(pr({ prAuthorAssociation: "FIRST_TIME_CONTRIBUTOR" }), null)).toBe(true);
+    expect(inboundOfRun(pr({ ...member, commentAuthorAssociation: "NONE" }), null)).toBe(true);
+    expect(inboundOfRun({ type: "github.pr_comment", summary: "" }, null)).toBe(true);
+    // A deploy and an issue a person filed are the team's.
+    expect(inboundOfRun({ type: "deploy.succeeded", summary: "" }, null)).toBe(false);
+    expect(inboundOfRun({ type: "issue.created", summary: "" }, null)).toBe(false);
+  });
+});
+
+test("a routine its agent ended lets go of the webhook, and undoing that registers it again", async () => {
+  f = await setup();
+  const { connection, calls, deps } = await millionSend();
+  const routine = await createRoutine(deps, f.owner.id, f.org.id, {
+    name: "Answer from the supplier",
+    agentId: f.agent.id,
+    prompt: "Tell us when the supplier answers.",
+    target: { type: "channel", channelId: f.general.id },
+    trigger: { type: "connector", connectionId: connection.id, event: "millionsend.email.received" },
+  });
+  const named = (name: string) => calls.filter((c) => c.name === name).length;
+  await f.db.update(schema.routines).set({ active: false }).where(eq(schema.routines.id, routine.id));
+  await letGoOfRoutine(deps, f.org.id, routine.id, crypto.randomUUID());
+  expect([named("create_webhook"), named("delete_webhook")]).toEqual([1, 1]);
+
+  const [receipt] = await f.db
+    .insert(schema.agentActions)
+    .values({
+      orgId: f.org.id,
+      runId: crypto.randomUUID(),
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      kind: "routine.updated",
+      targetType: "routine",
+      targetId: routine.id,
+      target: { title: routine.name },
+      params: {},
+      before: { active: true },
+      after: { active: false },
+      undoableUntil: new Date(Date.now() + 60_000),
+    })
+    .returning();
+  const undo = { db: f.db, pubsub: f.pubsub, services: { routines: deps } };
+  await undoAgentAction(undo, f.owner.id, f.org.id, receipt?.id ?? "");
+  expect([named("create_webhook"), named("delete_webhook")]).toEqual([2, 1]);
 });

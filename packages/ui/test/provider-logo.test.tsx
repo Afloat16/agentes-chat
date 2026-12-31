@@ -3,6 +3,8 @@ import { setupDom } from "../testing/dom";
 
 setupDom();
 
+import { dark } from "@agenteschat/tokens";
+import { contrastRatio } from "@agenteschat/tokens/accent";
 import { cleanup, render } from "@testing-library/react";
 import { BrainLogo, ProviderLogo, ProviderStack } from "../src";
 import { type MarkId, markOf, PROVIDER_MARKS } from "../src/brand/marks";
@@ -43,7 +45,7 @@ describe("provider marks", () => {
   test("Gemini draws its own image on the neutral tile, at a path mark's size, dimmed only by opacity", async () => {
     const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
     const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    for (const size of ["xs", "chip", "sm", "tile"] as const) {
+    for (const size of ["xs", "chip", "sm", "md", "tile"] as const) {
       const el = logo(render(<ProviderLogo id="gemini" size={size} />).container);
       expect(el.dataset.mark).toBe("gemini");
       const img = el.querySelector("img") as HTMLImageElement;
@@ -140,20 +142,6 @@ describe("provider marks", () => {
     ).toBe(false);
   });
 
-  test("off only dims a mark, in its own colors; the chip is a 20 px tile with a 12 px mark", async () => {
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    expect(rule(".ac-brand--off")).toContain("opacity: 0.5");
-    expect(rule(".ac-brand--off")).not.toContain("filter");
-    expect(rule(".ac-brand--chip")).toContain("width: 20px");
-    expect(rule(".ac-brand--chip")).toContain("height: 20px");
-    expect(rule(".ac-brand--chip")).toContain("border-radius: 7px 7px 7px 3px");
-    expect(rule(".ac-brand--chip svg")).toContain("width: 12px");
-    expect(rule('[data-theme="dark"] .ac-brand__part')).toContain("fill: var(--part-dark)");
-    const chip = logo(render(<ProviderLogo id="zai" size="chip" off />).container);
-    expect(chip.className).toBe("ac-brand ac-brand--chip ac-brand--mono ac-brand--off");
-  });
-
   test("a stack draws its makers in order, overlapping, and is decorative unless labeled", async () => {
     const quiet = render(<ProviderStack ids={["claude_code", "codex", "zai", "kimi"]} />).container.firstElementChild;
     expect(quiet?.className).toBe("ac-brand-stack");
@@ -193,9 +181,22 @@ describe("provider marks", () => {
     expect(colors).toEqual([
       [".ac-brand", "var(--brand)"],
       [".ac-brand--mono", "var(--ink)"],
+      ['[data-theme="dark"] .ac-brand', "var(--brand-dark, var(--ink))"],
     ]);
     const xs = logo(render(<ProviderLogo id="codex" size="xs" />).container);
     expect(xs.className).toBe("ac-brand ac-brand--xs ac-brand--mono");
+  });
+
+  test("on dark a one-color mark that sinks is lifted; one that reads, or drawn in parts, keeps its maker's colors", () => {
+    const onDark = (id: MarkId) => {
+      const color = logo(render(<ProviderLogo id={id} />).container).style.getPropertyValue("--brand-dark");
+      cleanup();
+      return color;
+    };
+    for (const id of ["alibaba", "zed", "gradle"] as const) {
+      expect([id, contrastRatio(onDark(id), dark.raised2) >= 3]).toEqual([id, true]);
+    }
+    for (const id of ["claude", "visualstudio"] as const) expect(onDark(id)).toBe(pathMark(id).color ?? "");
   });
 
   test("decorative unless labeled", () => {

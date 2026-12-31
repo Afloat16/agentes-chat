@@ -26,6 +26,9 @@ import { agentCategorySlice, agentSlice } from "./service";
  * browser (its slice has processes) or a time. An operator's guard reads every lock the same way, whoever took it, and
  * ties ours to their records by the scope. The scopes outlive this process: `<home>/holds.json` keeps what each holds,
  * so a runner that restarts goes on with the ones still living.
+ *
+ * The lock's wait starts a process for each look, in the agent's slice: one at its limit of processes refuses it, and
+ * the lock goes while the program lives on. Such a hold goes on, and its lock is taken again (`sweep`).
  */
 
 export const HOLDS_FILE = "holds.json";
@@ -37,12 +40,16 @@ const SWEEP_MS = 5_000;
 const KILL_AFTER_MS = 10_000;
 /** A lock that hasn't taken by then (its scope couldn't start, or logind refused it) is a failure, not a hold. */
 const TAKE_MS = 500;
+/** A lock lost while what it holds lives is taken again this often until it stays: a full slice refuses it each time. */
+const RETAKE_MS = 60_000;
 /** Ended holds `hello` keeps listing, newest last: the server may have missed their `keep.ended` while away. */
 const ENDED_KEPT = 50;
 /** Holds on one computer at most (the server's own limit is 10 per agent). */
 const MAX_HOLDS = 200;
-/** Its browser's slice empty this many looks in a row (2 s apart): it closed, not moved between screens. */
-const BROWSER_GONE_LOOKS = 3;
+/** How often a lock's own wait looks at what it holds, in seconds: each look starts processes. */
+const WAIT_LOOK_S = 5;
+/** Its browser's slice empty this many looks in a row: it closed, not moved between screens. */
+const BROWSER_GONE_LOOKS = 2;
 
 export const keepScope = (id: string) => `agentes-keep-${id}.scope`;
 /**
@@ -51,9 +58,7 @@ export const keepScope = (id: string) => `agentes-keep-${id}.scope`;
  * new lines, `*`): everything up to the last `) ` goes, and nothing is globbed. Root may signal any process, so
  * `kill -0` would go on holding a pid used again by another one. Absolute paths: root never looks these up on a PATH.
  */
-const PROGRAM_WAIT =
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own expansion, not JavaScript's.
-  'set -f; t=$1; while s=$(/bin/cat "$0" 2>/dev/null); do set -- ${s##*) }; [ "$1" != Z ] || exit 0; shift 19; [ "$1" = "$t" ] || exit 0; /bin/sleep 1; done';
+const PROGRAM_WAIT = `set -f; t=$1; while s=$(/bin/cat "$0" 2>/dev/null); do set -- \${s##*) }; [ "$1" != Z ] || exit 0; shift 19; [ "$1" = "$t" ] || exit 0; /bin/sleep ${WAIT_LOOK_S}; done`;
 const browserCgroup = (uid: number) => `/agents.slice/${agentSlice(uid)}/${agentCategorySlice(uid, "browser")}`;
 
 interface Running {
@@ -74,6 +79,8 @@ interface Hold {
   pid?: Running;
   browser?: true;
   until?: string;
+  /** When its lock, lost while what it holds lived, was last taken again (ms). */
+  retaken?: number;
 }
 
 interface Stored {
@@ -176,7 +183,7 @@ export function lockCommand(
       ? [
           "/bin/sh",
           "-c",
-          `n=0; while [ "$n" -lt ${BROWSER_GONE_LOOKS} ]; do if /usr/bin/grep -qs '^populated 1' "$0"; then n=0; else n=$((n+1)); fi; /bin/sleep 2; done`,
+          `n=0; while :; do if /usr/bin/grep -qs '^populated 1' "$0"; then n=0; else n=$((n+1)); [ "$n" -lt ${BROWSER_GONE_LOOKS} ] || exit 0; fi; /bin/sleep ${WAIT_LOOK_S}; done`,
           `/sys/fs/cgroup${browserCgroup(hold.uid)}/cgroup.events`,
         ]
       : ["/bin/sleep", String(Math.max(1, Math.ceil((Date.parse(hold.until ?? "") - now) / 1000)))];
@@ -196,7 +203,7 @@ const lockScope = (id: string, uid: number) => [
 
 export class Holds {
   private readonly holds = new Map<string, Hold>();
-  /** Holds whose lock `start` is taking again. */
+  /** Holds that `start` or `end` is changing: the sweep leaves them be. */
   private readonly changing = new Set<string>();
   private ended: Stored["ended"] = [];
   private readonly system: HoldsSystem;
@@ -236,6 +243,16 @@ export class Holds {
   /** The agent has a browser hold: its browser stays open while nobody uses it. */
   kept(agentId: string): boolean {
     return [...this.holds.values()].some((h) => h.agentId === agentId && h.browser);
+  }
+
+  /** What the agent's holds keep: programs, its browser, or everything it runs (`all`: a hold on a time alone). */
+  keeps(agentId: string): { pids: number[]; browser: boolean; all: boolean } {
+    const own = [...this.holds.values()].filter((h) => h.agentId === agentId);
+    return {
+      pids: own.flatMap((h) => (h.pid ? [h.pid.pid] : [])),
+      browser: own.some((h) => h.browser),
+      all: own.some((h) => !h.pid && !h.browser),
+    };
   }
 
   /** `keep.start`: the hold, taken now, or again with new bounds (its old lock first: the scope's name is the hold's). */
@@ -286,27 +303,21 @@ export class Holds {
       before.pid?.started === bounds.pid?.started &&
       before.browser === bounds.browser &&
       before.until === bounds.until &&
-      system.started(before.lock.pid) === before.lock.started
+      this.runs(before.lock)
     ) {
       return { held: true };
     }
-    const argv = [
-      ...lockScope(req.holdId, user.uid),
-      ...lockCommand({ uid: user.uid, ...bounds }, system.now(), this.opts.inhibit),
-    ];
     // Meanwhile the sweep leaves it be: its old lock going is the hold changing, not ending (and its browser stays kept).
     this.changing.add(req.holdId);
-    let lock: Running;
+    let lock: Running | null;
     try {
       if (before) await this.release(before);
-      const lockPid = system.spawn(argv);
-      const lockStarted = lockPid ? system.started(lockPid) : null;
-      if (!lockPid || !lockStarted) throw new RunnerError("internal", "This computer couldn't take the lock");
+      lock = this.lock({ id: req.holdId, uid: user.uid, ...bounds });
+      if (!lock) throw new RunnerError("internal", "This computer couldn't take the lock");
       await new Promise((resolve) => setTimeout(resolve, this.opts.takeMs ?? TAKE_MS));
-      if (system.started(lockPid) !== lockStarted) {
+      if (!this.runs(lock)) {
         throw new RunnerError("internal", "This computer refused the lock (systemd-inhibit didn't hold)");
       }
-      lock = { pid: lockPid, started: lockStarted };
     } finally {
       this.changing.delete(req.holdId);
     }
@@ -331,9 +342,15 @@ export class Holds {
   async end(req: Extract<MachineRequest, { op: "keep.end" }>): Promise<MachineReplies["keep.end"]> {
     const hold = this.holds.get(req.holdId);
     if (!hold) return { ended: false };
-    if (req.stop && hold.pid) await this.stopProgram(hold.pid);
-    await this.release(hold);
-    this.holds.delete(hold.id);
+    // Meanwhile the sweep doesn't take its lock again for a program still living.
+    this.changing.add(hold.id);
+    try {
+      if (req.stop && hold.pid) await this.stopProgram(hold.pid);
+      await this.release(hold);
+      this.holds.delete(hold.id);
+    } finally {
+      this.changing.delete(hold.id);
+    }
     this.save();
     if (hold.browser) {
       this.opts.onBrowser?.(hold.agentId);
@@ -343,17 +360,29 @@ export class Holds {
     return { ended: true };
   }
 
-  /** Every hold: a lock gone ends it (its program or browser went away), and so does its time. */
+  /**
+   * Every hold: its time ends it, and so does its lock gone with its program or browser. A lock gone alone ends nothing
+   * (its wait couldn't start its next look): the hold still says what must keep running, and the lock is taken again.
+   */
   sweep() {
     const now = this.system.now();
-    const count = this.holds.size;
+    let changed = false;
     for (const hold of [...this.holds.values()]) {
       if (this.changing.has(hold.id)) continue;
       const past = hold.until !== undefined && Date.parse(hold.until) <= now;
-      const gone = this.system.started(hold.lock.pid) !== hold.lock.started;
+      const gone = !this.runs(hold.lock);
       if (!past && !gone) continue;
+      if (!past && this.lives(hold)) {
+        if (now - (hold.retaken ?? 0) < RETAKE_MS) continue;
+        this.opts.log(`[${hold.user}] hold ${hold.id} lost its lock while what it keeps still runs: taking it again`);
+        hold.lock = this.lock(hold) ?? hold.lock;
+        hold.retaken = now;
+        changed = true;
+        continue;
+      }
       if (!gone) void this.release(hold);
       this.holds.delete(hold.id);
+      changed = true;
       // A lock that went just before its time ran out (its own `sleep` ended first) expired all the same.
       const reason: HoldEnd =
         past || (hold.until !== undefined && Date.parse(hold.until) - now < SWEEP_MS) ? "expired" : "exited";
@@ -362,14 +391,34 @@ export class Holds {
       this.opts.onEnded?.(hold.id, reason);
       if (hold.browser) this.opts.onBrowser?.(hold.agentId);
     }
-    if (this.holds.size !== count) this.save();
+    if (changed) this.save();
+  }
+
+  private runs(process: Running): boolean {
+    return this.system.started(process.pid) === process.started;
+  }
+
+  /** What the hold is for still runs: its program, or its browser's slice has processes. A time alone names nothing. */
+  private lives(hold: Hold): boolean {
+    if (hold.pid) return this.runs(hold.pid);
+    return hold.browser === true && this.system.populated(browserCgroup(hold.uid));
+  }
+
+  /** Starts the hold's lock; null when it didn't start. Whether it holds shows a moment later. */
+  private lock(hold: Pick<Hold, "id" | "uid" | "pid" | "browser" | "until">): Running | null {
+    const pid = this.system.spawn([
+      ...lockScope(hold.id, hold.uid),
+      ...lockCommand(hold, this.system.now(), this.opts.inhibit),
+    ]);
+    const started = pid ? this.system.started(pid) : null;
+    return pid && started ? { pid, started } : null;
   }
 
   /** The lock goes: its scope stops (systemd), or its process is told to. */
   private async release(hold: Hold) {
-    if (this.system.started(hold.lock.pid) !== hold.lock.started) return;
+    if (!this.runs(hold.lock)) return;
     const code = await this.system.run(["/usr/bin/systemctl", "stop", keepScope(hold.id)]);
-    if (code !== 0 && this.system.started(hold.lock.pid) === hold.lock.started) {
+    if (code !== 0 && this.runs(hold.lock)) {
       await this.system.run(["/bin/kill", "-TERM", String(hold.lock.pid)]);
     }
   }
@@ -380,7 +429,7 @@ export class Holds {
    */
   private async stopProgram(program: Running) {
     const signal = async (name: string) => {
-      if (this.system.started(program.pid) !== program.started) return false;
+      if (!this.runs(program)) return false;
       await this.system.run(["/bin/kill", `-${name}`, String(program.pid)]);
       return true;
     };

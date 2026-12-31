@@ -1,5 +1,5 @@
 import type { Artifact, ArtifactFilters, ArtifactKind, DriveFolder } from "@agenteschat/client";
-import { isLiveFileKind, keys as queryKeys, useApi, useArtifacts, useChannels } from "@agenteschat/client";
+import { isLiveFileKind, keys as queryKeys, useApi, useArtifacts, useChannels, useDms } from "@agenteschat/client";
 import { ARTIFACT_KINDS } from "@agenteschat/client/lib/artifacts";
 import {
   type DriveGroup,
@@ -18,13 +18,20 @@ import {
 import { joinNames } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
+  AvatarStack,
+  BulkBar,
   Button,
   Checkbox,
   cx,
+  type DroppedFolder,
   EmptyState,
   GroupHeading,
+  HintLine,
   Icon,
   Kbd,
+  MAX_FOLDER_FILES,
+  MenuItem,
+  MoreMenu,
   PageHeader,
   Refreshing,
   SearchField,
@@ -58,13 +65,15 @@ import { NewFileMenu } from "@/components/live/NewFile";
 import { cachedKind, openLivePage } from "@/components/live/open";
 import { COMPACT_QUERY } from "@/components/NavDrawer";
 import { useOrg } from "@/components/org-context";
-import { SelectionBar } from "@/components/SelectionBar";
-import { useFileDrop } from "@/hooks/useFileDrop";
+import { useFileDrop, useFolderRefused } from "@/hooks/useFileDrop";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
-import type { MenuEntry } from "@/lib/context-menu";
+import { copyText, type MenuEntry } from "@/lib/context-menu";
 import { entityMenu } from "@/lib/entity-menu";
+import { usePageTitle } from "@/lib/page-title";
+import { publicOrigin } from "@/lib/public-origin";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
+import { workArea } from "@/lib/work-area";
 import "./drive.css";
 import { typingInField } from "@/lib/keys";
 
@@ -84,11 +93,14 @@ export function DrivePage({
   open,
   folder = null,
   onFolder = () => undefined,
+  conversation,
 }: {
   /** `at`: a picture's, a video's or a PDF's comment to open the viewer at (ADR 0208). */
   open?: { id: string; version?: number; at?: string };
   folder?: string | null;
   onFolder?: (id: string | null) => void;
+  /** A channel's or a DM's id: the Drive opens filtered to that conversation's files (its right column's "See all"). */
+  conversation?: string;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -97,6 +109,7 @@ export function DrivePage({
   const viewer = useArtifactViewer();
   const authorName = useAuthorName();
   const channels = useChannels(org.id);
+  const dms = useDms(org.id);
   const toast = useToast();
   const downloads = useArtifactDownload();
   const share = useFileShare();
@@ -118,15 +131,18 @@ export function DrivePage({
   };
   const [who, setWho] = useState<DriveWho>("all");
   const [kinds, setKinds] = useState<ArtifactKind[]>([]);
-  const [channelIds, setChannelIds] = useState<string[]>([]);
+  const [channelIds, setChannelIds] = useState<string[]>(() => (conversation ? [conversation] : []));
   const [authors, setAuthors] = useState<string[]>([]);
   const [group, setGroup] = useState<DriveGroup>("date");
   const [sort, setSort] = useState<DriveSort>("recent");
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [selectedFolders, setSelectedFolders] = useState<Set<string>>(() => new Set());
+  /** "Select" in the ⋯: the checkboxes show and a tap picks, before anything is picked (a touch screen has no hover). */
+  const [selecting, setSelecting] = useState(false);
   const clearSelection = () => {
     setSelected(new Set());
     setSelectedFolders(new Set());
+    setSelecting(false);
   };
   const anchor = useRef<string | null>(null);
   const [uploadsHidden, setUploadsHidden] = useState(false);
@@ -156,13 +172,18 @@ export function DrivePage({
   const remover = useDeleteArtifact((ids) => {
     setSelected((s) => new Set([...s].filter((id) => !ids.includes(id))));
   });
-  const uploader = useDriveUpload((saved) =>
-    toast.show(t("files.uploaded", { name: saved.title }), "info", {
-      label: t("artifacts.openFile"),
-      run: () => viewer.open(saved.id),
-    }),
-  );
-  const upload = (files: File[]) => {
+  const uploader = useDriveUpload((saved) => {
+    const [file] = saved;
+    if (file && saved.length === 1)
+      toast.show(t("files.uploaded", { name: file.title }), "info", {
+        label: t("artifacts.openFile"),
+        run: () => viewer.open(file.id),
+      });
+    else toast.show(t("files.uploadedMany", { count: saved.length }));
+  });
+  const folderRefused = useFolderRefused();
+  const upload = (files: File[], folderDropped?: DroppedFolder) => {
+    if (folderRefused(folderDropped, files.length, MAX_FOLDER_FILES)) return;
     setUploadsHidden(false);
     void uploader.upload(files, { folderId: folder });
   };
@@ -173,6 +194,8 @@ export function DrivePage({
     if (folder && arrange.loaded && trail.length === 0) onFolder(null);
   }, [folder, arrange.loaded, trail.length, onFolder]);
   const here = trail.at(-1) ?? null;
+  // The folder shown before the Drive, "Contratos · Drive · Acme"; the trash by its own name.
+  usePageTitle(trashOpen ? [t("artifacts.trashTitle")] : [here?.name, t("drive.title")]);
   const needle = search.toLocaleLowerCase();
   const subfolders = filtered
     ? needle && kinds.length === 0 && channelIds.length === 0 && authors.length === 0 && who === "all"
@@ -241,10 +264,8 @@ export function DrivePage({
   const sections = driveSections(rows, group);
   const shown = sections.flatMap((s) => s.items);
   const counts = new Map(Object.entries(list.counts ?? {}) as [ArtifactKind, number][]);
-  // All the files these filters find, beyond the pages loaded (an older server sends no counts).
-  const total = list.counts
-    ? [...counts].reduce((n, [k, c]) => (kinds.length === 0 || kinds.includes(k) ? n + c : n), 0)
-    : rows.length;
+  // All the files these filters find, beyond the pages loaded.
+  const total = [...counts].reduce((n, [k, c]) => (kinds.length === 0 || kinds.includes(k) ? n + c : n), 0);
 
   const clearFilters = () => {
     setKinds([]);
@@ -255,6 +276,7 @@ export function DrivePage({
   const picked = shown.filter((a) => selected.has(a.id));
   const pickedFolders = subfolders.filter((f) => selectedFolders.has(f.id));
   const pickedCount = picked.length + pickedFolders.length;
+  const picking = selecting || pickedCount > 0;
   const shownCount = shown.length + subfolders.length;
   // Who is in the live files shown, asked once for the page (their cards show the faces).
   const liveIds = shown.filter((a) => isLiveFileKind(a.kind)).map((a) => a.id);
@@ -283,7 +305,7 @@ export function DrivePage({
       setSelected((s) => new Set([...s, ...range]));
       return;
     }
-    if (e.metaKey || e.ctrlKey || pickedCount > 0) {
+    if (e.metaKey || e.ctrlKey || picking) {
       toggle(a);
       return;
     }
@@ -305,13 +327,13 @@ export function DrivePage({
       return next;
     });
   const pickFolder = (f: DriveFolder, e: MouseEvent) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || pickedCount > 0) toggleFolder(f);
+    if (e.metaKey || e.ctrlKey || e.shiftKey || picking) toggleFolder(f);
     else openFolder(f.id);
   };
 
   // "/" searches, ⌘A selects what's shown, Esc clears the selection.
-  const keys = useRef({ shownCount, pickedCount, trashOpen, selectAll, clearSelection });
-  keys.current = { shownCount, pickedCount, trashOpen, selectAll, clearSelection };
+  const keys = useRef({ shownCount, picking, trashOpen, selectAll, clearSelection });
+  keys.current = { shownCount, picking, trashOpen, selectAll, clearSelection };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = keys.current;
@@ -320,7 +342,7 @@ export function DrivePage({
       if (e.key === "Escape") {
         if (typingInField(active)) return;
         // The viewer closes itself on Esc; here Esc clears the selection.
-        if (s.pickedCount > 0) s.clearSelection();
+        if (s.picking) s.clearSelection();
         return;
       }
       if (typingInField(active) || e.altKey) return;
@@ -336,19 +358,22 @@ export function DrivePage({
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
+  const asZip = pickedCount > 1 || pickedFolders.length > 0;
   const downloadPicked = async () => {
+    const [one] = picked;
+    if (asZip) await downloads.saveZip({ files: picked.map((a) => a.id), folders: pickedFolders.map((f) => f.id) });
     // A live file as it is now: its versions are checkpoints behind it (ADR 0196 §7).
-    for (const a of picked) await downloads.save(a, undefined, isLiveFileKind(a.kind) ? undefined : a.version);
+    else if (one) await downloads.save(one, undefined, isLiveFileKind(one.kind) ? undefined : one.version);
   };
-  const copyLinks = async () => {
-    await navigator.clipboard?.writeText(
-      picked.map((a) => artifactLink(window.location.origin, org.id, a.id)).join("\n"),
-    );
-    // The share dialog's rule, for many at once: say which links only their conversation opens, with the way to share.
-    const closed = picked.find(onlyItsConversation);
-    if (closed) {
-      toast.show(t("share.someOnlyHere"), "info", { label: t("share.button"), run: () => share.open(closed) });
-    } else toast.show(t("drive.linksCopied", { count: picked.length }));
+  const copyLinks = () => {
+    const links = picked.map((a) => artifactLink(publicOrigin(), org.id, a.id)).join("\n");
+    return copyText(links, () => {
+      // The share dialog's rule, for many at once: say which links only their conversation opens, with the way to share.
+      const closed = picked.find(onlyItsConversation);
+      if (closed) {
+        toast.show(t("share.someOnlyHere"), "info", { label: t("share.button"), run: () => share.open(closed) });
+      } else toast.show(t("drive.linksCopied", { count: picked.length }));
+    });
   };
   const deletable = picked.filter((a) => a.canDelete);
   // Folders go only for who arranges the Drive; their own files the server sorts (trash, or up a level).
@@ -370,6 +395,14 @@ export function DrivePage({
     pickedCount > 1 && inSelection(kind, id)
       ? [
           { kind: "header", label: t("drive.selected", { count: pickedCount }) },
+          {
+            kind: "item",
+            id: "download",
+            label: t("skills.one.download"),
+            icon: "download",
+            disabled: downloads.zipping,
+            run: () => void downloadPicked(),
+          },
           ...(uploads
             ? ([{ kind: "item", id: "move", label: t("drive.moveToMenu"), icon: "move", run: moveSelection }] as const)
             : []),
@@ -452,11 +485,12 @@ export function DrivePage({
           title={
             <>
               <Icon name="lock" size={16} />
-              {sectionTitle(s)}
+              <HintLine name={t("common.about", { label: t("drive.private") })} hint={t("drive.privateHint")}>
+                {sectionTitle(s)}
+              </HintLine>
             </>
           }
           count={s.items.length}
-          aside={<span className="drive-group__hint">{t("drive.privateHint")}</span>}
         />
       );
     }
@@ -478,11 +512,11 @@ export function DrivePage({
         count={s.items.length}
         aside={
           group === "channel" && (
-            <span className="drive-group__stack" aria-hidden="true">
+            <AvatarStack className="drive-group__stack" aria-hidden="true">
               {[...people.values()].slice(0, STACK_MAX).map((p) => (
                 <ActorAvatar key={`${p.type}:${p.id}`} size="xs" actor={p} name={authorName(p)} />
               ))}
-            </span>
+            </AvatarStack>
           )
         }
       />
@@ -494,54 +528,47 @@ export function DrivePage({
     count: counts.get(k) ?? 0,
   }));
 
+  // Back goes one folder up, and out of the trash or a first folder to the Drive's own page.
+  const parent = trail.at(-2);
+  const backLabel = trashOpen || !parent ? t("artifacts.backToDrive") : t("common.back");
+
   return (
     <div className={cx("page drive drive-drop", drop.over && "drive-drop--over")} {...drop.props} {...pageMenu}>
       {drop.over && <DropOverlay />}
       {filePicker.input}
-      <div className="drive__main">
+      <div className="drive__main ac-bulkbar-room">
         <PageHeader
           title={trashOpen ? t("artifacts.trashTitle") : (here?.name ?? t("drive.title"))}
-          meta={trashOpen ? t("artifacts.trashHint") : here ? undefined : t("drive.subtitle")}
-          lead={
+          meta={
             trashOpen ? (
+              // Who may restore a file, and its storage, behind the ⓘ: the 30 days are the line's own.
+              <HintLine
+                name={t("common.about", { label: t("artifacts.trashTitle") })}
+                hint={t("common.joinSentences", { a: t("drive.trashNote"), b: t("drive.trashStorage") })}
+              >
+                {t("artifacts.trashHint")}
+              </HintLine>
+            ) : undefined
+          }
+          lead={
+            trashOpen || here ? (
               <Button
                 variant="ghost"
                 iconOnly
                 icon="chevronLeft"
-                aria-label={t("artifacts.backToDrive")}
-                title={t("artifacts.backToDrive")}
-                onClick={() => setTrashOpen(false)}
+                aria-label={backLabel}
+                title={backLabel}
+                onClick={() => (trashOpen ? setTrashOpen(false) : openFolder(parent?.id ?? null))}
               />
-            ) : (
-              here && (
-                <Button
-                  variant="ghost"
-                  iconOnly
-                  icon="chevronLeft"
-                  aria-label={t("drive.up")}
-                  title={t("drive.up")}
-                  onClick={() => openFolder(here.parentId)}
-                />
-              )
-            )
+            ) : undefined
           }
           actions={
             !trashOpen && (
               <>
-                <Button
-                  variant="ghost"
-                  icon="trash"
-                  onClick={() => {
-                    setTrashOpen(true);
-                    clearSelection();
-                  }}
-                >
-                  {t("artifacts.trash")}
-                </Button>
                 {uploads && !(list.isSuccess && rows.length === 0 && subfolders.length === 0 && !filtered) && (
                   <>
                     {/* A folder or a live file (ADR 0196 §9); Upload stays the one primary. */}
-                    <NewFileMenu iconOnly={phone} onNewFolder={newFolderHere} />
+                    <NewFileMenu iconOnly={phone} folderId={folder} onNewFolder={newFolderHere} />
                     <UploadButton
                       size="md"
                       label={t("files.upload")}
@@ -552,6 +579,22 @@ export function DrivePage({
                     />
                   </>
                 )}
+                <MoreMenu plain>
+                  {shownCount > 0 && (
+                    <MenuItem icon="check" onSelect={() => setSelecting(true)}>
+                      {t("threads.pickShort")}
+                    </MenuItem>
+                  )}
+                  <MenuItem
+                    icon="trash"
+                    onSelect={() => {
+                      setTrashOpen(true);
+                      clearSelection();
+                    }}
+                  >
+                    {t("artifacts.trash")}
+                  </MenuItem>
+                </MoreMenu>
               </>
             )
           }
@@ -613,6 +656,9 @@ export function DrivePage({
                 channelIds={channelIds}
                 onChannels={setChannelIds}
                 channels={(channels.data ?? []).map((c) => ({ id: c.id, name: c.name }))}
+                dms={(dms.data ?? [])
+                  .filter((d) => channelIds.includes(d.channelId))
+                  .map((d) => ({ id: d.channelId, name: d.with.name }))}
               />
             </Toolbar>
 
@@ -650,7 +696,7 @@ export function DrivePage({
                           multiple
                           onFiles={upload}
                         />
-                        <NewFileMenu align="start" onNewFolder={newFolderHere} />
+                        <NewFileMenu align="start" folderId={folder} onNewFolder={newFolderHere} />
                       </>
                     )
                   }
@@ -704,7 +750,7 @@ export function DrivePage({
               {subfolders.length > 0 && view === "grid" && (
                 <section className="drive-group" aria-label={t("drive.folders")}>
                   <GroupHeading className="drive-group__head" title={t("drive.folders")} count={subfolders.length} />
-                  <div className={cx("drive-folders", pickedCount > 0 && "drive--selecting")}>
+                  <div className={cx("drive-folders", picking && "drive--selecting")}>
                     {subfolders.map((f) => (
                       <FolderCard key={f.id} {...folderProps(f)} />
                     ))}
@@ -713,7 +759,7 @@ export function DrivePage({
               )}
               <LivePresenceScope ids={liveIds}>
                 {rows.length > 0 && view === "grid" && (
-                  <div className={cx("ac-groups", pickedCount > 0 && "drive--selecting")}>
+                  <div className={cx("ac-groups", picking && "drive--selecting")}>
                     {sections.map((s) => (
                       <section key={s.key || "all"} className="drive-group">
                         {sectionHead(s)}
@@ -727,7 +773,7 @@ export function DrivePage({
                   </div>
                 )}
                 {(rows.length > 0 || subfolders.length > 0) && view === "list" && (
-                  <div className={cx("drive-table", pickedCount > 0 && "drive--selecting")}>
+                  <div className={cx("drive-table", picking && "drive--selecting")}>
                     <div className="drive-table__head">
                       <Checkbox
                         className="drive-check"
@@ -779,60 +825,61 @@ export function DrivePage({
               </div>
             )}
 
-            {pickedCount > 0 && (
-              <SelectionBar label={t("drive.selection")}>
-                <span className="drive-selbar__count">{t("drive.selected", { count: pickedCount })}</span>
-                {pickedCount < shownCount && (
-                  <Button size="sm" variant="ghost" icon="checks" onClick={selectAll}>
-                    <span className="drive-selbar__label">{t("drive.selectAll", { count: shownCount })}</span>
-                  </Button>
-                )}
-                {picked.length > 0 && (
-                  <>
-                    <Button size="sm" variant="ghost" icon="download" onClick={() => void downloadPicked()}>
-                      <span className="drive-selbar__label">{t("artifacts.download")}</span>
-                    </Button>
-                    <Button size="sm" variant="ghost" icon="link" onClick={() => void copyLinks()}>
-                      <span className="drive-selbar__label">{t("drive.copyLinks")}</span>
-                    </Button>
-                  </>
-                )}
-                {uploads && (
-                  <Button size="sm" variant="ghost" icon="move" onClick={moveSelection}>
-                    <span className="drive-selbar__label">{t("drive.move")}</span>
-                  </Button>
-                )}
-                {canDeleteSelection && (
+            {picking && (
+              <BulkBar
+                label={t("drive.selection")}
+                count={t("drive.selected", { count: pickedCount })}
+                selectAll={{
+                  label: t("drive.selectAll", { count: shownCount }),
+                  checked: pickedCount === 0 ? false : pickedCount < shownCount ? "indeterminate" : true,
+                  onToggle: pickedCount < shownCount ? selectAll : clearSelection,
+                }}
+                clear={{ label: t("drive.clearSelection"), onClear: clearSelection }}
+                container={workArea()}
+              >
+                {pickedCount > 0 && (
                   <Button
                     size="sm"
                     variant="ghost"
-                    icon="trash"
-                    className="drive-selbar__danger"
-                    onClick={deleteSelection}
+                    icon="download"
+                    loading={downloads.zipping}
+                    onClick={() => void downloadPicked()}
                   >
-                    <span className="drive-selbar__label">
-                      {deletableFolders.length > 0 ? t("drive.delete") : t("drive.moveToTrash")}
-                    </span>
+                    {t(asZip ? "skills.one.download" : "artifacts.download")}
                   </Button>
                 )}
-                <span className="drive-selbar__sep" aria-hidden="true" />
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  iconOnly
-                  icon="close"
-                  aria-label={t("drive.clearSelection")}
-                  title={t("drive.clearSelection")}
-                  onClick={clearSelection}
-                />
-              </SelectionBar>
+                {canDeleteSelection && (
+                  <Button size="sm" variant="ghost" icon="trash" className="ac-btn--danger" onClick={deleteSelection}>
+                    {deletableFolders.length > 0 ? t("drive.delete") : t("drive.moveToTrash")}
+                  </Button>
+                )}
+                {pickedCount > 0 && (uploads || picked.length > 0) && (
+                  <MoreMenu>
+                    {uploads && (
+                      <MenuItem icon="move" onSelect={moveSelection}>
+                        {t("drive.moveToMenu")}
+                      </MenuItem>
+                    )}
+                    {picked.length > 0 && (
+                      <MenuItem icon="link" onSelect={() => void copyLinks()}>
+                        {t("drive.copyLinks")}
+                      </MenuItem>
+                    )}
+                  </MoreMenu>
+                )}
+              </BulkBar>
             )}
           </>
         )}
       </div>
 
-      {uploader.queue.length > 0 && !uploadsHidden && (
-        <UploadProgress queue={uploader.queue} onHide={() => setUploadsHidden(true)} />
+      {uploader.queue.length > 0 && !(uploadsHidden && uploader.busy) && (
+        <UploadProgress
+          queue={uploader.queue}
+          onHide={() => (uploader.busy ? setUploadsHidden(true) : uploader.dismiss())}
+          onCancel={uploader.cancel}
+          onRetry={uploader.retry}
+        />
       )}
     </div>
   );

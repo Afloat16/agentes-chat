@@ -15,6 +15,7 @@ import {
   receiptUnder,
   rowFiles,
 } from "../src/lib/actions";
+import { namesText } from "../src/lib/format";
 
 const action = (over: Partial<AgentAction> = {}): AgentAction => ({
   id: "a1",
@@ -139,6 +140,8 @@ describe("receipt sentence values", () => {
       params: { name: "Daily", fields: ["active"], active: false },
     });
     expect(actionTextValues(paused, t)).toMatchObject({ name: "Daily", context: "paused" });
+    const ended = { ...paused, params: { ...paused.params, ended: true } };
+    expect(actionTextValues(ended, t)).toMatchObject({ name: "Daily", context: "ended" });
     const added = action({
       kind: "channel.agent_added",
       target: { type: "channel", id: "c", title: "tech" },
@@ -240,6 +243,17 @@ describe("receipts in rows, one line each", () => {
           .map((p) => (p.bold ? `[${p.text}]` : p.text))
           .join("")
       : null;
+
+  test("the chat shows which audience was chosen, including in grouped skill receipts", () => {
+    const receipt = (name: string, scope: string, kind: AgentAction["kind"] = "skill.created") =>
+      action({ id: name, kind, target: { type: "skill", id: name, title: name }, params: { name, scope } });
+    const rows = receiptRows([receipt("a", "team"), receipt("b", "team"), receipt("c", "personal")], pt);
+    expect(rows.map((r) => words(r))).toEqual(["Criei as skills [a] e [b] para o time", "Criei a skill pessoal [c]"]);
+    const change = (scope: string) => receiptRows([receipt("weekly", scope, "skill.scope_changed")], en)[0];
+    expect(words(change("team"), en)).toBe("Shared [weekly] with the team");
+    expect(words(change("personal"), en)).toBe("Made [weekly] personal");
+    expect(actionTextValues(action({ kind: "skill.created", params: { asked: true } }), pt).context).toBe("asked");
+  });
 
   test("tasks made together are one row, each number opening its own; another kind keeps its row, in order", () => {
     const rows = receiptRows([task(58), memory("m1", "o deploy é às 18h"), task(59), task(60)], pt);
@@ -410,6 +424,35 @@ describe("receipts in rows, one line each", () => {
     expect(receiptRows([hook("r1"), hook("r2")], pt).every((r) => r.refs === null)).toBe(true);
   });
 
+  test("the switch for agents' calls is a sentence of its own, never named as a kind of notification", () => {
+    const calls = (variant: string, category = "agentCalls") =>
+      action({
+        kind: "workspace.changed",
+        target: { type: "person", id: "u1", title: "Ana" },
+        params: { action: "set_notifications", category, variant },
+      });
+    const said = (a: AgentAction) => words(receiptRows([a], en)[0], en);
+    expect(said(calls("off"))).toBe("Agents now call you [only when you ask]");
+    expect(said(calls("on"))).toBe("Agents can now call you [when it's urgent]");
+    expect(said(calls("off", "tasks"))).toBe("Turned off your notifications for [Tasks]");
+  });
+
+  test("a widget taken off the Home names its screen in the reader's language, a board by its title", () => {
+    const off = (params: Record<string, string>) =>
+      action({
+        kind: "workspace.changed",
+        target: { type: "workspace", id: "d1", title: "Home" },
+        params: { action: "dashboard", variant: "remove_widget", ...params },
+      });
+    const said = (a: AgentAction, t: TFunction) => words(receiptRows([a], t)[0], t);
+    expect(said(off({ name: "Home", board: "home" }), pt)).toBe("Tirei um widget do painel [Início]");
+    expect(said(off({ name: "Home", board: "home" }), en)).toBe("Took a widget off the dashboard [Home]");
+    // Applied before servers kept its name.
+    expect(said(off({ name: "" }), pt)).toBe("Tirei um widget do painel [Início]");
+    // A board someone called Home is that board.
+    expect(said(off({ name: "Home" }), pt)).toBe("Tirei um widget do painel [Home]");
+  });
+
   test("a workspace change stays a row of its own", () => {
     const archived = (id: string) =>
       action({
@@ -419,6 +462,94 @@ describe("receipts in rows, one line each", () => {
         params: { action: "archive_channel", channel: id },
       });
     expect(receiptRows([archived("c1"), archived("c2")], pt).map((r) => r.refs)).toEqual([null, null]);
+  });
+
+  test("Drive files deleted together are one row naming each, restored ones another; a rename keeps its own", () => {
+    const file = (id: string, variant: string, title = id) =>
+      action({
+        id: `${variant}-${id}`,
+        kind: "workspace.changed",
+        target: { type: "workspace", id, title },
+        params: { action: "drive_file", title, variant },
+      });
+    const rows = receiptRows(
+      [
+        file("f1", "delete", "Plano.pdf"),
+        file("f2", "delete", "Logo.png"),
+        file("f3", "restore"),
+        file("f4", "restore"),
+      ],
+      pt,
+    );
+    expect(rows.map((r) => words(r))).toEqual([
+      "Apaguei os arquivos [Plano.pdf] e [Logo.png]",
+      "Restaurei os arquivos [f3] e [f4]",
+    ]);
+    expect(words(rows[0], en)).toBe("Deleted the files [Plano.pdf] and [Logo.png]");
+    expect(words(receiptRows([file("f1", "delete", "Plano.pdf")], pt)[0])).toBe("Apaguei o arquivo [Plano.pdf]");
+    expect(receiptRows([file("f1", "rename"), file("f2", "rename")], pt).map((r) => r.refs)).toEqual([null, null]);
+  });
+
+  test("a file an agent shared here is a row of its own, in each language", () => {
+    const shared = action({
+      kind: "workspace.changed",
+      target: { type: "workspace", id: "f1", title: "precos.html" },
+      params: { action: "drive_file", title: "precos.html", variant: "share" },
+    });
+    const [row] = receiptRows([shared, { ...shared, id: "a2" }], pt);
+    expect(row?.refs).toBeNull();
+    expect(words(row)).toBe("Compartilhei o arquivo [precos.html] aqui");
+    expect(words(row, en)).toBe("Shared the file [precos.html] here");
+  });
+
+  test("an Undo the Drive refuses says who may, never 'try again'", () => {
+    for (const code of ["artifact.restore_forbidden", "artifact.delete_forbidden"]) {
+      expect(pt(actionErrorKey(code), { defaultValue: "?" })).toStartWith("Só quem pode apagar este arquivo");
+      expect(en(actionErrorKey(code), { defaultValue: "?" })).toStartWith("Only someone who may delete this file");
+    }
+  });
+
+  test("a folder of 40 files names three, then how many more; the tip keeps every one, and four stay whole", () => {
+    const file = (n: number) =>
+      action({
+        id: `del-${n}`,
+        kind: "workspace.changed",
+        target: { type: "workspace", id: `f${n}`, title: `draft-${n}.png` },
+        params: { action: "drive_file", title: `draft-${n}.png`, variant: "delete" },
+      });
+    const many = Array.from({ length: 40 }, (_, i) => file(i + 1));
+    const [row] = receiptRows(many, pt);
+    expect(words(row)).toBe("Apaguei os arquivos [draft-1.png], [draft-2.png], [draft-3.png] e mais 37");
+    expect(words(row, en)).toBe("Deleted the files [draft-1.png], [draft-2.png], [draft-3.png], and 37 more");
+    // Each named one opens its own file; the rest are in the tip.
+    expect(receiptPieces(row as ReceiptRow, pt).filter((p) => p.opens).length).toBe(3);
+    expect(receiptTip(row as ReceiptRow, pt).split("\n")).toHaveLength(40);
+    // One more than three is said whole: "and 1 more" would take its place for nothing.
+    expect(words(receiptRows(many.slice(0, 4), pt)[0])).toBe(
+      "Apaguei os arquivos [draft-1.png], [draft-2.png], [draft-3.png] e [draft-4.png]",
+    );
+    // A memory's words are capped alike.
+    const notes = Array.from({ length: 6 }, (_, i) => memory(`n${i}`, `regra ${i}`));
+    expect(words(receiptRows(notes, pt)[0])).toContain("e mais 3");
+  });
+
+  test("'and N more' in each language's list words, counting things, and never 'and' twice", () => {
+    const files = Array.from({ length: 5 }, (_, i) =>
+      action({
+        id: `del-${i}`,
+        kind: "workspace.changed",
+        target: { type: "workspace", id: `f${i}`, title: `f${i}` },
+        params: { action: "drive_file", title: `f${i}`, variant: "delete" },
+      }),
+    );
+    const tail = (lng: string) => words(receiptRows(files, lang(lng))[0], lang(lng))?.split("[f2]")[1];
+    expect(tail("ru")).toBe(" и ещё 2");
+    expect(tail("pl")).toBe(" i jeszcze 2");
+    expect(tail("ja")).toBe("、ほか2件");
+    expect(tail("ko")).toBe(" 및 2개 더");
+    // People's names end the same way: the list puts the "and" in.
+    expect(namesText(lang("ru"), ["Ada", "Atlas", "Theo", "Lia"])).toBe("Ada, Atlas и ещё 2");
+    expect(namesText(lang("pl"), ["Ada", "Atlas", "Theo", "Lia"])).toBe("Ada, Atlas i jeszcze 2");
   });
 
   test("the tip says each change whole, with the files that went with it", () => {
@@ -431,7 +562,7 @@ describe("receipts in rows, one line each", () => {
     );
   });
 
-  test("two of a kind blend for every kind but a workspace change, a renamed conversation and a channel's lead", () => {
+  test("two of a kind blend for every kind but a workspace change, an agent's settings, an approval done without asking, a renamed conversation and a channel's lead", () => {
     // Each kind's target as the server writes it: a merge's is its repository, the same for every pull request there.
     const targetOf = (kind: AgentAction["kind"], n: number): AgentAction["target"] => {
       const [group] = kind.split(".");
@@ -471,6 +602,8 @@ describe("receipts in rows, one line each", () => {
     expect(AGENT_ACTION_KINDS.filter((kind) => !blended.includes(kind))).toEqual([
       "channel.lead_changed",
       "thread.renamed",
+      "agent.settings_changed",
+      "approval.unasked",
       "workspace.changed",
     ]);
     expect(words(receiptRows(two("pr.merged"), pt)[0])).toBe("Fiz o merge em [acme/app] dos PRs [#1] e [#2]");

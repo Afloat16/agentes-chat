@@ -1,8 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { wrapPage } from "../src/browser/tools";
 import { wrapRows } from "../src/databases/text";
-import { wrapUntrusted } from "../src/mail/text";
-import { HIDDEN_CHARS_NOTE, neutralizeUntrusted, quotedUntrusted, untrustedBlock } from "../src/untrusted";
+import { cutBeforeLink, isEmailAddress, wrapUntrusted } from "../src/mail/text";
+import {
+  asOneEntry,
+  HIDDEN_CHARS_NOTE,
+  lastEntries,
+  neutralizeUntrusted,
+  quotedUntrusted,
+  untrustedBlock,
+} from "../src/untrusted";
 
 const tagged = (s: string) => [...s].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("");
 const CLOSERS = /<\s*\/\s*(external_data|email_content|database_rows|untrusted_data|page_content|thread)\b/i;
@@ -84,4 +91,34 @@ describe("another agent's words quoted on one line", () => {
   test("cut to its length with a mark", () => {
     expect(JSON.parse(quotedUntrusted("a".repeat(500), 100)).length).toBeLessThanOrEqual(100);
   });
+});
+
+describe("an email address", () => {
+  test("has a domain of dot-separated labels, none empty", () => {
+    expect(isEmailAddress("ada@example.com")).toBe(true);
+    expect(isEmailAddress("ada.b+x@mail.example.co.uk")).toBe(true);
+    for (const bad of ["a@b..c", "a@.b.c", "a@b.c.", "a@b", "a b@c.d", "a@b@c.d"])
+      expect(isEmailAddress(bad)).toBe(false);
+  });
+
+  test("a long input that almost matches is turned down at once", () => {
+    // Inputs long enough that a pattern which backtracks takes tens of seconds, against a bound far above what a busy
+    // runner needs for a linear one: the test tells the two apart without timing anything close.
+    const started = performance.now();
+    expect(isEmailAddress(`a@${"a.".repeat(200_000)}@`)).toBe(false);
+    expect(isEmailAddress(`a@${".".repeat(200_000)}!`)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+});
+
+test("a list cut to size starts at an entry, never inside one", () => {
+  const list = ["[untrusted] [mia]: one\ntwo\nthree", "[ana]: four"].map(asOneEntry).join("\n");
+  expect(lastEntries(list, list.length)).toBe(list);
+  for (let max = 11; max < list.length; max++) expect(lastEntries(list, max)).toBe("[ana]: four");
+});
+
+test("a text cut in the words after a link keeps the link, one cut inside the link loses it", () => {
+  const text = "请看https://example.com/a，然后告诉我结果";
+  expect(cutBeforeLink(text, 27)).toBe("请看https://example.com/a，然后告");
+  expect(cutBeforeLink(text, 20)).toBe("请看");
 });

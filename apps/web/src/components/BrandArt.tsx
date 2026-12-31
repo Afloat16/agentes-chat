@@ -1,4 +1,5 @@
 import { type BrandLook, brandRandom } from "@agenteschat/client/lib/brand-look";
+import { PAINT_ATTRS } from "@agenteschat/ui";
 import { useEffect, useRef } from "react";
 
 type Rgb = [number, number, number];
@@ -13,20 +14,27 @@ const WHITE: Rgb = [255, 255, 255];
 const NIGHT: Rgb = [10, 10, 14];
 const BLUE: Rgb = [43, 116, 230];
 
-/** Marks drawn once per address: the file with a size, so every browser draws it (a bare viewBox has none). */
+/** Marks drawn once per address: an SVG with a size, so every browser draws it (a bare viewBox has none). */
 const marks = new Map<string, Promise<HTMLImageElement | null>>();
 function loadMark(url: string) {
   let p = marks.get(url);
   if (!p) {
-    p = fetch(url)
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+    const src = url.endsWith(".png")
+      ? Promise.resolve(url)
+      : fetch(url)
+          .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+          .then(
+            (svg) =>
+              `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.replace("<svg", '<svg width="256" height="256"'))}`,
+          );
+    p = src
       .then(
-        (svg) =>
+        (from) =>
           new Promise<HTMLImageElement | null>((done) => {
             const img = new Image();
             img.onload = () => done(img);
             img.onerror = () => done(null);
-            img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.replace("<svg", '<svg width="256" height="256"'))}`;
+            img.src = from;
           }),
       )
       .catch(() => null);
@@ -199,7 +207,7 @@ export function BrandArt({
     const sized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(draw);
     sized?.observe(canvas);
     const themed = new MutationObserver(draw);
-    themed.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
+    themed.observe(document.documentElement, { attributes: true, attributeFilter: [...PAINT_ATTRS, "class", "style"] });
     return () => {
       cancelAnimationFrame(frame);
       sized?.disconnect();
@@ -212,3 +220,7 @@ export function BrandArt({
     </span>
   );
 }
+
+/** A service's dialog cover: its art, or none for a service with no mark, so the head starts at the dialog's top. */
+export const brandCover = (look: BrandLook) =>
+  look.mark ? <BrandArt look={look} template="pattern" surface="--surface-raised" /> : undefined;

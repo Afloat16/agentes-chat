@@ -76,7 +76,7 @@ describe("someone asking to join, in Atividade", () => {
   test("the names of who asked, the first two and how many more, with their faces", async () => {
     const en = await translator("en");
     const one = notification({ id: "j1", kind: "join_request", actors: [], count: 1, latest: { names: ["Ana"] } });
-    expect(joinRequestLine(en, one)).toEqual({ text: "Ana asks to join", faces: ["Ana"] });
+    expect(joinRequestLine(en, one)).toEqual({ text: "Ana asks to join", who: "Ana", faces: ["Ana"] });
     const two = notification({
       id: "j2",
       kind: "join_request",
@@ -92,7 +92,11 @@ describe("someone asking to join, in Atividade", () => {
       count: 4,
       latest: { names: ["Ana", "Bia", "Caio"] },
     });
-    expect(joinRequestLine(en, four)).toEqual({ text: "Ana, Bia, and 2 more ask to join", faces: ["Ana", "Bia"] });
+    expect(joinRequestLine(en, four)).toEqual({
+      text: "Ana, Bia, and 2 more ask to join",
+      who: "Ana, Bia, and 2 more",
+      faces: ["Ana", "Bia"],
+    });
     // A notice from before it kept the names: the newest one's, and the others counted.
     const old = notification({ id: "j0", kind: "join_request", actors: [], count: 3, latest: { title: "Rui" } });
     expect(joinRequestLine(en, old).text).toBe("Rui and 2 more ask to join");
@@ -119,6 +123,7 @@ describe("Membros", () => {
       hoist: false,
       people: 1,
       editable: true,
+      givable: true,
     });
     const roles = [role("r2", "Financeiro", 1), role("r1", "Dev", 0), role("all", "Todos", 2, "everyone")];
     expect(roleLine(pt, { role: "owner", roleIds: ["r2", "r1"] }, roles)).toBe("Dono · Dev · Financeiro");
@@ -134,23 +139,15 @@ describe("a request to join, in the Requests sheet", () => {
 
   test("'Not verified' only where nobody proved the address, beside when it was asked", async () => {
     const en = await translator("en");
-    const proven = requestChips(en, "en", { createdAt, verified: true, confirmed: false }, now);
+    const proven = requestChips(en, "en", { createdAt, verified: true }, now);
     expect(proven.unverified).toBeNull();
     expect(proven.asked).toStartWith("Asked ");
     // A server without email, or a request typed before codes.
-    const typed = { createdAt, verified: false, confirmed: false };
+    const typed = { createdAt, verified: false };
     expect(requestChips(en, "en", typed, now).unverified).toBe("Not verified");
     const pt = await translator("pt-BR");
     expect(requestChips(pt, "pt-BR", typed, now).unverified).toBe("Não verificado");
     expect(requestChips(pt, "pt-BR", typed, now).asked).toStartWith("Pediu ");
-  });
-
-  test("a server from before codes sends only `confirmed`: a confirmed account asking proved the address", async () => {
-    const en = await translator("en");
-    const old = (confirmed: boolean) =>
-      ({ createdAt, confirmed }) as { createdAt: string; confirmed: boolean; verified: boolean };
-    expect(requestChips(en, "en", old(true), now).unverified).toBeNull();
-    expect(requestChips(en, "en", old(false), now).unverified).toBe("Not verified");
   });
 });
 
@@ -161,7 +158,7 @@ describe("an outside collaborator (ADR 0191)", () => {
 
   test("their request says for whom, never 'Not verified', and a full workspace still approves it", async () => {
     const en = await translator("en");
-    const r = { createdAt, verified: true, confirmed: true, outsideOf };
+    const r = { createdAt, verified: true, outsideOf };
     expect(requestChips(en, "en", r, now)).toEqual({
       unverified: null,
       asked: "Asked 2 h ago to join as an outside collaborator for Northwind Consulting",

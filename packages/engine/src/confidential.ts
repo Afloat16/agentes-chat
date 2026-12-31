@@ -1,8 +1,17 @@
-import { and, type Executor, eq, inArray, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
+import { and, type Executor, eq, inArray, or, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
 import { TtlCache } from "./cache";
 import { enqueue } from "./outbox";
 
-const { agentRuns, confidentialThreads, contextItems, messages, notifications, searchDocuments } = schema;
+const {
+  agentPictures,
+  agentRuns,
+  artifacts,
+  confidentialThreads,
+  contextItems,
+  messages,
+  notifications,
+  searchDocuments,
+} = schema;
 
 /**
  * Confidential results (ADR 0190). A server the operator vouches for (`MCP_CALLER_IDENTITY`) marks a tool result as
@@ -33,7 +42,7 @@ export const CONFIDENTIAL_OUTBOUND = "confidential.outbound";
  * or provider (its transcript holds the words), or another agent's run there. Either would hand the words on.
  */
 export const CONFIDENTIAL_AI_CHANGED =
-  "This conversation holds confidential text, which stays with the AI that first read it. This agent thinks with another one now, so it stopped here. Ask again in a new message.";
+  "This conversation holds confidential text, which stays with the AI that first read it. This agent thinks with another one now, so they stopped here. Ask again in a new message.";
 
 /**
  * How long a confidential thread's words are kept.
@@ -60,6 +69,33 @@ export async function confidentialThread(
 
 export const threadIsConfidential = async (db: Executor, orgId: string, rootId: string): Promise<boolean> =>
   (await confidentialThread(db, orgId, rootId)) !== null;
+
+/**
+ * Which of these files belong to a confidential thread: made in it, or on one of its messages. Read from the threads,
+ * of which most workspaces have none, so the cost doesn't grow with the files.
+ */
+export async function confidentialFiles(db: Executor, orgId: string, fileIds: string[]): Promise<Set<string>> {
+  if (fileIds.length === 0) return new Set();
+  // Compared as text below, with what a message's `meta` and the caller hold.
+  const ids = `{${fileIds.join(",").toLowerCase()}}`;
+  const rows = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      select a.id::text as id from ${confidentialThreads} ct
+        join ${artifacts} a on a.org_id = ct.org_id and a.thread_id = ct.root_message_id
+        where ct.org_id = ${orgId}::uuid and a.id = any(${ids}::uuid[])
+      union
+      select f->>'id' from ${confidentialThreads} ct
+        join ${messages} m on m.channel_id = ct.channel_id
+          and (m.id = ct.root_message_id or m.thread_id = ct.root_message_id)
+        cross join lateral jsonb_array_elements(
+          case when jsonb_typeof(m.meta->'artifacts') = 'array' then m.meta->'artifacts' else '[]'::jsonb end) f
+        where ct.org_id = ${orgId}::uuid and f->>'id' = any(${ids}::text[])`),
+  );
+  return new Set(rows.map((r) => r.id));
+}
+
+export const fileIsConfidential = async (db: Executor, orgId: string, fileId: string): Promise<boolean> =>
+  (await confidentialFiles(db, orgId, [fileId])).size > 0;
 
 /**
  * Whether what thinks for a run (`ToolContext.thinksWith`) is what a confidential thread's words stay with: one
@@ -186,12 +222,25 @@ export async function markThreadConfidential(
       returning (xmax = 0) as created`),
   );
   if (!row?.created) return;
+  // The kept picture of a browser working there may show what it just read (ADR 0040 §22).
+  await tx.delete(agentPictures).where(
+    inArray(
+      agentPictures.agentId,
+      tx
+        .select({ id: agentRuns.agentId })
+        .from(agentRuns)
+        .where(and(eq(agentRuns.orgId, thread.orgId), eq(agentRuns.threadRootId, thread.rootId))),
+    ),
+  );
   await sealMessages(tx, sql`ct.org_id = ${thread.orgId}::uuid and ct.root_message_id = ${thread.rootId}::uuid`);
   // What was copied out of the thread before its mark goes with it: a notification's snippet of one of its messages,
-  // and a summary of the thread (archived, which takes it out of the index and of what agents are handed).
+  // and a summary of the thread or of its channel's week (archived, which takes it out of the index and of what agents
+  // are handed; the nightly sweep writes the week's again without the thread).
   await tx
     .update(notifications)
-    .set({ latest: sql`${notifications.latest} - 'text' - 'title' - 'quote' - 'suggestions' - 'meta'` })
+    .set({
+      latest: sql`${notifications.latest} - 'text' - 'title' - 'quote' - 'suggestions' - 'meta' - 'context' - 'email'`,
+    })
     .where(
       and(
         eq(notifications.orgId, thread.orgId),
@@ -204,10 +253,15 @@ export async function markThreadConfidential(
     .where(
       and(
         eq(contextItems.orgId, thread.orgId),
-        eq(contextItems.kind, "thread_summary"),
-        eq(contextItems.scopeType, "thread"),
-        eq(contextItems.scopeId, thread.rootId),
         eq(contextItems.status, "active"),
+        or(
+          and(
+            eq(contextItems.kind, "thread_summary"),
+            eq(contextItems.scopeType, "thread"),
+            eq(contextItems.scopeId, thread.rootId),
+          ),
+          and(eq(contextItems.kind, "period_summary"), eq(contextItems.scopeId, thread.channelId)),
+        ),
       ),
     )
     .returning({ id: contextItems.id });

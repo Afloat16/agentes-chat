@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { askVerdict, HOW_YOU_WORK, type Judge, type ToolSource, turnMeans } from "../../src";
 import { continuationVerdict, decideTurnEnd, type TurnEnd, untriedNudge } from "../../src/continuation";
-import { HAND_OVER_STEP } from "../../src/tools/directory";
+import { HAND_OVER_STEP, handOverStep } from "../../src/tools/directory";
 import { closeWorlds, type World, world } from "./harness";
 import { assertInvariants } from "./invariants";
 import { scenario } from "./known";
@@ -92,7 +92,7 @@ const nudged = (w: World) =>
 for (const c of CASES) {
   scenario(
     c.id,
-    `${c.lang}: a "can't, it needs your QR code" is posted, sent back with the hand-off, then done`,
+    `${c.lang}: a "can't, it needs your QR code" before any call is held, sent back with the hand-off, then done`,
     async () => {
       handOffs.length = 0;
       const w = await world({
@@ -115,8 +115,8 @@ for (const c of CASES) {
       expect(((held?.state.means ?? []) as string[]).join(" ")).toContain("browser_ask_person");
       expect(nudged(w)).toBe(true);
       expect(handOffs).toEqual([{ instructions: c.instructions }]);
-      // The person reads its first reply at once, while it goes on; what it got goes out below.
-      expect((await w.posts("rui")).map((p) => p.body)).toEqual([c.giveUp, c.final]);
+      // It called nothing before giving up: the person never reads that "can't", only what the retry got.
+      expect((await w.posts("rui")).map((p) => p.body)).toEqual([c.final]);
       await assertInvariants(w);
     },
   );
@@ -158,12 +158,42 @@ describe("a step that needs the person is never a blocker", () => {
       mission: false,
       wakesLater: async () => false,
       verdict: async () => "untried",
-      evidence: { means: turnMeans(new Set(["browser_do", "browser_ask_person"])), tried: [] },
+      evidence: {
+        means: turnMeans(new Set(["browser_do", "browser_ask_person"])),
+        tried: [],
+        tools: ["browser_do", "browser_ask_person", "ask_user"],
+      },
     };
     const d = await decideTurnEnd(t);
     expect(d).toMatchObject({ outcome: "continue", rule: "untried" });
-    expect(d.nudge).toContain(HAND_OVER_STEP);
-    expect(d.nudge).toContain("`browser_ask_person`");
+    expect(d.nudge).toContain(
+      "hand it over with its request (on a page or app: `browser_ask_person` once at that step; else `ask_user`), then go on.",
+    );
+  });
+
+  test("the untried nudge names run_code for a command or a file change when the run has it", () => {
+    const tried = ['list_files {"path":"reports"} → ok'];
+    const nudge = untriedNudge([], tried, new Set(["run_code", "web_search"]));
+    expect(nudge).toContain("Asked to run a command or change a file? You have run_code");
+    expect(nudge).toContain("never call your session read-only unless run_code refused for that");
+    expect(untriedNudge([], tried, new Set(["web_search"]))).not.toContain("run_code");
+  });
+
+  test("the untried nudge names only the requests the run has, and nothing it didn't see", () => {
+    // A routine fed by a webhook: its policy held back request_secret, request_permission and ask_user.
+    const nudge = untriedNudge([], [], new Set(["web_search", "run_code", "product_help"]));
+    for (const held of ["request_secret", "request_permission", "request_approval", "ask_user", "browser_ask_person"])
+      expect(nudge).not.toContain(held);
+    expect(nudge).toContain("do everything up to it, then say in one line the one step they must do.");
+    expect(nudge).toContain(
+      "Never name a connector, setting, button or menu you didn't see in a tool result or `product_help`.",
+    );
+    expect(untriedNudge([], [], new Set())).toContain("you didn't see in a tool result.");
+    expect(handOverStep(new Set(["ask_user"]))).toContain("hand it over with its request (`ask_user`), then go on.");
+    // The prompt's rule names every request, as before.
+    expect(HAND_OVER_STEP).toContain(
+      "(on a page or app: `browser_ask_person` or `desktop_ask_person` once at that step; a key, or a password or code for a page in your browser: `request_secret`; an approval only someone else can give: `request_approval`; a permission: `request_permission`; else `ask_user`), then go on.",
+    );
   });
 
   const capture = () => {
@@ -195,12 +225,16 @@ describe("a step that needs the person is never a blocker", () => {
     expect(criteria.untried).toContain("a step that needs the person is never a blocker");
     // Asking first stays right when the way is open, and someone else's account is no consent.
     expect(criteria.done).toContain("one direct question offering to start a way it names");
-    expect(criteria.done).toContain("someone else's, not the asking person's own, is done");
+    expect(criteria.done).toContain("a refusal because the account or data isn't the asker's own");
     expect(criteria.ask).toContain("A way to do the request itself, even worded 'only if you want'");
     // "Nobody has access, someone please…" without looking in the workspace first is untried.
-    expect(criteria.done).toContain("without having looked in the workspace");
+    expect(criteria.done).toContain("Not done: work asked as a question");
+    expect(criteria.done).toContain("without looking in the workspace");
     expect(criteria.untried).toContain("without first looking in the workspace");
-    expect(untriedNudge([], [])).toContain("Look in the workspace first");
+    expect(untriedNudge([], [], new Set())).toContain("Look in the workspace first");
+    // "I can't" or "that tool isn't available" with no call at all was never tried.
+    expect(criteria.untried).toContain("`tried` is empty and it says it can't, or that a tool");
+    expect(criteria.done).toContain("isn't available, with `tried` empty");
   });
 
   test("the turn-end judge: one step's report with steps left goes on, or asks for what the next step needs", async () => {
@@ -248,8 +282,10 @@ describe("a step that needs the person is never a blocker", () => {
     expect(beside?.state.background_work).toEqual(["Relatório de custos do trimestre"]);
     expect(alone?.state).not.toHaveProperty("background_work");
     const criteria = beside?.questions.verdict?.criteria ?? {};
-    expect(criteria.continue).toContain("A promise about what its `background_work` will bring is kept by that work");
-    expect(criteria.done).toContain("that work posts it here by itself: done");
+    expect(criteria.continue).toContain(
+      "Not this: a promise about what the work listed in `background_work` will bring",
+    );
+    expect(criteria.done).toContain("a promise about what the work listed in `background_work` will bring");
   });
 
   test("the question check: a way to do the request, however it is worded, is no optional offer", async () => {

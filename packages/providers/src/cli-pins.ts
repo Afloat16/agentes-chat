@@ -7,7 +7,7 @@ import { cliVersionAtLeast } from "./plans";
  * publishes none, the one we took when pinning it). A runner runs the person's own copy at this version or newer;
  * otherwise it fetches this build on demand, checks the hash, keeps it in its own folder and runs that one, never
  * touching the person's. `scripts/cli-pins.ts` rewrites the list from the vendors' latest stable releases (the
- * `cli-pins` workflow, daily, as a pull request).
+ * `cli-pins` workflow says daily, in one issue, when it is behind).
  */
 /**
  * The seven coding CLIs, and Git for Windows' portable build (`git`), which Claude Code needs on Windows for its shell
@@ -495,6 +495,27 @@ export function pinPlatformOf(platform: string, arch: string, musl: boolean): Pi
   if (platform === "linux") return musl ? `linux-${cpu}-musl` : `linux-${cpu}`;
   if (platform === "win32") return `win32-${cpu}`;
   return null;
+}
+
+/** Whether `version` is newer than `than` (`2.1.325` over `2.1.308`); two that read the same are not. */
+export const isNewerVersion = (version: string, than: string) =>
+  cliVersionAtLeast(version, than) === true && cliVersionAtLeast(than, version) === false;
+
+/**
+ * From which version on this server's code isn't ready for a CLI: no agent of a system-mode computer is moved to one,
+ * whoever names it (`effectivePins`, ADR 0327 §5). The change that makes the code ready for it takes its line out, and
+ * the agents follow by themselves. Until then they run their computer's own copy, not the last release the code is ready
+ * for: a line added for a CLI whose agents already follow its releases takes them back that far.
+ */
+export const CLI_NOT_READY: Readonly<Partial<Record<PinCli, string>>> = {
+  // `brain-opencode.ts` is written for 1.x's tools and conversations.
+  opencode: "2.0.0",
+};
+
+/** Whether this server's code is ready for `cli` at `version` (`CLI_NOT_READY`). */
+export function codeReadyFor(cli: PinCli, version: string): boolean {
+  const from = CLI_NOT_READY[cli];
+  return !from || isNewerVersion(from, version);
 }
 
 /** The person's own copy runs when it is at the pinned version or newer (a line with no version never does). */

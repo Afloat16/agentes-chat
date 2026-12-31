@@ -115,7 +115,7 @@ export function PeopleAccessDialog({
     ...sortRoles((roles.data?.roles ?? []).filter((r) => !isEveryone(r))).map((r) => ({
       id: `r:${r.id}`,
       name: r.name,
-      detail: t("vault.access.roleDetail"),
+      detail: t("channel.memberCount", { count: r.people }),
       group: t("vault.access.roles"),
       lead: <RoleMark color={r.color} icon={r.icon} size={24} />,
     })),
@@ -160,7 +160,6 @@ export function PeopleAccessDialog({
         add: t("vault.access.add"),
         addList: t("vault.access.add"),
         addSearch: t("vault.access.addSearch"),
-        noResults: t("vault.access.noMatch"),
         removeOf: (name) => t("common.removeName", { name }),
         levelOf: (name) => t("vault.access.levelOf", { name }),
         close: t("common.close"),
@@ -206,7 +205,7 @@ export function AgentsAccessDialog({
       title={t("vault.agents.title")}
       description={scope === "personal" ? t("vault.agents.textPersonal") : t("vault.agents.textTeam")}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       <Locked when={Boolean(saving)}>
         <DialogBody>
@@ -350,7 +349,6 @@ export function AccessBlock({
         editLabel={t("vault.access.editOf", { what: agentsLabel })}
         onEdit={editable ? () => setEditing("agents") : undefined}
       />
-      <p className="vlt-access__sentence">{accessSentence(t, i18n.language, dir, scope, access)}</p>
       {children}
       {editing === "people" && (
         <PeopleAccessDialog access={access} saving={saving} onSave={save} onClose={() => setEditing(null)} />

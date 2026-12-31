@@ -231,8 +231,9 @@ export function cleanChart(value: unknown): SlideChart | undefined {
   };
   const subtitle = chartText(o.subtitle, 160);
   if (subtitle) chart.subtitle = subtitle;
-  const unit = chartText(o.unit, 8);
-  if (unit) chart.unit = unit;
+  // A longer unit is a word that cut short would misread ("downloads" as "download"): the chart goes without it.
+  const unit = chartText(o.unit, 9);
+  if (unit && unit.length <= 8) chart.unit = unit;
   if (type === "number") {
     if (typeof o.value !== "number" || !Number.isFinite(o.value)) return undefined;
     chart.value = o.value;
@@ -240,6 +241,12 @@ export function cleanChart(value: unknown): SlideChart | undefined {
     if (delta) chart.delta = delta;
   } else if (series.length === 0) {
     return undefined;
+  }
+  if (type === "bar") {
+    if (o.vertical === true) chart.vertical = true;
+    // A negative part has no place in a stack: those series sit side by side instead.
+    if (o.stacked === true && series.length > 1 && series.every((s) => s.values.every((v) => v >= 0)))
+      chart.stacked = true;
   }
   return chart;
 }
@@ -352,7 +359,8 @@ export function readGroups(slide: Y.Map<unknown>): SlideGroup[] {
   return readGroupMap(groupsMapOf(slide));
 }
 
-function slideView(id: string, index: number, slide: Y.Map<unknown>): SlideView {
+/** A slide's map as plain data, at this place in the deck. */
+export function slideView(id: string, index: number, slide: Y.Map<unknown>): SlideView {
   const view: SlideView = {
     id,
     index,
@@ -397,9 +405,8 @@ export function deckTheme(doc: Y.Doc): DeckView["theme"] {
   return themeOf(deckMapOf(doc).get("theme")).id;
 }
 
-/** The whole presentation as plain data: the theme, and the slides in order with their elements bottom to top. */
-export function readDeck(doc: Y.Doc): DeckView {
-  const slides = slidesMapOf(doc);
+/** The deck without its slides: its theme, its own fonts and its size. */
+export function deckFrame(doc: Y.Doc): Omit<DeckView, "slides"> {
   const deck = deckMapOf(doc);
   const fonts = deckFonts(doc);
   return {
@@ -407,6 +414,14 @@ export function readDeck(doc: Y.Doc): DeckView {
     ...(fonts ? { fonts } : {}),
     w: num(deck.get("w"), 1, COORD_MAX) ?? SLIDE_W,
     h: num(deck.get("h"), 1, COORD_MAX) ?? SLIDE_H,
+  };
+}
+
+/** The whole presentation as plain data: the theme, and the slides in order with their elements bottom to top. */
+export function readDeck(doc: Y.Doc): DeckView {
+  const slides = slidesMapOf(doc);
+  return {
+    ...deckFrame(doc),
     slides: slideIdsOf(doc).map((id, index) => slideView(id, index, slides.get(id) as Y.Map<unknown>)),
   };
 }

@@ -5,7 +5,9 @@
 - Extends: 0145 (a task's conversation is a chat thread of its own), 0196 (live files), 0157 (who sees a file), 0029
   (threads), 0071 (agent replies notify)
 - Amends: 0196 §6 ("Ask an agent" posts in the file's own conversation)
-- Amended by: 0208 (pictures, videos and PDFs have one too, with comments pinned on a place)
+- Amended by: 0208 (pictures, videos and PDFs have one too, with comments pinned on a place), 0339 (§3 a document's
+  selection over several blocks says the last one too, `toBlock`; §9 on the phone the line is a glass where one asks
+  the file's agent without leaving the file)
 - Code: engine `packages/engine/src/live/conversation.ts` (`ensureFileConversation`, `openFileConversation`,
   `admitFileAgents`, `fileConversationSummaries`, `fileConversationBrief`, `fileConversationOf`, `cleanSelection`,
   `liveRefFor`, `liveRefOf`, `liveRefLine`, `conversationFileId`), `task-access.ts` (`fileConversationReaderSql`,
@@ -161,3 +163,95 @@ the live screens, `chat/ChatScreen.tsx` and `MessageRow.tsx`, `links/logic.ts`.
   the file rules (`FILE_CONVERSATION_DEPTH`).
 - Consultations' hand-offs and the canceling of a consulted run stay a DM's and a task's (`answersHandOffs`,
   `cancel.ts`): the right hand hands work only to those.
+
+## Addendum (2026-12-02): several quoted passages in one message ("Citar")
+
+A person may quote several passages, from messages or from a document, and comment on each before sending them as one
+message. The draft is the plain composer: "Citar" (by the selection, the Q key outside a field, the selection's right
+click on the web; "Selecionar texto" in a message's menu, then "Citar", on the phone) puts the passage at the caret as
+Markdown quote lines (`> …`, a blank line before them after other words) with the caret on the line under them
+(`packages/client/src/lib/quotes.ts`). The body stays plain Markdown, so the message reads right anywhere (push,
+email, an older app); the draft shows the `>` until it is sent, when it reads as quotes. A rich composer holding quote
+blocks between lines of text is a later step.
+
+- Where each passage came from waits beside the draft (`rememberQuote`, per draft, while the app runs) and goes with
+  the message only while its lines are still in the words: the post's `quotes` ({ text, messageId | artifactId }), at
+  most 20, 1,000 characters each (the apps say so past 20 instead of failing on send).
+- The server checks each source and writes `meta.quotes` ({ text, source: { kind: "message", messageId, threadId,
+  author, authorName } | { kind: "file", artifactId, title } }): a message one may quote here (as `replyTo`) whose
+  words hold the passage (marks and links read as the apps show them), this conversation's own file, or a live file of
+  this channel (a panel an agent drew in a message here: its words are the panel's, not the message's). A source that
+  doesn't check out is left out, never refused: the passage stays in the words, with no source.
+- The agent and the router read one line before the text: each passage's start and where it came from, in order
+  (`quotesLine`). A message quoting only one agent's words is for that agent, as a quote reply is.
+- In a document, "Citar" sits beside "Ask the agent" over the selection and goes into the file's conversation's
+  composer, and the selection's bar over that composer ("Sobre …") goes, since the quote says it.
+- Not yet: the phone's live documents have no "Citar", and a passage of a file isn't checked against the file's words.
+
+## Addendum (2026-12-14): a message of one picture, video, PDF or page talks in its comments
+
+A message that carries one picture, video, PDF or page, and no other file, had two conversations under it: its own
+thread and the file's comments, each with its line, each a place an agent could answer. Its talk is now the file's
+comments alone.
+
+- **One line under it.** Both apps show the file's comments line and never the message's own thread line or "is
+  replying in the thread" (client `talkFileOf` in `lib/artifacts.ts`; web `ChannelPage.tsx`, phone `MessageRow.tsx`).
+- **"Responder" opens the comments.** On the web the viewer opens with them beside the file; on the phone the file's
+  conversation is pushed (`openFileTalkOf`), and the message's menu has no "Responder em thread" ("Abrir thread"
+  stays for an older thread under it). In a thread, "Responder" quotes as before.
+- **A first reply goes to the comments.** `postPersonMessage` posts a reply that would start a thread under such a
+  message in the file's conversation instead, made on first use (`talkFileOfRoot`), so an older app, the API or a link
+  to the thread lands there too, and the agents it wakes answer there. The sender's own copy leaves the thread it was
+  typed in when the server's copy comes back from another conversation (client `cacheSent`); in an app older than that
+  the message lands all the same, but its copy still reads "sending…" where it was typed.
+- **No thread opens under it.** An agent asked by such a message in a channel that replies in threads (ADR 0214)
+  answers in the channel (`repliesInThreadSql` with the message's `meta`, `isMediaFileSql`), since a thread under it
+  would be a second conversation whose line the apps no longer show.
+- **Older threads stay.** A thread that already has a reply goes on where it is: replies there stay there, the thread's
+  page opens by its link, the channel's Details → Threads lists it on the web, and the message's menu opens it on the
+  phone ("Abrir thread").
+- Messages with two or more files, or with a live file or any other kind, keep their thread.
+
+## Addendum (2026-12-26): a quote in the message box is the card it is once sent
+
+The draft no longer shows the `>` lines of a quoted passage. Over the field, the web, the desktop app and the phone
+draw each passage as the card a sent message has for it: the author's face and name, when it was written, two lines of
+it, and what is said about it (the last one's is what the field holds). A card opens the passage whole, with its
+comment to change, the way to its message, and Remove quote; on the web Delete on a focused card takes it out.
+
+- **The draft is the same Markdown**, kept, counted and sent as before. `quotedDraft` (`packages/client/src/lib/quotes.ts`)
+  reads it as cards and field each time, and only remembered passages on lines of their own are cards.
+- **A card says only what is known.** The author and the date are the message's, read as it is quoted
+  (`messageSource`). A passage from a file has none. A draft found when the app starts has its quote blocks as cards of
+  their words alone (`openDraftQuotes`): the sources go with the app, as before. Lines typed by hand stay text until then.
+  The same words quoted from two messages in one draft are nobody's: the lines don't say whose, so neither card names
+  anyone and neither source is sent.
+- **It follows its message** (`requoteDrafts`): deleted, the card says only that; edited past the passage, it says
+  Edited. What happened while its conversation was closed is read when it opens again (`catchUpChannel`). The phone now
+  applies a message's edit and delete live, as the web does. The post still carries the words, and
+  the server still leaves out the source of a deleted message.
+- On the phone a passage in a sent message is that card too (`PassageCard`).
+- What the message being written answers stands over the field as that card too, on the web and the phone (`ReplyCard`
+  with `answering`), with the way to the original and its × beside it.
+
+## Addendum (2026-12-30): a comment on a file the right hand made is answered
+
+The right hand is in no channel, so the router counts it as an extra there: it answers only beside an agent of the
+channel's own, and a channel without one is people talking (ADR 0137, amendment of 2026-11-23). That rule also ran in
+the conversation of a file it made, where it is a member as any maker is (§2). It was the only agent there, so a comment
+that named nobody was asked of nobody.
+
+In a file's conversation it is a member of, the right hand is now a candidate like any other agent there
+(`routeMessage`), told to the step as the agent that works on that file. Who gets its answer:
+
+- **The person it made the file for:** it answers, and changes the file.
+- **A teammate who reads the file:** it answers them. One right hand serves everyone, each as themselves: the run is on
+  the teammate's message, so it acts with their rights, thinks with their AI and works in the shared place. Memories,
+  tasks, mail, Vault items and conversations of the first person stay in that person's own conversation with it
+  (`rightHandReader`), and another file reaches the answer only when everyone who reads this one sees it too
+  (`readersSee`).
+- **A teammate who only views the file:** it answers them and doesn't change it (ADR 0202 §5, amended the same day).
+- **Somebody who can't open the file, or who has it by a public link:** they have no conversation to write in (a public
+  link serves the file alone), so nothing starts.
+
+An agent's message still never brings it in, and channels and tasks are as before.

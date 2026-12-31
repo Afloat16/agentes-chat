@@ -1,17 +1,5 @@
 import type { PubSub } from "@agenteschat/adapters";
-import {
-  and,
-  type Database,
-  desc,
-  type Executor,
-  eq,
-  gte,
-  isNotNull,
-  isNull,
-  type SQL,
-  schema,
-  sql,
-} from "@agenteschat/db";
+import { and, type Database, desc, type Executor, eq, gte, isNotNull, isNull, schema, sql } from "@agenteschat/db";
 import { plainLine } from "@agenteschat/ui/markdown";
 import { runPerson } from "./authority";
 import { deliverNotice, publishDelivery } from "./delivery";
@@ -86,6 +74,8 @@ export interface TaskChangedBy {
   type: "person" | "agent";
   id: string;
   runId?: string;
+  /** The GitHub account that did it by merging the task's pull request, when it is nobody's here (`id` linked it). */
+  login?: string;
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -228,6 +218,7 @@ const personName = async (db: Database, userId: string) => {
  * theirs. The hand-over's own run is none of these: what it does after its report is news.
  */
 async function knownToRequester(db: Database, orgId: string, by: TaskChangedBy, requester: string, c: HandOver) {
+  if (by.login) return false;
   if (by.type === "person") return by.id === requester;
   if (!by.runId) return false;
   const [asked] = await db
@@ -244,16 +235,6 @@ async function knownToRequester(db: Database, orgId: string, by: TaskChangedBy, 
         : null;
   return (await humanBehindRun({ db }, orgId, lodiRun)) === requester;
 }
-
-/**
- * In SQL: the right hand holds the news that task `taskId` ended, in its DM `dm` with the person, since `since` (the
- * notice `tellTaskEnd` writes there). The day's card leaves such a task out, so one thing tells an end. Read by
- * conversation and time, never across every message.
- */
-export const taskEndToldSql = (taskId: SQL, dm: SQL, since: string) => sql`exists (select 1 from messages tm
-  where tm.channel_id = ${dm} and tm.created_at >= ${since}::timestamptz
-    and tm.meta->'notice'->>'kind' = 'wait_result' and tm.meta->'notice'->'refs'->>'task' = ${taskId}::text
-    and tm.meta->'notice'->'refs'->>'state' in ('done', 'canceled'))`;
 
 /**
  * Job `right_hand.task_end`, and what a status change calls right after it: a task the right hand handed over ended
@@ -276,13 +257,15 @@ export async function tellTaskEnd(deps: Deps, orgId: string, payload: Record<str
   if (!c || c.status === "open" || !c.answeredAt || c.answeredAt.getTime() + SAME_FINISH_MS > at) return false;
   const to = await tellable(db, orgId, c, issue);
   if (!to || (await knownToRequester(db, orgId, by, to.requester, c))) return false;
-  const who = by.type === "person" ? await personName(db, by.id) : await handleOf(db, orgId, by.id);
+  const how = by.login
+    ? `${by.login} merged its pull request on GitHub`
+    : `${by.type === "person" ? await personName(db, by.id) : await handleOf(db, orgId, by.id)} marked it`;
   const told = await tellLodi(deps, orgId, to, `right_hand.task_end:${c.id}`, {
     kind: "wait_result",
     from: `Task #${issue.number}`,
     text: `${taskLabel(issue)}, which you handed to ${await handleOf(db, orgId, c.targetAgentId)} for them, ${
       issue.status === "done" ? "is now done" : "was canceled"
-    }: ${who} marked it.`,
+    }: ${how}.`,
     refs: { task: issue.id, state: issue.status, runId: c.askerRunId, consultationId: c.id },
   });
   if (told?.wake) {

@@ -91,10 +91,10 @@ export function LeaveChannelDialog() {
       title={t("channel.leaveTitle", { channel: shown?.name ?? "" })}
       description={t(alone ? "channel.leaveLast" : "channel.leavePrivate")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <DialogFooter>
-        <Button variant="ghost" onClick={() => setChannel(null)} disabled={pending}>
+        <Button onClick={() => setChannel(null)} disabled={pending}>
           {t("common.cancel")}
         </Button>
         <Button

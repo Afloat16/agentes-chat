@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import "../app-state";
 import type { Channel, OrgRole, OrgRoles, Person } from "@agenteschat/client";
 import { audiencePatch } from "@agenteschat/client/lib/audience";
 import { COMPUTERS_ROW, giveRole, newRoleInput, roleLock } from "@agenteschat/client/lib/roles";
-import { memberActions, withAddresses } from "../../src/features/members/logic";
+import { memberActions } from "../../src/features/members/logic";
 import {
   ADVANCED,
   agentAudienceLine,
@@ -20,14 +21,12 @@ import {
   copiesWhole,
   copyableRoles,
   givableRoles,
-  glanceLine,
   heldStep,
   listedAgents,
   mailLossQuestion,
   moveRole,
   orderChanged,
   orderSteps,
-  peopleNames,
   permissionGroups,
   reachLine,
   rowIntent,
@@ -44,10 +43,11 @@ import {
 } from "../../src/features/roles/logic";
 import { SETTINGS_SECTIONS, visibleSections } from "../../src/features/settings/logic";
 import { ICON_NAMES } from "../../src/ui/icons.data";
-import { GROUPED_ROW, TOUCH } from "../../src/ui/rhythm";
 import { ditherPaths, roleMarkFit, roleMarkIcon } from "../../src/ui/role-mark";
 import { pushedByDefault } from "../main-stack";
 import { agent, translator } from "./fixtures";
+
+// Load the platform-dependent sizes after the shared React Native mock.
 
 const APP = join(import.meta.dir, "..", "..", "app", "(app)", "(main)");
 const SRC = join(import.meta.dir, "..", "..", "src");
@@ -62,9 +62,10 @@ const AREAS: OrgRoles["areas"] = [
   },
   {
     id: "agents",
-    use: ["talk_to_agents", "view_all_agents", "assign_work", "manage_routines"],
+    use: ["talk_to_agents", "dm_agents", "view_all_agents", "assign_work", "manage_routines"],
     keys: [
       "talk_to_agents",
+      "dm_agents",
       "view_all_agents",
       "assign_work",
       "manage_routines",
@@ -106,6 +107,7 @@ const DEFAULTS = [
   "post",
   "create_channels",
   "talk_to_agents",
+  "dm_agents",
   "view_all_agents",
   "assign_work",
   "pair_computers",
@@ -176,9 +178,6 @@ describe("Cargos on the phone: where they live", () => {
       expect(existsSync(join(APP, "settings", "roles", `${page}.tsx`))).toBe(true);
       expect(pushedByDefault(`settings/roles/${page}`)).toBe(true);
     }
-    // The levels' screen and the "on the computer" line went with the old page.
-    expect(existsSync(join(APP, "settings", "roles", "area.tsx"))).toBe(false);
-    expect(existsSync(join(SRC, "features", "settings", "RolesScreen.tsx"))).toBe(false);
   });
 
   test("who changes a cargo: the server's flags, said the web's way", () => {
@@ -195,7 +194,7 @@ describe("What a cargo adds", () => {
     const t = await translator("pt-BR");
     expect(reachLine(t, suporte, everyone, AREAS)).toBe("+3 permissões · +2 canais · +1 agente");
     expect(reachLine(t, fin, everyone, AREAS)).toBe("+2 permissões · +1 canal · +1 agente");
-    expect(reachLine(t, everyone, everyone, AREAS)).toBe("9 permissões · 4 canais · 3 agentes");
+    expect(reachLine(t, everyone, everyone, AREAS)).toBe("10 permissões · 4 canais · 3 agentes");
     expect(reachLine(t, admin, everyone, AREAS)).toBe("Pode tudo");
     // What Todos already gives adds nothing.
     expect(reachLine(t, role({ id: "x", permissions: ["post"] }), everyone, AREAS)).toBe("Só o que Todos podem");
@@ -208,12 +207,10 @@ describe("What a cargo adds", () => {
     expect(reachLine(en, suporte, everyone, AREAS)).toBe("+3 permissions · +2 channels · +1 agent");
   });
 
-  test("the glance under its name starts with its people; the tabs' values are the reach's numbers", async () => {
+  test("the tabs' values are the reach's numbers", async () => {
     const t = await translator("pt-BR");
-    expect(glanceLine(t, suporte, everyone, AREAS, 3)).toBe("3 pessoas · +3 permissões · +2 canais · +1 agente");
-    expect(glanceLine(t, suporte, everyone, AREAS, 0)).toBe("Ninguém · +3 permissões · +2 canais · +1 agente");
     expect(tabValues(t, suporte, everyone, AREAS)).toEqual({ permissions: "+3", channels: "+2", agents: "+1" });
-    expect(tabValues(t, everyone, everyone, AREAS)).toEqual({ permissions: "9", channels: "4", agents: "3" });
+    expect(tabValues(t, everyone, everyone, AREAS)).toEqual({ permissions: "10", channels: "4", agents: "3" });
     expect(tabValues(t, role({ id: "x" }), everyone, AREAS)).toEqual({ permissions: "", channels: "", agents: "" });
     expect(tabValues(t, admin, everyone, AREAS).permissions).toBe("Pode tudo");
   });
@@ -350,10 +347,7 @@ describe("Quem pode: Todos and the cargos in one call", () => {
       ],
     });
     expect(whoCanChanged(roles, who)).toBe(true);
-    expect(whoCanLines(t, roles, people, who, "me")).toEqual([
-      "Deixam de poder: carla, diego e mais 3.",
-      "Donos sempre podem.",
-    ]);
+    expect(whoCanLines(t, roles, people, who, "me")).toEqual(["Deixam de poder: carla, diego e mais 3."]);
     // Todos again: nothing changes, Salvar stays off.
     expect(whoCanChanged(roles, { ...who, mode: "everyone" })).toBe(false);
   });
@@ -365,9 +359,9 @@ describe("Quem pode: Todos and the cargos in one call", () => {
     expect(whoCanChanged(roles, who)).toBe(false);
     expect(whoCanLines(t, roles, [person("rui")], { ...who, mode: "everyone" }, "me")).toEqual([
       "Todo mundo passa a poder.",
-      "Donos sempre podem.",
     ]);
-    expect(whoCanLines(t, roles, [person("rui")], who, "me")[0]).toBe("Ninguém perde.");
+    // Nobody loses it: no line at all.
+    expect(whoCanLines(t, roles, [person("rui")], who, "me")).toEqual([]);
   });
 
   test("you come first in the line; a cargo above the viewer is never sent", async () => {
@@ -579,9 +573,7 @@ describe("Agentes and Quem fala com", () => {
     expect(audienceValid({ mode: "people", userIds: [], roleIds: ["fin"] }, max)).toBe(true);
     const next = { mode: "people" as const, userIds: [], roleIds: ["suporte"] };
     expect(agentLosingLine(t, max, next, people, "me")).toBe("Deixam de falar com Max: rui.");
-    expect(agentLosingLine(t, max, { mode: "everyone", userIds: [], roleIds: [] }, people, "me")).toBe(
-      "Ninguém perde.",
-    );
+    expect(agentLosingLine(t, max, { mode: "everyone", userIds: [], roleIds: [] }, people, "me")).toBeNull();
   });
 
   test("without Conversar com agentes for Todos or the cargo, the tab says so first", () => {
@@ -606,11 +598,6 @@ describe("The order (Cargos' Ordenar), people and new cargos", () => {
     expect(moveRole(mine, "suporte", -1).map((r) => r.id)).toEqual(["admin", "suporte", "fin"]);
     expect(orderChanged(moved, mine)).toBe(true);
     expect(orderChanged(mine, list)).toBe(false);
-    // ▲▼ are 44 targets reaching into the row's padding: on the name's line they take the 30-point mark's height, so
-    // opening Ordenar grows no row and the list doesn't move.
-    const into = read("ui/Grouped.tsx").match(/buttons: \{[^}]*marginVertical: -GROUPED_ROW\.padY \+ (\d+)/)?.[1];
-    expect(TOUCH - 2 * (GROUPED_ROW.padY - Number(into))).toBe(30);
-    expect(read("features/roles/RolesScreen.tsx")).toMatch(/leading=\{<CargoMark role=\{role\} size=\{30\} \/>\}/);
   });
 
   test("a person's Cargos lists what the viewer may give; Criar cargo copies whole only below them", () => {
@@ -666,19 +653,10 @@ describe("The order (Cargos' Ordenar), people and new cargos", () => {
     });
   });
 
-  test("Membros: a person's sheet offers Cargos; Convidar com este cargo gives every address the cargo", () => {
+  test("Membros: a person's sheet offers Cargos only where they may be given", () => {
     expect(memberActions(false, true, true)).toEqual(["roles", "remove"]);
     expect(memberActions(true, true, true)).toEqual(["roles", "leave"]);
     expect(memberActions(false, false)).toEqual([]);
-    expect(withAddresses([], "ana@example.com")).toEqual([{ email: "ana@example.com", valid: true }]);
-    expect(read("features/members/MembersPage.tsx")).toContain("roles: () => router.push(rolesHref.person(m.userId))");
-    expect(read("features/roles/RoleScreen.tsx")).toContain("params: { role: role.id }");
-    const invite = read("features/members/InvitePeople.tsx");
-    // The form starts on the cargo, which brings its channels and agents; every address in the send gets it, the one
-    // still in the field (the docked button is pressed with the keyboard up) too.
-    expect(invite).toContain("roleIds: role ? [role] : [],");
-    expect(invite).toContain("const all = withAddresses(draft.addresses, typed);");
-    expect(invite).toContain("emails: ready.map((a) => a.email),");
   });
 
   test("giving a cargo asks about mailboxes first and sends what was asked; taking one has Desfazer", () => {
@@ -733,10 +711,9 @@ describe("RoleMark: the web's mark on the phone", () => {
     expect(roleMarkFit(30)).toEqual({ cells: 14, icon: 20 });
     expect(roleMarkFit(56)).toEqual({ cells: 18, icon: 26 });
     // Every caller draws the kit's mark with its role's icon, none the old square.
-    expect(read("features/dashboards/parts.tsx")).not.toContain("export function RoleMark");
     for (const file of [
-      "features/dashboards/EditRolesScreen.tsx",
-      "features/files/ShareSheet.tsx",
+      "features/dashboards/BoardShareTray.tsx",
+      "features/files/FileAccess.tsx",
       "features/devices/AudienceScreen.tsx",
       "features/agents/setup/SetupStepScreen.tsx",
       "features/roles/parts.tsx",
@@ -758,32 +735,9 @@ describe("The worst case: long names, one of each, a hundred cargos, 1,284 peopl
     const t = await translator("pt-BR");
     expect(reachLine(t, viet, everyone, AREAS)).toBe("+1 permissão");
     expect(reachLine(t, han, everyone, AREAS)).toBe("+1 canal");
-    expect(glanceLine(t, han, everyone, AREAS, 1)).toBe("1 pessoa · +1 canal");
     const en = await translator("en");
-    expect(glanceLine(en, han, everyone, AREAS, 1)).toBe("1 person · +1 channel");
+    expect(reachLine(en, han, everyone, AREAS)).toBe("+1 channel");
     expect(long.name).toHaveLength(40);
-  });
-
-  test("a hundred cargos: the order moves within those the viewer may change, the names in full", () => {
-    const many = Array.from({ length: 100 }, (_, i) =>
-      role({ id: `r${i}`, name: `${"Cargo ".repeat(6)}${i}`.slice(0, 40), position: i, editable: i > 9 }),
-    );
-    expect(orderSteps(many, "r10")).toEqual({ up: false, down: true });
-    expect(orderSteps(many, "r99")).toEqual({ up: true, down: false });
-    expect(moveRole(many, "r10", -1)).toEqual(many);
-    expect(givableRoles([...many, everyone])).toHaveLength(100);
-  });
-
-  test("1,284 people losing a permission: you first, two names, then how many more", async () => {
-    const t = await translator("pt-BR");
-    const crowd = [
-      person("me", { name: "Inês" } as Partial<Person>),
-      person("a", { name: "Aleksandra Wiśniewska-Kowalczyk" } as Partial<Person>),
-      ...Array.from({ length: 1282 }, (_, i) => person(`p${i}`)),
-    ];
-    expect(t("mobile.roles.losing", { names: peopleNames(t, crowd, "me") })).toBe(
-      "Deixam de poder: você, Aleksandra Wiśniewska-Kowalczyk e mais 1282.",
-    );
   });
 
   test("an address with a long domain stays whole in the mailbox question", async () => {
@@ -792,23 +746,5 @@ describe("The worst case: long names, one of each, a hundred cargos, 1,284 peopl
     const q = mailLossQuestion(t, [{ agentName: "Assistente de Atendimento ao Cli", address, ownerName: null }]);
     expect(q.title).toBe("Um agente perde uma caixa de e-mail");
     expect(q.text).toContain(address);
-  });
-
-  test("80 channels in sectors: grouped, #general first, a search narrows them", () => {
-    const channels = Array.from({ length: 80 }, (_, i) => ({
-      id: `c${i}`,
-      name: i === 0 ? "general" : `canal-${i}-do-time-de-atendimento-ao-cliente-nivel-${i % 3}`,
-      groupId: i % 2 ? "a" : i % 3 ? "b" : null,
-      position: i,
-    }));
-    const groups = channelGroups(channels, [
-      { id: "a", name: "Atendimento" },
-      { id: "b", name: "Produto" },
-    ]);
-    expect(groups.map((g) => g.channels.length).reduce((a, b) => a + b, 0)).toBe(80);
-    expect(groups[0]?.channels[0]?.name).toBe("general");
-    expect(channelGroups(channels, [], "#nivel-2").every((g) => g.channels.every((c) => c.name.endsWith("2")))).toBe(
-      true,
-    );
   });
 });

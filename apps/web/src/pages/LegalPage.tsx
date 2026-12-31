@@ -1,27 +1,67 @@
-import { type LegalBlock, type LegalKind, legalDocument, legalInline } from "@agenteschat/i18n/legal";
-import { Logo, Select } from "@agenteschat/ui";
+import { useAuthConfig } from "@agenteschat/client";
+import { supportLineOf } from "@agenteschat/client/lib/errors";
+import { type LegalBlock, type LegalKind, legalEn, legalInline, loadLegal } from "@agenteschat/i18n/legal/load";
+import { Button, Disclosure, Logo, PHONE_QUERY, Select, useMatchMedia } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { NoticeScreen } from "@/components/ErrorScreen";
 import { SupportLine } from "@/components/Standing";
 import { type LocaleCode, locales, usePageT } from "@/i18n";
 import { useDocumentTitle } from "@/lib/desktop";
+import { useToast } from "@/lib/toast";
 import "./legal.css";
 
 /**
  * agentes.chat Cloud's Terms of Use and Privacy Policy (`/terms`, `/privacy` on the Cloud): public pages, the same
- * text as the landing page's (`@agenteschat/i18n/legal`). They open in English wherever the reader is, and the
- * switch shows Portuguese here only.
+ * text as the landing page's (`@agenteschat/i18n/legal`). They open in English wherever the reader is, and another
+ * language is downloaded when it is picked.
  */
 export function LegalPage({ kind }: { kind: LegalKind }) {
-  const [lang, setLang] = useState<LocaleCode>("en");
+  const [{ lang, pages }, setShown] = useState<{ lang: LocaleCode; pages: typeof legalEn }>({
+    lang: "en",
+    pages: legalEn,
+  });
+  const [loading, setLoading] = useState<LocaleCode | null>(null);
   const t = usePageT(lang);
-  const doc = legalDocument(kind, lang);
-  const other = legalDocument(kind === "terms" ? "privacy" : "terms", lang);
+  const toast = useToast();
+  const show = (picked: LocaleCode) => {
+    setLoading(picked);
+    loadLegal(picked)
+      .then((pages) => setShown({ lang: picked, pages }))
+      .catch(() => toast.show(t("common.loadFailed"), "error"))
+      .finally(() => setLoading(null));
+  };
+  const doc = pages[kind];
+  const other = pages[kind === "terms" ? "privacy" : "terms"];
   const updated = new Intl.DateTimeFormat(lang, { dateStyle: "long", timeZone: "UTC" }).format(
     new Date(`${doc.updated}T00:00:00Z`),
   );
   useDocumentTitle(`${doc.title} · agentes.chat`);
+  // On a phone the contents take a screen and a half: folded under their name, the text starts in sight.
+  const phone = useMatchMedia(PHONE_QUERY);
+  const contents = (
+    <ol>
+      {doc.sections.map((s) => {
+        // "7. Model providers…": the number apart, so a heading that wraps hangs under its words, not its number.
+        const [, n, words] = /^(\d+\.)\s+(.+)$/.exec(s.heading) ?? [];
+        return (
+          <li key={s.id}>
+            <a href={`#${s.id}`}>
+              {n ? (
+                <>
+                  <span className="legal__toc-n tabular">{n}</span>
+                  <span>{words}</span>
+                </>
+              ) : (
+                s.heading
+              )}
+            </a>
+          </li>
+        );
+      })}
+    </ol>
+  );
 
   return (
     <div className="legal" lang={lang}>
@@ -32,8 +72,9 @@ export function LegalPage({ kind }: { kind: LegalKind }) {
         <Select
           size="sm"
           aria-label={t("shell.language")}
-          value={lang}
-          onValueChange={(v) => setLang(v as LocaleCode)}
+          value={loading ?? lang}
+          disabled={loading !== null}
+          onValueChange={(v) => show(v as LocaleCode)}
           options={locales.map((l) => ({ value: l.code, label: l.label }))}
         />
       </header>
@@ -45,13 +86,7 @@ export function LegalPage({ kind }: { kind: LegalKind }) {
           {doc.courtesy && <p className="legal__courtesy">{doc.courtesy}</p>}
         </header>
         <nav className="legal__toc" aria-label={t("legal.contents")}>
-          <ol>
-            {doc.sections.map((s) => (
-              <li key={s.id}>
-                <a href={`#${s.id}`}>{s.heading}</a>
-              </li>
-            ))}
-          </ol>
+          {phone ? <Disclosure summary={t("legal.contents")}>{contents}</Disclosure> : contents}
         </nav>
         <article className="md legal__doc">
           {doc.sections.map((s) => (
@@ -72,25 +107,25 @@ export function LegalPage({ kind }: { kind: LegalKind }) {
   );
 }
 
-/** `/terms` or `/privacy` on a server with no page of its own for it, and where to ask. */
+/**
+ * `/terms` or `/privacy` on a server with no page of its own for it: an address that leads nowhere, in the not-found
+ * page's look, with where to ask and the way back.
+ */
 export function NoLegalPage({ kind }: { kind: LegalKind }) {
   const { t } = useTranslation();
+  const asks = supportLineOf(useAuthConfig().data) !== null;
   return (
-    <div className="legal">
-      <header className="legal__bar">
-        <Link to="/" aria-label={t("legal.home")}>
-          <Logo size={24} />
-        </Link>
-      </header>
-      <main className="page page--narrow">
-        <header className="legal__head">
-          <h1 className="page-title">{t(`legal.none.${kind}`)}</h1>
-          <p className="page-sub">
-            <SupportLine />
-          </p>
-        </header>
-      </main>
-    </div>
+    <NoticeScreen
+      languages
+      face="notFound"
+      title={t(`legal.none.${kind}`)}
+      text={asks ? <SupportLine /> : undefined}
+      action={
+        <Button asChild variant="primary" size="lg">
+          <Link to="/">{t("empty.goHome")}</Link>
+        </Button>
+      }
+    />
   );
 }
 

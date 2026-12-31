@@ -13,7 +13,8 @@ import {
 import { Button, DetailsDialog, Icon, type IconName, Segmented } from "@agenteschat/ui";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentSpinner } from "@/components/AgentAvatar";
+import { WorkingFace } from "@/components/AgentAvatar";
+import { ErrorState } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useNamesComputers } from "@/components/WorkspaceComputer";
 import { useNow } from "./MissionBits";
@@ -117,14 +118,10 @@ export function SessionsDialog({
       onOpenChange={(o) => !o && onClose()}
       closeLabel={t("common.close")}
       className="mi-sessions-dialog"
-      eyebrow={t("missions.sessions.eyebrow", { title: mission.title })}
+      eyebrow={mission.title}
       title={t("missions.sessions.title")}
-      subtitle={
-        <span>
-          {t("missions.sessions.count", { count: tasks.length })}
-          {names && mission.machine && ` · ${mission.machine.name}`}
-        </span>
-      }
+      // Its tabs count the sessions: the line under the title says only where they run.
+      subtitle={names && mission.machine ? <span>{mission.machine.name}</span> : undefined}
     >
       <Segmented
         size="sm"
@@ -182,7 +179,7 @@ function SessionRow({ task, now }: { task: MachineTask; now: number }) {
     <>
       <div className="mi-session ac-iconline">
         <span className="mi-session__icon" data-state={state} title={t(`missions.sessions.state.${state}`)}>
-          {state === "running" ? <AgentSpinner agentId={task.agentId} /> : <Icon name={ICON[state]} size={14} />}
+          {state === "running" ? <WorkingFace agentId={task.agentId} /> : <Icon name={ICON[state]} size={14} />}
         </span>
         <button type="button" className="mi-session__title" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           <b>
@@ -283,6 +280,7 @@ function TaskLog({ task, live }: { task: MachineTask; live: boolean }) {
     if (live) setLines((prev) => appendOutputLine(prev, task.lastLine));
   }, [live, task.lastLine]);
   const empty = lines.length === 0;
+  if (output.isError && empty) return <ErrorState error={output.error} onRetry={() => void output.refetch()} />;
   return (
     <div className="mi-log-wrap">
       {output.data?.source === "saved" && !empty && (

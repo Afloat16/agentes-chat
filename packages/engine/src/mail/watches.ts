@@ -72,7 +72,7 @@ export async function checkWatchable(
     !(await watchesFor(db, orgId, agentId, account, creatorId))
   ) {
     throw new ValidationError(
-      "Let the agent read this mailbox before it can watch it",
+      "Let the agent read this mailbox before they can watch it",
       "routine.mail_agent_cannot_read",
     );
   }
@@ -187,6 +187,7 @@ export async function syncMailWatch(
       userId: composioUserId(account.orgId),
       // Outlook has no search language here: its mail is filtered on our side.
       query: toolkit === "gmail" ? gmailQuery(filter) : null,
+      folder: row.folder,
     });
     [row] = await deps.db
       .update(mailWatches)

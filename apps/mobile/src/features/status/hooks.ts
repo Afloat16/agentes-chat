@@ -20,6 +20,7 @@ import { lowerFirst } from "@agenteschat/client/lib/format";
 import { aiStateOf } from "@agenteschat/client/lib/no-ai";
 import {
   type AgentFace,
+  type AgentLineShown,
   agentFaceOf,
   agentFaceWord,
   agentPresenceShown,
@@ -27,14 +28,14 @@ import {
   agentWhyKey,
   clearsText,
   isOutOfOffice,
-  type LIMIT_ICON,
 } from "@agenteschat/client/lib/presence";
 import { useQuery } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
+import { useCallPresence } from "../calls/queries";
 import { useDirectory, useMeId, useNow, useOrgId } from "../shared/hooks";
-import { lineText, personLine } from "./logic";
+import { agentHeaderLine, dmAgentLine, personLine, type StatusWords } from "./logic";
 
 /**
  * Who is how (ADR 0084): people's presence and line (`GET …/people`) and agents' (`GET …/agent-status`, an agent
@@ -53,8 +54,8 @@ export interface AgentShown {
   presence: AgentFace;
   /** Its most important work for this person, with where it shows when they read it. */
   work: AgentWork | null;
-  /** What it says it does, worded ("🛠️ Deploy da v2"); null: no line. */
-  line: { emoji: string | null; icon?: typeof LIMIT_ICON; text: string } | null;
+  /** What it says it does, worded, with our icon ("Deploy da v2" after a bolt); null: no line. */
+  line: AgentLineShown | null;
   status: AgentStatus | undefined;
   noAi: boolean;
 }
@@ -91,8 +92,9 @@ function agentShown(
   ai: AiState | undefined,
   t: TFunction,
   language: string,
+  inCall: boolean,
 ): AgentShown {
-  const { presence, noAi } = agentFaceOf(status, ai);
+  const { presence, noAi } = agentFaceOf(status, ai, false, inCall);
   // Without an AI it does nothing: no line either.
   const line = !noAi && status?.status ? agentStatusText(t, status.status, language) : null;
   return { presence, work: status?.work ?? null, line, status, noAi };
@@ -102,6 +104,7 @@ function agentShown(
 interface KeptPresence {
   t: TFunction;
   language: string;
+  inCalls: ReadonlyMap<string, unknown>;
   of: PresenceOf;
 }
 
@@ -118,6 +121,7 @@ function presenceOf(
   ai: AiStatus | undefined,
   t: TFunction,
   language: string,
+  inCalls: ReadonlyMap<string, unknown>,
 ): PresenceOf {
   let byStatuses = presences.get(people ?? UNREAD);
   if (!byStatuses) {
@@ -130,7 +134,7 @@ function presenceOf(
     byStatuses.set(statuses ?? UNREAD, byAi);
   }
   const kept = byAi.get(ai ?? UNREAD);
-  if (kept && kept.t === t && kept.language === language) return kept.of;
+  if (kept && kept.t === t && kept.language === language && kept.inCalls === inCalls) return kept.of;
   const byUser = people ? byUserOf(people) : undefined;
   const byAgent = statuses ? byAgentOf(statuses) : undefined;
   const of: PresenceOf = {
@@ -138,9 +142,12 @@ function presenceOf(
       const p = byUser?.get(userId);
       return p ? { presence: p.presence, status: p.status } : null;
     },
-    agent: (agentId) => (byAgent ? agentShown(byAgent.get(agentId), aiStateOf(ai, agentId), t, language) : null),
+    agent: (agentId) =>
+      byAgent
+        ? agentShown(byAgent.get(agentId), aiStateOf(ai, agentId), t, language, inCalls.has(`agent:${agentId}`))
+        : null,
   };
-  byAi.set(ai ?? UNREAD, { t, language, of });
+  byAi.set(ai ?? UNREAD, { t, language, inCalls, of });
   return of;
 }
 
@@ -150,7 +157,8 @@ export function usePresenceOf(): PresenceOf {
   const people = usePeople(orgId);
   const agents = useAgentStatuses(orgId);
   const ai = useAiStatus(orgId);
-  return presenceOf(people.data, agents.data, ai.data, t, i18n.language);
+  const inCalls = useCallPresence();
+  return presenceOf(people.data, agents.data, ai.data, t, i18n.language, inCalls);
 }
 
 /** A person's presence and line (`PresenceOf.person`), drawn again only when theirs change; null while unknown. */
@@ -192,8 +200,9 @@ export function useAgentPresence(agentId: string | null | undefined): AgentPrese
   const pickAi = useCallback((ai: AiStatus) => (agentId ? (aiStateOf(ai, agentId) ?? null) : null), [agentId]);
   const row = useQuery({ ...agentStatusQuery(api, orgId), select: pickStatus }).data;
   const ai = useQuery({ ...aiStatusQuery(api, orgId), select: pickAi }).data;
+  const inCall = useCallPresence().has(`agent:${agentId}`);
   if (!row) return null;
-  const { presence, noAi } = agentFaceOf(row.status, ai);
+  const { presence, noAi } = agentFaceOf(row.status, ai, false, inCall);
   return { presence, noAi, status: row.status, work: row.status?.work ?? null };
 }
 
@@ -216,7 +225,7 @@ export const channelNameIn = (names: Readonly<Record<string, string>>, id: strin
   Object.hasOwn(names, id) ? names[id] : undefined;
 
 /**
- * An agent's work for this person in a list's words (ADR 0084 addendum of 2026-11-13): "ajudando a Ada · 22 min",
+ * An agent's work for this person in a list's words (ADR 0084 addendum of 2026-11-13): "a pedido da Ada · 22 min",
  * "#vendas", "aqui" (in `here`), "esperando você", ticking once a minute; null with none. The web's lists say the same.
  */
 export function useAgentWorkLine(agentId: string | null | undefined, here?: string | null): WorkLine | null {
@@ -249,43 +258,50 @@ export function useMyPerson(): Person | undefined {
 }
 
 /**
- * The quiet line of a DM's pill (ADR 0084): an agent's presence and what it does (its line, else `doing` from its
- * live run, else `rest`: its role); a person's line with when it clears, else their presence. Undefined while
- * their presence is unknown (`rest` then, for an agent).
+ * What a DM's header says of who is on the other side (ADR 0084). `line`, under the name: an agent's as
+ * `agentHeaderLine` says, a person's own line with when it clears. `said`, for a screen reader, everything their face
+ * shows too: their presence, what the agent does (`doing`, from its live run) or its role (`rest`).
  */
-export function useDmStatusLine(
+export function useDmLine(
   who: { type: string; id: string } | null,
   doing: string | null | undefined,
   rest: string | undefined,
-): string | undefined {
+): { line?: StatusWords | undefined; said?: StatusWords | undefined } {
   const { t, i18n } = useTranslation();
   const of = usePresenceOf();
-  if (!who) return undefined;
+  if (!who) return {};
   if (who.type === "agent") {
     const a = of.agent(who.id);
-    if (!a) return doing ?? rest;
+    if (!a) return { said: doing ?? rest };
     // Its run here is at work before the list's next read says so.
     const presence = doing ? agentPresenceShown(a.status, true, true) : a.presence;
-    return [agentFaceWord(t, presence), a.line ? lineText(a.line) : (doing ?? rest)].filter(Boolean).join(" · ");
+    const face = agentFaceWord(t, presence);
+    return {
+      line: agentHeaderLine(t, { presence, line: a.line, status: a.status }),
+      said: a.line
+        ? dmAgentLine(t, presence, face, a.line, a.status?.status)
+        : [face, doing ?? rest].filter(Boolean).join(" · "),
+    };
   }
   const p = of.person(who.id);
-  if (!p) return undefined;
-  return p.status ? personLine(t, i18n.language || "en", p.status) : t(`presence.${p.presence}`);
+  if (!p) return {};
+  const line = p.status ? personLine(t, i18n.language || "en", p.status) : undefined;
+  return { line, said: line ?? t(`presence.${p.presence}`) };
 }
 
 export interface AgentProfileStatus {
   presence: AgentFace;
-  /** "Trabalhando · ajudando a Ada", "Esperando você · sua aprovação", "Disponível". */
+  /** "Trabalhando · a pedido da Ada", "Esperando você · sua aprovação", "Disponível". */
   line: string;
   /** Its line in full, with who wrote it; null: none. */
-  card: { emoji: string | null; icon?: typeof LIMIT_ICON; text: string; note: string } | null;
+  card: (AgentLineShown & { note: string }) | null;
   /** Out of office with conversations waiting for it (ADR 0118): how many, its queue's way in. */
   waiting: number;
 }
 
 /**
  * An agent's presence on its profile (ADR 0084 and its addendum): the badge's face, a line with why ("Trabalhando ·
- * ajudando a Ada", "Esperando você · sua aprovação", "Disponível", "Offline · Sem IA conectada") and its status for the
+ * a pedido da Ada", "Esperando você · sua aprovação", "Disponível", "Offline · Sem IA conectada") and its status for the
  * card: the line, and who wrote it (its own, with when it clears) or that it is what it does now. Null while the
  * statuses load.
  */

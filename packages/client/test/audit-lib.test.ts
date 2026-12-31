@@ -5,6 +5,7 @@ import {
   auditDetailEntries,
   auditHint,
   auditOutcome,
+  auditPhrase,
   auditQueryOf,
   auditReason,
   auditReasonLabel,
@@ -47,6 +48,18 @@ describe("Auditoria in words (web and phone)", () => {
     expect(auditQueryOf("people", "ag")).toEqual({ actorType: "person", kind: "change" });
   });
 
+  test("two-step sign-in: what the person changed, and an owner asking everybody for it", () => {
+    const actor = { type: "person" as const, id: "u1", name: "Bia" };
+    const said = (action: string, details: Record<string, unknown>) =>
+      auditPhrase(t, row({ actor, action, details }), "en");
+    expect(said("auth.two_step", { change: "recovery" })).toBe("audit.change.twoStep.recovery");
+    expect(said("auth.two_step", { change: "provider", provider: "Google" })).toBe(
+      "audit.change.twoStep.provider(Google)",
+    );
+    expect(said("organization.two_step_required", { on: true })).toBe("audit.change.twoStep.required");
+    expect(said("organization.two_step_required", { on: false })).toBe("audit.change.twoStep.notRequired");
+  });
+
   test("who may do one thing, changed for everyone and the roles at once, says which thing", () => {
     const person = { type: "person" as const, id: "u1", name: "Bia" };
     const set = (details: Record<string, unknown>) =>
@@ -75,6 +88,17 @@ describe("Auditoria in words (web and phone)", () => {
     expect(auditReason(t, standing({ from: "hold", to: "active", reason: null }))).toBeNull();
     expect(auditReason(t, standing({ from: "active", to: "hold", reason: "Spam reports" }))).toBe("Spam reports");
     expect(auditReason(t, row({ details: { reason: "unpaid" } }))).toBe("unpaid");
+  });
+
+  test("a public link the operator ended, or let back, has a sentence of its own and its reason as written", () => {
+    const system = { type: "system" as const, id: null, name: null };
+    const link = (action: string) => row({ actor: system, action, details: { reason: "Terms 5: phishing" } });
+    expect(auditSentence(t, link("drive.link_ended"), "en")).toEqual({
+      name: null,
+      text: "audit.change.publicLinkEnded",
+    });
+    expect(auditSentence(t, link("drive.link_restored"), "en").text).toBe("audit.change.publicLinkRestored");
+    expect(auditReason(t, link("drive.link_ended"))).toBe("Terms 5: phishing");
   });
 
   test("the category an automatic review hold names is said in words; plain review and an unknown one as written", () => {
@@ -111,6 +135,21 @@ describe("Auditoria in words (web and phone)", () => {
     const worded = "approval.titles.github.merge_pull_request(12,,acme/app,Merge PR #12 in acme/app)";
     expect(auditHint(t, merge)).toBe(worded);
     expect(auditSubLine(t, merge)).toBe(`${worded} · audit.behind.person(Bia) · #geral`);
+    // A push to someone else's branch says the card's 24 h only when a card approved it.
+    const push = (over: Record<string, unknown>) =>
+      row({
+        target: { type: "tool", id: "gitlab_request_branch_push" },
+        details: {
+          kind: "external",
+          connector: "GitLab",
+          title: "Push (24 h)",
+          input: { repo: "acme/app", branch: "ana/fix" },
+          ...over,
+        },
+      });
+    expect(auditHint(t, push({ approvalsLevel: "never" }))).toBe("ana/fix (acme/app)");
+    expect(auditHint(t, push({ input: { repo: "acme/app" } }))).not.toContain("null");
+    expect(auditHint(t, push({ approvalId: "a1" }))).toContain("approval.titles.request_branch_push");
     // A change keeps its own name.
     expect(auditHint(t, row({ action: "wiki.page_created", details: { title: "Onboarding" } }))).toBe("Onboarding");
   });
@@ -345,6 +384,14 @@ describe("Auditoria in words (web and phone)", () => {
     expect(auditSentence(t, merged, "en").text).toBe("audit.change.mergedWithoutAsking(acme/app)");
   });
 
+  test("an action approved for good, and one that asks again, each say so", () => {
+    const said = (action: string) =>
+      auditSentence(t, row({ action, target: { type: "agent", id: "a-1" }, details: { tool: "send_message" } }), "en")
+        .text;
+    expect(said("agent.approval_rule_added")).toBe("audit.change.approvalRuleAdded");
+    expect(said("agent.approval_rule_removed")).toBe("audit.change.approvalRuleRemoved");
+  });
+
   test("a waiting call says what became of its approval or of the secret it asked for", () => {
     expect(auditOutcome(t, row())).toMatchObject({ mood: "done", text: "audit.outcome.done" });
     const waiting = row({ outcome: "pending", approval: { id: "ap", status: "pending", decidedBy: null } });
@@ -372,4 +419,17 @@ test("an outside collaborator's approval, removal and leaving say who they work 
   // Without it, the sentences as before.
   expect(of("member.left", {}).text).toBe("audit.change.member.left");
   expect(of("join_request.approved", {}).text).not.toContain("outside");
+});
+
+test("a change of an agent's permissions in its coding app names the mode it was set to", () => {
+  const changed = (to: unknown) =>
+    row({
+      actor: { type: "person", id: "u1", name: "Bia" },
+      action: "coding.mode_changed",
+      target: { type: "agent", id: "ag" },
+      details: { from: "ask", to },
+    });
+  expect(auditPhrase(t, changed("full"))).toBe("coding.audit.mode_changed(coding.mode.full.title)");
+  // A value the server never writes is never read as a mode.
+  expect(auditPhrase(t, changed("<b>root</b>"))).not.toContain("<b>");
 });

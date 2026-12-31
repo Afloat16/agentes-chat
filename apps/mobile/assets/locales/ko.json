@@ -1,8 +1,18 @@
 {
   "ios": {
     "NSPhotoLibraryUsageDescription": "대화에서 사진을 보내는 데 사용합니다.",
-    "NSCameraUsageDescription": "대화에 쓸 사진을 찍고 QR 코드를 스캔하는 데 사용합니다.",
+    "NSCameraUsageDescription": "대화에 쓸 사진을 찍고, QR 코드를 스캔하고, 통화에서 카메라로 나를 보여 주는 데 사용합니다.",
     "NSPhotoLibraryAddUsageDescription": "대화의 사진을 사진 앱에 저장하는 데 사용합니다.",
-    "NSMicrophoneUsageDescription": "대화에서 음성 메시지를 녹음하는 데 사용합니다."
+    "NSMicrophoneUsageDescription": "음성 메시지를 녹음하고 통화에서 말하는 데 사용합니다.",
+    "NSLocationWhenInUseUsageDescription": "에이전트의 요청에서 공유를 탭할 때만 위치를 그 에이전트와 공유하는 데 사용합니다.",
+    "Localizable.strings": {
+      "Content": "콘텐츠",
+      "Automatic": "자동",
+      "Choose a widget": "위젯 선택",
+      "Your team and dashboards": "내 팀과 대시보드",
+      "Your agents at work, or the latest data from a dashboard.": "에이전트가 일하는 모습이나 대시보드의 최신 데이터를 보여 줘요.",
+      "Your team": "내 팀",
+      "Open the app to see your agents": "앱을 열어 에이전트를 확인하세요"
+    }
   }
 }

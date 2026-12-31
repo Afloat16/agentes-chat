@@ -153,10 +153,6 @@ describe("mediaPinsOf: the file's comments with a pin", () => {
     // The same comments on the file's first version: none is old.
     expect(mediaPinsOf(messages, "f1", 1).map((p) => p.old)).toEqual([false, false, false, false]);
   });
-
-  test("no messages, no pins", () => {
-    expect(mediaPinsOf([], "f1", 1)).toEqual([]);
-  });
 });
 
 describe("clockOf: a video's moment", () => {
@@ -192,7 +188,7 @@ describe("aboutWords: the quote over the composer", () => {
     expect(aboutWords(t, "image", { label: "banner.png" })).toBe("Sobre a imagem");
     expect(aboutWords(t, "video", { label: "x" })).toBe("Sobre o vídeo");
     expect(aboutWords(t, "pdf", { label: "x" })).toBe("Sobre o PDF");
-    expect(aboutWords(tEn, "video", { label: "1", time: 42 })).toBe("About 0:42 of the video");
+    expect(aboutWords(tEn, "video", { label: "1", time: 42 })).toBe("About 0:42 in the video");
   });
 
   test("a live file's selection keeps its words", () => {

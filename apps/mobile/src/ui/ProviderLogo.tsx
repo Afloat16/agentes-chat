@@ -6,10 +6,14 @@ import { LOGO_SIZES, type LogoSize, MARK_GRADIENT, markShapes, STACK_RING, stack
 import { useTheme } from "./theme";
 import { initialText } from "./type-scale";
 
-const INITIAL_SIZE = { xs: 9, chip: 10, sm: 13, tile: 18, hero: 24 } as const;
+const INITIAL_SIZE = { xs: 9, chip: 10, row: 12, sm: 13, head: 17, tile: 18, hero: 24 } as const;
+
+/** The sizes that are the mark alone, with no tile: beside words, and leading a list row. */
+const isBare = (size: LogoSize) => size === "xs" || size === "row";
 
 /** The phone's own copies of the image marks (assets/images/brands/README.md). */
 const MARK_IMAGES: Partial<Record<MarkId, number>> = {
+  maestri: require("../../assets/images/brands/maestri.png"),
   gemini: require("../../assets/images/brands/gemini.png"),
   soniox: require("../../assets/images/brands/soniox.png"),
   vscode: require("../../assets/images/brands/vscode.png"),
@@ -18,7 +22,10 @@ const MARK_IMAGES: Partial<Record<MarkId, number>> = {
 export interface ProviderLogoProps {
   /** A provider, plan, brain or mission executor id (`anthropic`, `zai`, `claude_code`…). */
   id: string;
-  /** `xs`: the bare mark beside text; `chip`: a 20 pt tile, for `ProviderStack`; `sm`: 30 pt; `tile`: 48 pt; `hero`: 64 pt raised. */
+  /**
+   * `xs`: the bare mark beside text; `row`: the bare mark leading a list row (`GroupedRow`'s `logo`); `chip`: a 20 pt
+   * tile, for `ProviderStack`; `sm`: 30 pt; `head`: a sheet's head, 44 pt; `tile`: 48 pt; `hero`: 64 pt raised.
+   */
   size?: LogoSize;
   /** Can't be used now (not installed, signed out, computer offline): dimmed, in its own colors. */
   off?: boolean;
@@ -34,12 +41,12 @@ export function ProviderLogo({ id, size = "tile", off = false, label }: Provider
   const { colors, scheme, shadows } = useTheme();
   const drawn = markShapes(id, scheme, colors.ink2);
   const [box, drawing] = LOGO_SIZES[size];
-  const tile = size !== "xs" || !drawn;
+  const tile = !isBare(size) || !drawn;
   return (
     <View
       {...(label
         ? { accessible: true, accessibilityRole: "image" as const, accessibilityLabel: label }
-        : { accessible: false, importantForAccessibility: "no-hide-descendants" as const })}
+        : { accessible: false, "aria-hidden": true })}
       style={[
         { width: box, height: box, alignItems: "center", justifyContent: "center", opacity: off ? 0.5 : 1 },
         tile ? { borderRadius: Math.round(box / 3), backgroundColor: colors.sunken } : null,
@@ -87,7 +94,7 @@ export function ProviderStack({ ids, label }: { ids: readonly string[]; label?: 
     <View
       {...(label
         ? { accessible: true, accessibilityRole: "image" as const, accessibilityLabel: label }
-        : { accessible: false, importantForAccessibility: "no-hide-descendants" as const })}
+        : { accessible: false, "aria-hidden": true })}
       style={{ flexDirection: "row" }}
     >
       {stackChips(ids).map((chip) => (
@@ -102,76 +109,6 @@ export function ProviderStack({ ids, label }: { ids: readonly string[]; label?: 
           <ProviderLogo id={chip.id} size="chip" />
         </View>
       ))}
-    </View>
-  );
-}
-
-/**
- * A group of makers in one tile the size of the others (`sm`): four marks 2 × 2 (the plans of code, the API key's
- * makers). Hidden from screen readers unless given `label`: the row's words name the group. `off`: dimmed, as
- * `ProviderLogo`'s.
- */
-export function ProviderQuad({ ids, label, off = false }: { ids: readonly string[]; label?: string; off?: boolean }) {
-  const { colors, scheme } = useTheme();
-  const [box] = LOGO_SIZES.sm;
-  const cell = 10;
-  return (
-    <View
-      {...(label
-        ? { accessible: true, accessibilityRole: "image" as const, accessibilityLabel: label }
-        : { accessible: false, importantForAccessibility: "no-hide-descendants" as const })}
-      style={{
-        width: box,
-        height: box,
-        borderRadius: Math.round(box / 3),
-        backgroundColor: colors.sunken,
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignContent: "center",
-        justifyContent: "center",
-        gap: 2,
-        paddingHorizontal: (box - cell * 2 - 2) / 2,
-        opacity: off ? 0.5 : 1,
-      }}
-    >
-      {ids.slice(0, 4).map((id) => {
-        const drawn = markShapes(id, scheme, colors.ink2);
-        if (drawn?.image)
-          return (
-            <Image
-              key={id}
-              source={MARK_IMAGES[drawn.key]}
-              contentFit="contain"
-              style={{ width: cell, height: cell }}
-            />
-          );
-        return (
-          <Svg key={id} width={cell} height={cell} viewBox="0 0 24 24">
-            {drawn?.gradient ? (
-              <Defs>
-                <LinearGradient
-                  id={`${MARK_GRADIENT}-${id}`}
-                  x1="0"
-                  y1="12"
-                  x2="24"
-                  y2="12"
-                  gradientUnits="userSpaceOnUse"
-                >
-                  <Stop offset="0" stopColor={drawn.gradient[0]} />
-                  <Stop offset="1" stopColor={drawn.gradient[1]} />
-                </LinearGradient>
-              </Defs>
-            ) : null}
-            {drawn?.shapes.map((shape) => (
-              <Path
-                key={shape.d}
-                d={shape.d}
-                fill={shape.fill === `url(#${MARK_GRADIENT})` ? `url(#${MARK_GRADIENT}-${id})` : shape.fill}
-              />
-            ))}
-          </Svg>
-        );
-      })}
     </View>
   );
 }

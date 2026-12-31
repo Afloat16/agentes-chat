@@ -1,11 +1,13 @@
-import { markTerms } from "@agenteschat/client/lib/search-filters";
+import { useChannelsPick } from "@agenteschat/client";
+import { groupFaceOf } from "@agenteschat/client/lib/group-conversations";
 import * as Clipboard from "expo-clipboard";
 import { type NativeStackNavigationOptions, Stack, useIsFocused } from "expo-router";
-import { memo, type ReactNode, useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, type ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Platform, StyleSheet, type TextLayoutEvent, useWindowDimensions, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { needsHeaderBlur, TAB_BADGE } from "@/lib/nav";
+import { useScreenReaderOn } from "@/lib/screen-reader";
 import {
   BarPressable,
   Button,
@@ -31,14 +33,19 @@ import {
   useHeaderSlot,
   useScrollUnderPushedOptions,
   useTheme,
+  useToast,
 } from "@/ui";
-import { withAlpha } from "@/ui/palette";
-import { usePane, usePaneHeader, useReadableSide } from "@/ui/pane";
+import { BAR_MAX_SCALE, BAR_SUBTITLE, BAR_TITLE } from "@/ui/cover";
+import { ROW_ICON, ROW_SMALL, useRowPlace } from "@/ui/Grouped";
+import { usePane, usePaneHeader } from "@/ui/pane";
 import { usePaneBack } from "@/ui/pane-back";
+import { SOFT_RADIUS } from "@/ui/radius";
+import { SWITCH_H } from "@/ui/Toggle";
 import { useFontScale } from "@/ui/text-scale";
 import { leadBox } from "@/ui/type-scale";
 import { useBubblePart } from "./bubble-part";
-import { useColors } from "./hooks";
+import { GroupFace } from "./GroupFace";
+import { useColors, useOrgId } from "./hooks";
 
 /**
  * Small pieces the screens share that the design system doesn't have as
@@ -47,19 +54,56 @@ import { useColors } from "./hooks";
  */
 
 /** Mentions of me not read yet: the tab bar's red badge, as a channel's on the web. Nothing at zero. */
-export function MentionCount({ count }: { count: number }) {
+export function MentionCount({ count, said }: { count: number; said?: string }) {
   const { t } = useTranslation();
   if (count <= 0) return null;
   return (
-    <View accessible accessibilityLabel={t("shell.unreadMentions", { count })}>
+    <View accessible accessibilityLabel={said ?? t("shell.unreadMentions", { count })}>
       <Count value={count} max={99} inverted fill={TAB_BADGE.background} color={TAB_BADGE.text} />
     </View>
   );
 }
 
+/** Something unread and nothing for you (the web's dot on a column tile): a small dot in the ink, said as `said`. */
+export function UnreadDot({ said }: { said: string }) {
+  const c = useColors();
+  return <View accessible accessibilityLabel={said} style={[styles.unreadDot, { backgroundColor: c.ink }]} />;
+}
+
 /**
- * The rounded square with an icon (channels, threads, missions, sheet titles): the system Settings' tile (`IconTile`,
- * the subject's color, the symbol in white). With `children` (a face, a mark of the caller's own), a neutral tile.
+ * A channel standing where a face would (Conversas' rows and pinned strip, Search, the conversation switcher, a
+ * channel's menu): who is in it, its agents first and then its people (`GroupFace`, ADR 0159, amendment of
+ * 2026-11-29), read off the channel list when `channelId` is given. Never a "#": a blue tile with a big "#" was the
+ * loudest thing on the list and said nothing about the channel. Until the list knows it (an older server, a channel it
+ * doesn't hold), a quiet tile cornered like a face (30%) with the people mark, or `icon` (a lock for a channel I'm not
+ * in), in faint.
+ */
+export function ChannelTile({ channelId, icon, size = 36 }: { channelId?: string; icon?: IconName; size?: number }) {
+  const c = useColors();
+  const orgId = useOrgId();
+  const face = useChannelsPick(orgId, (list) => {
+    const channel = channelId ? list.find((ch) => ch.id === channelId) : undefined;
+    return channel ? groupFaceOf(channel) : null;
+  });
+  if (face) return <GroupFace agentIds={face.agentIds} personIds={face.personIds} size={size} />;
+  return (
+    <View
+      style={[
+        styles.channelTile,
+        { width: size, height: size, borderRadius: Math.round(size * 0.3), backgroundColor: c.sunken },
+      ]}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <Icon name={icon ?? "members"} size={Math.round(size * 0.4)} color={c.faint} />
+    </View>
+  );
+}
+
+/**
+ * The rounded square with an icon (threads, missions, sheet titles): the system Settings' tile (`IconTile`, the
+ * subject's color, the symbol in white). With `children` (a face, a mark of the caller's own), a neutral tile. A channel
+ * in place of a face is `ChannelTile`.
  */
 export function Tile({ icon, size = 36, children }: { icon?: IconName; size?: number; children?: ReactNode }) {
   const c = useColors();
@@ -81,13 +125,9 @@ export interface ActionItem {
   icon?: IconName;
   leading?: ReactNode;
   label: string;
-  /** Search words lit in the label, as the web's results mark them. */
-  marks?: readonly string[];
   hint?: string;
   /** The label and the hint each on one line, cut with an ellipsis (a pick list of names and roles). */
   oneLine?: boolean;
-  /** A slash command shown on the right (`/mission`), in mono: it is code. */
-  code?: string;
   trailing?: ReactNode;
   /** A switch on the right ("Seguir"): the row reads as one, checked or not. */
   checked?: boolean;
@@ -96,46 +136,54 @@ export interface ActionItem {
   onPress?: () => void;
 }
 
-/** An action's icon: the system's symbol at about the label's size (17 points), alone, as the system's menus show it. */
-const ACTION_GLYPH = 24;
-
 /**
- * The list of actions in a sheet, a GroupedList (sheets sit on the grouped gray): an icon or a face in GroupedRow's
- * 36 pt column, the label, a hint under it; the text and the hairline above start together at 64.
+ * The list of actions in a sheet, on a `GroupedList`'s numbers: a line icon or a face, the label, a hint under it, and
+ * what ends the row.
  */
 export function ActionList({ items }: { items: ActionItem[] }) {
   return (
     <GroupedList>
       {items.map((it) => (
-        // `leading`, as a GroupedRow's: GroupedList starts the hairline after its column.
-        <ActionRow key={it.key} item={it} leading={Boolean(it.leading ?? it.icon)} />
+        // `icon` and `leading`, as a GroupedRow's: the list reads off them where its words and hairlines start.
+        <ActionRow key={it.key} item={it} icon={Boolean(it.icon)} leading={Boolean(it.leading)} />
       ))}
     </GroupedList>
   );
 }
 
-/**
- * One action, on a GroupedRow's numbers: 16 pt sides, the 36 pt leading column, 12 apart, 52 tall at least. Drawn
- * again only when its item changes: a list that keeps its items (the search's results) redraws none of them.
- */
-const ActionRow = memo(function ActionRow({ item: it }: { item: ActionItem; leading: boolean }) {
+/** One action, standing as a `GroupedRow` does. Drawn again only when its item changes. */
+const ActionRow = memo(function ActionRow({ item: it }: { item: ActionItem; icon: boolean; leading: boolean }) {
   const c = useColors();
   const fontScale = useFontScale();
-  const leading =
-    it.leading ?? (it.icon ? <Icon name={it.icon} size={ACTION_GLYPH} color={it.danger ? c.danger : c.muted} /> : null);
+  const place = useRowPlace();
   const line = textLineOf("body", fontScale);
-  // A hint that may wrap: the icon and what is on the right stay on the label's line, not the row's middle.
-  const tall = Boolean(it.hint) && !it.oneLine;
-  const onLine = (size: number) => (tall ? leadBox(line, size) : null);
+  // How many lines the label and its hint took as laid out, one each until their text says otherwise. Up to two all is
+  // centred on the row; past two what leads and ends it stands on the label's first line, as in a grouped row.
+  const [laid, setLaid] = useState({ label: 1, hint: 1 });
+  const tall = !it.oneLine && laid.label + (it.hint ? laid.hint : 0) > 2;
+  const linesOf = (part: "label" | "hint") =>
+    it.oneLine
+      ? { numberOfLines: 1 }
+      : {
+          onTextLayout: (e: TextLayoutEvent) => {
+            const n = Math.max(1, e.nativeEvent.lines.length);
+            setLaid((was) => (was[part] === n ? was : { ...was, [part]: n }));
+          },
+        };
   const press = it.onPress;
+  // Off, as a grouped row: its marks fade and its words go faint, never fainter, so the hint saying why stays readable.
+  const off = it.disabled ? styles.actionOff : null;
+  const atLine = tall ? [styles.onLine, { minHeight: line.height }] : null;
   return (
     <RowPressable
       // A switch answers the finger as it flips (and with its switch, not a lit row), as `GroupedRow`'s does.
       light={it.checked === undefined}
+      {...(place.lit ? { lit: place.lit } : {})}
       onPress={
         it.checked !== undefined && press
           ? () => {
-              haptics.selection();
+              // Where the switch lands: Android's own feedback for it on and off, iOS's selection tick.
+              haptics.toggle(!it.checked);
               press();
             }
           : press
@@ -144,45 +192,45 @@ const ActionRow = memo(function ActionRow({ item: it }: { item: ActionItem; lead
       accessibilityRole={it.checked === undefined ? "button" : "switch"}
       {...(it.checked === undefined ? {} : { accessibilityState: { checked: it.checked } })}
       accessibilityLabel={it.hint ? `${it.label}. ${it.hint}` : it.label}
-      style={[styles.action, tall && styles.actionTall, it.disabled && { opacity: 0.4 }]}
+      style={[
+        styles.action,
+        { minHeight: place.minHeight, paddingHorizontal: place.sides },
+        tall ? [styles.actionTall, { paddingVertical: place.tallPadY }] : null,
+      ]}
     >
-      {leading ? (
-        <View style={styles.actionLead}>
-          {tall && !it.leading ? <View style={onLine(ACTION_GLYPH)}>{leading}</View> : leading}
+      {it.leading ? (
+        <View style={[styles.actionLead, { width: place.lead }, off]}>{it.leading}</View>
+      ) : it.icon ? (
+        <View style={[styles.actionLead, { width: place.lead }, tall ? leadBox(line, ROW_ICON) : null, off]}>
+          <Icon name={it.icon} size={ROW_ICON} color={it.danger ? c.danger : c.ink2} />
         </View>
       ) : null}
       <View style={styles.actionText}>
-        <Text variant="body" tone={it.danger ? "danger" : "ink"} {...(it.oneLine ? { numberOfLines: 1 } : {})}>
-          {it.marks
-            ? markTerms(it.label, it.marks).map((part, k) =>
-                part.mark ? (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: segments of one fixed text
-                  <Text key={k} variant="body" style={{ backgroundColor: withAlpha(c.info, 0.22) }}>
-                    {part.text}
-                  </Text>
-                ) : (
-                  part.text
-                ),
-              )
-            : it.label}
+        <Text variant="body" tone={it.disabled ? "faint" : it.danger ? "danger" : "ink"} {...linesOf("label")}>
+          {it.label}
         </Text>
         {it.hint ? (
-          <Text variant="footnote" tone="faint" {...(it.oneLine ? { numberOfLines: 1 } : {})}>
+          <Text
+            variant={ROW_SMALL.variant}
+            // Faint with its label: a darker hint would stand over the label it explains.
+            tone={it.disabled ? "faint" : ROW_SMALL.tone}
+            {...linesOf("hint")}
+          >
             {it.hint}
           </Text>
         ) : null}
       </View>
-      {it.code ? (
-        <View style={tall ? [styles.onLine, { minHeight: line.height }] : null}>
-          <Text style={[styles.mono, { color: c.faint }]}>{it.code}</Text>
-        </View>
-      ) : null}
-      {it.trailing ? (
-        <View style={tall ? [styles.onLine, { minHeight: line.height }] : null}>{it.trailing}</View>
-      ) : null}
+      {it.trailing ? <View style={[atLine, off]}>{it.trailing}</View> : null}
       {it.checked === undefined ? null : (
         // Taller than the label's line: its middle on the line's, as `GroupedRow`'s switch.
-        <View style={tall ? { marginTop: line.middle - 14, marginBottom: line.height - line.middle - 14 } : null}>
+        <View
+          style={[
+            tall
+              ? { marginTop: line.middle - SWITCH_H / 2, marginBottom: line.height - line.middle - SWITCH_H / 2 }
+              : null,
+            off,
+          ]}
+        >
           <ToggleSwitch value={it.checked} />
         </View>
       )}
@@ -197,6 +245,11 @@ const liquidGlass = IOS && !needsHeaderBlur(Platform.OS, Platform.Version);
 export interface PushedHeaderProps {
   title?: ReactNode;
   /**
+   * A page that draws its title itself (`PaperBar`): what the system calls it, in the list of screens a long press on
+   * the way back opens. Nothing of it is drawn in the bar.
+   */
+  name?: string;
+  /**
    * A line under the title (the step, the board, who sent a file), drawn with it in a view of our own: on iOS kept
    * clear of the wider side (`titleSide`) so the bar centres both instead of pushing them against the back button,
    * on Android at the bar's start.
@@ -208,7 +261,8 @@ export interface PushedHeaderProps {
   action?: HeaderWordAction;
   /**
    * Buttons on the right as the system's own bar buttons (iOS; a `menu` opens the system's menu from the button), our
-   * icon buttons in a capsule on Android (`useHeaderActionOptions`). In place of `right`.
+   * icon buttons in a row on Android, a `menu` there Material 3's menu from the button (`useHeaderActionOptions`). In
+   * place of `right`.
    */
   actions?: HeaderAction[];
   /**
@@ -219,13 +273,13 @@ export interface PushedHeaderProps {
   /** Over a sky cover: a clear bar, the back button over the art. */
   plate?: boolean;
   solid?: boolean;
+  /**
+   * iOS: what the system's back button says beside its arrow (a conversation's: how many others have something new);
+   * null: the arrow alone.
+   */
+  back?: string | null;
   /** The screen sits on the grouped gray (the bar matches it where it is opaque: Android). */
   grouped?: boolean;
-  /**
-   * iOS: the system's large title (a string `title`), over a scroll view that is the screen's first child: it folds
-   * into the bar as the list scrolls, and the bar takes the system's material over what passes under it.
-   */
-  largeTitle?: boolean;
 }
 
 /**
@@ -236,10 +290,11 @@ export interface PushedHeaderProps {
  * The bar is opaque by default (`solid`, content lays out below it); `solid={false}` makes content scroll
  * under it (glass on iOS 26, blur before; the screen's scroll view needs
  * `contentInsetAdjustmentBehavior="automatic"`); `plate` puts a clear bar over a full-bleed cover. On Android
- * the right actions float in a `HeaderCapsule` and the back button is a round plate (`usePushedOptions`);
- * its opaque bar takes the screen's color (`grouped`), so no band shows above a grouped gray screen.
+ * the right actions are Material 3's top app bar actions, icon buttons in a row with no container around them
+ * (`HeaderCapsule`), and the back button is the toolbar's arrow; its opaque bar takes the screen's color (`grouped`),
+ * so no band shows above a grouped gray screen.
  * `action` is a word on the right that saves (Conta's "OK"): the system's bar button on iOS (prominent on
- * iOS 26), our small primary button on Android.
+ * iOS 26), our small primary button on Android, before the icon buttons there so the overflow (⋮) ends the bar.
  * Inside a pane of a two-pane layout (ADR 0212: the iPhone Duo's inner display) the same title, line and buttons are
  * the pane's own bar (`PaneHeader`), and the navigator's options are left alone.
  */
@@ -286,24 +341,30 @@ function PaneHeader({
   return null;
 }
 
+/** A bar with no title: a view with nothing in it, since with none the system draws the screen's own. */
+const NO_TITLE = () => <View />;
+
 /** `PushedHeader` as the navigator's bar: the screen's header options. */
 function NativeHeader({
   title,
+  name,
   right,
   action,
   plate = false,
   solid = true,
+  back,
   grouped = false,
-  largeTitle = false,
   actions,
   lead,
   subtitle,
   subtitleColor,
 }: PushedHeaderProps) {
   const { colors } = useTheme();
+  const { t } = useTranslation();
+  const backWord = t("mobile.common.back");
   const scrollUnder = useScrollUnderPushedOptions();
   const barTone = grouped && Platform.OS === "android" ? colors.grouped : null;
-  const text = typeof title === "string" ? title : "";
+  const text = name ?? (typeof title === "string" ? title : "");
   const titleNode = useHeaderSlot(typeof title === "string" ? null : title);
   const rightNode = useHeaderSlot(right);
   // The bar of the navigator the app uses has no subtitle: a title with a line is drawn, both, in a view of our own.
@@ -314,6 +375,7 @@ function NativeHeader({
   // What stands on the right, which a drawn title and its line keep clear of on both sides.
   const rightCount = (actions?.length ?? 0) + (lead != null ? 1 : 0) + (right ? 1 : 0);
   const hasRight = Boolean(right);
+  const named = name !== undefined;
   // The action's press always reaches its latest handler; the options change only with its word and state.
   const press = useRef(action?.onPress);
   useLayoutEffect(() => {
@@ -322,19 +384,9 @@ function NativeHeader({
   const word = action?.label ?? null;
   const wordOff = action?.disabled ?? false;
   const wordOpens = action?.opens ?? false;
-  const { width } = useWindowDimensions();
-  const fontScale = useFontScale();
-  // iOS: words too long to centre between a wide right side (a word beside a button, several buttons) and the back
-  // button start by the back button, as the system lays out a title that can't be centred. Centred on the screen they
-  // sat against that side's buttons, far from the back button. A short one ("Você" beside "Editar") stays the system's
-  // own, centred. Not a large title (the system draws it), not on Android (the bar's start already).
-  const leading =
-    IOS &&
-    !custom &&
-    !largeTitle &&
-    text !== "" &&
-    titleSide(word, rightCount) > LEADING_FROM &&
-    !titleFitsCentred(text, titleSide(word, rightCount), width, fontScale);
+  const wordBusy = action?.busy ?? false;
+  const read = useScreenReaderOn();
+  const inks = useMemo(() => ({ fill: colors.ink, quiet: read ? null : colors.faint }), [colors, read]);
   const actionOptions = useHeaderActionOptions({ right: actions, lead });
   const hasActions = (actions?.length ?? 0) > 0 || lead != null;
   // Stable options: `setOptions` runs when the title or the presence of actions change, not on
@@ -343,15 +395,15 @@ function NativeHeader({
     () => ({
       ...(plate ? coverBarOptions : solid ? {} : scrollUnder),
       ...(barTone && !plate ? { headerStyle: { backgroundColor: barTone } } : null),
-      // Said either way: the screen's options merge, so one set without it kept the large title an earlier render
-      // turned on (an empty band over a view that draws none, a search that never folded the title away).
-      ...(IOS ? { headerLargeTitleEnabled: largeTitle } : null),
-      ...(largeTitle && IOS
-        ? { headerLargeTitleShadowVisible: false, headerLargeTitleStyle: { color: colors.ink } }
+      // Said either way, once a screen says what its back button carries: the screen's options merge.
+      ...(IOS && back !== undefined
+        ? { headerBackTitle: back ?? backWord, headerBackButtonDisplayMode: back ? "default" : "minimal" }
         : null),
       title: text,
-      headerTitle: leading
-        ? () => <LeadingTitle text={text} side={titleSide(word, rightCount)} />
+      // Words alone are the system's own title, however long: it centres them when they fit and lays them out and
+      // cuts them itself when they don't, as on every other pushed screen.
+      headerTitle: named
+        ? NO_TITLE
         : custom
           ? () => (
               <HeaderTitle
@@ -364,27 +416,16 @@ function NativeHeader({
             )
           : text,
       ...(word !== null && IOS
-        ? {
-            unstable_headerRightItems: () => [
-              {
-                type: "button" as const,
-                label: word,
-                accessibilityLabel: word,
-                variant: wordVariant(wordOpens),
-                disabled: wordOff,
-                onPress: () => press.current?.(),
-              },
-            ],
-          }
-        : // Said either way, as the large title: a screen's options merge, so a bar that drops its system buttons for
-          // `right` would keep them from the earlier options, and they hide `right` on iOS.
+        ? { unstable_headerRightItems: () => [wordItem(word, wordOff, wordOpens, inks, () => press.current?.())] }
+        : // Said either way: a screen's options merge, so a bar that drops its system buttons for `right` would keep
+          // them from the earlier options, and they hide `right` on iOS.
           IOS
           ? { unstable_headerRightItems: undefined }
           : null),
       headerRight: hasRight
         ? () => (
             <BarPressable>
-              <View style={styles.headerRight}>
+              <View style={[styles.headerRight, !IOS && styles.barEnd]}>
                 <HeaderCapsule>
                   <HeaderSlot slot={rightNode} />
                 </HeaderCapsule>
@@ -393,18 +434,21 @@ function NativeHeader({
           )
         : word !== null && !IOS
           ? () => (
-              <View style={styles.headerRight}>
+              <View style={[styles.headerRight, styles.barEnd]}>
                 <Button
-                  size="sm"
+                  size="bar"
                   variant={wordOpens ? "secondary" : "primary"}
                   label={word}
                   disabled={wordOff}
+                  loading={wordBusy}
                   onPress={() => press.current?.()}
                 />
               </View>
             )
           : undefined,
-      ...(hasActions ? withWord(actionOptions, word, wordOff, wordOpens, () => press.current?.()) : null),
+      ...(hasActions
+        ? withWord(actionOptions, word, wordOff, wordOpens, wordBusy, inks, () => press.current?.())
+        : null),
     }),
     [
       hasActions,
@@ -413,11 +457,11 @@ function NativeHeader({
       solid,
       scrollUnder,
       barTone,
-      largeTitle,
-      colors.ink,
+      back,
+      backWord,
       text,
+      named,
       custom,
-      leading,
       line,
       subtitleColor,
       rightCount,
@@ -427,6 +471,8 @@ function NativeHeader({
       word,
       wordOff,
       wordOpens,
+      wordBusy,
+      inks,
     ],
   );
   // Nothing of its own in the screen, only its options: the navigator finds a screen's list through its first
@@ -445,47 +491,51 @@ const titleSide = (word: string | null, buttons: number) => {
   return 16 + Math.max(44, right) + 8;
 };
 
-/**
- * Whether the bar's title fits centred between its two sides (`side`, the wider one's), at the bar's 17 points
- * (about 9 a letter) scaled with the person's text size.
- */
-export const titleFitsCentred = (text: string, side: number, width: number, fontScale = 1) =>
-  text.length * 9 * fontScale <= width - 2 * side;
-
 /** The system's bar button for a word: plain when it opens a screen, filled (prominent on iOS 26) when it saves. */
-const wordVariant = (opens: boolean) =>
-  opens ? ("plain" as const) : liquidGlass ? ("prominent" as const) : ("done" as const);
-
-/** The back button's side (`titleSide` with nothing on the right). */
-const BACK_SIDE = titleSide(null, 0);
-/** Past this the right side outweighs the back button: more than one button, or a word with one. */
-const LEADING_FROM = BACK_SIDE + 40;
+// A disabled prominent button darkens the word and its background together on glass.
+const wordVariant = (opens: boolean, disabled: boolean) =>
+  opens || (disabled && liquidGlass) ? ("plain" as const) : liquidGlass ? ("prominent" as const) : ("done" as const);
 
 /**
- * A title in words where the right side is wide (`leading`): nearly as wide as the room between the back button and
- * that side (8 points short, so the bar never squeezes it), too wide to centre, so the bar lays it by the back
- * button, the words at its start.
+ * The word as an item of the iPhone's bar. One that can't be pressed yet ("Create" with nothing written) is quiet but
+ * still read, as the bar's other words (`useHeaderActionOptions`): over glass the system dims one it has off to a shade
+ * off the page. So it stays on there, in the `quiet` ink, and does nothing here. Null: a screen reader has to say it is
+ * off.
+ *
+ * One that saves says its `fill` itself: on the first page the app opens (from a link, a notice), iOS 26 makes the
+ * button before the bar has the theme's ink, and keeps it in the system's blue.
  */
-function LeadingTitle({ text, side }: { text: string; side: number }) {
-  const { width } = useWindowDimensions();
-  return (
-    <View style={{ width: Math.max(0, width - BACK_SIDE - side - 8) }}>
-      <Text variant="body" numberOfLines={1} accessibilityRole="header" style={styles.titleText}>
-        {text}
-      </Text>
-    </View>
-  );
+const wordItem = (label: string, off: boolean, opens: boolean, inks: WordInks, onPress: () => void) => ({
+  type: "button" as const,
+  label,
+  accessibilityLabel: label,
+  variant: wordVariant(opens, off),
+  ...(opens || off ? {} : { tintColor: inks.fill }),
+  ...(off && inks.quiet ? { labelStyle: { color: inks.quiet } } : { disabled: off }),
+  onPress: () => {
+    if (!off) onPress();
+  },
+});
+
+/** What an item of the iPhone's bar fills a word that saves with, and says one that is off in (`wordItem`). */
+interface WordInks {
+  fill: string;
+  quiet: string | null;
 }
 
 /**
- * A word and buttons together on a bar (a task's "Concluir" beside its "…"): the word at the bar's end, the buttons
- * before it (the system's own on iOS; on Android our capsule, then the word's button).
+ * A word and buttons together on a bar (a task's "Mark done" beside its "…"): on iOS the word at the bar's end, the
+ * system's own buttons before it. On Android the word's button first, then our icon buttons: Material 3's top app bar
+ * ends with its overflow menu, so the "…" stays the last thing in the bar. While what the word does is under way
+ * (`busy`, Android), its button keeps its place with its own spinner and takes no press, as a word alone does.
  */
 function withWord(
   opts: NativeStackNavigationOptions,
   word: string | null,
   disabled: boolean,
   opens: boolean,
+  busy: boolean,
+  inks: WordInks,
   onPress: () => void,
 ): NativeStackNavigationOptions {
   if (word === null) return opts;
@@ -493,17 +543,7 @@ function withWord(
     const items = opts.unstable_headerRightItems;
     return {
       ...opts,
-      unstable_headerRightItems: (props) => [
-        {
-          type: "button" as const,
-          label: word,
-          accessibilityLabel: word,
-          variant: wordVariant(opens),
-          disabled,
-          onPress,
-        },
-        ...(items?.(props) ?? []),
-      ],
+      unstable_headerRightItems: (props) => [wordItem(word, disabled, opens, inks, onPress), ...(items?.(props) ?? [])],
     };
   }
   const buttons = opts.headerRight;
@@ -511,14 +551,18 @@ function withWord(
     ...opts,
     headerRight: (props) => (
       <View style={[styles.headerRight, styles.headerWithWord]}>
+        {/* Its own box: the button sits centred on the bar's row, not at its top. */}
+        <View>
+          <Button
+            size="bar"
+            variant={opens ? "secondary" : "primary"}
+            label={word}
+            disabled={disabled}
+            loading={busy}
+            onPress={onPress}
+          />
+        </View>
         {buttons?.(props)}
-        <Button
-          size="sm"
-          variant={opens ? "secondary" : "primary"}
-          label={word}
-          disabled={disabled}
-          onPress={onPress}
-        />
       </View>
     ),
   };
@@ -534,12 +578,22 @@ export interface HeaderWordAction {
    * bar button, as the phone's own apps draw it, not the filled one that saves; our secondary button on Android.
    */
   opens?: boolean;
+  /**
+   * Android only: what the word does is under way (a save): its button stays, with its own spinner, and takes no press.
+   * iOS shows the spinner in the word's place instead (a settings page passes it as the bar's `right`).
+   */
+  busy?: boolean;
 }
 
 /**
  * A title of our own in the native bar (centered on iOS, leading on Android): a view (the conversation's pill), or the
- * words with their line under them. `side`: the room kept on each side, the wider side's, so iOS centres it instead
- * of pushing it against the back button.
+ * words with their line under them, in the bar's title type (`BAR_TITLE`, `BAR_SUBTITLE`: Material 3's Title Large
+ * over Label Medium on Android, the system bar's semibold body over the caption on iOS). `side`: the room kept on each
+ * side, the wider side's, so iOS centres it instead of pushing it against the back button. Android takes all the room
+ * the bar gives it: the navigator puts a drawn title in a view that already spans from the back arrow to the buttons,
+ * and Material 3's title fills that span before it is cut (a width kept for iOS's centring cut it some 45 points early
+ * there), less the 4 Material keeps after a title (TopAppBarHorizontalPadding): the bar ends 4 from the edge, so the
+ * title ends 8 from it with nothing on its right and 4 before what is there, as the native title and a pane's do.
  */
 function HeaderTitle({
   text,
@@ -557,9 +611,14 @@ function HeaderTitle({
   const { width } = useWindowDimensions();
   const c = useColors();
   return (
-    <View style={[styles.headerTitle, { maxWidth: width - 2 * side }]}>
+    <View style={[styles.headerTitle, IOS ? { maxWidth: width - 2 * side } : styles.titleEnd]}>
       {text ? (
-        <Text variant="body" numberOfLines={1} style={styles.titleText}>
+        <Text
+          variant={BAR_TITLE.variant}
+          numberOfLines={1}
+          maxFontSizeMultiplier={BAR_MAX_SCALE}
+          style={BAR_TITLE.style}
+        >
           {text}
         </Text>
       ) : (
@@ -569,7 +628,12 @@ function HeaderTitle({
         </BarPressable>
       )}
       {line ? (
-        <Text variant="caption" numberOfLines={1} style={{ color: lineColor ?? c.muted }}>
+        <Text
+          variant={BAR_SUBTITLE.variant}
+          numberOfLines={1}
+          maxFontSizeMultiplier={BAR_MAX_SCALE}
+          style={[BAR_SUBTITLE.style, { color: lineColor ?? c.muted }]}
+        >
           {line}
         </Text>
       ) : null}
@@ -598,12 +662,45 @@ export const successHaptic = () => haptics.success();
 /** Didn't work: a connection that failed. */
 export const errorHaptic = () => haptics.error();
 
-/** Puts a text on the clipboard; resolves false when the system refused. */
-export function copyText(text: string): Promise<boolean> {
-  return Clipboard.setStringAsync(text).then(
-    (ok) => ok !== false,
+/**
+ * Android 13 and later confirm every copy themselves, at the bottom of the screen with a preview of what was copied:
+ * an app's own word for it there says it twice (Android's guide asks apps to drop it from Android 13 on).
+ */
+const SYSTEM_SAYS_COPIED = Platform.OS === "android" && typeof Platform.Version === "number" && Platform.Version >= 33;
+
+/**
+ * Puts a text on the clipboard; resolves false when the system refused. `confirm` is the app's word that it was copied
+ * (its toast), said only where the system says nothing of its own (`SYSTEM_SAYS_COPIED`); a refusal is the caller's to
+ * say, everywhere. `sensitive` (a token, a secret) keeps the text out of Android's preview of the copy and out of the
+ * keyboard's clipboard suggestions.
+ */
+export function copyText(
+  text: string,
+  { sensitive = false, confirm }: { sensitive?: boolean; confirm?: () => void } = {},
+): Promise<boolean> {
+  return Clipboard.setStringAsync(text, sensitive ? { android: { isSensitive: true } } : undefined).then(
+    (ok) => {
+      const copied = ok !== false;
+      if (copied && !SYSTEM_SAYS_COPIED) confirm?.();
+      return copied;
+    },
     () => false,
   );
+}
+
+/**
+ * Copies in the open a text and says it went (`said`, where the system says nothing of its own), or that it couldn't.
+ * Whoever asks for it calls it `copyText` too: `test/copy.test.tsx` lists what every call by that name copies.
+ */
+export function useCopyText(): (text: string, said: string) => void {
+  const { t } = useTranslation();
+  const toast = useToast();
+  return useLatest((text: string, said: string) => {
+    void copyText(text, { confirm: () => toast({ title: said, icon: "copy" }) }).then((went) => {
+      if (went) successHaptic();
+      else toast({ title: t("mobile.app.failed"), icon: "x" });
+    });
+  });
 }
 
 /** Code only (branches, commands). */
@@ -621,71 +718,66 @@ export function Loaded({ children }: { children: ReactNode }) {
   return <Animated.View entering={reducedMotion ? undefined : LOADED_IN}>{children}</Animated.View>;
 }
 
-/** A screen's one action, pinned under its scroll over the home indicator: always at hand, however long the list. */
-export function BottomBar({ bottom, children }: { bottom: number; children: ReactNode }) {
-  const c = useColors();
-  // On a large screen its action keeps to the page's readable column (ADR 0212).
-  const side = useReadableSide();
-  return (
-    <View
-      style={[
-        styles.bar,
-        {
-          paddingHorizontal: 16 + side,
-          paddingBottom: bottom + 10,
-          backgroundColor: c.grouped,
-          borderTopColor: c.line2,
-        },
-      ]}
-    >
-      {children}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  bar: { paddingHorizontal: 16, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth },
+  unreadDot: { width: 8, height: 8, borderRadius: 4 },
   tile: { alignItems: "center", justifyContent: "center" },
+  channelTile: { alignItems: "center", justifyContent: "center", borderCurve: "continuous" },
   action: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    minHeight: GROUPED_ROW.minHeight,
-    paddingHorizontal: GROUPED_ROW.padX,
+    gap: GROUPED_ROW.gap,
     paddingVertical: GROUPED_ROW.padY,
   },
-  // A wrapping hint: the label starts where a one-line row's does (its 22 points centred in 52), as GroupedRow's.
-  actionTall: { alignItems: "flex-start", paddingVertical: GROUPED_ROW.tallPadY },
+  // Past two lines the label starts where a one-line row's does.
+  actionTall: { alignItems: "flex-start" },
   onLine: { justifyContent: "center" },
-  // GroupedRow's leading column: the text starts where GroupedList's hairline does.
-  actionLead: { width: GROUPED_ROW.lead, alignItems: "center", justifyContent: "center" },
+  actionLead: { alignItems: "center", justifyContent: "center" },
+  // A grouped row's off marks (`GroupedRow`).
+  actionOff: { opacity: 0.4 },
   actionText: { flex: 1, minWidth: 0 },
-  mono: { fontFamily: MONO, fontSize: 13 },
   headerTitle: { alignItems: Platform.OS === "ios" ? "center" : "flex-start", minWidth: 0 },
-  titleText: { fontWeight: "600" },
+  // Android: Material 3's 4 after a drawn title (TopAppBarHorizontalPadding), inside the bar's own 4 at its end.
+  titleEnd: { marginRight: 4 },
   headerRight: { flexDirection: "row", alignItems: "center" },
+  // Android: the bar ends 4 from the edge, so a word or a view of ours ends 16 in, where a last icon's glyph does.
+  barEnd: { marginRight: 12 },
   headerWithWord: { gap: 8 },
 });
 
 /**
- * A raised, neutral surface (the cards inside messages): raised background, the e1 shadow (e2 for what
- * asks for you: an approval) and lit top edge. Under someone else's words in a conversation of bubbles, the bubble's
- * own fill and no shadow (`BubblePartContext`): the card is a bubble of that message.
+ * A card drawn by a screen of its own. In a conversation, a message's: raised background, its edge's line, the e1
+ * shadow (e2 for what asks for you: an approval) and lit top edge. The line keeps a white card's edge on the white
+ * page, where the shadow alone left it to faint gray (a 1dp outline on Android, as its containers'). Under a message's
+ * words in a conversation of bubbles, the bubbles' own gray with no hairline and no shadow (`BubblePartContext`): the
+ * card is a bubble of that message (ADR 0259, addendum of 2026-12-14). On a screen's paper (ADR 0339), the one soft
+ * card with its corner, no edge and no shadow (e1), or a plate that floats over the paper on its shadow alone (e2).
  */
 export function useSurface(elevation: "e1" | "e2" = "e1") {
-  const { colors, shadows } = useTheme();
+  const { colors, shadows, paper } = useTheme();
   const part = useBubblePart();
-  return useMemo(
-    () =>
-      part
-        ? { backgroundColor: part.fill, ...part.edge }
-        : { backgroundColor: colors.raised, boxShadow: `${shadows[elevation]}, ${shadows.top}` },
-    [part, colors.raised, shadows, elevation],
-  );
+  return useMemo(() => {
+    if (part) return { backgroundColor: part.fill, ...part.edge };
+    if (paper)
+      return elevation === "e2"
+        ? { backgroundColor: colors.lift, boxShadow: shadows.e2 }
+        : { backgroundColor: colors.raised, borderRadius: SOFT_RADIUS, borderCurve: "continuous" as const };
+    return {
+      backgroundColor: colors.raised,
+      borderWidth: Platform.OS === "android" ? 1 : StyleSheet.hairlineWidth,
+      borderColor: colors.line,
+      boxShadow: `${shadows[elevation]}, ${shadows.top}`,
+    };
+  }, [part, paper, colors.raised, colors.lift, colors.line, shadows, elevation]);
 }
 
 /** Agents inside stop moving while the screen is not showing (another screen is on top). */
 export function FocusLive({ children }: { children: ReactNode }) {
   const focused = useIsFocused();
   return <LivePause paused={!focused}>{children}</LivePause>;
+}
+
+/** A row's mark while picking: the system's empty circle, the accent's filled check once picked. */
+export function PickMark({ on }: { on: boolean }) {
+  const c = useColors();
+  return <Icon name={on ? "checkc" : "circle"} filled={on} size={24} color={on ? c.agent : c.label3} />;
 }

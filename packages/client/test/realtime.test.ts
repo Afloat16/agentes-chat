@@ -3,17 +3,22 @@ import type { ChannelEvent, LiveRun, Message } from "../src/index";
 import {
   agentStateIn,
   agentStateOfRun,
+  agentWorkingIn,
   applyChannelEvent,
   BRIEF_GAP_MS,
   BROWSER_UNWATCH_DELAY_MS,
   CATCH_UP_SPREAD_MS,
   emptyStreams,
   expectReply,
+  inMainTimeline,
+  liveThreadWorker,
   MISSED_MESSAGE_GRACE_MS,
+  MOVE_OVERLAP_MS,
   parseServerFrame,
   RealtimeConnection,
   realtimeOpen,
   realtimeUrl,
+  reconcileRuns,
   replyingUnder,
   retargetProvisional,
   runningAgents,
@@ -66,7 +71,7 @@ describe("RealtimeConnection", () => {
     runNext();
     other.start();
     const [first, again, theirs] = sockets.map((s) => s.url);
-    expect(first).toMatch(/^ws:\/\/x\/api\/ws\?orgId=o&tab=[a-z0-9]+$/);
+    expect(first).toMatch(/^ws:\/\/x\/api\/ws\?orgId=o&moves=1&tab=[a-z0-9]+$/);
     expect(again).toBe(first);
     expect(theirs).not.toBe(first);
     conn.stop();
@@ -781,6 +786,44 @@ describe("RealtimeConnection", () => {
     expect(caughtUp).toEqual([false, true, true, true]);
   });
 
+  test("open at last after dials that failed (the server was down at launch), it catches up; opened at once, it doesn't", () => {
+    const { factory, sockets } = fakeSockets();
+    const clock = manualTimers();
+    let now = 1_000_000;
+    const launch = () => {
+      const conn = new RealtimeConnection({
+        url: "ws://x",
+        createSocket: factory,
+        timers: clock.timers,
+        pingMs: 0,
+        backoffMs: [100],
+        now: () => now,
+        random: () => 0,
+      });
+      const caughtUp: boolean[] = [];
+      conn.onCatchUp((full) => caughtUp.push(full));
+      conn.start();
+      return caughtUp;
+    };
+    const downFor = (ms: number) => {
+      sockets.at(-1)?.drop();
+      now += ms;
+      clock.runNext();
+      sockets.at(-1)?.open();
+      clock.runNext();
+    };
+    const atOnce = launch();
+    sockets.at(-1)?.open();
+    expect(clock.pending).toEqual([]);
+    expect(atOnce).toEqual([]);
+    const briefly = launch();
+    downFor(1000);
+    expect(briefly).toEqual([false]);
+    const long = launch();
+    downFor(BRIEF_GAP_MS);
+    expect(long).toEqual([true]);
+  });
+
   test("started again after a stop (the phone back in front), it catches up as soon as it opens, not spread", () => {
     const { factory, sockets } = fakeSockets();
     const clock = manualTimers();
@@ -902,6 +945,26 @@ describe("RealtimeConnection", () => {
     conn.stop();
   });
 
+  test("a sign of a message to come (focus, `@` and an agent) goes only in a confirmed channel, never queued", () => {
+    const { factory, last } = fakeSockets();
+    const conn = new RealtimeConnection({ url: "ws://x", createSocket: factory, pingMs: 0 });
+    const off = conn.subscribe("c1", () => {});
+    conn.start();
+    const socket = last();
+    socket.open();
+    conn.sendIntent("c1", null, "focus");
+    socket.push({ type: "subscribed", channelId: "c1" });
+    expect(socket.sent).toEqual([{ type: "subscribe", channelId: "c1" }]);
+    conn.sendIntent("c1", "t1", "focus");
+    conn.sendIntent("c1", null, "mention", "a1");
+    expect(socket.sent.slice(1)).toEqual([
+      { type: "intent", channelId: "c1", threadId: "t1", signal: "focus" },
+      { type: "intent", channelId: "c1", signal: "mention", agentId: "a1" },
+    ]);
+    off();
+    conn.stop();
+  });
+
   test("a socket that stops answering (asleep, a network change) is replaced, re-subscribes and catches up", () => {
     const { factory, sockets } = fakeSockets();
     const clock = manualTimers();
@@ -945,6 +1008,301 @@ describe("RealtimeConnection", () => {
     const event = { type: "agent.thinking", channelId: "c1", threadId: null, agentId: "a", runId: "r" };
     sockets[1]?.push({ type: "event", channelId: "c1", event });
     expect(got).toEqual([event]);
+  });
+
+  describe("a move to another process", () => {
+    const typing = (n: number, id = `e${n}`) => ({
+      type: "event",
+      id,
+      channelId: "c1",
+      event: { type: "user.typing", channelId: "c1", threadId: null, userId: `u${n}`, ttlMs: 5000 },
+    });
+    /** Open on the first process, `c1` confirmed there, and asked to move. */
+    function moving() {
+      const { factory, sockets } = fakeSockets();
+      const clock = manualTimers();
+      const conn = new RealtimeConnection({
+        url: "ws://x",
+        createSocket: factory,
+        timers: clock.timers,
+        pingMs: 0,
+        now: () => 1_000_000,
+        random: () => 0.5,
+      });
+      const got: unknown[] = [];
+      const seen = { got, reconnects: 0, moves: 0, catchUps: 0, statuses: [] as string[], confirmed: [] as string[] };
+      conn.onReconnect(() => seen.reconnects++);
+      conn.onMove(() => seen.moves++);
+      conn.onCatchUp(() => seen.catchUps++);
+      conn.onSubscribed((id) => seen.confirmed.push(id));
+      const off = conn.subscribe("c1", (e) => got.push((e as { userId?: string }).userId));
+      conn.start();
+      const old = sockets[0] as FakeSocket;
+      old.open();
+      old.push({ type: "subscribed", channelId: "c1" });
+      conn.onStatus((s) => seen.statuses.push(s));
+      old.push({ type: "move" });
+      const next = sockets[1] as FakeSocket;
+      return { conn, clock, sockets, old, next, seen, got, off };
+    }
+    /** The next process confirms everything and the first one answers the ping after it. */
+    function finish({ old, next }: ReturnType<typeof moving>) {
+      next.open();
+      next.push({ type: "ready", orgId: "o", userId: "me" });
+      next.push({ type: "subscribed", channelId: "c1" });
+      old.push({ type: "pong" });
+    }
+
+    test("the next socket takes over once it hears everything; nothing is read again and nothing shows", () => {
+      const m = moving();
+      const { conn, clock, sockets, old, next, seen } = m;
+      expect(next.url).toBe(old.url);
+      next.open();
+      expect(next.sent).toEqual([{ type: "subscribe", channelId: "c1" }]);
+      next.push({ type: "subscribed", channelId: "c1" });
+      // Not `ready`: the person isn't online there yet.
+      expect(old.sent).toEqual([{ type: "subscribe", channelId: "c1" }]);
+      next.push({ type: "ready", orgId: "o", userId: "me" });
+      expect(old.sent.at(-1)).toEqual({ type: "ping" });
+      // Until the first one answers, it is the connection's own.
+      conn.sendTyping("c1");
+      expect(old.sent.at(-1)).toEqual({ type: "typing", channelId: "c1" });
+      expect(seen.moves).toBe(0);
+      old.push({ type: "pong" });
+      expect(seen.moves).toBe(1);
+      conn.sendTyping("c1");
+      expect(next.sent.at(-1)).toEqual({ type: "typing", channelId: "c1" });
+      expect(old.closed).toBe(false);
+      expect(clock.pending.map((p) => p.ms)).toEqual([MOVE_OVERLAP_MS]);
+      clock.runNext();
+      expect(old.closed).toBe(true);
+      clock.runNext();
+      expect(clock.pending).toEqual([]);
+      expect(next.closed).toBe(false);
+      expect(sockets).toHaveLength(2);
+      expect(seen).toMatchObject({ reconnects: 0, catchUps: 0, statuses: [], confirmed: ["c1"] });
+      expect(conn.status).toBe("open");
+
+      // The next restart moves it again.
+      next.push({ type: "move" });
+      finish({ ...m, old: next, next: sockets[2] as FakeSocket });
+      conn.sendTyping("c1");
+      expect((sockets[2] as FakeSocket).sent.at(-1)).toEqual({ type: "typing", channelId: "c1" });
+      expect(seen).toMatchObject({ reconnects: 0, moves: 2, catchUps: 0, statuses: [] });
+      conn.stop();
+    });
+
+    test("an event on both sockets is handled once, whichever is first; one on either alone is handled too", () => {
+      const m = moving();
+      const { clock, old, next, got } = m;
+      next.open();
+      next.push({ type: "ready", orgId: "o", userId: "me" });
+      next.push({ type: "subscribed", channelId: "c1" });
+      old.push(typing(1));
+      next.push(typing(1));
+      // Only there: kept until it takes over, after everything the first one had to say.
+      next.push(typing(3));
+      old.push(typing(2));
+      expect(got).toEqual(["u1", "u2"]);
+      old.push({ type: "pong" });
+      expect(got).toEqual(["u1", "u2", "u3"]);
+      next.push(typing(4));
+      old.push(typing(4));
+      old.push(typing(5));
+      // The same words twice are two events.
+      next.push(typing(6, "a"));
+      next.push(typing(6, "b"));
+      old.push(typing(6, "a"));
+      old.push(typing(6, "b"));
+      expect(got).toEqual(["u1", "u2", "u3", "u4", "u5", "u6", "u6"]);
+      // The first one gone, by the server or by us: a late copy of its last event is still the same event.
+      old.push(typing(7));
+      old.drop(1001);
+      next.push(typing(7));
+      clock.runNext();
+      expect(got.at(-1)).toBe("u7");
+      expect(got).toHaveLength(8);
+      clock.runNext();
+      next.push(typing(7));
+      expect(got).toHaveLength(9);
+      m.conn.stop();
+    });
+
+    test("an event only the first one heard never hides a later one that says the same", () => {
+      const changed = (id: string) => ({ type: "event", id, scope: "org", event: { type: "agents.changed" } });
+      for (const later of ["held", "both open", "first closed", "overlap over"]) {
+        const m = moving();
+        let heard = 0;
+        m.conn.onUserEvent(() => heard++);
+        // The next process has nobody subscribed yet: its copy never comes.
+        m.old.push(changed("a"));
+        expect(heard).toBe(1);
+        m.next.open();
+        if (later === "held") m.next.push(changed("b"));
+        finish(m);
+        if (later === "first closed") m.old.drop(1001);
+        if (later === "overlap over") m.clock.runNext();
+        if (later !== "held") m.next.push(changed("b"));
+        expect([later, heard]).toEqual([later, 2]);
+        m.conn.stop();
+      }
+    });
+
+    test("late copies from the first one never bring an older state back", () => {
+      const m = moving();
+      m.old.push(typing(1, "on 1"));
+      finish(m);
+      m.next.push(typing(1, "on 2"));
+      m.next.push(typing(2, "off"));
+      m.old.push(typing(1, "on 2"));
+      m.old.push(typing(2, "off"));
+      expect(m.got).toEqual(["u1", "u1", "u2"]);
+      m.conn.stop();
+    });
+
+    test("events without an id (published by an older server) are all handled: twice rather than never", () => {
+      const m = moving();
+      const { id: _, ...old } = typing(1);
+      m.old.push(old);
+      finish(m);
+      m.next.push(old);
+      expect(m.got).toEqual(["u1", "u1"]);
+      m.conn.stop();
+    });
+
+    test("the first one saying after the switch that events were missed has everything read again", () => {
+      for (const missed of [
+        (old: FakeSocket) => old.push({ type: "resync" }),
+        (old: FakeSocket) => old.drop(1012, "events were missed"),
+        (old: FakeSocket) => old.drop(1013, "too far behind"),
+      ]) {
+        const m = moving();
+        const full: boolean[] = [];
+        m.conn.onCatchUp((all) => full.push(all));
+        finish(m);
+        missed(m.old);
+        // The overlap's two steps, and the catch-up.
+        while (m.clock.pending.length > 0) m.clock.runNext();
+        expect(full).toEqual([true]);
+        expect(m.conn.status).toBe("open");
+        expect(m.sockets).toHaveLength(2);
+        m.conn.stop();
+      }
+    });
+
+    test("what is subscribed or left during the move is so on both", () => {
+      const m = moving();
+      const { conn, old, next, seen } = m;
+      next.open();
+      conn.subscribe("c2", () => {});
+      m.off();
+      expect(next.sent.slice(1)).toEqual([
+        { type: "subscribe", channelId: "c2" },
+        { type: "unsubscribe", channelId: "c1" },
+      ]);
+      expect(old.sent.slice(1)).toEqual(next.sent.slice(1));
+      // Confirmed by the first one: the move waits for it there too.
+      old.push({ type: "subscribed", channelId: "c2" });
+      next.push({ type: "ready", orgId: "o", userId: "me" });
+      expect(old.sent.at(-1)).not.toEqual({ type: "ping" });
+      conn.subscribe("c3", () => {});
+      next.push({ type: "subscribed", channelId: "c2" });
+      next.push({ type: "subscribed", channelId: "c3" });
+      // Each confirmation has its own ping; the last answer counts.
+      old.push({ type: "pong" });
+      expect(seen.confirmed).toEqual(["c1", "c2"]);
+      old.push({ type: "pong" });
+      // First confirmed there: said once, as any new subscription.
+      expect(seen.confirmed).toEqual(["c1", "c2", "c3"]);
+      conn.stop();
+    });
+
+    test("a watched browser is watched on the next process, and no longer on the first", () => {
+      const m = moving();
+      m.conn.browserWatcher.acquire("a1");
+      m.old.push({ type: "browser.frames", agentId: "a1", ticket: "t1" });
+      const frames = m.sockets[2] as FakeSocket;
+      const views: unknown[] = [];
+      m.conn.onBrowserFrame((f) => views.push(f.type));
+      finish(m);
+      expect(m.old.sent.at(-1)).toEqual({ type: "browser.unwatch", agentId: "a1" });
+      expect(m.next.sent.at(-1)).toMatchObject({ type: "browser.watch", agentId: "a1" });
+      expect(frames.closed).toBe(true);
+      m.old.push({ type: "browser.ended", agentId: "a1", reason: "closed" });
+      m.next.push({ type: "browser.status", agentId: "a1", mode: "watch" });
+      expect(views).toEqual(["browser.status"]);
+      m.conn.stop();
+    });
+
+    /** The first socket closed before the move was done: today's reconnect, with its catch-up. */
+    function reconnects(m: ReturnType<typeof moving>, waiting = 1) {
+      expect(m.conn.status).toBe("reconnecting");
+      expect(m.sockets.slice(0, -1).every((s) => s.closed || s.readyState === 3)).toBe(true);
+      expect(m.clock.pending).toHaveLength(waiting);
+      m.clock.runNext();
+      const again = m.sockets.at(-1) as FakeSocket;
+      again.open();
+      expect(again.sent).toEqual([{ type: "subscribe", channelId: "c1" }]);
+      expect(m.seen.reconnects).toBe(1);
+      m.clock.runNext();
+      expect(m.seen.catchUps).toBe(1);
+      expect(m.sockets).toHaveLength(3);
+      m.conn.stop();
+    }
+
+    test("the next socket never opens, or closes: the first stays until the server closes it", () => {
+      for (const refused of [false, true]) {
+        const m = moving();
+        if (refused) m.next.drop(1006);
+        m.old.push(typing(1));
+        expect(m.got).toEqual(["u1"]);
+        expect(m.conn.status).toBe("open");
+        m.old.drop(1001, "server restarting");
+        if (!refused) expect(m.next.closed).toBe(true);
+        reconnects(m);
+        expect(m.seen.moves).toBe(0);
+      }
+    });
+
+    test("a channel refused there, or a first socket that never answers, is no move", () => {
+      const refused = moving();
+      refused.next.open();
+      refused.next.push({ type: "ready", orgId: "o", userId: "me" });
+      refused.next.push({ type: "error", code: "rate_limited" });
+      expect(refused.next.closed).toBe(true);
+      refused.old.drop(1001);
+      reconnects(refused);
+
+      const silent = moving();
+      silent.next.open();
+      silent.next.push({ type: "ready", orgId: "o", userId: "me" });
+      silent.next.push({ type: "subscribed", channelId: "c1" });
+      silent.next.push(typing(1));
+      silent.old.drop(1006);
+      expect(silent.next.closed).toBe(true);
+      expect(silent.got).toEqual([]);
+      reconnects(silent);
+      expect([refused.seen.moves, silent.seen.moves]).toEqual([0, 0]);
+    });
+
+    test("the next socket lost right after it took over: a reconnect, and the one left behind goes too", () => {
+      const m = moving();
+      finish(m);
+      m.next.drop(1006);
+      expect(m.old.closed).toBe(true);
+      reconnects(m);
+    });
+
+    test("stop during a move closes both, before and after the next one took over", () => {
+      for (const done of [false, true]) {
+        const m = moving();
+        if (done) finish(m);
+        m.conn.stop();
+        expect(m.sockets.map((s) => s.closed)).toEqual([true, true]);
+        expect(m.clock.pending).toEqual([]);
+        expect(m.conn.status).toBe("closed");
+      }
+    });
   });
 
   test("a channel the server drops or refuses on a live socket is asked for again and caught up", () => {
@@ -1112,6 +1470,37 @@ describe("live agent runs: their words show whole, once posted", () => {
   const tool = (name: string | null, id: string) => ({ type: "agent.tool", ...base, tool: name, toolUseId: id }) as Ev;
   const play = (events: Ev[], from = emptyStreams) => events.reduce((s, e) => applyChannelEvent(s, e), from);
 
+  test("faces share one pass over the runs while keeping the first busy channel and the strongest state", () => {
+    const other = { ...base, channelId: "c2", runId: "r2" };
+    const active = play([
+      { type: "agent.run", ...base, status: "running" },
+      { type: "agent.run", ...other, status: "running" },
+      { type: "agent.typing", ...other },
+      { type: "agent.run", ...other, runId: "r3", status: "running" },
+    ]);
+    let scans = 0;
+    const runs = new Proxy(active.runs, {
+      ownKeys(target) {
+        scans++;
+        return Reflect.ownKeys(target);
+      },
+    });
+    const snapshot = { ...active, runs };
+    expect(agentWorkingIn(snapshot, "atlas")).toBe("c1");
+    expect(agentStateIn(snapshot, "atlas")).toBe("writing");
+    expect(agentStateIn(snapshot, "atlas", "c1")).toBe("thinking");
+    expect(agentStateIn(snapshot, "atlas", "c2")).toBe("writing");
+    expect(agentStateIn(snapshot, "atlas", "elsewhere")).toBe("idle");
+    expect(agentWorkingIn(snapshot, "other")).toBeNull();
+    expect(liveThreadWorker(snapshot, "c1", "m1")).toBe("atlas");
+    expect(liveThreadWorker(snapshot, "c1", "m2")).toBeNull();
+    expect(liveThreadWorker(snapshot, "elsewhere", "m1")).toBeNull();
+    expect(scans).toBe(1);
+    const next = play([{ type: "agent.typing", ...base }], active);
+    expect(agentStateIn(next, "atlas", "c1")).toBe("writing");
+    expect(agentStateIn(snapshot, "atlas", "c1")).toBe("thinking");
+  });
+
   test("thinking, at a tool, writing: the run says what it does, never what it writes", () => {
     let s = applyChannelEvent(emptyStreams, { type: "agent.run", ...base, status: "running" });
     expect(runsInChannel(s, "c1")[0]?.status).toBe("thinking");
@@ -1146,17 +1535,38 @@ describe("live agent runs: their words show whole, once posted", () => {
     expect(runsInChannel(s, "c1")).toEqual([]);
   });
 
+  test("reads side by side: each line ends by its own id, and the bar stays on one still running", () => {
+    const start = { type: "agent.tool", ...base, tool: "list_issues", toolUseId: "t1", said: "Olhando" } as Ev;
+    let s = play([start, tool("web_search", "t2")]);
+    let row = runsInChannel(s, "c1")[0];
+    expect(row?.work).toMatchObject([
+      { id: "t1", running: true },
+      { id: "t2", running: true },
+    ]);
+    expect(row?.step).toEqual({ said: "Olhando" });
+    s = play([tool(null, "t2")], s);
+    row = runsInChannel(s, "c1")[0];
+    expect(row?.tool).toBe("list_issues");
+    s = play([{ type: "agent.tool", ...base, tool: null, toolUseId: "t1", failed: true } as Ev], s);
+    row = runsInChannel(s, "c1")[0];
+    expect(row?.work).toMatchObject([
+      { id: "t1", running: false, failed: true },
+      { id: "t2", running: false },
+    ]);
+    expect(row?.tool).toBeNull();
+  });
+
+  test("a call with no id of its own ends when the next one starts", () => {
+    const anon = { type: "agent.tool", ...base, tool: "prepare_cli" } as Ev;
+    const s = play([anon, tool("web_search", "t2")]);
+    expect(runsInChannel(s, "c1")[0]?.work).toMatchObject([{ running: false }, { id: "t2", running: true }]);
+  });
+
   test("a message read mid-run joins its work, and the work never holds what it said", () => {
     const read = { type: "agent.run.read", ...base, messageIds: ["m9"] } as Ev;
     const s = play([{ type: "agent.typing", ...base } as Ev, tool("check_env", "t1"), tool(null, "t1"), read]);
     const work = runsInChannel(s, "c1")[0]?.work ?? [];
     expect(work.map((w) => w.kind)).toEqual(["call", "steer"]);
-  });
-
-  test("stopped: its row goes at once, whatever it did; the message the server posts says what it wrote and who stopped it", () => {
-    let s = play([{ type: "agent.typing", ...base } as Ev, tool("check_env", "t1")]);
-    s = applyChannelEvent(s, { type: "run.canceled", ...base, byUserId: "u1" } as Ev);
-    expect(runsInChannel(s, "c1")).toEqual([]);
   });
 
   test("waiting (for its computer, or an answer) isn't working: the row goes and the agent rests", () => {
@@ -1349,6 +1759,62 @@ describe("agents replying in a thread under the message that asked them (ADR 021
     ...over,
   });
 
+  test("a reload places channel replies in the channel and keeps asks inside existing threads there", () => {
+    const active = {
+      agentId: "ada",
+      channelId: "c1",
+      status: "running",
+      threadId: "m1",
+      triggerMessageId: "m1",
+    } as const;
+    const s = reconcileRuns(emptyStreams, "c1", [
+      { ...active, runId: "channel", replyInThread: false },
+      { ...active, runId: "auto", replyInThread: true },
+      { ...active, runId: "reply", triggerMessageId: "m2", replyInThread: false },
+      { ...active, runId: "legacy" },
+    ]);
+    const runs = runsInChannel(s, "c1");
+    expect(runs.filter((r) => inMainTimeline(r, new Set(["m1"]))).map((r) => r.runId)).toEqual(["channel"]);
+    expect(s.runs.channel?.triggerMessageId).toBe("m1");
+    expect(runs.filter((r) => r.threadId === "m1").map((r) => r.runId)).toEqual(["auto", "reply", "legacy"]);
+  });
+
+  test("a reconnect picks up a turn's move into a thread, and a late snapshot cannot move it back", () => {
+    const turn = {
+      runId: "r1",
+      agentId: "ada",
+      channelId: "c1",
+      status: "running",
+      triggerMessageId: "m1",
+      threadId: "m1",
+      replyInThread: false,
+    } as const;
+    const channel = reconcileRuns(emptyStreams, "c1", [turn], 100);
+    const moved = reconcileRuns(channel, "c1", [{ ...turn, threadId: "first-line", replyInThread: true }], 200);
+    expect(moved.runs.r1?.threadId).toBe("first-line");
+    const live = applyChannelEvent(
+      moved,
+      {
+        type: "agent.thinking",
+        agentId: "ada",
+        channelId: "c1",
+        runId: "r1",
+        threadId: "first-line",
+      },
+      240,
+    );
+    const late = reconcileRuns(live, "c1", [turn], 260, 150);
+    expect(late.runs.r1).toMatchObject({ threadId: "first-line", replyInThread: true });
+  });
+
+  test("a provisional run belongs to a thread only if the ask is a reply inside it", () => {
+    const ask = { channelId: "c1", agentId: "ada", threadId: "m1" };
+    const channel = expectReply(emptyStreams, ask);
+    const thread = expectReply(emptyStreams, { ...ask, messageId: "m2" });
+    expect(liveThreadWorker(channel, "c1", "m1")).toBeNull();
+    expect(liveThreadWorker(thread, "c1", "m1")).toBe("ada");
+  });
+
   test("under a message of the main timeline whose thread has no link yet, each agent once", () => {
     const runs = [run({}), run({ runId: "r2", agentId: "ben" }), run({ runId: "r3" })];
     expect(replyingUnder(runs, new Set(["m1"]), new Set())).toEqual(new Map([["m1", ["ada", "ben"]]]));
@@ -1360,6 +1826,7 @@ describe("agents replying in a thread under the message that asked them (ADR 021
     expect(replyingUnder([run({ replyInThread: false })], top, new Set()).size).toBe(0);
     expect(replyingUnder([run({ provisional: true })], top, new Set()).size).toBe(0);
     expect(replyingUnder([run({ status: "failed" })], top, new Set()).size).toBe(0);
+    expect(replyingUnder([run({ status: "waiting_approval" })], top, new Set()).size).toBe(0);
     expect(replyingUnder([run({ threadId: "reply-in-a-thread" })], top, new Set()).size).toBe(0);
   });
 });

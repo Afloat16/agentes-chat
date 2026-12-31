@@ -23,17 +23,16 @@ import {
   Button,
   Card,
   CardHeader,
-  Chip,
-  ChipButton,
   Dialog,
   DialogFooter,
   fold,
   Icon,
   type IconName,
-  InfoHint,
   SavedNote,
   SearchField,
   Select,
+  SettingRow,
+  SettingRows,
   Switch,
   Tip,
   Toolbar,
@@ -70,8 +69,9 @@ function useSaved() {
 
 /**
  * A cargo's Permissões (W3), and Todos' (W10): one flat list in the five groups, each explanation behind its ⓘ,
- * Administrador last. A row everyone has carries the Todos chip; turning it off asks "Quem pode…" instead of a
- * locked switch (ADR 0085 addendum of 2026-11-13). Saves go one at a time, each with the cargo's whole key list.
+ * Administrador last. A row's chip says who holds it when that isn't everyone; turning off one everyone has asks
+ * "Quem pode…" instead of a locked switch (ADR 0085 addendum of 2026-11-13). Saves go one at a time, each with the
+ * cargo's whole key list.
  */
 export function RolePermissions({ role, data, people }: { role: OrgRole; data: OrgRoles; people: Person[] }) {
   const { t } = useTranslation();
@@ -122,10 +122,10 @@ export function RolePermissions({ role, data, people }: { role: OrgRole; data: O
   const ask = (row: string, how: "off" | "chip", step?: number) => {
     const s = rowState(role, everyone, row);
     const holdersOf = (keep: number) => whoStart(data.roles, row, keep, "holders");
-    if (base) {
+    if (base || s.everyone === 0) {
       // Todos: lowering its step, or turning a row off, keeps it for the cargos that hold it. The chip of a key Todos
       // lacks asks about the key itself: level 1, never 0.
-      const keep = Math.max(s.own, 1);
+      const keep = Math.max(s.everyone, 1);
       const low = step ?? 0;
       setWho({ row, keep, low, everyone: false, ticked: holdersOf(keep) });
       return;
@@ -167,11 +167,17 @@ export function RolePermissions({ role, data, people }: { role: OrgRole; data: O
     const busy = pending.has(row);
     const held = holds(row);
     const id = `role-${role.id}-${row}`;
+    const may = !lock && held;
+    const some = s.everyone === 0 ? holders(row) : [];
     const chip =
-      !base && s.fromEveryone ? (
-        <EveryoneChip onClick={lock || !held ? undefined : () => ask(row, "chip")} />
-      ) : base && s.own === 0 && holders(row).length > 0 ? (
-        <WhoChip roles={holders(row)} onClick={lock || !held ? undefined : () => ask(row, "off")} />
+      some.length > 0 ? (
+        <WhoChip roles={some} onClick={may ? () => ask(row, base ? "off" : "chip") : undefined} />
+      ) : !base && may ? (
+        <WhoButton
+          label={t("rolesPage.who.title", { short: t(`permissions.${row as RolePermission}.short`) })}
+          everyone={s.fromEveryone}
+          onClick={() => ask(row, "chip")}
+        />
       ) : null;
     return (
       <PermRow
@@ -217,10 +223,8 @@ export function RolePermissions({ role, data, people }: { role: OrgRole; data: O
         title={rowTitle(COMPUTERS_ROW)}
         hint={rowHint(COMPUTERS_ROW)}
         chip={
-          !base && s.fromEveryone ? (
-            <EveryoneChip
-              onClick={lock || !holds(COMPUTERS_ROW, s.everyone) ? undefined : () => ask(COMPUTERS_ROW, "chip")}
-            />
+          !base && s.fromEveryone && !lock && holds(COMPUTERS_ROW, s.everyone) ? (
+            <WhoButton label={rowTitle(COMPUTERS_ROW)} everyone onClick={() => ask(COMPUTERS_ROW, "chip")} />
           ) : null
         }
         control={
@@ -264,7 +268,7 @@ export function RolePermissions({ role, data, people }: { role: OrgRole; data: O
   const adminCard = !base && (
     <Card aria-label={t("settings.advanced")} className="roles-perms">
       <CardHeader icon="shield" title={t("settings.advanced")} />
-      <div className="settings-rows">
+      <SettingRows>
         <PermRow
           id={`role-${role.id}-admin`}
           title={adminLabel}
@@ -278,7 +282,7 @@ export function RolePermissions({ role, data, people }: { role: OrgRole; data: O
             />
           }
         />
-      </div>
+      </SettingRows>
     </Card>
   );
 
@@ -311,7 +315,7 @@ export function RolePermissions({ role, data, people }: { role: OrgRole; data: O
           />
           {none ? (
             <p className="roles-empty ac-actline">
-              <span>{t("rolesPage.noPermissionMatch", { q: query.trim() })}</span>
+              <span>{t("common.noMatch", { q: query.trim() })}</span>
               <Button size="sm" variant="ghost" onClick={() => setQuery("")}>
                 {t("filters.clearSearch")}
               </Button>
@@ -322,9 +326,9 @@ export function RolePermissions({ role, data, people }: { role: OrgRole; data: O
                 g.rows.length > 0 && (
                   <Card key={g.area.id} aria-label={g.label} className="roles-perms">
                     <CardHeader icon={AREA_ICONS[g.area.id] ?? "settings"} title={g.label} />
-                    <div className="settings-rows">
+                    <SettingRows>
                       {g.rows.map((row) => (row === COMPUTERS_ROW ? computersRow() : keyRow(row)))}
-                    </div>
+                    </SettingRows>
                   </Card>
                 ),
             )
@@ -343,7 +347,7 @@ export function RolePermissions({ role, data, people }: { role: OrgRole; data: O
         title={t("rolesPage.adminAsk.title", { name })}
         description={t("rolesPage.adminAsk.text", { name, count: holdersCount })}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setAskAdmin(false)}>{t("common.cancel")}</Button>
@@ -362,30 +366,25 @@ export function RolePermissions({ role, data, people }: { role: OrgRole; data: O
   );
 }
 
-/**
- * The Todos chip on a cargo's row: everyone has it. A button that opens "Quem pode…" (its tip says so), or plain words
- * where nothing changes.
- */
-function EveryoneChip({ onClick }: { onClick?: () => void }) {
+/** Opens "Quem pode…" on a cargo's row that no chip says who holds: "Todos" in plain words, or a mark for nobody. */
+function WhoButton({ label, everyone, onClick }: { label: string; everyone: boolean; onClick: () => void }) {
   const { t } = useTranslation();
-  if (!onClick)
-    return (
-      <Chip icon="audienceEveryone" className="roles-who">
-        {t("rolesPage.everyoneName")}
-      </Chip>
-    );
   return (
-    <Tip tip={t("rolesPage.everyoneTip")} look="ac-msg__note-tip ac-glass" button>
-      <ChipButton icon="audienceEveryone" className="roles-who" onClick={onClick}>
-        {t("rolesPage.everyoneName")}
-      </ChipButton>
+    <Tip tip={everyone ? t("rolesPage.everyoneTip") : label} look="ac-msg__note-tip ac-glass" button>
+      {everyone ? (
+        <Button size="sm" variant="ghost" aria-label={`${t("rolesPage.everyoneName")} · ${label}`} onClick={onClick}>
+          {t("rolesPage.everyoneName")}
+        </Button>
+      ) : (
+        <Button size="sm" variant="ghost" iconOnly icon="members" aria-label={label} onClick={onClick} />
+      )}
     </Tip>
   );
 }
 
 /**
- * One permission's row: its title and ⓘ, what everyone or some cargos have as a chip, its switch or its steps. A press
- * on the words toggles a switch's row; the chip, the ⓘ and the control stay their own.
+ * One permission's row: its title and ⓘ, who holds it (a chip, or the button that asks), its switch or its steps. A
+ * press on the words toggles a switch's row; the chip, the ⓘ and the control stay their own.
  */
 function PermRow({
   id,
@@ -402,33 +401,16 @@ function PermRow({
   chip?: ReactNode;
   control: ReactNode;
 }) {
-  const { t } = useTranslation();
-  const toggle = (control as { type?: unknown } | null)?.type === Switch;
   return (
-    <div
-      className={
-        toggle ? "settings-row ac-actrow settings-row--toggle roles-perm" : "settings-row ac-actrow roles-perm"
-      }
+    <SettingRow
+      className="roles-perm"
+      title={title}
+      htmlFor={(control as { type?: unknown } | null)?.type === Switch ? undefined : id}
+      hint={hint}
+      status={status}
     >
-      <span className="settings-row__text ac-actrow__text">
-        <span className="ac-hintline">
-          {toggle ? (
-            <label htmlFor={id} className="settings-row__label settings-row__hit">
-              {title}
-            </label>
-          ) : (
-            <label htmlFor={id} className="settings-row__label">
-              {title}
-            </label>
-          )}
-          <InfoHint name={t("common.about", { label: title })}>{hint}</InfoHint>
-        </span>
-        {status && <span className="settings-row__status">{status}</span>}
-      </span>
-      <span className="settings-row__end roles-perm__end">
-        {chip}
-        {control}
-      </span>
-    </div>
+      {chip}
+      {control}
+    </SettingRow>
   );
 }

@@ -55,14 +55,21 @@ export interface ImageModelInfo {
   perCall: number;
   /** It takes pictures to start from (variations, edits). */
   refs: boolean;
+  /** The most pictures it starts from, when its API takes fewer than `MAX_IMAGE_REFERENCES` (it refuses more). */
+  maxRefs?: number;
+  /** Its API takes no resolution: the gateway sends no `size` (its pictures come at the size it picks). */
+  noSize?: true;
   price: ImagePrice;
   /** The day its price was read on the maker's page (prices change often; each call is priced at its time). */
   pricedAt: string;
+  /**
+   * Its maker's announced retirement: the day it stops answering, and the catalog id that replaces it here. It stays
+   * selectable until then; a stored selection of a retired id maps through `currentImageModelId`.
+   */
+  deprecated?: { on: string; replacement?: string };
 }
 
 const ALL_ASPECTS = IMAGE_ASPECTS;
-/** GPT Image's three fixed sizes (`gpt-image-1-mini`): square, landscape, portrait. */
-const THREE_ASPECTS: readonly ImageAspect[] = ["1:1", "3:2", "2:3"];
 const usd = (value: number) => Math.round(value * 1e9);
 /** USD per million tokens, as nano-USD per token. */
 const perMillion = (value: number) => Math.round(value * 1000);
@@ -71,6 +78,10 @@ const perMillion = (value: number) => Math.round(value * 1000);
  * Image models by id, the default first: a workspace's default is the first one it has a key for (ADR 0197). Prices
  * from each maker's page on 2026-11-17: Gemini per picture by size, OpenAI per token (GPT Image), OpenRouter as it
  * reports each call. Update the table when prices change: usage rows keep the cost of their time.
+ *
+ * OpenAI retired `gpt-image-1-mini` on 2026-12-01: it left the table, and a stored selection maps through
+ * `currentImageModelId` to GPT Image 2.5 Flare, which stands first for OpenAI. `gpt-image-2` (direct and OpenRouter)
+ * retires on 2027-02-10: it is marked deprecated so its transition happens before then.
  */
 export const IMAGE_CATALOG: Record<string, ImageModelInfo> = {
   "gemini-nano-banana-2.1": {
@@ -121,42 +132,6 @@ export const IMAGE_CATALOG: Record<string, ImageModelInfo> = {
     price: { per: "image", bySize: { "1K": usd(0.0336) } },
     pricedAt: "2026-11-17",
   },
-  "gpt-image-2": {
-    provider: "openai",
-    label: "GPT Image 2",
-    apiModel: "gpt-image-2",
-    aspects: ALL_ASPECTS,
-    sizes: ["1K"],
-    maxCount: MAX_IMAGES_PER_REQUEST,
-    perCall: MAX_IMAGES_PER_REQUEST,
-    refs: true,
-    price: {
-      per: "token",
-      textInput: perMillion(5),
-      imageInput: perMillion(8),
-      output: perMillion(30),
-      worstOutputTokens: 8000,
-    },
-    pricedAt: "2026-11-17",
-  },
-  "gpt-image-1-mini": {
-    provider: "openai",
-    label: "GPT Image 1 Mini",
-    apiModel: "gpt-image-1-mini",
-    aspects: THREE_ASPECTS,
-    sizes: ["1K"],
-    maxCount: MAX_IMAGES_PER_REQUEST,
-    perCall: MAX_IMAGES_PER_REQUEST,
-    refs: true,
-    price: {
-      per: "token",
-      textInput: perMillion(2),
-      imageInput: perMillion(2.5),
-      output: perMillion(8),
-      worstOutputTokens: 8000,
-    },
-    pricedAt: "2026-11-17",
-  },
   "gpt-image-2.5-flare": {
     provider: "openai",
     label: "GPT Image 2.5 Flare",
@@ -175,6 +150,25 @@ export const IMAGE_CATALOG: Record<string, ImageModelInfo> = {
     },
     pricedAt: "2026-11-17",
   },
+  "gpt-image-2": {
+    provider: "openai",
+    label: "GPT Image 2",
+    apiModel: "gpt-image-2",
+    aspects: ALL_ASPECTS,
+    sizes: ["1K"],
+    maxCount: MAX_IMAGES_PER_REQUEST,
+    perCall: MAX_IMAGES_PER_REQUEST,
+    refs: true,
+    price: {
+      per: "token",
+      textInput: perMillion(5),
+      imageInput: perMillion(8),
+      output: perMillion(30),
+      worstOutputTokens: 8000,
+    },
+    pricedAt: "2026-11-17",
+    deprecated: { on: "2027-02-10", replacement: "gpt-image-2.5-flare" },
+  },
   "openrouter:google/gemini-2.5-flash-image": {
     provider: "openrouter",
     label: "Gemini 2.5 Flash Image (OpenRouter)",
@@ -182,10 +176,27 @@ export const IMAGE_CATALOG: Record<string, ImageModelInfo> = {
     aspects: ALL_ASPECTS,
     sizes: ["1K"],
     maxCount: MAX_IMAGES_PER_REQUEST,
-    perCall: MAX_IMAGES_PER_REQUEST,
+    // OpenRouter's Images API takes one picture a call (`n` up to 1) and three to start from for this model: more is
+    // refused outright (its `GET /api/v1/images/models`).
+    perCall: 1,
     refs: true,
+    maxRefs: 3,
     price: { per: "reported", typical: usd(0.039), worst: usd(0.06) },
     pricedAt: "2026-11-17",
+  },
+  "openrouter:meta/muse-image": {
+    provider: "openrouter",
+    label: "Muse Image (OpenRouter)",
+    apiModel: "meta/muse-image",
+    aspects: ALL_ASPECTS,
+    sizes: ["1K"],
+    noSize: true,
+    maxCount: MAX_IMAGES_PER_REQUEST,
+    perCall: MAX_IMAGES_PER_REQUEST,
+    refs: true,
+    // Meta's price is a cent a picture (OpenRouter's model page, 2026-12-09); it reports each call's cost.
+    price: { per: "reported", typical: usd(0.01), worst: usd(0.02) },
+    pricedAt: "2026-12-09",
   },
   "openrouter:openai/gpt-image-2": {
     provider: "openrouter",
@@ -198,6 +209,7 @@ export const IMAGE_CATALOG: Record<string, ImageModelInfo> = {
     refs: true,
     price: { per: "reported", typical: usd(0.06), worst: usd(0.3) },
     pricedAt: "2026-11-17",
+    deprecated: { on: "2027-02-10" },
   },
   "openrouter:bytedance-seed/seedream-4.5": {
     provider: "openrouter",
@@ -212,6 +224,8 @@ export const IMAGE_CATALOG: Record<string, ImageModelInfo> = {
     pricedAt: "2026-11-17",
   },
 };
+
+export { currentImageModelId, RETIRED_IMAGE_MODELS } from "./image-retirements";
 
 /** A workspace endpoint's image model (ADR 0146): `custom:<credentialId>:<model>`. */
 const CUSTOM_IMAGE_ID = /^custom:([0-9a-f-]{36}):(.+)$/;
@@ -249,6 +263,10 @@ export function imageModelInfo(model: string): ImageModelInfo | undefined {
 
 export const isImageModel = (model: string) => imageModelInfo(model) !== undefined;
 
+/** The most pictures a model starts from: none when it takes none, its own limit, else `MAX_IMAGE_REFERENCES`. */
+export const imageReferencesAtMost = (info: Pick<ImageModelInfo, "refs" | "maxRefs">) =>
+  info.refs ? Math.min(MAX_IMAGE_REFERENCES, info.maxRefs ?? MAX_IMAGE_REFERENCES) : 0;
+
 /** The catalog's ids, in the order a workspace's default is picked. */
 export const IMAGE_MODEL_IDS = Object.keys(IMAGE_CATALOG);
 
@@ -266,6 +284,8 @@ export interface ImageRequest {
   aspect: ImageAspect;
   size?: ImageSize;
   references?: ImageReference[];
+  /** Pictures one API call may return (the model's `perCall`): an adapter asks for the rest in calls of their own. */
+  perCall?: number;
   signal?: AbortSignal;
 }
 

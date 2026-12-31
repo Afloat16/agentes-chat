@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { APP_PAGES, appPagePath } from "@agenteschat/client/lib/app-pages";
 import { APP_LINK_PATHS, APP_LINK_WEB_QUERIES } from "../../../server/src/app-links";
 import { APP_LINK_PATTERNS } from "../../app.config";
@@ -27,6 +27,12 @@ const linkOf = (url: string) => {
   expect(web).toBe(url.slice(W.length));
   return params;
 };
+
+const os = process.env.EXPO_OS;
+afterEach(() => {
+  if (os === undefined) delete process.env.EXPO_OS;
+  else process.env.EXPO_OS = os;
+});
 
 describe("web addresses → the app's screens", () => {
   test("a conversation at a message, a DM, a thread, in their workspace", () => {
@@ -62,7 +68,14 @@ describe("web addresses → the app's screens", () => {
     expect(to("/home")).toBe("/");
     expect(to("/threads")).toBe("/conversations/threads");
     expect(to("/agents/a1")).toBe("/agent/a1");
+    expect(to("/agents/a1?tab=usage")).toBe("/agent-usage/a1");
+    expect(to("/agents/a1?tab=email")).toBe("/agent-email/a1");
+    expect(to("/agents/a1?tab=email&mail=th1")).toBe("/agent-email-thread/a1?thread=th1");
+    expect(to("/agents/a1?tab=email&mail=th1&folder=spam")).toBe("/agent-email-thread/a1?thread=th1&folder=spam");
+    expect(to("/agents/a1?tab=email&mail=th1&folder=x%26y")).toBe("/agent-email-thread/a1?thread=th1");
     expect(to("/agents/a1/memory")).toBe("/memory?agent=a1");
+    expect(to("/agents/a1/memory?item=m1")).toBe("/memory/m1?agent=a1");
+    expect(to("/agents/a1/memory?item=..%2Fx")).toBe("/memory?agent=a1");
     expect(to("/agents/new")).toBe("/new-agent");
     expect(to("/approvals?open=ap1")).toBe("/approval/ap1");
     expect(to("/approvals")).toBe("/activity");
@@ -82,9 +95,17 @@ describe("web addresses → the app's screens", () => {
     expect(to("/settings/connectors")).toBe("/connectors");
     expect(to("/settings/members?request=r1&do=approve")).toBe("/join-requests?request=r1");
     expect(to("/settings/members")).toBe("/me/members");
-    // AI accounts became part of AI and usage: its old address lands there.
-    expect(to("/settings/keys")).toBe("/usage");
-    expect(to("/settings/usage")).toBe("/usage");
+    // IA e uso on the tab the link names, the accounts without one, as on the web, or a person's own chart. A bad id
+    // cannot escape the screen.
+    expect(to("/settings/keys")).toBe("/ai-accounts");
+    expect(to("/settings/usage")).toBe("/ai-accounts");
+    expect(to("/settings/usage?tab=accounts")).toBe("/ai-accounts");
+    expect(to("/settings/usage?tab=agents")).toBe("/usage?view=agents");
+    expect(to("/settings/usage?tab=usage")).toBe("/usage");
+    expect(to("/settings/usage?tab=usage&by=departments")).toBe("/usage?view=departments");
+    expect(to("/settings/usage?tab=people")).toBe("/usage?view=people");
+    expect(to("/settings/usage?person=u-joao")).toBe("/person-usage/u-joao");
+    expect(to("/settings/usage?person=..%2Fsettings")).toBe("/ai-accounts");
     // Computadores became Dispositivos: its old addresses land there.
     expect(to("/settings/computers")).toBe("/settings/devices");
     expect(to("/settings/computers/k1")).toBe("/settings/devices/k1");
@@ -95,13 +116,37 @@ describe("web addresses → the app's screens", () => {
     expect(to("/settings/devices/iphone-setup")).toBe("/settings/devices/iphone-setup");
     expect(to("/settings/devices/iphone-setup?computer=k1")).toBe("/settings/devices/iphone-setup?machine=k1");
     expect(to("/settings/account")).toBe("/me/account");
+    expect(to("/settings/notifications")).toBe("/me/notifications");
+    // Linking an outside app moved to Linked accounts: its old address opens it there too.
+    expect(to("/settings/notifications?link=asked")).toBe("/me/linked-accounts?link=asked");
+    expect(to("/settings/notifications?link=1")).toBe("/me/linked-accounts?link=1");
+    expect(to("/settings/links")).toBe("/me/linked-accounts");
+    expect(to("/settings/links?link=asked")).toBe("/me/linked-accounts?link=asked");
+    expect(to("/settings/links?surface=social&result=denied")).toBe("/me/linked-accounts?surface=social&result=denied");
+    expect(to("/settings/links?surface=social&result=bogus")).toBe("/me/linked-accounts?surface=social");
     expect(to("/settings/approvals")).toBe("/me/approvals");
     expect(to("/settings/right_hand")).toBe("/settings/right-hand");
     expect(to("/settings/roles")).toBe("/settings/roles");
+    // Agents and access, and the web's dialog of one agent: that agent's own screen here.
+    expect(to("/settings/access")).toBe("/settings/access");
+    expect(to("/settings/access?agent=a1")).toBe("/settings/access/a1");
+    expect(to("/settings/access?agent=..%2Froles")).toBe("/settings/access");
     expect(to("/settings/vault")).toBe("/settings/vault");
     expect(to("/settings/about")).toBe("/me/about");
     expect(to("/task-manager")).toBe("/task-manager");
     expect(to("/task-manager?task=r1")).toBe("/task-manager/r1");
+  });
+
+  test("old improvements links, inbox links and cards all lead to the same filter", () => {
+    const history = "/activity?filter=proposals";
+    expect(APP_PAGES.proposals.phone).toBe(history);
+    expect(APP_PAGES.proposals.web).toBe("/notifications?filter=proposals");
+    for (const path of ["/proposals", "/proposals?agent=a1", APP_PAGES.proposals.web]) {
+      const url = `${W}/org/${O}${path}`;
+      expect(linkOf(url)).toEqual({ org: O, to: history });
+      expect(appLinkFromUrl(url, O)).toEqual({ href: history });
+    }
+    expect(linkOf(`${W}/org/${O}/notifications?filter=proposals&open=n1`)).toEqual({ org: O, notification: "n1" });
   });
 
   test("an Abrir card opens the app's own screen wherever the app has the page, the website only where it hasn't", () => {
@@ -119,9 +164,19 @@ describe("web addresses → the app's screens", () => {
     expect(ownLinkHref(`${W}/org/${O}/routines?open=r1`, `${W}/`)).toContain(
       `to=${encodeURIComponent("/routines/r1")}`,
     );
-    expect(ownLinkHref(`${W}/org/${O}/settings/billing`, W)).toBeNull();
     expect(ownLinkHref(`https://example.com/org/${O}/settings/roles`, W)).toBeNull();
     expect(ownLinkHref("not a link", W)).toBeNull();
+  });
+
+  test("Plan and billing opens its page from inside the app on Android; on the iPhone the app has none", () => {
+    const url = `${W}/org/${O}/settings/billing`;
+    process.env.EXPO_OS = "android";
+    expect(appLinkFromUrl(url, O)).toEqual({ href: "/settings/billing" });
+    expect(linkOf(url)).toEqual({ org: O, to: "/settings/billing" });
+    expect(ownLinkHref(url, W, O)).toBe("/settings/billing");
+    process.env.EXPO_OS = "ios";
+    expect(appLinkFromUrl(url, O)).toEqual({ web: `/org/${O}/settings/billing` });
+    expect(ownLinkHref(url, W, O)).toBeNull();
   });
 
   test("invitations, password resets and sign-ups keep their own paths", () => {
@@ -130,9 +185,18 @@ describe("web addresses → the app's screens", () => {
     expect(appLinkFromUrl(`${W}/signup?email=a%40b.c&access=x`)).toEqual({ href: "/signup?email=a%40b.c&access=x" });
   });
 
+  test("back from a surface's own sign-in page: its sheet in Linked accounts, on what happened there", () => {
+    expect(appLinkFromUrl(`${W}/surface-link?surface=social&result=pending`)).toEqual({
+      href: "/me/linked-accounts?surface=social&result=pending",
+    });
+    expect(appLinkFromUrl(`${W}/surface-link?surface=social`)).toEqual({ href: "/me/linked-accounts?surface=social" });
+    // No surface named: Linked accounts alone, no sheet to look for.
+    expect(appLinkFromUrl(`${W}/surface-link?surface=&result=denied`)).toEqual({ href: "/me/linked-accounts" });
+    expect(appLinkFromUrl(`${W}/surface-link`)).toEqual({ href: "/me/linked-accounts" });
+  });
+
   test("pages the app lacks, and odd ids, open the website; the app's own links stay as they are", () => {
     expect(appLinkFromUrl(`${W}/org/${O}/calendar`)).toEqual({ web: `/org/${O}/calendar` });
-    expect(appLinkFromUrl(`${W}/org/${O}/settings/billing`)).toEqual({ web: `/org/${O}/settings/billing` });
     // A sign-in's result or an action only the website runs stays the website's.
     for (const path of [
       "/settings/connectors?mail=connected&account=x",

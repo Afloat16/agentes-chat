@@ -16,6 +16,7 @@ import { ConflictError, ValidationError } from "../errors";
 import { composioUserId, orgOfComposioUser } from "../mail/accounts";
 import { notifyComposioLimit } from "../notification-producers";
 import { requirePermission } from "../organizations";
+import { place } from "../places";
 import { actionLevel, POSTING_ACTIONS } from "./classify";
 import {
   type ConnectOutcome,
@@ -27,6 +28,7 @@ import {
 } from "./connections";
 import { reconnectTarget, storeCustomConnection } from "./custom";
 import type { McpConnect, McpSession, McpTool } from "./mcp";
+import { SENT_DOCUMENT_HINT } from "./native/types";
 import { oauthReturnTo } from "./oauth-return";
 import {
   type ComposioWay,
@@ -50,6 +52,10 @@ const { connectorConnections, oauthStates, composioUsage } = schema;
 export interface ComposioConnectors {
   client: ComposioClient;
 }
+
+/** Whether Composio itself runs the server at this address: its host alone says so, never a name or a tool's. */
+export const composioRuns = (serverUrl: string | null | undefined): boolean =>
+  /^https:\/\/(?:[a-z0-9-]+\.)*composio\.dev(?:[/?]|$)/i.test(serverUrl ?? "");
 
 /** The preset and its Composio way a toolkit's address names, else null. */
 export function composioServiceOf(
@@ -103,11 +109,50 @@ export function withDriveFileArgs(schema: Record<string, unknown>): Record<strin
     properties[name] = {
       type: "string",
       file_uploadable: true,
-      description:
-        'A file of the workspace\'s Drive, by its id ("file <id>" works too): an .xlsx, a .docx, a PDF, any file as it is. A file on your computer goes to the Drive first with upload_file, which answers with its id.',
+      description: `A file of the workspace's Drive, by its id ("file <id>" works too): an .xlsx, a .docx, a PDF, any file as it is. ${SENT_DOCUMENT_HINT} A file on your computer goes to the Drive first with upload_file, which answers with its id.`,
     };
   }
   return { ...schema, properties };
+}
+
+/** The arguments of an action that take a post's pictures and videos (`ComposioWay.posts`); null for any other action. */
+export const postMediaArgs = (way: ComposioWay, slug: string | null) => (slug && way.posts?.[slug]) || null;
+
+const KEPT_A_DAY =
+  "What this prepares waits a day at most: for a post further away, call schedule_action with this action itself, not the one that publishes.";
+
+/** `withDriveFileArgs` for the arguments that take the address of a post's picture or video, one or a list. */
+export function withPostMediaArgs(schema: Record<string, unknown>, args: readonly string[]): Record<string, unknown> {
+  if (!isRecord(schema.properties)) return schema;
+  const properties = { ...schema.properties };
+  for (const name of args) {
+    const given = properties[name];
+    if (!isRecord(given)) continue;
+    const { minItems, maxItems } = given;
+    const described =
+      "by the id of its file in the workspace's Drive: the network fetches it from there, with no public link to make. A file on your computer goes to the Drive first with upload_file, which answers with its id. A public https address works too.";
+    properties[name] =
+      given.type === "array"
+        ? {
+            type: "array",
+            items: { type: "string" },
+            ...(minItems === undefined ? {} : { minItems }),
+            ...(maxItems === undefined ? {} : { maxItems }),
+            description: `Its items of this kind, in order, each ${described} The whole carousel goes in this one call: make no container for each item first. ${KEPT_A_DAY}`,
+          }
+        : {
+            type: "string",
+            description: `What is posted, ${described} ${KEPT_A_DAY}`,
+          };
+  }
+  return { ...schema, properties };
+}
+
+/** An action's schema without the arguments its entry leaves out (`ComposioWay.without`), which a call can't send. */
+function withoutArgs(schema: Record<string, unknown>, out: readonly string[] = []): Record<string, unknown> {
+  if (out.length === 0 || !isRecord(schema.properties)) return schema;
+  const kept = Object.entries(schema.properties).filter(([name]) => !out.includes(name));
+  return { ...schema, properties: Object.fromEntries(kept), additionalProperties: false };
 }
 
 /**
@@ -123,7 +168,7 @@ export function composioMcpTool(way: ComposioWay, tool: ComposioTool): McpTool {
   return {
     name: composioToolName(way, tool.slug),
     description: tool.description,
-    inputSchema: withDriveFileArgs(tool.inputSchema),
+    inputSchema: withDriveFileArgs(withoutArgs(tool.inputSchema, way.without?.[tool.slug])),
     readOnlyHint: !asks && tool.tags.includes("readOnlyHint") ? true : null,
     destructiveHint: asks ? true : null,
   };
@@ -189,7 +234,14 @@ export async function beginComposioConnect(
   deps: ConnectorDeps,
   actorId: string,
   orgId: string,
-  input: { serverUrl: string; label?: string; returnTo?: string; connectionId?: string; personal?: boolean },
+  input: {
+    serverUrl: string;
+    label?: string;
+    returnTo?: string;
+    connectionId?: string;
+    personal?: boolean;
+    initialAgentIds?: string[];
+  },
 ): Promise<{ status: "oauth"; authorizeUrl: string }> {
   const owner = input.personal ? actorId : null;
   const service = composioServiceOf(input.serverUrl);
@@ -219,6 +271,7 @@ export async function beginComposioConnect(
     connectionId: input.connectionId ?? null,
     composioAccountId: link.connectedAccountId,
     personal: owner !== null,
+    initialAgentIds: input.initialAgentIds,
     expiresAt: new Date((deps.now?.() ?? new Date()).getTime() + OAUTH_STATE_TTL_MS),
   });
   // The phone app recognizes its return by the state on the link it opened.
@@ -274,6 +327,7 @@ export async function completeComposioOAuth(
       authType: "oauth",
       secret: null,
       connectionId: row.connectionId,
+      initialAgentIds: row.initialAgentIds,
       composio: { accountId: code, name: remote.displayName ?? null },
       owner,
     });
@@ -285,17 +339,23 @@ export async function completeComposioOAuth(
 }
 
 /**
- * Composio said the sign-in failed: the account its link made goes away there and the state is spent, so nothing
- * pending stays at Composio.
+ * A sign-in at Composio nobody may finish any more (it failed there, or another person came back from its page): its
+ * state is spent and the account its link made goes away there, so nothing pending stays at Composio. One already
+ * used is left as it is. Other sign-ins (no Composio account) aren't touched.
  */
-export async function abandonComposioOAuth(deps: ConnectorDeps, state: string) {
+export async function abandonComposioOAuth(deps: Pick<ConnectorDeps, "db" | "composio">, state: string) {
+  // The state goes first, in one statement: whoever finishes it at the same moment either has it or doesn't.
   const [row] = await deps.db
-    .select({ id: oauthStates.id, accountId: oauthStates.composioAccountId })
-    .from(oauthStates)
-    .where(and(eq(oauthStates.stateHash, sha256(state)), isNull(oauthStates.usedAt)));
-  if (!row?.accountId) return;
-  if (deps.composio) await forgetComposioAccount(deps.composio.client, row.accountId);
-  await deps.db.delete(oauthStates).where(eq(oauthStates.id, row.id));
+    .delete(oauthStates)
+    .where(
+      and(
+        eq(oauthStates.stateHash, sha256(state)),
+        isNull(oauthStates.usedAt),
+        isNotNull(oauthStates.composioAccountId),
+      ),
+    )
+    .returning({ accountId: oauthStates.composioAccountId });
+  if (row?.accountId && deps.composio) await forgetComposioAccount(deps.composio.client, row.accountId);
 }
 
 /**
@@ -308,7 +368,11 @@ export const forgetComposioAccount = (client: Pick<ComposioClient, "deleteConnec
 /** Composio's webhook said an account expired: every live connection on it needs reconnecting. */
 export async function markComposioAccountBroken(db: Database, accountId: string, reason: string) {
   const rows = await db
-    .select({ id: connectorConnections.id, orgId: connectorConnections.orgId })
+    .select({
+      id: connectorConnections.id,
+      orgId: connectorConnections.orgId,
+      composioAccountId: connectorConnections.composioAccountId,
+    })
     .from(connectorConnections)
     .where(and(eq(connectorConnections.composioAccountId, accountId), isNull(connectorConnections.revokedAt)));
   for (const row of rows) await markToReconnect(db, row, reason);
@@ -372,7 +436,7 @@ export async function composioFailure(
     await markToReconnect(deps.db, connection, error.message);
     return fail(
       "connector.needs_reconnect",
-      `The ${connection.label} account stopped working (its sign-in expired or was removed). Someone who manages connectors must reconnect it in Settings › Connectors and MCPs.`,
+      `The ${connection.label} account stopped working (its sign-in expired or was removed). Someone who manages connectors must reconnect it in ${place("connectors")}.`,
     );
   }
   if (error instanceof ComposioKeyError) {

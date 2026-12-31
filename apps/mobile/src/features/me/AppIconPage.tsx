@@ -66,7 +66,7 @@ function agentOf(icon: MadeIcon) {
 
 /** A made icon as the home screen will show it: its sky's picture and the agent drawn over it by the agent engine. */
 function MadeIconPicture({ icon, size }: { icon: MadeIcon; size: number }) {
-  const { color, look, pose } = icon;
+  const { sky, color, look, pose } = icon;
   // By the colors it resolves to: `sky` follows the workspace's accent.
   const drawn = drawnKey(color);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `drawn` is what `color` draws as now
@@ -92,12 +92,14 @@ function MadeIconPicture({ icon, size }: { icon: MadeIcon; size: number }) {
         ...(leans ? { look: [...LEAN.look] as [number, number] } : {}),
         ...(agent.expression ? { expression: agent.expression } : {}),
       },
-      after: wears ? (ctx, side, frame) => drawAccessory(ctx, side, agent.accessory, frame) : undefined,
+      after: wears
+        ? (ctx, side, frame) => drawAccessory(ctx, side, agent.accessory, frame, 0, false, sky === "night")
+        : undefined,
     });
     if (leans) rec.restore();
     const frame = compile(rec.commands);
     return createPicture((canvas) => replay(canvas, frame), { width: size, height: size });
-  }, [color, drawn, look, pose, size]);
+  }, [sky, color, drawn, look, pose, size]);
   return (
     <View style={{ width: size, height: size, borderRadius: Math.round(size * CORNER), overflow: "hidden" }}>
       <Image
@@ -150,12 +152,9 @@ function useLookName() {
 export function AppIconPage() {
   const { t } = useTranslation();
   const appIcon = useAppIcon();
-  return (
-    <Page title={t("appIcon.title")}>
-      {/* The icon in use is asked of the system: the choices start from it. */}
-      {appIcon.icon ? <AppIconMaker current={appIcon.icon} set={appIcon.set} /> : null}
-    </Page>
-  );
+  // The icon in use is asked of the system: the choices start from it.
+  if (!appIcon.icon) return <Page title={t("appIcon.title")}>{null}</Page>;
+  return <AppIconMaker current={appIcon.icon} set={appIcon.set} />;
 }
 
 function AppIconMaker({ current, set }: { current: PhoneIcon; set: (icon: PhoneIcon) => Promise<void> }) {
@@ -193,7 +192,19 @@ function AppIconMaker({ current, set }: { current: PhoneIcon; set: (icon: PhoneI
   const plate = (on: boolean) => [styles.plate, { backgroundColor: c.sunken, borderColor: on ? c.ink : "transparent" }];
 
   return (
-    <>
+    <Page
+      title={t("appIcon.title")}
+      footer={
+        <Button
+          variant="primary"
+          wide
+          label={inUse ? t("appIcon.inUse") : t("appIcon.use")}
+          disabled={inUse}
+          loading={changing}
+          onPress={use}
+        />
+      }
+    >
       <View style={styles.hero}>
         <AppIconPicture icon={shown} size={96} />
         <Text variant="title" style={styles.name}>
@@ -209,15 +220,6 @@ function AppIconMaker({ current, set }: { current: PhoneIcon; set: (icon: PhoneI
               ].join(" · ")}
         </Text>
       </View>
-      <Button
-        variant="primary"
-        wide
-        label={inUse ? t("appIcon.inUse") : t("appIcon.use")}
-        disabled={inUse}
-        loading={changing}
-        onPress={use}
-      />
-
       <GroupedHeader>{t("appIcon.sky")}</GroupedHeader>
       <GroupedList>
         <View style={styles.skies} accessibilityRole="radiogroup" accessibilityLabel={t("appIcon.sky")}>
@@ -360,7 +362,7 @@ function AppIconMaker({ current, set }: { current: PhoneIcon; set: (icon: PhoneI
       </GroupedList>
       {/* iOS confirms with an alert of its own; Android's home screens take their time. */}
       {Platform.OS === "android" ? <GroupedFooter>{t("appIcon.hintAndroid")}</GroupedFooter> : null}
-    </>
+    </Page>
   );
 }
 

@@ -1,29 +1,28 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import type { Agent, AgentBrain, AgentBrainInput, MachineAccount } from "@agenteschat/client";
+import type { AgentBrain, AgentBrainInput, MachineAccount } from "@agenteschat/client";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import {
-  addAccount,
+  addAi,
   brainDialog,
-  brainLines,
   brainNotes,
   brainScreen,
   done,
   openAccounts,
   pickAccount,
   toScreen,
+  whoThinks,
 } from "./ai-picker";
 import { ADA_ID, createFakeApi, type FakeState, fakeAgentBrain, fakeMachinesOf, ORG_ID, seedState } from "./fake-api";
 
 import { renderApp, screen, settle } from "./render";
 
 /*
- * "Quem pensa" on its Modelo screen and the Esforço and Velocidade lines of "Mais opções" (ADR 0032 §5, addendum
- * 2026-11-10): the models as rows grouped by maker, Automático first, each saved on its own screen; the effort and the
- * speed saved by "Concluído", only what changed.
+ * "Quem pensa" on its Modelo screen and its Esforço and Velocidade (ADR 0032 §5, addendum 2026-11-10; ADR 0149,
+ * addendum 2026-12-27): the models as rows grouped by maker, Automático first, each choice saved at once.
  */
 
 afterEach(() => {
@@ -43,19 +42,8 @@ async function open(state = seedState(), api = createFakeApi(state)) {
   await settle(8);
   return { state, api, services };
 }
-/** "Como trabalha" under the name: where, who thinks, the browser. */
-const sentence = () => screen().getByRole("region", { name: "Como trabalha" });
-/** The "Pensa com" cell: what thinks (and its effort), and what pays (on the value's line in the fact sheet). */
-const brainCell = () => {
-  const cell = within(sentence()).getByRole("button", { name: "Mudar quem pensa" });
-  const value = cell.querySelector(".agp-cell__value")?.cloneNode(true) as HTMLElement | undefined;
-  value?.querySelector(".agp-cell__sub")?.remove();
-  return {
-    label: cell.querySelector("small")?.textContent,
-    value: value?.textContent,
-    sub: cell.querySelector(".agp-cell__sub")?.textContent,
-  };
-};
+/** The overview's "Como trabalha": when it asks, who thinks, its computer, where it works, the browser. */
+const sentence = () => screen().getByRole("region", { name: "Como a Ada trabalha" });
 /** A connected MacBook with Claude Code and Codex; its browser as given. */
 const pairMac = (api: ReturnType<typeof createFakeApi>, browser: boolean) =>
   fakeMachinesOf.get(api)?.pair({
@@ -85,15 +73,13 @@ function follow(api: ReturnType<typeof createFakeApi>, first: AgentBrain) {
         : {}),
       ...(input.account !== undefined ? { account: input.account } : {}),
       ...(input.effort !== undefined ? { effort: input.effort } : {}),
+      ...(input.contextTokens !== undefined ? { contextTokens: input.contextTokens } : {}),
       ...(input.speed !== undefined ? { speed: input.speed } : {}),
       ...(input.onlyOwner !== undefined ? { onlyOwner: input.onlyOwner } : {}),
     };
     return next;
   };
 }
-/** A line of the first screen or of "Mais opções", by its name. */
-const lineOf = (d: HTMLElement, label: string) => brainLines(d).find((l) => l.label === label)?.value;
-
 describe("Quem pensa: a coding plan's models", () => {
   /** One of Walter's key accounts of `provider` on the MacBook. */
   const planKey = (provider: string | null, over: Partial<MachineAccount> = {}): MachineAccount => ({
@@ -134,7 +120,8 @@ describe("Quem pensa: a coding plan's models", () => {
           name: "MacBook",
           online: true,
           mine: true,
-          canAdd: true,
+          // As the server says it to the viewer: who may add a sign-in there.
+          canAdd: patch.canManageAccounts !== false,
           keys: true,
           brains: { claude_code: true, codex: true },
         },
@@ -232,23 +219,42 @@ describe("Quem pensa: a coding plan's models", () => {
     expect(brainScreen(d)).toBe("Quem pensa pela Ada");
     expect(brainNotes(d).join(" ")).toContain("A Ada agora pensa com Plano.");
   });
-  test("Adicionar conta: a screen of this dialog, an API key through Connect for this agent; an admin adds only a key", async () => {
-    await onPlan("opencode");
-    let d = await brainDialog();
-    await addAccount(d);
-    expect(brainScreen(d)).toBe("Adicionar conta");
-    expect(within(d).getByRole("button", { name: /^Claude/ })).toBeTruthy();
-    await toScreen(d, "Chave de API");
+  test("Conectar uma IA: the one flow in this dialog's place, for this agent; a key saved there is what it thinks with", async () => {
+    const { state } = await onPlan("opencode");
+    let flow = await addAi(await brainDialog());
+    // One dialog at a time: the flow takes the agent's place, on the same choices as Settings.
+    expect(screen().getAllByRole("dialog")).toHaveLength(1);
+    expect(within(flow).getByRole("button", { name: /^Claude/ })).toBeTruthy();
+    await toScreen(flow, "Chave de API");
+    expect(brainScreen(flow)).toBe("Conectar uma chave de API");
+    const field = within(flow).getByPlaceholderText(/^sk-ant-/);
+    await act(async () => fireEvent.change(field, { target: { value: "sk-ant-api03-abcdefghijklmnopqrstuvwx" } }));
+    await click(within(flow).getByRole("button", { name: "Salvar chave" }));
+    await settle(10);
+    expect(state.calls.some((c) => c.method === "agents.addCredential")).toBe(true);
+    // Who uses it: Ada, whom it was opened for, already checked.
+    expect(brainScreen(flow)).toStartWith("Quem usa ");
+    expect(within(flow).getByRole("checkbox", { name: /^Ada/ }).getAttribute("aria-checked")).toBe("true");
+    await click(within(flow).getByRole("button", { name: "Usar em 1 agente" }));
     await settle(6);
-    expect(screen().queryByRole("dialog", { name: /^Quem pensa|^Adicionar conta/ })).toBeNull();
-    expect(screen().getByRole("dialog")).toBeTruthy();
+    const applied = state.calls
+      .filter((c) => c.method === "agents.applySetup")
+      .map((c) => c.args[1] as { preview?: boolean; agentIds: string[]; setup: { brain: string } })
+      .filter((x) => !x.preview);
+    expect(applied.map((x) => [x.agentIds, x.setup.brain])).toEqual([[[ADA_ID], "model"]]);
     cleanup();
-    // Someone else's agent: a plan is its owner's to add, a key the workspace's.
+    // Someone else's agent, for an admin who adds sign-ins on its computer: a plan of their own too (ADR 0059 §3).
+    await onPlan("opencode", { canUsePlans: false, canManageAccounts: true });
+    flow = await addAi(await brainDialog());
+    await toScreen(flow, "Claude");
+    expect(within(flow).getByRole("button", { name: "Entrar com Claude" })).toBeTruthy();
+    cleanup();
+    // On a computer where only whoever connected it adds sign-ins: nothing to sign in, the key is the way.
     await onPlan("opencode", { canUsePlans: false, canManageAccounts: false });
-    d = await brainDialog();
-    await addAccount(d);
-    expect(within(d).queryByRole("button", { name: /^Claude/ })).toBeNull();
-    expect(within(d).getByRole("button", { name: /^Chave de API/ })).toBeTruthy();
+    flow = await addAi(await brainDialog());
+    await toScreen(flow, "Claude");
+    expect(within(flow).queryByRole("button", { name: "Entrar com Claude" })).toBeNull();
+    expect(within(flow).getByRole("button", { name: "Usar uma chave de API agora" })).toBeTruthy();
   });
   test("an admin moves its owner's agent off the owner's coding plan, onto the owner's other plans or the API", async () => {
     await onPlan("opencode", { canUsePlans: false, canManageAccounts: false }, { mine: false });
@@ -265,73 +271,91 @@ describe("Quem pensa: a coding plan's models", () => {
   });
 });
 
-describe("Quem pensa: Automático", () => {});
+describe("Quem pensa: Automático", () => {
+  test("an older 120K limit is visible and choosing Automático clears it explicitly", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    follow(api, fakeAgentBrain(ADA_ID, { brain: "model", contextTokens: 120_000 }));
+    await open(state, api);
+    const d = await brainDialog();
+    await toScreen(d, "Mais opções");
+    await toScreen(d, "Janela de contexto");
+    const field = within(within(d).getByRole("radiogroup", { name: "Janela de contexto" }));
+    expect(field.getByRole("radio", { name: "120K" }).getAttribute("aria-checked")).toBe("true");
+    expect(d.textContent).not.toContain("contextText.120000");
+    await click(field.getByRole("radio", { name: "Automático" }));
+    await done(d);
+    await settle(4);
+    expect(brainCalls(state)).toEqual([{ brain: "model", contextTokens: null }]);
+  });
+});
 
 describe("Velocidade (ADR 0149)", () => {
-  async function onChatGpt(patch: Partial<AgentBrain> = {}, line?: Partial<NonNullable<Agent["brain"]>>) {
+  async function onChatGpt(patch: Partial<AgentBrain> = {}) {
     const state = seedState();
     const api = createFakeApi(state);
     pairMac(api, true);
     await api.sandbox.setTarget(ORG_ID, ADA_ID, "machine_1");
-    const ada = state.agents.find((a) => a.id === ADA_ID);
-    if (ada && line) ada.brain = { kind: "codex", model: "GPT-6 Sol", ...line };
     follow(api, fakeAgentBrain(ADA_ID, { brain: "codex", effectiveModel: "gpt-6-sol", onlyOwner: true, ...patch }));
     return open(state, api);
   }
   const speed = (d: HTMLElement) => within(d).queryByRole("radiogroup", { name: "Velocidade" });
-  /** "Quem pensa", on "Mais opções" with Velocidade open. */
-  const speedOpen = async () => {
-    const d = await brainDialog();
-    await toScreen(d, "Mais opções");
-    await toScreen(d, "Velocidade");
-    return d;
+  const chosen = (d: HTMLElement) =>
+    within(speed(d) as HTMLElement)
+      .getAllByRole("radio")
+      .find((r) => r.getAttribute("aria-checked") === "true")?.textContent;
+  const pickModel = async (d: HTMLElement, name: string) => {
+    const field = within(d).getByRole("combobox", { name: "Modelo" });
+    field.focus();
+    await act(async () => fireEvent.keyDown(field, { key: "Enter" }));
+    await settle(3);
+    await click(screen().getByRole("option", { name }));
   };
 
-  test("Padrão left alone sends nothing; a saved Rápida shows chosen", async () => {
+  test("beside the model: Padrão until picked, saved at once, and a model changed later leaves it alone", async () => {
+    const { state } = await onChatGpt();
+    const d = await whoThinks();
+    expect(chosen(d)).toBe("Padrão");
+    await click(within(speed(d) as HTMLElement).getByRole("radio", { name: "Rápida" }));
+    expect(chosen(d)).toBe("Rápida");
+    await pickModel(d, "GPT-6 Luna");
+    expect(chosen(d)).toBe("Rápida");
+    const [fast, model] = brainCalls(state) as AgentBrainInput[];
+    expect(fast).toMatchObject({ brain: "codex", speed: "fast" });
+    expect(model).toMatchObject({ model: "gpt-6-luna" });
+    expect(model).not.toHaveProperty("speed");
+  });
+
+  test("the overview's rows have it too, saved from there", async () => {
     const { state } = await onChatGpt({ speed: "fast" });
-    const d = await speedOpen();
-    expect(
-      within(speed(d) as HTMLElement)
-        .getByRole("radio", { name: "Rápida" })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
-    await done(d);
-    await settle(4);
-    expect(brainCalls(state)).toEqual([]);
-    expect(brainScreen(d)).toBe("Quem pensa pela Ada");
+    expect(chosen(sentence())).toBe("Rápida");
+    await click(within(speed(sentence()) as HTMLElement).getByRole("radio", { name: "Padrão" }));
+    expect(brainCalls(state)).toEqual([expect.objectContaining({ speed: "standard" })]);
   });
 
   test("no control on a model without it or on Claude; a saved Rápida stays saved, and nothing says it", async () => {
     const first = await onChatGpt({ effectiveModel: "gpt-5.5", model: "gpt-5.5", speed: "fast" });
-    expect(brainCell().value).not.toContain("Rápida");
-    let d = await brainDialog();
-    await toScreen(d, "Mais opções");
-    expect(lineOf(d, "Velocidade")).toBeUndefined();
+    expect(sentence().textContent).not.toContain("Rápida");
+    const d = await whoThinks();
     expect(speed(d)).toBeNull();
-    await done(d);
-    await settle(4);
-    expect(brainCalls(first.state)).toEqual([]);
+    // Back on a model that has it, the saved one shows again.
+    await pickModel(d, "GPT-6 Sol");
+    expect(chosen(d)).toBe("Rápida");
+    expect(brainCalls(first.state)).toHaveLength(1);
     cleanup();
     await onChatGpt({ brain: "claude_code", effectiveModel: "sonnet" });
-    d = await brainDialog();
-    expect(lineOf(d, "Mais opções")).not.toContain("velocidade");
-    await toScreen(d, "Mais opções");
-    expect(lineOf(d, "Velocidade")).toBeUndefined();
-    expect(speed(d)).toBeNull();
+    expect(speed(await whoThinks())).toBeNull();
   });
 
-  test("a save that fails says so and leaves the choice in the open dialog", async () => {
+  test("a save that fails says so and goes back to what is saved", async () => {
     const { api } = await onChatGpt();
     api.agents.setBrain = async () => {
       throw new Error("offline");
     };
-    const d = await speedOpen();
+    const d = await whoThinks();
     await click(within(speed(d) as HTMLElement).getByRole("radio", { name: "Rápida" }));
-    await done(d);
     await settle(6);
-    expect(screen().getByText("Não deu para salvar. Tente de novo.")).toBeTruthy();
-    expect(brainScreen(d)).toBe("Mais opções da Ada");
-    expect(screen().getByRole("dialog", { name: "Mais opções da Ada" })).toBe(d);
-    expect(lineOf(d, "Velocidade")).toBe("Rápida");
+    expect(screen().getByText("Algo deu errado. Tente de novo.")).toBeTruthy();
+    expect(chosen(d)).toBe("Padrão");
   });
 });

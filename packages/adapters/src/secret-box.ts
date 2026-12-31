@@ -13,8 +13,25 @@
 export const SECRET_BOX_VERSION = 1;
 /** Largest value a person can send (UTF-8 bytes). */
 export const MAX_SECRET_BYTES = 16 * 1024;
+/** A certificate's files (ADR 0144), and the largest one. */
+export const CERTIFICATE_TYPES = ["pfx", "p12", "pem"] as const;
+export type CertificateType = (typeof CERTIFICATE_TYPES)[number];
+export const MAX_CERTIFICATE_BYTES = 32 * 1024;
+/** Longest password a certificate takes, in characters. */
+export const MAX_CERTIFICATE_PASSWORD = 1000;
+/** Largest sealed certificate: its file in base64 with its password (`CertificateValue` as JSON). */
+export const MAX_CERTIFICATE_BOX_BYTES = 64 * 1024;
+/** What a certificate's value holds, as JSON: at rest and in the box for a command. `file` is base64. */
+export interface CertificateValue {
+  file: string;
+  password: string;
+}
+/** The variable a command finds a certificate's password in; its file's path is in `name`. */
+export const certificatePasswordName = (name: string) => `${name}_PASSWORD`;
 /** `GITHUB_TOKEN`, `NPM_TOKEN`… */
 export const SECRET_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
+/** A one-time code as the request card takes it: digits only, one per box (`CODE_DIGITS`, 4 to 12). */
+export const CODE_VALUE = /^\d{4,12}$/;
 /**
  * Names a secret can't have: what decides where an AI CLI's sign-in, key or requests go (its endpoint, its
  * proxy, the certificates it trusts, what loads into it). A person asked for one would hand the agent a
@@ -71,7 +88,21 @@ export function secretAad(input: { requestId: string; orgId: string; name: strin
  * names (`exact:https://host[:port]` or `site:<registrable domain>`, see `vault/site.ts`), or given to one command
  * as one variable.
  */
-export type VaultUse = { kind: "fill"; rule: string } | { kind: "env"; name: string };
+export type VaultUse =
+  | { kind: "fill"; rule: string }
+  | { kind: "env"; name: string }
+  /** A certificate's file and password, for one command (`ExecVault.keys[].file`). */
+  | { kind: "cert"; name: string }
+  /** A key in one local MCP server's environment (`localMcp`, ADR 0144 addendum 2026-12-02): never a command's. */
+  | { kind: "mcp"; server: string; name: string };
+
+/** A use as the AAD and an opening's cache name it. */
+export const vaultUsePurpose = (use: VaultUse) =>
+  use.kind === "fill"
+    ? `fill:${use.rule}`
+    : use.kind === "mcp"
+      ? `mcp:${use.server}:${use.name}`
+      : `${use.kind}:${use.name}`;
 
 /**
  * What binds a Vault box to one in-memory key of one agent and to one use (ADR 0144). The runner rebuilds it from
@@ -79,8 +110,7 @@ export type VaultUse = { kind: "fill"; rule: string } | { kind: "env"; name: str
  * site rule or variable doesn't open.
  */
 export function vaultAad(input: { keyId: string; agentId: string; use: VaultUse }) {
-  const use = input.use.kind === "fill" ? `fill:${input.use.rule}` : `env:${input.use.name}`;
-  return `agentes-vault|v${SECRET_BOX_VERSION}|${input.keyId}|${input.agentId}|${use}`;
+  return `agentes-vault|v${SECRET_BOX_VERSION}|${input.keyId}|${input.agentId}|${vaultUsePurpose(input.use)}`;
 }
 
 /** What binds a password an agent's computer made to the one request that asked for it (ADR 0144 §8). */
@@ -115,10 +145,15 @@ async function aesKey(
 }
 
 /** The sender's side (the browser; here for tests and tools). */
-export async function sealSecret(recipientPublicKey: string, plaintext: string, aad: string): Promise<SecretBox> {
+export async function sealSecret(
+  recipientPublicKey: string,
+  plaintext: string,
+  aad: string,
+  maxBytes = MAX_SECRET_BYTES,
+): Promise<SecretBox> {
   const data = new TextEncoder().encode(plaintext);
   if (data.byteLength === 0) throw new Error("The secret is empty");
-  if (data.byteLength > MAX_SECRET_BYTES) throw new Error(`The secret is larger than ${MAX_SECRET_BYTES} bytes`);
+  if (data.byteLength > maxBytes) throw new Error(`The secret is larger than ${maxBytes} bytes`);
   const recipient = await subtle().importKey("raw", unb64(recipientPublicKey), EC, false, []);
   const eph = (await subtle().generateKey(EC, true, ["deriveBits"])) as CryptoKeyPair;
   const epk = new Uint8Array(await subtle().exportKey("raw", eph.publicKey));
@@ -144,11 +179,11 @@ export async function openSecret(privateKey: string, box: SecretBox, aad: string
 }
 
 /** A box as it arrives from a client: the right fields and sizes, or null. */
-export function parseSecretBox(value: unknown): SecretBox | null {
+export function parseSecretBox(value: unknown, maxBytes = MAX_SECRET_BYTES): SecretBox | null {
   if (typeof value !== "object" || value === null) return null;
   const v = value as Record<string, unknown>;
   const ok = (s: unknown, max: number) => typeof s === "string" && s.length > 0 && s.length <= max;
-  if (v.v !== SECRET_BOX_VERSION || !ok(v.epk, 200) || !ok(v.iv, 40) || !ok(v.ct, MAX_SECRET_BYTES * 2)) return null;
+  if (v.v !== SECRET_BOX_VERSION || !ok(v.epk, 200) || !ok(v.iv, 40) || !ok(v.ct, maxBytes * 2)) return null;
   return { v: SECRET_BOX_VERSION, epk: v.epk as string, iv: v.iv as string, ct: v.ct as string };
 }
 
@@ -165,3 +200,6 @@ export function redactSecrets(text: string, secrets: { name: string; value: stri
   }
   return out;
 }
+
+/** Whether `text` holds a label `redactSecrets` left: all a model ever sees of a secret, never what it stands for. */
+export const hasSecretLabel = (text: string) => /\[secret:[^[\]]+\]/.test(text);

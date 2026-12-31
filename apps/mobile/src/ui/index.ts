@@ -15,34 +15,56 @@ export { Fuse, type FuseProps } from "@/sky/Fuse";
 export type { PlanState } from "@/sky/math";
 export { PlanTrack, type PlanTrackProps } from "@/sky/PlanTrack";
 export { Sky, type SkyProps, WorkspaceSky } from "@/sky/Sky";
-export { SpendBar, type SpendBarProps } from "@/sky/SpendBar";
-export { ACT_LINE } from "./ActLine";
+export { ACT_LINE, LONE_LINE } from "./ActLine";
 export { AppMark } from "./AppMark";
-export { Button, type ButtonProps, type ButtonVariant } from "./Button";
+export { Button, type ButtonProps, type ButtonVariant, slopOf } from "./Button";
 export { Card, type CardProps } from "./Card";
+export { CardStrip, type CardStripProps, StripButton } from "./CardStrip";
+export { ChartAxis } from "./ChartAxis";
 export { Chip, type ChipProps } from "./Chip";
 export { CodeInput, type CodeInputProps } from "./CodeInput";
 export { CodeWords } from "./CodeWords";
 export {
+  COMPOSER_FILE_RADIUS,
   Composer,
   type ComposerMentionState,
   type ComposerProps,
   type ComposerWorking,
   type SendHow,
 } from "./Composer";
+export { ComposerNote, FieldDrop, NOTE_FACE } from "./ComposerNote";
 export { Count, type CountProps } from "./Count";
+export { STRIP_GAP, stripStops } from "./card-strip";
+export { confirmAction } from "./confirm";
+export { DECISION_CLEAR, DECISION_STAYS, DecisionRow, useDecisionMade } from "./Decision";
 export { DiffView } from "./DiffView";
+export { Dock, type DockShape, useDockRoom } from "./Dock";
+export { DecisionEdges, DecisionKeys, DecisionMade, type DecisionOutcome } from "./decision-context";
+export { DOCK, dockRoom } from "./dock-shape";
+export { EdgeGrip } from "./EdgeGrip";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export {
   EventPill,
   EventPillAction,
   type EventPillActionProps,
   type EventPillProps,
+  EventPillResult,
+  EventPillStart,
   EventPillText,
+  EventPillUnderName,
 } from "./EventPill";
-export { CLICK_IN, FADE_IN, FADE_OUT, RISE_IN } from "./entrances";
-export { type Fact, FactStrip } from "./FactStrip";
+export { Excerpt } from "./Excerpt";
+export { CLICK_IN, FADE_IN, FADE_OUT, MOVES_WITH, POP_IN, RISE_IN } from "./entrances";
+export { FacePile } from "./FacePile";
+export { FACT_MARK, Fact, type FactProps, Facts } from "./Facts";
 export { type FilterItem, Filters, type FiltersProps } from "./Filters";
+export {
+  closeFingerMenu,
+  FingerMenuHost,
+  type FingerMenuRow,
+  openFingerMenu,
+} from "./FingerMenu";
+export { focusField } from "./focus-field";
 export {
   besideFold,
   FOLD_GAP,
@@ -53,15 +75,23 @@ export {
   type WindowFold,
 } from "./fold-room";
 export { Glass, type GlassProps, liquidHere } from "./Glass";
+export { type GlassTab, GlassTabs, type GlassTabsProps } from "./GlassTabs";
 export {
   GroupedField,
   GroupedFooter,
   GroupedHeader,
   GroupedList,
+  GroupedPiece,
   GroupedRow,
   type GroupedRowProps,
+  GroupedTextField,
+  ROW_ICON,
+  SMALL_TEXT,
+  UnderGroup,
+  useRowSides,
+  useUnderGroup,
 } from "./Grouped";
-export { HoldButton, type HoldButtonProps } from "./HoldButton";
+export { HoldButton, type HoldButtonProps, holdFree } from "./HoldButton";
 export { haptics } from "./haptics";
 export {
   BarPressable,
@@ -72,22 +102,41 @@ export {
   useHeaderActionOptions,
 } from "./headerActions";
 export { Icon, type IconName, type IconProps, type IconWeight } from "./Icon";
-export { ICON_BUTTON_SIZE, IconButton, type IconButtonProps, usePlateEdge } from "./IconButton";
-export { IconTile } from "./IconTile";
-export { InfoHint, type InfoHintOptions } from "./InfoHint";
+export { ICON_BUTTON_SIZE, IconButton, type IconButtonProps, SOFT_BUTTON } from "./IconButton";
+export { IconTile, ROW_TILE } from "./IconTile";
+export { InfoHint, type InfoHintOptions, useInfoHint } from "./InfoHint";
+export { type ChipLine, InlineChip } from "./InlineChip";
+export { InlineIcon, InlineMark, MARK_GAP } from "./InlineIcon";
+export { ItemRows } from "./ItemRows";
 export { ICON_NAMES } from "./icons.data";
 export { SF_SYMBOLS, sfSymbolOf, TILE_TINTS, type TileTint } from "./icons.sf";
+export { KeyCap } from "./KeyCap";
 export { LargeTitleHead, useLargeTitleScroll } from "./LargeTitleHead";
-export { LargeTitleScreen, type LargeTitleScreenProps, TabFoot } from "./LargeTitleScreen";
+export {
+  type ArtPlace,
+  LargeTitleScreen,
+  type LargeTitleScreenProps,
+  type ListSight,
+  type PullPlace,
+} from "./LargeTitleScreen";
 export { LineIcon, type LineIconProps } from "./LineIcon";
-export { LIST_AVATAR, LIST_INSET, LIST_PREVIEW, LIST_TIME, ListRow, type ListRowProps } from "./ListRow";
+export {
+  LIST_AVATAR,
+  LIST_INSET,
+  LIST_PREVIEW,
+  LIST_TIME,
+  ListRow,
+  type ListRowProps,
+  TITLE_VARIANT as LIST_TITLE_VARIANT,
+} from "./ListRow";
 export { Locked } from "./Locked";
 export { LogoMark } from "./LogoMark";
+export { ROOMY_ROW } from "./list-row";
 export { MarkIcon } from "./MarkIcon";
 export { MediaRow, type MediaRowProps } from "./MediaRow";
 export { MEDIA_ROW, type MediaRowSize } from "./media-row";
+export { Notice } from "./Notice";
 export {
-  CoverTabStack,
   coverBarOptions,
   HeaderSlot,
   type HeaderSlotStore,
@@ -101,16 +150,39 @@ export {
 } from "./navigation";
 export { OptionTile } from "./OptionTile";
 export { OPTION_ROW } from "./option-row";
+export {
+  ChipSlot,
+  FloatingChips,
+  PageChip,
+  type PageChipProps,
+  PageChips,
+  useChipGround,
+  useChipsFloat,
+} from "./PageChip";
+export { PictureCarousel, type PictureCarouselProps } from "./PictureCarousel";
 export { PictureEdge } from "./PictureEdge";
+export { PictureTile } from "./PictureTile";
 export { PresenceBadge, type PresenceBadgeProps, WithPresence } from "./PresenceBadge";
-export { PRESS_IN, PRESS_OUT, PressScale, type PressScaleProps, ROW_PRESS_DELAY } from "./PressScale";
-export { ProviderLogo, type ProviderLogoProps, ProviderQuad, ProviderStack } from "./ProviderLogo";
-export { PULL_TINT, PullOrbit } from "./PullOrbit";
+export { Pressable } from "./Pressable";
+export {
+  PRESS_DELAY,
+  PRESS_IN,
+  PRESS_OUT,
+  PressScale,
+  type PressScaleProps,
+  ROW_PRESS_DELAY,
+} from "./PressScale";
+export { ProviderLogo, type ProviderLogoProps, ProviderStack } from "./ProviderLogo";
+export { PullOrbit } from "./PullOrbit";
+export { PAGE_X } from "./page";
 export { type BadgePresence, badgeCell } from "./presence-badge";
-export { RoleMark } from "./RoleMark";
+export { RefreshControl } from "./RefreshControl";
+export { ROLE_MARK, RoleMark } from "./RoleMark";
+export { RoomyPage, useRowSize } from "./RoomyPage";
 export { Row, type RowProps } from "./Row";
-export { ROW_CARD_INSET, RowAction } from "./RowAction";
+export { ROW_ACTION_WORDS, ROW_CARD_INSET, RowAction } from "./RowAction";
 export { CheckMark, Disclosure, MenuMark, ROW_MARK } from "./RowMarks";
+export { RowMenu, type RowMenuItem, type RowMenuProps } from "./RowMenu";
 export { ROW_OUT_MS, RowPressable, type RowPressableProps } from "./RowPressable";
 export { type Corners, corners, insetCorners, RADIUS } from "./radius";
 export {
@@ -118,35 +190,38 @@ export {
   GROUPED_ROW,
   MESSAGE_CARD_X,
   SCREEN_X,
-  SHEET_BAR,
   SHEET_GAP,
+  SHEET_PICTURE,
+  SHEET_TOP,
   SHEET_X,
   TOOL_H,
   TOUCH,
 } from "./rhythm";
 export { roleMarkFit, roleMarkIcon } from "./role-mark";
 export { SearchField, type SearchFieldProps } from "./SearchField";
+export { SecretInput, type SecretInputProps } from "./SecretInput";
 export { Section, type SectionProps } from "./Section";
 export { SectionHeader, type SectionHeaderProps } from "./SectionHeader";
 export { Segmented, type SegmentedProps } from "./Segmented";
 export {
   Sheet,
-  SheetContent,
   type SheetProps,
-  useRouteSheetHeader,
   useRouteSheetOptions,
   useRouteSheetScrollable,
-  useSheetBody,
   useSheetProps,
 } from "./Sheet";
-export { SheetBar, type SheetBarProps } from "./SheetBar";
+export { SheetContent, useSheetBody } from "./SheetContent";
+export { SheetFoot, SheetTitle, useTrayEdges } from "./SheetHead";
 export { SheetScreen, type SheetScreenProps } from "./SheetScreen";
+export { SHEET_SKY_OVERLAP, SheetSky } from "./SheetSky";
 export { SheetSurface } from "./SheetSurface";
+export { Shelf } from "./Shelf";
 export { SideScroll, type SideScrollProps } from "./SideScroll";
-export { Refreshing, SkeletonList, SkeletonOver, SkeletonRow, useFirstLoad, usePulse } from "./Skeleton";
+export { Refreshing, RowBones, SkeletonList, SkeletonOver, SkeletonRow, useFirstLoad, usePulse } from "./Skeleton";
 export { type SwipeAction, SwipeRow } from "./SwipeRow";
 export { searchCancelVisible, searchShowsResults } from "./searchMode";
 export { Tag } from "./Tag";
+export { StepsAside, TakesOver } from "./TakesOver";
 export {
   fieldText,
   systemText,
@@ -158,11 +233,14 @@ export {
   useFieldText,
   useSystemText,
 } from "./Text";
+export { CODE_INPUT, TextField, type TextFieldProps } from "./TextField";
 export { ToastHost, type ToastInput, useToast } from "./Toast";
-export { Toggle, type ToggleProps, ToggleSwitch } from "./Toggle";
+export { ToggleSwitch } from "./Toggle";
 export { TOKEN_GAP, TOKEN_H, Token, type TokenProps, TokenWrap } from "./Token";
+export { TrayBody } from "./TrayBody";
 export { DuoProvider, TwoPane, useFoldRoom, useWide, useWindowFold } from "./TwoPane";
-export { TextScaleProvider, useFontScale, useTextScale } from "./text-scale";
+export { TabFoot, useOwnFoot } from "./tab-foot";
+export { TextCap, TextScaleProvider, useFontScale, useTextScale } from "./text-scale";
 export {
   type AppColors,
   boxShadow,
@@ -177,4 +255,15 @@ export {
   weights,
 } from "./theme";
 export { BAR_TITLE_FROM, BAR_TITLE_TO, TITLE_GONE, titleSnap } from "./title-snap";
+export { forgetTouch, type Touch, takeTouch } from "./touched";
+export {
+  AfterTransition,
+  TRANSITION_MAX_MS,
+  useRevealCount,
+  useScreenRows,
+  useTransitionDone,
+} from "./transition";
+export { createTray, type Tray, trayInFront, useSheetWay } from "./tray";
 export { CHROME_MAX_SCALE, countStyle, type TypeStyle, typeScale } from "./type-scale";
+export { useChanges } from "./useChanges";
+export { useLeaving } from "./useLeaving";

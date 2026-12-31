@@ -5,7 +5,7 @@ import type {
   ImportSkipReason,
   MigrationBundle,
 } from "@agenteschat/client";
-import { choosable, IMPORT_KINDS, type ImportCard, itemId } from "@agenteschat/client/lib/import/flow";
+import { asksOf, choosable, IMPORT_KINDS, type ImportCard, itemId } from "@agenteschat/client/lib/import/flow";
 import { ARCHIVE_PATH, importFileCap, isSecretPath, TEXT_PATH } from "@agenteschat/client/lib/import/shared";
 import { isIdHandle } from "@agenteschat/tokens/names";
 
@@ -62,9 +62,13 @@ export interface AgentRow {
   status: RowStatus;
   /** Why it doesn't come, or a note on a create (its model isn't here). */
   reason: ImportSkipReason | null;
+  /** How much a new agent asks, from the source (`asksOf`). */
+  asks: ReturnType<typeof asksOf>;
   /** The person can check or uncheck it. */
   free: boolean;
   on: boolean;
+  /** The department a new one goes to: the workspace's own of that name, else one made with it. */
+  department: string | null;
 }
 
 /** The agents of the plan, new ones first, each with what happens to it. */
@@ -92,7 +96,9 @@ export function agentRows(
         appearance: agent?.appearance ?? {},
         status: item.action,
         reason: item.reason ?? blocked.get(id) ?? null,
+        asks: asksOf(item, agent?.approvals),
         free,
+        department: item.department ?? null,
         on: item.action === "unchanged" || (free && pick.has(id)),
       };
     });
@@ -106,7 +112,7 @@ export interface KindGroup {
   /** Items that come: picked new or changed ones, and the ones already here. */
   coming: number;
   total: number;
-  /** What one switch checks or unchecks. */
+  /** What can come now (`kindIds` is what its switch ticks): none, no switch. */
   free: string[];
   on: boolean;
 }
@@ -172,6 +178,15 @@ export function reportCounts(report: readonly ImportItemResult[], asked: number)
   return { done: made.length, total: asked, partial: made.length < asked, capped };
 }
 
-/** Where a to-do's action opens on the phone: Conectores or the Drive. A key is asked in the chat; a model has no page. */
-export const todoHref = (kind: BundleTodo["kind"]): "/connectors" | "/drive" | null =>
-  kind === "connection" || kind === "app" ? "/connectors" : kind === "file" || kind === "path" ? "/drive" : null;
+/**
+ * Where a to-do's action opens on the phone: Conectores (pushed), the Drive (its tab) or the computers. A key is asked
+ * in the chat; a model has no page.
+ */
+export const todoHref = (kind: BundleTodo["kind"]): "/connectors" | "/drive" | "/settings/computers" | null =>
+  kind === "connection" || kind === "app"
+    ? "/connectors"
+    : kind === "file" || kind === "path"
+      ? "/drive"
+      : kind === "computer"
+        ? "/settings/computers"
+        : null;

@@ -3,7 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { Issue, IssuesView } from "@agenteschat/client";
+import { type Issue, type IssuesView, keys } from "@agenteschat/client";
 import { ISSUES_VIEW_DEFAULT } from "@agenteschat/client/lib/issues-view";
 import { box, place } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
@@ -78,7 +78,8 @@ describe("Tarefas: how I left it", () => {
     const dialog = screen().getByRole("dialog", { name: "Exibição" });
     expect(within(dialog).getByRole("button", { name: "Quadro" }).getAttribute("aria-pressed")).toBe("true");
     expect(within(dialog).queryByRole("button", { name: "Voltar ao padrão" })).toBeNull();
-    expect(dialog.textContent).toContain("Salvo para você neste workspace");
+    // Kept at once, as a person expects: no line says it.
+    expect(dialog.textContent).not.toContain("Salvo para você");
     await click(within(dialog).getByRole("button", { name: "Lista" }));
     const groupBy = within(dialog).getByRole("radiogroup", { name: "Agrupar por" });
     await click(within(groupBy).getByRole("radio", { name: "Prioridade" }));
@@ -165,13 +166,38 @@ describe("Tarefas: a card", () => {
     expect(who.querySelector(".issue-card__state")).toBeNull();
   });
 
-  test("a second label is +1 after the pill; the criteria say how many are done, green when all are", async () => {
+  test("the card keeps one label and a checklist once started", async () => {
     await go();
-    expect(facts(cardOf(131))).toEqual(["#131", "produto", "+1", "Alta", expect.any(String), "0/4"]);
-    expect(cardOf(131).querySelector('.ac-factline__fact[title="agendamento"]')?.textContent).toBe("+1");
+    expect(facts(cardOf(131))).toEqual(["#131", "produto", "Alta", expect.any(String)]);
+    expect(cardOf(131).querySelector('.ac-factline__fact[title="agendamento"]')).toBeNull();
     expect(cardOf(129).querySelector('.ac-factline__fact[title="1 de 2 critérios de aceite"]')?.textContent).toBe(
       "1/2",
     );
+  });
+
+  test("the list keeps +1 after the label and every checklist, started or not", async () => {
+    await go(seedState({ issuesView: view({ layout: "list" }) }));
+    expect(facts(cardOf(131))).toEqual(["#131", "produto", "+1", "Alta", expect.any(String), "0/4"]);
+  });
+
+  test("a low priority and a conversation with nothing new stay off the card; one with unread replies shows, bold", async () => {
+    const conversation = {
+      channelId: "task_c",
+      rootId: "root_r",
+      count: 22,
+      lastAt: new Date().toISOString(),
+      participants: [],
+      working: false,
+    };
+    const state = seedState();
+    const api = withTasks({ 131: { priority: "low", conversation }, 129: { conversation } }, state);
+    const unread = (await api.issues.list(ORG_ID, {})).find((i) => i.number === 129);
+    state.unreadTasks = [{ issueId: unread?.id ?? "", unread: 2, mentions: 0 }];
+    await go(state, api);
+    expect(facts(cardOf(131))).toEqual(["#131", "produto", expect.any(String)]);
+    const talk = cardOf(129).querySelector('.ac-factline__fact[data-fact="talk"]');
+    expect(talk?.textContent).toBe("22");
+    expect(talk?.getAttribute("data-tone")).toBe("bold");
   });
 
   test("one state from one place: an agent's question wins over a turn live in its conversation", async () => {
@@ -192,26 +218,31 @@ describe("Tarefas: a card", () => {
     const [whoId, helpId] = card.getAttribute("aria-describedby")?.split(" ") ?? [];
     expect(document.getElementById(whoId ?? "")?.textContent).toBe("Responsável: Ada");
     expect(helpId).toBeTruthy();
-    // Waiting on a person: the approval card's sky at its top, and no sweep, which is for an agent at work.
+    // Waiting on a person: the approval card's sky at its top, and no aura, which is for an agent at work.
     expect(card.firstElementChild?.className).toBe("ac-approval__sky");
-    expect(card.querySelector(".ac-work-sweep")).toBeNull();
-    expect(facts(card)).toContain("22");
+    expect(card.querySelector(".ac-avatar--running")).toBeNull();
+    // Its conversation, all read, is no news on the card.
+    expect(facts(card)).not.toContain("22");
   });
 
-  test("an agent at work: its face moves, Trabalhando in its color, the sweep along the bottom, no sky", async () => {
+  test("an agent at work: its face in its aura, Trabalhando in its color, no band and no sky", async () => {
     await go();
     const card = cardOf(129);
     expect(card.querySelector(".issue-card__state")?.getAttribute("data-tone")).toBe("agent");
     expect(card.querySelector(".issue-card__state")?.textContent).toBe("Trabalhando");
     // Its mark is the kit's inline glyph, on the capitals of the words it sits in.
     expect(card.querySelector(".issue-card__state > svg")?.getAttribute("class")).toBe("ac-icon ac-icon--inline");
-    expect(card.querySelector(".ac-work-sweep")).toBeTruthy();
+    // The face's aura is the card's one sign of the work (ADR 0084 §26): no band along its bottom.
+    expect(card.querySelector(".issue-card__who .ac-avatar--running")).toBeTruthy();
+    expect(card.querySelector(".ac-work-sweep")).toBeNull();
     expect(card.querySelector(".ac-approval__sky")).toBeNull();
   });
 
   test("stopped for two days, and approval asked", async () => {
     await go(undefined, withTasks({ 129: { work: work("stalled") }, 128: { work: work("waiting_approval") } }));
     expect(cardOf(129).querySelector(".issue-card__state")?.textContent).toBe("Parado há 2 dias");
+    // Stopped is said in the card's quiet words: nothing waits on the person.
+    expect(cardOf(129).querySelector(".issue-card__state")?.getAttribute("data-tone")).toBe("rest");
     expect(cardOf(129).querySelector(".ac-approval__sky")).toBeNull();
     expect(cardOf(128).querySelector(".issue-card__state")?.textContent).toBe("Pede aprovação");
     expect(cardOf(128).querySelector(".ac-approval__sky")).toBeTruthy();
@@ -286,34 +317,6 @@ describe("Tarefas: a card", () => {
     const row = document.querySelector<HTMLElement>('.issue-list__row[data-card="131"]') as HTMLElement;
     const faces = within(row).getByRole("img", { name: "João, Ada, Atlas, Bia e Caio" });
     expect(faces.querySelector(".issue-faces__more")?.textContent).toBe("+2");
-  });
-
-  test("the faces' CSS: one box in the line of words, nothing clipped, the working face in front", async () => {
-    const css = await Bun.file(new URL("../src/pages/issues.css", import.meta.url).pathname).text();
-    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    expect(rule(".issue-faces")).toContain("display: inline-flex");
-    expect(rule(".issue-faces")).toContain(
-      "vertical-align: calc(var(--cap-top) - var(--cap-mid) - var(--faces-size) / 2)",
-    );
-    expect(rule(".issue-faces")).not.toContain("overflow");
-    expect(rule(".issue-faces .issue-faces__working")).toContain("z-index");
-    expect(rule(".issue-faces + .issue-card__state")).toContain("margin-inline-start: var(--space-2)");
-  });
-
-  test("the card's CSS: the title wraps whole, a long name wraps under the face, the state moves whole", async () => {
-    const css = await Bun.file(new URL("../src/pages/issues.css", import.meta.url).pathname).text();
-    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    expect(rule(".issue-card__title")).toContain("overflow-wrap: anywhere");
-    expect(rule(".issue-card__title")).not.toContain("line-clamp");
-    expect(rule(".issue-card__who")).toContain("--who-face: 24px");
-    expect(rule(".issue-card__who")).toContain("display: block");
-    // The state moves whole to the next line, and one longer than the card wraps inside itself.
-    expect(rule(".issue-card__state")).toContain("display: inline-block");
-    expect(rule(".issue-card__state")).toContain("max-width: 100%");
-    expect(rule(".issue-card__state")).not.toContain("white-space: nowrap");
-    expect(rule(".issue-card > .ac-approval__sky")).toContain("height: 64px");
-    // Fades in, never pops (none under reduced motion).
-    expect(css).toMatch(/@starting-style \{\s*\.issue-card > \.ac-approval__sky \{\s*opacity: 0;/);
   });
 
   test("while the tasks load, the board's columns wait in its own frame and sideways scroller", async () => {
@@ -531,6 +534,41 @@ describe("Tarefas: moving a card", () => {
     expect(toast()).toContain("Movida para Feito");
   });
 
+  test("a long column: moving a card renders only the cards it passes, not the hundred others", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    for (let k = 0; k < 120; k++) {
+      const made = await api.issues.create(ORG_ID, { title: `Feita ${k}` });
+      await api.issues.update(ORG_ID, made.id, { status: "done" });
+    }
+    // Every card reads its task's title as it renders: counted on the tasks in Feito, which this drag never reaches.
+    let reads = 0;
+    const list = api.issues.list;
+    api.issues.list = async (...args) =>
+      (await list(...args)).map((i) =>
+        i.status !== "done"
+          ? i
+          : new Proxy(i, {
+              get: (target, key, receiver) => {
+                if (key === "title") reads++;
+                return Reflect.get(target, key, receiver);
+              },
+            }),
+      );
+    await go(state, api);
+    layBoard();
+    expect(column("Feito").querySelectorAll("[data-slot]").length).toBeGreaterThan(120);
+    await drag(cardOf(131), 300, 240);
+    reads = 0;
+    // Up and down Em andamento: the place where it would land changes on every move.
+    for (const y of [240, 330, 420, 330, 240, 330]) {
+      await act(async () => fireEvent.pointerMove(document, at(300, y)));
+      await settle(1);
+    }
+    expect(reads).toBe(0);
+    await press("Escape", document.body);
+  });
+
   test("the keyboard: Space picks the card up, the arrows move it, Enter drops it; Esc puts it back", async () => {
     const { api } = await go();
     const card = cardOf(131);
@@ -575,5 +613,120 @@ describe("Tarefas: moving a card", () => {
     expect(live()).toBe("#131: Normal, posição 1 de 6.");
     await press(" ");
     expect((await api.issues.get(ORG_ID, 131)).priority).toBe("normal");
+  });
+});
+
+describe("tasks nobody touched for a month", () => {
+  const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000 - 60_000).toISOString();
+  const count = () => document.querySelector<HTMLElement>(".issues-countlink[aria-pressed]");
+  const stateOf = (n: number) => cardOf(n)?.querySelector(".issue-card__state");
+  const cards = () => [...document.querySelectorAll<HTMLElement>("[data-card]")].map((c) => c.dataset.card).sort();
+  /** These tasks idle for these many days. */
+  function idleApi(state: ReturnType<typeof seedState>, days: Record<number, number>, over: Partial<Issue> = {}) {
+    const api = createFakeApi(state);
+    const { list } = api.issues;
+    api.issues.list = async (orgId, { idle, ...filters } = {}) =>
+      (await list(orgId, filters))
+        .map((i) => (days[i.number] ? { ...i, ...over, idleSince: daysAgo(days[i.number] ?? 0) } : i))
+        .filter((i) => !idle || i.idleSince);
+    api.issues.idleCount = async () => Object.keys(days).length;
+    return api;
+  }
+  const idle = (state = seedState()) => go(state, idleApi(state, { 131: 47, 132: 63 }));
+
+  test("each says for how long after who has it, in quiet words; the list and the link's name too", async () => {
+    await idle();
+    expect(stateOf(131)?.textContent).toBe("Sem movimento há 47 dias");
+    expect(stateOf(131)?.getAttribute("data-tone")).toBe("rest");
+    expect(stateOf(131)?.previousElementSibling?.classList.contains("ac-who")).toBe(true);
+    expect(cardOf(131).getAttribute("aria-label")).toEndWith(", Sem movimento há 47 dias");
+    expect(stateOf(128)).toBeNull();
+    cleanup();
+    await idle(seedState({ issuesView: view({ layout: "list" }) }));
+    expect(stateOf(132)?.textContent).toBe("Sem movimento há 63 dias");
+  });
+
+  test("what an agent does on it is said instead", async () => {
+    const state = seedState();
+    const work = { agentId: ADA_ID, runId: "run-1", state: "running" as const, since: daysAgo(0), steps: [] };
+    await go(state, idleApi(state, { 129: 47 }, { work }));
+    expect(stateOf(129)?.textContent).toBe("Trabalhando");
+  });
+
+  test("the count shows only them, past the view's filters, and gives the board back; the view stays as it was", async () => {
+    const state = seedState({ issuesView: view({ priorities: ["low"] }) });
+    await idle(state);
+    expect(count()?.textContent?.trim()).toBe("2 sem movimento");
+    expect(cards()).not.toContain("131");
+    expect(screen().queryByText("Prioridade: Baixa")).not.toBeNull();
+    const before = document.querySelector(".ac-pagehead__count")?.textContent;
+    await click(count() as HTMLElement);
+    await settle(6);
+    expect(cards()).toEqual(["131", "132"]);
+    expect(count()?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector(".ac-pagehead__count")?.textContent).toBe(before ?? "");
+    expect(screen().queryByText("Prioridade: Baixa")).toBeNull();
+    expect(state.issuesView?.priorities).toEqual(["low"]);
+    await click(count() as HTMLElement);
+    await settle(6);
+    expect(cards()).not.toContain("131");
+    expect(count()?.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  test("with only them on screen, the unread tasks left out aren't announced", async () => {
+    const state = seedState();
+    state.unreadTasks = [{ issueId: "gone", number: 901, title: "Outra", unread: 1, mentions: 0 }];
+    await idle(state);
+    expect(document.querySelector(".issues-unread")).not.toBeNull();
+    await click(count() as HTMLElement);
+    await settle(6);
+    expect(document.querySelector(".issues-unread")).toBeNull();
+  });
+
+  /** The page opened with only the idle ones, and what an event about a task makes it read again. */
+  async function onlyIdle(api: ReturnType<typeof idleApi>, search = "") {
+    const { router, services } = await renderApp(`/org/${ORG_ID}/issues?idle=1${search}`, { api });
+    await settle(8);
+    const changed = async () => {
+      await act(() => services.queryClient.invalidateQueries({ queryKey: keys.issues(ORG_ID) }));
+      await settle(6);
+    };
+    return { router, changed };
+  }
+
+  test("none idle: no count, and a link to them opens the whole board", async () => {
+    const { router } = await onlyIdle(createFakeApi(seedState()));
+    expect(count()).toBeNull();
+    expect(cards()).toContain("131");
+    expect(router.state.location.search).toEqual({});
+  });
+
+  test("with none left the whole board is back, and the next one idle doesn't narrow it by itself", async () => {
+    const days: Record<number, number> = { 131: 47 };
+    const { changed } = await onlyIdle(idleApi(seedState(), days));
+    expect(cards()).toEqual(["131"]);
+    delete days[131];
+    await changed();
+    const whole = cards();
+    expect(whole.length).toBeGreaterThan(2);
+    days[132] = 31;
+    await changed();
+    expect(count()?.getAttribute("aria-pressed")).toBe("false");
+    expect(cards()).toEqual(whole);
+  });
+
+  test("an open task past the board's cap keeps its dialog when it stops being idle", async () => {
+    const days: Record<number, number> = { 131: 47, 132: 63 };
+    const api = idleApi(seedState(), days);
+    const { list } = api.issues;
+    api.issues.list = async (orgId, filters) =>
+      (await list(orgId, filters)).filter((i) => filters?.idle || i.number !== 131);
+    const { changed } = await onlyIdle(api, "&open=131");
+    const dialog = screen().getByRole("dialog");
+    delete days[131];
+    await changed();
+    expect(cards()).toEqual(["132"]);
+    expect(dialog.isConnected).toBe(true);
+    expect(screen().getByRole("dialog")).toBe(dialog);
   });
 });

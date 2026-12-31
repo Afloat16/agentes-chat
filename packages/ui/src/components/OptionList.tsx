@@ -8,11 +8,11 @@ import { useLocked } from "./Field";
 export interface OptionListItem<V extends string> {
   value: V;
   title: ReactNode;
-  /** Quiet words after the title ("Recomendado", "Em teste"). */
+  /** A chip after the title, as `OptionLinks`' ("Recomendado", "Em teste"). */
   tag?: ReactNode;
   /** One short line under the title. */
   description?: ReactNode;
-  /** Before the text: an illustration (`AutonomyPixels`), an icon, an avatar. No radio dot: the chosen one's border says it. */
+  /** Before the text: an illustration, an icon, an avatar. No radio dot: the chosen one's border says it. */
   leading?: ReactNode;
   /** Shown but not choosable now (say why in `description`). */
   disabled?: boolean;
@@ -88,7 +88,11 @@ export function OptionList<V extends string>({
       <span className="ac-optrow__text">
         <span className="ac-optrow__title">
           {o.title}
-          {o.tag && <span className="ac-optrow__tag">{o.tag}</span>}
+          {o.tag && (
+            <Chip tone="info" className="ac-optrow__chip">
+              {o.tag}
+            </Chip>
+          )}
         </span>
         {o.description && <span className="ac-optrow__desc">{o.description}</span>}
       </span>
@@ -172,16 +176,23 @@ export interface OptionLinkItem {
 export function OptionLinks({
   options,
   className,
+  flat = false,
   ...rest
 }: {
   options: readonly OptionLinkItem[];
   className?: string;
+  /**
+   * Flat rows, as a box's list: no card per row, a hairline between them, flush with the text around. The leading
+   * picture bare in its column (`--optlinks-lead` wide, 20 px by default), and what ends the row (`side`, the chevron)
+   * on the title's line, the description under them.
+   */
+  flat?: boolean;
   "aria-label"?: string;
   "aria-labelledby"?: string;
 }) {
   const id = useId();
   return (
-    <ul className={cx("ac-optlist ac-optlinks", className)} {...rest}>
+    <ul className={cx("ac-optlist ac-optlinks", flat && "ac-optlinks--flat", className)} {...rest}>
       {options.map((o) => {
         const desc = o.description ? `${id}-${o.value}` : undefined;
         // The chip sits outside the button: read with its line, so "Recomendado" is heard on the button too.

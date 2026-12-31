@@ -4,6 +4,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import type { WorkItem } from "@agenteschat/client/lib/working";
 import type { TFunction } from "i18next";
 import { needsHeaderBlur } from "@/lib/nav";
+import { latestFirst } from "../chats/logic";
 import { type AppHref, chatHref } from "../links/logic";
 
 /**
@@ -33,12 +34,12 @@ export function workAlong(work: readonly WorkItem[], now: number): { lead: WorkI
   if (long.length === 0) return null;
   const waiting = long.filter((w) => w.waiting);
   const pool = waiting.length > 0 ? waiting : long;
-  const lead = [...pool].sort((a, b) => b.since.localeCompare(a.since))[0];
+  const lead = [...pool].sort((a, b) => latestFirst(a.since, b.since))[0];
   return lead ? { lead, others: long.length - 1 } : null;
 }
 
 /**
- * The line's words: "Theo · esperando você", "Atlas · ajudando a Ada" (work Ada handed it, `forName`), "Atlas ·
+ * The line's words: "Theo · esperando você", "Atlas · a pedido da Ada" (work Ada handed it, `forName`), "Atlas ·
  * Corrigir o link", "Atlas está trabalhando". `mark` wraps what may give way on a short line (the names, a title), so
  * the words between them stay whole (`markInk`, then `markedPieces`).
  */
@@ -52,7 +53,7 @@ export function alongWords(
   if (lead.waiting) return t("mobile.along.waits", { name: mark(name) });
   if (forName) {
     const g = agentGrammar(forName);
-    const what = t("chat.consultPanel.helping", { name: mark(g.name), context: g.context });
+    const what = t("chat.consultPanel.asked", { name: mark(g.name), context: g.context });
     return t("mobile.along.on", { name: mark(name), what });
   }
   return lead.what
@@ -83,6 +84,12 @@ export const alongInAccessory = (os: string, version: string | number) => os ===
 
 /** The strip's height: the tab roots' lists keep as much room at their end, so no row moves under it. */
 export const ALONG_STRIP = 48;
+
+/**
+ * The strip's height on a system: `ALONG_STRIP` on iOS; on Android the line is Material's one-line list item, 56dp
+ * (ListTokens), on the navigation bar's own surface.
+ */
+export const alongStrip = (os: string) => (os === "android" ? 56 : ALONG_STRIP);
 
 /** UIKit's tab bar before iOS 26, over the home indicator's room: the strip sits on its top edge. */
 const LEGACY_TAB_BAR = 49;

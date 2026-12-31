@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
 import { PAINT_ATTRS } from "../theme";
 
 const subscribeTheme = (onChange: () => void) => {
@@ -8,13 +8,27 @@ const subscribeTheme = (onChange: () => void) => {
 };
 
 /**
+ * A surface drawn dark or light whatever the page's theme (a widget's ground, ADR 0324): what is drawn on it picks its
+ * colors for it. Null: the page's theme.
+ */
+export const DarkSurface = createContext<boolean | null>(null);
+
+/**
+ * My solid bubble around these words, whose surface isn't the page's: `strong` is deep in both themes, `ink` is the
+ * page's other side. Null: the page's own surfaces.
+ */
+export const SolidBubble = createContext<"ink" | "strong" | null>(null);
+
+/**
  * The page's theme as drawn (`data-theme` on <html>), for drawings that pick colors in script: the chat's charts,
- * widgets and their dither tiles.
+ * widgets and their dither tiles. Inside a `DarkSurface`, that surface's.
  */
 export function useDarkTheme(): boolean {
-  return useSyncExternalStore(
+  const surface = useContext(DarkSurface);
+  const page = useSyncExternalStore(
     subscribeTheme,
     () => document.documentElement.dataset.theme === "dark",
     () => false,
   );
+  return surface ?? page;
 }

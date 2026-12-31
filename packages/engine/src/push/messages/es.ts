@@ -13,6 +13,11 @@ export const strings: Partial<PushStrings> = {
   questionBody: "Toca para responder.",
   mentionTitle: (a) => `${a} te mencionó`,
   replyTitle: (a) => `${a} respondió`,
+  callIncomingTitle: (a) => `${a} te está llamando`,
+  callIncomingBody: "Toca para contestar.",
+  callMissedTitle: (a) => `Llamada perdida de ${a}`,
+  callMissedBody: "Toca para devolver la llamada.",
+  callUrgent: (reason) => `Urgente: ${reason}`,
   missionStoppedTitle: "Una misión se detuvo",
   routineFailedTitle: "Una rutina no terminó",
   runFailedTitle: (a) => `${a} no pudo terminar`,
@@ -25,6 +30,9 @@ export const strings: Partial<PushStrings> = {
   agentUnreachedBody: "Solo las personas con las que trabaja el agente pueden hablarle. Toca para permitirlo.",
   routineStalledTitle: "Una rutina espera su computadora",
   routineStalledBody: (c) => `Se ejecuta cuando ${c} vuelva.`,
+  routinesStalledTitle: (n) => `${n} rutinas esperan su computadora`,
+  routinesStalledBody: (c) => `Se ejecutan cuando ${c} vuelva.`,
+  routinesWaitingPlanTitle: (n) => `${n} rutinas esperan a que su plan se renueve`,
   routineWaitingPlanTitle: "Una rutina espera a que su plan se renueve",
   routineWaitingPlanBody: "Se ejecuta cuando el plan se renueve.",
   planResetUnknownTitle: (p) => `${p} no dijo cuándo se renueva su límite`,
@@ -32,6 +40,12 @@ export const strings: Partial<PushStrings> = {
   machineConnectedTitle: "Una computadora nueva se unió al espacio de trabajo",
   computerReadyTitle: "La computadora de tu espacio de trabajo está lista",
   computerReadyBody: "Abre la página de un agente para verla en vivo.",
+  noInternetTitle: "Los agentes no tienen internet",
+  noInternetLentOffline: (c) => `Usan solo la internet de ${c}, que está sin conexión.`,
+  noInternetLentStalled: (c) => `Usan solo la internet de ${c}, que no la está compartiendo ahora.`,
+  noInternetOwn: (c) => `${c} no tiene internet. Revisa su conexión.`,
+  diskFullTitle: (c) => `El disco de ${c} está casi lleno`,
+  diskFullBody: "Pide a un agente que borre cachés y archivos que ya nadie usa.",
   browserHandoffTitle: (a) => `${a} te necesita en el navegador`,
   browserHandoffReminderTitle: (a) => `${a} aún te necesita en el navegador`,
   browserHandoffBody: "Toca para abrir la pantalla.",
@@ -65,9 +79,12 @@ export const strings: Partial<PushStrings> = {
   deviceJoinRequestBody: "Toca para aceptar o rechazar.",
   waitingTitle: "Algo te está esperando",
   openBody: "Toca para abrir.",
+  cutBody: "Se detuvo antes de terminar. Vuelve a pedirlo para continuar.",
+  movedBody: "Esto va a tardar, así que sigo en segundo plano.",
   sentGif: "Envió un GIF",
   sentSticker: "Envió un sticker",
   sentVoice: "Envió un mensaje de voz",
+  onBehalfOf: (p) => `En nombre de ${p}`,
   usageWarningTitle: (p) => `Usaste el ${p}% de tu límite de este mes`,
   usageReachedMineTitle: "Llegaste a tu límite de uso de este mes",
   usageMineBody: "Toca para ver tu uso.",
@@ -81,6 +98,8 @@ export const strings: Partial<PushStrings> = {
   deviceInUseBody: "Toca para detenerlo.",
   deviceAccessTitle: (a, p, d) => (p ? `${a} (para ${p}) pide usar tu ${d}` : `${a} pide usar tu ${d}`),
   deviceAccessBody: "Toca para permitir una vez, siempre, o decir que no.",
+  talkRequestTitle: (p, a) => `${p} quiere hablar con ${a}`,
+  talkRequestBody: "Deja que responda esta vez, siempre, o ahora no.",
   deviceToolTitle: (a, d) => `${a} te pide activar una herramienta en tu ${d}`,
   deviceToolBody: "Toca para activarla con un clic.",
   deviceCliTitle: (a, d) => `${a} te pide instalar un programa en tu ${d}`,
@@ -88,13 +107,15 @@ export const strings: Partial<PushStrings> = {
   deviceFolderTitle: (a, f, d) => (f ? `${a} pide ${f} en tu ${d}` : `${a} pide una carpeta en tu ${d}`),
   deviceFolderBody: "Permítelo en la app de ese ordenador.",
   adminAskTitle: (a, what, l) =>
-    what === "voice"
-      ? `${a} te pide activar los mensajes de voz`
-      : what === "channel_agent"
-        ? `${a} te pide añadir un agente a #${l}`
-        : what === "create_agents"
-          ? `${a} pide poder crear agentes`
-          : `${a} te pide configurar el webhook de ${l} para rutinas`,
+    what === "agent_ai"
+      ? `${a} pide una IA para ${l}, que ahora no puede responder`
+      : what === "voice"
+        ? `${a} te pide activar los mensajes de voz`
+        : what === "channel_agent"
+          ? `${a} te pide añadir un agente a #${l}`
+          : what === "create_agents"
+            ? `${a} pide poder crear agentes`
+            : `${a} te pide configurar el webhook de ${l} para rutinas`,
   deviceWaitingTitle: (p, d) => `El agente de ${p} está esperando tu ${d}`,
   deviceWaitingBody: "Empieza cuando vuelva.",
   teamWeekReady: "Tu semana del equipo está lista",

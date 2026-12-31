@@ -84,13 +84,6 @@
   transform: translateX(-50%);
   box-shadow: inset 0 0 0 1px var(--line2);
 }
-/* Where a menu row's check would be, when it isn't checked: the words still line up. */
-.sheet-tools__blank {
-  display: inline-block;
-  width: 16px;
-  height: 16px;
-}
-
 /* Read-only: a quiet line where the toolbar would be. */
 .sheet-quiet {
   flex: none;
@@ -136,7 +129,7 @@
   background: transparent;
   color: var(--ink2);
   font: inherit;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
@@ -234,7 +227,8 @@
 }
 .sheet-bar__fx-box.sheet-fx--formula :is(.sheet-bar__input, .sheet-fx__back) {
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-variant-ligatures: none;
+  font-size: var(--text-sm);
 }
 .sheet-bar__input[readonly] {
   color: var(--ink);
@@ -302,7 +296,7 @@
   border: 2px solid var(--ink);
   background: var(--raised);
   box-shadow: var(--e2);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   line-height: 17px;
 }
@@ -433,12 +427,17 @@
   border-top: 1px solid var(--line);
   background: var(--surface);
 }
+/* It scrolls sideways, so it clips: its tabs' and its rename field's rings keep their room, its margin giving it back
+   but at its end, where the status's auto margin takes it, so a tab it cuts there stays cut where it was. */
 .sheet-tabs__strip {
   flex: 0 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--space-1);
+  margin-block: calc(-1 * var(--ring-room));
+  margin-inline: calc(-1 * var(--ring-room)) 0;
+  padding: var(--ring-room);
   overflow-x: auto;
   scrollbar-width: none;
 }

@@ -9,13 +9,18 @@
 // stand-in for running as the sign-in's own user).
 // $FAKE_ACCOUNT_STATUS: "garbage" makes `auth status` answer no JSON; "org" adds the Claude organization.
 // $FAKE_ACCOUNT_STATUS_DELAY: `auth status` answers after that many ms (and logs `done` then).
-// $FAKE_ACCOUNT_USAGE: Claude Code's usage probe (`-p … stream-json`) answers `get_usage` while signed in.
+// $FAKE_ACCOUNT_USAGE: Claude Code's usage probe (`-p … stream-json`) answers `get_usage` while signed in, and refuses
+// it with a 401 once signed out; "network" fails it as a connection error would. $FAKE_ACCOUNT_USAGE_DELAY: it answers
+// after that many ms, logging `usage: "start"` and `usage: "end"`. $FAKE_ACCOUNT_LINGER: it stays after answering, as
+// a CLI still saving a refreshed sign-in does, and logs `sigterm` when asked to end.
 // `auth login --email <address>` signs in like `auth login` (the address is only the account
 // to offer). With $ANTHROPIC_API_KEY set, `auth status` says it is signed in with that key, as
 // Claude Code does whatever the folder holds. `setup-token` draws Claude Code 2.1.314's screen
 // in its terminal (words apart by cursor moves, the link in an OSC 8 hyperlink), takes the code
 // as a terminal pastes it, and on success shows a token drawn in two pieces, as a screen that
 // redraws only what changed does; "notoken" signs in but shows none.
+// Three pasted codes act as Claude Code 2.1.354 does: "half-code" is called incomplete and it waits for another,
+// "old-code" isn't accepted (`auth login` exits, `setup-token` waits for Enter), "mute-code" gets no answer.
 import { appendFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -33,10 +38,13 @@ const log = process.env.FAKE_ACCOUNT_LOG;
 if (log)
   appendFileSync(
     log,
-    `${JSON.stringify({ args, home, ...(process.stdin.isTTY ? { terminal: true } : {}), ...(process.env.FAKE_AUTH_GROUP ? { authGroup: true } : {}), ...(process.env.FAKE_ACCOUNT_USER ? { asUser: true } : {}) })}\n`,
+    `${JSON.stringify({ args, home, ...(process.stdin.isTTY ? { terminal: true } : {}), ...(process.env.FAKE_AUTH_GROUP ? { authGroup: true } : {}), ...(process.env.FAKE_ACCOUNT_USER ? { asUser: true } : {}), ...(process.env.BROWSER ? { browser: process.env.BROWSER } : {}) })}\n`,
   );
 
 const ESC = "\x1b";
+const HALF_CODE = "That doesn't look like the full code. Copy all of it, including the # in the middle.";
+const OLD_CODE =
+  "That code wasn't accepted. It may be incomplete, expired, already used, or from an earlier sign-in attempt.";
 const CLAUDE_URL =
   "https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=org%3Acreate_api_key+user%3Ainference&code_challenge=x&code_challenge_method=S256&state=st4te";
 
@@ -80,6 +88,15 @@ switch (args.replace(/^auth login --email \S+$/, "auth login")) {
     rl.on("line", (line) => {
       // The terminal's paste markers, and the echo the terminal adds, aside.
       const code = line.replaceAll(`${ESC}[200~`, "").replaceAll(`${ESC}[201~`, "").trim();
+      if (code === "mute-code") return;
+      if (code === "half-code") {
+        process.stdout.write(`\r\n${drawn(`✘ ${HALF_CODE}`)}\r\n`);
+        return;
+      }
+      if (code === "old-code") {
+        process.stdout.write(`\r\n${drawn(`✘ OAuth error: ${OLD_CODE}`)}\r\n${drawn("Press Enter to retry")}`);
+        return;
+      }
       if (mode === "fail" || code !== (process.env.FAKE_ACCOUNT_CODE ?? "good-code")) {
         end(1, `\r\n${drawn("OAuth error: Invalid code")} ${code}\r\n`);
         return;
@@ -123,6 +140,9 @@ switch (args.replace(/^auth login --email \S+$/, "auth login")) {
     const rl = createInterface({ input: process.stdin });
     rl.on("line", (line) => {
       const code = line.trim();
+      if (code === "mute-code") return;
+      if (code === "half-code") return void process.stderr.write(`${HALF_CODE}\n`);
+      if (code === "old-code") return void end(1, `Couldn't log in: ${OLD_CODE}\n`, process.stderr);
       if (mode !== "fail" && code === (process.env.FAKE_ACCOUNT_CODE ?? "good-code")) {
         writeFileSync(marker, "");
         end(0, "\nLogin successful.\n");
@@ -253,6 +273,19 @@ switch (args.replace(/^auth login --email \S+$/, "auth login")) {
       end(0, "You are logged in with grok.com.\n\nDefault model: grok-4.6\n");
     else end(0, "You are not authenticated.\n\nDefault model: grok-4.6\n");
     break;
+  case "app-server -c features.plugins=false": {
+    // Codex's usage probe (`probeCodexUsage`): its limits while signed in, refused once signed out.
+    const lines = createInterface({ input: process.stdin });
+    lines.on("line", (line) => {
+      const { id, method } = JSON.parse(line);
+      if (id === undefined) return;
+      const reply = (body) => process.stdout.write(`${JSON.stringify({ id, ...body })}\n`);
+      if (method === "initialize") reply({ result: {} });
+      else if (!existsSync(marker)) reply({ error: { code: -32603, message: "401 Unauthorized" } });
+      else reply({ result: { rateLimits: { primary: { usedPercent: 12, windowDurationMins: 300 } } } });
+    });
+    break;
+  }
   case "auth logout":
   case "logout":
     rmSync(marker, { force: true });
@@ -262,19 +295,49 @@ switch (args.replace(/^auth login --email \S+$/, "auth login")) {
     break;
   default:
     if (process.env.FAKE_ACCOUNT_USAGE && args.startsWith("-p ")) {
-      const signedIn = existsSync(path.join(process.env.CLAUDE_CONFIG_DIR ?? "", "signed-in"));
+      const usageHome = process.env.CLAUDE_CONFIG_DIR ?? "";
+      const note = (fields) => log && appendFileSync(log, `${JSON.stringify({ args, home: usageHome, ...fields })}\n`);
+      const linger = Boolean(process.env.FAKE_ACCOUNT_LINGER);
+      if (linger) {
+        process.on("SIGTERM", () => {
+          note({ sigterm: true });
+          process.exit(0);
+        });
+      }
+      const answer = (code, text) => (linger ? process.stdout.write(text) : end(code, text));
       const lines = createInterface({ input: process.stdin });
       lines.on("line", (line) => {
         const { request_id: id, request } = JSON.parse(line);
         const ok = { type: "control_response", response: { subtype: "success", request_id: id } };
-        if (request?.subtype === "initialize") process.stdout.write(`${JSON.stringify(ok)}\n`);
-        else if (signedIn) {
-          const five_hour = { utilization: 12, resets_at: "2030-01-01T00:00:00Z" };
-          const response = { rate_limits_available: true, rate_limits: { five_hour } };
-          end(0, `${JSON.stringify({ ...ok, response: { ...ok.response, response } })}\n`);
-        } else
-          end(1, `${JSON.stringify({ type: "control_response", response: { subtype: "error", request_id: id } })}\n`);
+        if (request?.subtype === "initialize") {
+          process.stdout.write(`${JSON.stringify(ok)}\n`);
+          return;
+        }
+        const timed = process.env.FAKE_ACCOUNT_USAGE_DELAY !== undefined;
+        if (timed) note({ usage: "start" });
+        setTimeout(
+          () => {
+            if (timed) note({ usage: "end" });
+            const signedIn = existsSync(path.join(usageHome, "signed-in"));
+            const refusal = (error) =>
+              answer(
+                1,
+                `${JSON.stringify({ type: "control_response", response: { subtype: "error", request_id: id, error } })}\n`,
+              );
+            if (process.env.FAKE_ACCOUNT_USAGE === "network") refusal("Connection error.");
+            else if (signedIn) {
+              const five_hour = { utilization: 12, resets_at: "2030-01-01T00:00:00Z" };
+              const response = { rate_limits_available: true, rate_limits: { five_hour } };
+              answer(0, `${JSON.stringify({ ...ok, response: { ...ok.response, response } })}\n`);
+            } else
+              refusal(
+                'API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth token has been revoked. Please run /login"}}',
+              );
+          },
+          Number(process.env.FAKE_ACCOUNT_USAGE_DELAY ?? 0),
+        );
       });
+      if (linger) waitForever();
       break;
     }
     end(2, `unknown command: ${args}\n`, process.stderr);

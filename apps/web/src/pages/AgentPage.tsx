@@ -9,13 +9,17 @@ import {
   useCredentials,
   useModels,
   useRuns,
+  useSetAgentRepos,
   useSettings,
+  useUndoAgentRepos,
   useUpdateAgent,
 } from "@agenteschat/client";
-import { type Level, levelsOf, resourcesOf } from "@agenteschat/client/lib/access-levels";
+import { levelsOf, resourcesOf } from "@agenteschat/client/lib/access-levels";
+import type { EmailFolder } from "@agenteschat/client/lib/agent-email";
 import { hidesAgentPage } from "@agenteschat/client/lib/agent-facts";
 import { groupOf, NO_GROUP } from "@agenteschat/client/lib/agent-groups";
 import { ownerPatchOf, ownerValueOf, ownsAgentAs, roleOfOwnerValue } from "@agenteschat/client/lib/agent-owner";
+import { amountProblem, amountText } from "@agenteschat/client/lib/amounts";
 import {
   audienceOf,
   audiencePatch,
@@ -25,6 +29,7 @@ import {
   editorsValueOf,
   editsAgent,
   managesAgent,
+  readsAgentEmail,
   seesDetails,
 } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -32,47 +37,42 @@ import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
 import { joinNames } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { overLimitText, tooLongToSend } from "@agenteschat/client/lib/message-length";
-import { edit, optimistic, without } from "@agenteschat/client/lib/optimistic";
 import { can } from "@agenteschat/client/lib/permissions";
 import { isAuto } from "@agenteschat/client/lib/providers";
-import { type RepoChoice, repoChoiceOf, repoListOf, reposText } from "@agenteschat/client/lib/repos";
-import { isRightHand, tellsNameStory } from "@agenteschat/client/lib/right-hand";
-import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
+import { type RepoChoice, repoChoiceOf, repoListOf, reposText, sameRepoChoice } from "@agenteschat/client/lib/repos";
+import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import {
   Button,
   colorKey,
   cx,
   Dialog,
   DialogFooter,
-  EmptyState,
   Icon,
   type IconName,
-  Menu,
-  MenuItem,
   normalizeAppearance,
   PageHeader,
   TabPanel,
   Tabs,
 } from "@agenteschat/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useBlocker, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
-import { resourceName, useConnectedById, useSetLevels } from "@/components/AccessLevels";
 import { audienceValid } from "@/components/AgentAudience";
 import { DEFAULT_KEY, keyOptions, NO_OWNER, usd } from "@/components/AgentFields";
+import { ArchiveAgentDialog } from "@/components/ArchiveAgentDialog";
 import { DeleteAgentDialog } from "@/components/DeleteAgentDialog";
 import { LoadingPage } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useWidenAsk } from "@/components/ReachLines";
 import { RightHandSettingsSection } from "@/components/RightHandSettings";
 import { useDirectory } from "@/hooks/useDirectory";
+import { useSaveLevels } from "@/hooks/useSaveLevels";
 import {
-  AGENT_TABS,
   type AgentSection,
   type AgentTab,
-  type BrainScreen,
+  type BrainLink,
   budgetValue,
   canEdit,
   changedKeys,
@@ -80,32 +80,30 @@ import {
   dropFields,
   type Edits,
   FIELD_PLACE,
-  type Field,
   type Look,
   lineChanges,
   ownsOrManages,
-  PERSONAL_AGENT_TABS,
-  revertKey,
   type Saved,
   shownAgentTab,
   thisMonth,
   type Viewer,
 } from "@/lib/agent-edit";
 import { fullLook, lookOf } from "@/lib/look";
-import { handleAfterRename, handleProblemText, readBudget, takenHandles, workspaceBudgetText } from "@/lib/new-agent";
+import { handleAfterRename, handleProblemText, takenHandles, workspaceBudgetText } from "@/lib/new-agent";
 import { agentPanelSearch } from "@/lib/open-param";
+import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
 import { AccessTab } from "./agent/AccessTab";
 import { ActivityTab } from "./agent/ActivityTab";
-import { AdvancedTab } from "./agent/AdvancedTab";
 import { type AgentEdit, AgentEditProvider, type Change, type Draft } from "./agent/context";
+import { EmailTab } from "./agent/EmailTab";
 import { FilesTab } from "./agent/FilesTab";
 import { AgentHero } from "./agent/Hero";
 import { InstructionsTab } from "./agent/InstructionsTab";
 import { MemoryTab } from "./agent/MemoryTab";
 import { OverviewTab } from "./agent/OverviewTab";
 import { AgentPublicCard } from "./agent/PublicCard";
-import { useVisibleChannels } from "./agent/pieces";
+import { AgentNotFound, useVisibleChannels } from "./agent/pieces";
 import { RepoDialog } from "./agent/Repos";
 import { SaveBar } from "./agent/SaveBar";
 import { SettingsTab } from "./agent/SettingsTab";
@@ -115,15 +113,28 @@ import { type WorkDialog, WorkDialogs } from "./agent/Work";
 
 const sortIds = (ids: string[]) => [...ids].sort();
 
-/**
- * The tabs always in the bar; the rest live in its "More" menu, and the one open from there shows in the bar. A
- * personal workspace's bar (ADR 0159 §3) is `PERSONAL_AGENT_TABS`, with Advanced instead of "More".
- */
-const MAIN_TABS: AgentTab[] = ["overview", "instructions", "skills", "memory", "activity"];
-const MORE_TABS = AGENT_TABS.filter((id) => !MAIN_TABS.includes(id) && id !== "advanced");
-const PERSONAL_TABS: readonly AgentTab[] = PERSONAL_AGENT_TABS;
-const RIGHT_HAND_TABS: readonly AgentTab[] = ["settings", "access", "skills", "memory"];
-const MORE_ICON: Partial<Record<AgentTab, IconName>> = {
+/** The tabs in the bar, as many as fit its width: only what doesn't fit goes into its "More" menu, the last ones first. */
+const TABS: readonly AgentTab[] = [
+  "overview",
+  "email",
+  "access",
+  "instructions",
+  "skills",
+  "memory",
+  "activity",
+  "files",
+  "usage",
+  "settings",
+];
+const RIGHT_HAND_TABS: readonly AgentTab[] = ["settings", "instructions", "access", "skills", "memory", "email"];
+/** Each tab's mark in the "More" menu, where any of them may go on a narrow window. */
+const TAB_ICON: Partial<Record<AgentTab, IconName>> = {
+  overview: "agent",
+  email: "mail",
+  instructions: "document",
+  skills: "bolt",
+  memory: "book",
+  activity: "activity",
   access: "plug",
   files: "file",
   usage: "clock",
@@ -135,9 +146,14 @@ export interface AgentPageProps {
   tab: AgentTab;
   section?: AgentSection;
   /** With the section "brain": the screen "Quem pensa" opens on (a notification's "Escolher outro modelo"). */
-  brainAt?: BrainScreen;
+  brainAt?: BrainLink;
   /** The memory or skill a link opened Memória at. */
   item?: string;
+  /** The email conversation open in Email, where the address keeps it (`onMail`); in a panel the tab keeps its own. */
+  mail?: string;
+  /** The folder it was opened from. */
+  mailFolder?: EmailFolder;
+  onMail?: (threadId: string | null, folder: EmailFolder) => void;
   /** Changes the tab (and section) in the URL. */
   onNavigate: (tab: AgentTab, section?: AgentSection) => void;
   /** Shown in the panel beside its DM (like a thread's), not as a page: closes the panel. */
@@ -152,6 +168,8 @@ export function AgentPage(props: AgentPageProps) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const agent = dir.agentById.get(props.agentId);
+  // "Lodi · Agentes · Acme" (its DM is "Lodi · Acme"); in the side panel the conversation keeps the tab.
+  usePageTitle(props.onClose ? null : [agent && !hidesAgentPage(agent) && agent.name, t("shell.agents")]);
   // Only the full profile edits, so only it asks before closing; every other view here closes on the request.
   const full = Boolean(agent && !dir.loading && seesDetails(agent));
   const closeRef = useRef(props.onClose);
@@ -170,7 +188,7 @@ export function AgentPage(props: AgentPageProps) {
   if (!agent || hidesAgentPage(agent)) {
     return (
       <div className="page page--full">
-        <EmptyState icon="agent">{t("agent.notFound")}</EmptyState>
+        <AgentNotFound />
       </div>
     );
   }
@@ -179,7 +197,6 @@ export function AgentPage(props: AgentPageProps) {
     return (
       <div className="page page--full">
         <PageHeader title={agent.name} meta={t("settings.sectionText.right_hand")} />
-        {tellsNameStory(agent) && <p className="page__note">{t("rightHand.profile.nameStory")}</p>}
         <RightHandSettingsSection agent={agent} />
       </div>
     );
@@ -194,6 +211,9 @@ function AgentProfile({
   section,
   brainAt,
   item,
+  mail,
+  mailFolder,
+  onMail,
   onNavigate,
   onClose,
   closeRequest,
@@ -216,13 +236,13 @@ function AgentProfile({
       : editsAgent(agent)
         ? "editor"
         : "member";
-  // A personal workspace's page (ADR 0159 §3): a shorter bar, the hard parts in Advanced; every address still works.
-  const personal = isPersonal(org);
-  // The right hand's page (ADR 0137): its settings, what it may use and what it keeps for the viewer. Its
-  // instructions are the product's, and it is in no channel and on no computer, so the other tabs have nothing of
-  // its own.
+  // The right hand's page (ADR 0137): its settings, its instructions as any agent's, what it may use and what it
+  // keeps for the viewer. It is in no channel and on no computer, so the other tabs have nothing of its own.
   const rightHand = isRightHand(agent);
-  const view = rightHand ? (RIGHT_HAND_TABS.includes(tab) ? tab : "settings") : shownAgentTab(tab, section, personal);
+  // Email only for who reads it, on an agent that has an address; its link lands on the first tab for anyone else.
+  const hasTab = (id: AgentTab) => id !== "email" || readsAgentEmail(agent);
+  const asked = hasTab(tab) ? tab : "overview";
+  const view = rightHand ? (RIGHT_HAND_TABS.includes(asked) ? asked : "settings") : shownAgentTab(asked);
   const models = useModels();
   const detail = useAgentDetail(org.id, agent.id);
   const settings = useSettings(org.id);
@@ -233,18 +253,17 @@ function AgentProfile({
   const library = useAgentSkills(org.id, agent.id);
   const runs = useRuns(org.id, agent.id, ownsOrManages(viewer));
   const visible = useVisibleChannels();
-  const items = useConnectedById();
   const update = useUpdateAgent(org.id, agent.id);
   const asks = useWidenAsk(agent);
-  const setLevels = useSetLevels();
+  const levels = useSaveLevels(agent);
+  const setRepos = useSetAgentRepos(org.id, agent.id);
+  const undoRepos = useUndoAgentRepos(org.id, agent.id);
   const [edits, setEdits] = useState<Edits>({});
   const [saving, setSaving] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   /** The dialog of the sentence under the name that is open (who thinks, where it works, the browser). */
   const [work, setWork] = useState<WorkDialog | null>(null);
-  // The screen "Quem pensa" opens on again from the Connect it closed for ("Adicionar conta").
-  const [reopenAt, setReopenAt] = useState<BrainScreen>();
   /** The repositories picker: open, with a repository to add ("Liberar"). */
   const [picking, setPicking] = useState<{ add?: string } | null>(null);
   const top = useRef<HTMLDivElement>(null);
@@ -294,14 +313,10 @@ function AgentProfile({
     key: edits.key ?? saved.key,
     budget:
       edits.budget ??
-      (saved.budget === undefined || saved.budget === null
-        ? ""
-        : new Intl.NumberFormat(i18n.language, { useGrouping: false, maximumFractionDigits: 2 }).format(saved.budget)),
+      (saved.budget === undefined || saved.budget === null ? "" : amountText(i18n.language, saved.budget)),
     owner: edits.owner ?? saved.owner,
     audience: edits.audience ?? saved.audience,
     editors: edits.editors ?? saved.editors ?? editorsValueOf(agent),
-    levels: { ...(saved.levels ?? {}), ...(edits.levels ?? {}) },
-    repos: edits.repos ?? saved.repos,
     skills: edits.skills ?? saved.skills,
     channels: edits.channels ?? saved.channels,
     group: edits.group ?? saved.group,
@@ -365,31 +380,11 @@ function AgentProfile({
   const modelText = (id: string) =>
     isAuto(id) ? t("brain.auto.label") : (models.data?.models.find((m) => m.id === id)?.label ?? id);
   const groupText = (id: string | undefined) => groups.data?.find((g) => g.id === id)?.name ?? t("agentGroups.none");
-  const resourceById = new Map(resources.map((r) => [r.id, r]));
 
-  const changes: Change[] = changedKeys(saved, edits).map(({ key, field, resource }) => {
+  const changes: Change[] = changedKeys(saved, edits, i18n.language).map((field) => {
     const place = FIELD_PLACE[field];
-    // In a personal workspace the built-in areas' levels are in Advanced, as Configurações' advanced sections are; the
-    // apps' levels stay in "Can use", and the skills on their own tab, as in a team's.
-    const advanced =
-      personal &&
-      // The right hand's page has no Advanced: all of what it may use is on one tab.
-      !rightHand &&
-      field === "levels" &&
-      resourceById.get(resource ?? "")?.kind !== "connector";
-    // What it knows is on the Skills tab; the skills' own level is with the other areas.
-    const onSkills = field === "skills";
-    const base = {
-      key,
-      field,
-      tab: advanced
-        ? ("advanced" as const)
-        : onSkills
-          ? ("skills" as const)
-          : shownAgentTab(place.tab, place.sec, personal),
-      sec: place.sec,
-    };
-    const label = (f: Field) => t(`agentPage.fields.${f}`);
+    const base = { key: field, field, tab: place.tab, sec: place.sec };
+    const label = (f: keyof Edits) => t(`agentPage.fields.${f}`);
     switch (field) {
       case "name":
         return { ...base, label: label("name"), was: saved.name, now: draft.name || t("agentPage.empty") };
@@ -405,29 +400,14 @@ function AgentProfile({
       case "look":
         return { ...base, label: label("look"), was: lookText(saved.look), now: lookText(draft.look) };
       case "instructions": {
-        const { added, removed } = lineChanges(saved.instructions, draft.instructions);
+        const { changed, added, removed } = lineChanges(saved.instructions, draft.instructions);
         const parts = [
+          changed ? t("agentPage.lines.changed", { count: changed }) : "",
           added ? t("agentPage.lines.added", { count: added }) : "",
           removed ? t("agentPage.lines.removed", { count: removed }) : "",
         ].filter(Boolean);
         return { ...base, label: label("instructions"), was: "", now: parts.join(", ") || t("agentPage.lines.edited") };
       }
-      case "levels": {
-        const r = resource ? resourceById.get(resource) : undefined;
-        return {
-          ...base,
-          label: r ? resourceName(t, r, items) : label("levels"),
-          was: t(`access.level.${saved.levels?.[resource ?? ""] ?? "none"}`),
-          now: t(`access.level.${draft.levels[resource ?? ""] ?? "none"}`),
-        };
-      }
-      case "repos":
-        return {
-          ...base,
-          label: label("repos"),
-          was: saved.repos ? reposText(t, saved.repos) : "",
-          now: draft.repos ? reposText(t, draft.repos) : "",
-        };
       case "skills":
         return {
           ...base,
@@ -445,7 +425,7 @@ function AgentProfile({
           now: keyText(draft.key ?? DEFAULT_KEY),
         };
       case "budget": {
-        const now = budgetValue(draft.budget);
+        const now = budgetValue(draft.budget, i18n.language);
         return {
           ...base,
           label: label("budget"),
@@ -491,7 +471,7 @@ function AgentProfile({
       ? (handleProblemText(t, draft.handle, takenHandles([...dir.agentById.values()], dir.members, agent.id)) ??
         undefined)
       : undefined,
-    budget: edits.budget !== undefined && readBudget(edits.budget).invalid ? t("agent.budgetInvalid") : undefined,
+    budget: edits.budget !== undefined ? amountProblem(t, i18n.language, edits.budget) : undefined,
     audience:
       (fields.has("audience") || fields.has("owner")) &&
       !audienceValid(draft.audience, draft.owner === NO_OWNER ? null : draft.owner)
@@ -499,28 +479,44 @@ function AgentProfile({
           ? t("audience.modeText.noOwner")
           : t("audience.pickSomeone")
         : undefined,
-    repos:
-      fields.has("repos") && draft.repos?.mode === "some" && draft.repos.list.length === 0
-        ? t("repos.emptyError")
-        : undefined,
     instructions:
       fields.has("instructions") && tooLongToSend(draft.instructions, FIELD_LIMITS.instructions)
         ? overLimitText(t, i18n.language, draft.instructions.trim().length, FIELD_LIMITS.instructions)
         : undefined,
   };
-  const problem =
-    errors.name ?? errors.handle ?? errors.budget ?? errors.audience ?? errors.repos ?? errors.instructions;
+  const problem = errors.name ?? errors.handle ?? errors.budget ?? errors.audience ?? errors.instructions;
   const dirty = changes.length > 0;
 
   /* ---------- Editing ---------- */
 
   const set: AgentEdit["set"] = (field, value) => setEdits((e) => ({ ...e, [field]: value }));
-  const setLevel = (id: string, level: Level) =>
-    setEdits((e) => ({ ...e, levels: { ...(e.levels ?? {}), [id]: level } }));
   // Undoing the @ a new name gave keeps the one it has; any other change goes back to what is saved.
-  const revert = (key: string) =>
-    setEdits((e) => (key === "handle" ? { ...e, handle: saved.handle } : revertKey(e, key)));
+  const revert = (key: keyof Edits) =>
+    setEdits((e) => (key === "handle" ? { ...e, handle: saved.handle } : dropFields(e, [key])));
   const discard = () => setEdits({});
+
+  // Its repositories save at once, outside the draft, as its levels do (`useSaveLevels`): the whole ordered list.
+  const repoChoice = setRepos.isPending ? repoChoiceOf(setRepos.variables) : saved.repos;
+  const saveRepos = (next: RepoChoice) => {
+    if (!repoChoice || sameRepoChoice(next, repoChoice)) return;
+    const before = repoListOf(repoChoice);
+    // A failure says itself (the app's one toast for a save that failed).
+    const failed = () => {};
+    void setRepos.mutateAsync(repoListOf(next)).then(
+      (after) =>
+        toast.show(
+          t("agent.savedToast", g),
+          "info",
+          {
+            label: t("agentPage.undo"),
+            run: () => void undoRepos.mutateAsync({ before, after }).catch(failed),
+            keeps: true,
+          },
+          t("approval.valueLine", { label: t("repos.label"), value: reposText(t, next) }),
+        ),
+      failed,
+    );
+  };
 
   const goTo = (next: AgentTab, sec?: AgentSection) => {
     onNavigate(next, sec);
@@ -532,14 +528,6 @@ function AgentProfile({
   useEffect(() => {
     if (section === "brain") setWork("brain");
   }, [section]);
-  // A section in the URL: scroll to it once Configurações shows.
-  useEffect(() => {
-    if ((view !== "settings" && view !== "advanced") || !section) return;
-    const timer = setTimeout(() =>
-      document.getElementById(`agp-sec-${section}`)?.scrollIntoView?.({ block: "start", behavior: "smooth" }),
-    );
-    return () => clearTimeout(timer);
-  }, [view, section]);
 
   /* ---------- Saving ---------- */
 
@@ -548,11 +536,14 @@ function AgentProfile({
     if (!dirty) return true;
     if (problem) {
       toast.show(problem, "error");
+      // What stops it may be in a section that isn't on the screen.
+      const bad = (Object.keys(errors) as (keyof typeof errors)[]).find((k) => errors[k]);
+      if (bad) goTo(FIELD_PLACE[bad].tab, FIELD_PLACE[bad].sec);
       return false;
     }
     if (fields.has("audience") && !(await asks.ask(draft.audience)([]))) return false;
     setSaving(true);
-    const done: Field[] = [];
+    const done: (keyof Edits)[] = [];
     let failed = false;
     const fail = (e: unknown, silent: boolean) => {
       failed = true;
@@ -560,8 +551,8 @@ function AgentProfile({
     };
     // 1. The agent itself: one PATCH (who doesn't manage it sends only what `canEdit` lets them change).
     const patch: Partial<AgentInput> = {};
-    const patchFields: Field[] = [];
-    const put = <K extends keyof typeof patch>(field: Field, k: K, v: (typeof patch)[K]) => {
+    const patchFields: (keyof Edits)[] = [];
+    const put = <K extends keyof typeof patch>(field: keyof Edits, k: K, v: (typeof patch)[K]) => {
       patch[k] = v;
       patchFields.push(field);
     };
@@ -571,7 +562,7 @@ function AgentProfile({
     if (fields.has("instructions")) put("instructions", "instructions", draft.instructions);
     if (fields.has("model")) put("model", "model", draft.model);
     if (fields.has("key")) put("key", "credentialId", draft.key === DEFAULT_KEY ? null : (draft.key ?? null));
-    if (fields.has("budget")) put("budget", "monthlyBudgetUsd", budgetValue(draft.budget) ?? null);
+    if (fields.has("budget")) put("budget", "monthlyBudgetUsd", budgetValue(draft.budget, i18n.language) ?? null);
     // A person or a role, never both (ADR 0085, addendum of 2026-11-21): the server clears the other one, so only the
     // one picked goes (a person's id or null for nobody, else the role).
     if (fields.has("owner")) {
@@ -608,32 +599,7 @@ function AgentProfile({
         fail(e, false);
       }
     }
-    // 2. Access levels: one write (reads the grants fresh, sets every changed level).
-    if (!failed && fields.has("levels")) {
-      const levels: Record<string, Level> = {};
-      for (const c of changes) {
-        const id = c.key.slice("levels:".length);
-        const l = edits.levels?.[id];
-        if (c.field === "levels" && l) levels[id] = l;
-      }
-      try {
-        await setLevels.mutateAsync({ agentId: agent.id, changes: levels });
-        done.push("levels");
-      } catch (e) {
-        fail(e, false);
-      }
-    }
-    // 2b. GitHub repositories: the whole ordered list (empty = every repository).
-    if (!failed && fields.has("repos") && draft.repos) {
-      try {
-        const next = await api.repositories.set(org.id, agent.id, repoListOf(draft.repos));
-        qc.setQueryData<string[]>(keys.agentRepos(org.id, agent.id), next);
-        done.push("repos");
-      } catch (e) {
-        fail(e, true);
-      }
-    }
-    // 3. Skills: the whole library with on/off.
+    // 2. Skills: the whole library with on/off.
     if (!failed && fields.has("skills") && library.data) {
       try {
         const on = new Set(draft.skills ?? []);
@@ -649,7 +615,7 @@ function AgentProfile({
         fail(e, true);
       }
     }
-    // 4. Channels: the PUT replaces the list, so start from what the server has now (DMs, private channels).
+    // 3. Channels: the PUT replaces the list, so start from what the server has now (DMs, private channels).
     if (!failed && fields.has("channels")) {
       try {
         const current = await api.agents.channels(org.id, agent.id);
@@ -667,7 +633,7 @@ function AgentProfile({
         fail(e, true);
       }
     }
-    // 5. Its group (at the end of the chosen one).
+    // 4. Its group (at the end of the chosen one).
     if (!failed && fields.has("group") && draft.group) {
       try {
         const next = await api.agentGroups.move(org.id, agent.id, {
@@ -681,7 +647,10 @@ function AgentProfile({
     }
     setEdits((e) => dropFields(e, done));
     setSaving(false);
-    if (!failed) toast.show(t("agent.savedToast", agentGrammar(draft.name.trim() || agent.name)));
+    const g = agentGrammar(draft.name.trim() || agent.name);
+    // Its email address keeps the @ it was made with.
+    const address = done.includes("handle") ? agent.email?.address : undefined;
+    if (!failed) toast.show(address ? t("agentEmail.addressStays", { ...g, address }) : t("agent.savedToast", g));
     return !failed;
   };
 
@@ -709,7 +678,8 @@ function AgentProfile({
     shouldBlockFn: ({ current, next }) =>
       dirtyRef.current &&
       (current.pathname !== next.pathname ||
-        (Boolean(onClose) && agentPanelSearch(next.search as Record<string, unknown>).agent !== agent.id)),
+        agentPanelSearch(current.search as Record<string, unknown>).agent !==
+          agentPanelSearch(next.search as Record<string, unknown>).agent),
     enableBeforeUnload: () => dirtyRef.current,
     withResolver: true,
   });
@@ -731,28 +701,6 @@ function AgentProfile({
     dirtyRef.current = false;
     void navigate({ to: "/org/$orgId", params: { orgId: org.id } });
   };
-  // Out of the team's lists at once and the page closes (`leave` on the button); a refusal brings it back to the lists
-  // with the app's toast saying why.
-  const archive = useMutation({
-    mutationFn: () => api.agents.archive(org.id, agent.id),
-    ...optimistic<void>(qc, () => [edit<Agent[]>(keys.agents(org.id), without<Agent>(agent.id))]),
-    onSuccess: () => {
-      // Desfazer runs after this page closed: the call's own promise, never a mutation's callbacks.
-      toast.show(t("agentPage.archive.done", g), "success", {
-        label: t("agentPage.undo"),
-        run: () =>
-          void api.agents
-            .unarchive(org.id, agent.id)
-            .then(async () => {
-              await qc.invalidateQueries({ queryKey: keys.agents(org.id) });
-              await navigate({ to: "/org/$orgId/agents/$agentId", params: { orgId: org.id, agentId: agent.id } });
-            })
-            .catch((e: unknown) => toast.show(errorText(t, e), "error")),
-      });
-      void qc.invalidateQueries({ queryKey: keys.agents(org.id) });
-    },
-  });
-
   /* ---------- Tabs ---------- */
 
   const failures = !ownsOrManages(viewer)
@@ -763,12 +711,15 @@ function AgentProfile({
     let badge: ReactNode = null;
     if (n > 0)
       badge = (
-        <span className="agp-badge agp-badge--edit ac-num" title={t("agentPage.changesCount", { count: n })}>
+        <span
+          className="agp-badge agp-badge--edit ac-iconline ac-num"
+          title={t("agentPage.changesCount", { count: n })}
+        >
           <Icon name="edit" size={14} />
           {n}
         </span>
       );
-    else if ((id === "activity" || (personal && id === "advanced" && view !== "activity")) && failures > 0)
+    else if (id === "activity" && failures > 0)
       badge = (
         <span className="agp-badge ac-num" title={t("agentPage.activity.failuresCount", { count: failures })}>
           {failures}
@@ -776,16 +727,23 @@ function AgentProfile({
       );
     return (
       <>
-        {t(
-          personal && (id === "access" || id === "settings") ? `agentPage.tabs.${id}Personal` : `agentPage.tabs.${id}`,
-        )}
+        {t(`agentPage.tabs.${id}`)}
         {badge}
       </>
     );
   };
 
-  // Unsaved changes on a tab inside "More": its trigger counts them.
-  const moreChanges = changes.filter((c) => MORE_TABS.includes(c.tab) && c.tab !== view).length;
+  // Unsaved changes on the tabs inside "More": its button counts them.
+  const moreBadge = (held: AgentTab[]) => {
+    const n = changes.filter((c) => held.includes(c.tab)).length;
+    return n > 0 ? (
+      <span className="agp-badge agp-badge--edit ac-iconline ac-num" title={t("agentPage.changesCount", { count: n })}>
+        <Icon name="edit" size={14} />
+        {n}
+      </span>
+    ) : null;
+  };
+  const tabItem = (id: AgentTab) => ({ value: id, label: tabLabel(id), icon: TAB_ICON[id] });
 
   const value: AgentEdit = {
     agent,
@@ -795,7 +753,10 @@ function AgentProfile({
     draft,
     edits,
     set,
-    setLevel,
+    levels: { ...(saved.levels ?? {}), ...levels.asked },
+    saveLevels: levels.save,
+    repos: repoChoice,
+    saveRepos,
     revert,
     changes,
     changeOf: (key) => byKey.get(key),
@@ -805,7 +766,8 @@ function AgentProfile({
     accessState: access.isLoading ? "loading" : access.data ? "ready" : "unavailable",
     goTo,
     pickRepos: (add) => {
-      goTo("access");
+      // The overview has GitHub's own dialog open under it, as Aplicativos does.
+      if (view !== "overview") goTo("access");
       setPicking({ add });
     },
     ownerFirst,
@@ -821,23 +783,27 @@ function AgentProfile({
       {rightHand ? (
         <div className="page page--full" data-dirty={dirty || undefined}>
           <PageHeader title={agent.name} meta={t("settings.sectionText.right_hand")} />
-          {tellsNameStory(agent) && <p className="page__note">{t("rightHand.profile.nameStory")}</p>}
           <div className="tabs-bar">
             <Tabs
               label={t("agentPage.tabsLabel", g)}
               value={view}
               onValueChange={(next) => goTo(next)}
-              items={RIGHT_HAND_TABS.map((id) => ({ value: id, label: tabLabel(id) }))}
+              items={RIGHT_HAND_TABS.filter(hasTab).map(tabItem)}
+              more={{ label: t("agentPage.tabs.more"), items: [], badge: moreBadge }}
             >
               {null}
             </Tabs>
           </div>
-          {view === "access" ? (
+          {view === "instructions" ? (
+            <InstructionsTab />
+          ) : view === "access" ? (
             <AccessTab />
           ) : view === "skills" ? (
             <SkillsTab />
           ) : view === "memory" ? (
             <MemoryTab item={item} />
+          ) : view === "email" ? (
+            <EmailTab mail={mail} from={mailFolder} onMail={onMail} />
           ) : (
             <RightHandSettingsSection agent={agent} />
           )}
@@ -846,6 +812,7 @@ function AgentProfile({
       ) : (
         <div className={cx("page page--full agp", onClose && "agp--panel")} data-dirty={dirty || undefined}>
           <AgentHero
+            tab={view}
             onArchive={() => setArchiving(true)}
             panel={Boolean(onClose)}
             onExpand={
@@ -863,67 +830,24 @@ function AgentProfile({
               label={t("agentPage.tabsLabel", g)}
               value={view}
               onValueChange={(next) => goTo(next)}
-              items={(personal
-                ? [...PERSONAL_TABS, ...(PERSONAL_TABS.includes(view) ? [] : [view])]
-                : [...MAIN_TABS, ...(MORE_TABS.includes(view) ? [view] : [])]
-              ).map((id) => ({
-                value: id,
-                label: tabLabel(id),
-              }))}
-              after={
-                personal ? undefined : (
-                  <Menu
-                    align="end"
-                    label={t("agentPage.tabs.more")}
-                    trigger={
-                      <button type="button" className="ac-tab agp-more">
-                        {t("agentPage.tabs.more")}
-                        {moreChanges > 0 && (
-                          <span
-                            className="agp-badge agp-badge--edit ac-num"
-                            title={t("agentPage.changesCount", { count: moreChanges })}
-                          >
-                            <Icon name="edit" size={14} />
-                            {moreChanges}
-                          </span>
-                        )}
-                        <Icon name="chevronDown" size={14} />
-                      </button>
-                    }
-                  >
-                    {MORE_TABS.filter((id) => id !== view).map((id) => (
-                      <MenuItem key={id} icon={MORE_ICON[id]} onSelect={() => goTo(id)}>
-                        {tabLabel(id)}
-                      </MenuItem>
-                    ))}
-                  </Menu>
-                )
-              }
+              items={TABS.filter(hasTab).map(tabItem)}
+              more={{ label: t("agentPage.tabs.more"), items: [], badge: moreBadge }}
             >
               <TabPanel value={view}>
                 <div className="agp-view" key={view}>
                   {view === "overview" && <OverviewTab />}
                   {view === "instructions" && <InstructionsTab />}
-                  {view === "access" && <AccessTab part={personal ? "basic" : "all"} />}
+                  {view === "access" && <AccessTab />}
                   {view === "skills" && <SkillsTab />}
                   {view === "memory" && <MemoryTab item={item} />}
+                  {view === "email" && <EmailTab mail={mail} from={mailFolder} onMail={onMail} />}
                   {view === "files" && <FilesTab />}
                   {view === "usage" && <UsageTab />}
                   {view === "activity" && <ActivityTab />}
                   {view === "settings" && (
                     <SettingsTab
-                      part={personal ? "basic" : "all"}
                       section={section}
                       onSection={(sec) => goTo("settings", sec)}
-                      onArchive={() => setArchiving(true)}
-                      onDelete={() => setDeleting(true)}
-                    />
-                  )}
-                  {view === "advanced" && (
-                    <AdvancedTab
-                      section={section}
-                      onSection={(sec) => goTo("settings", sec)}
-                      onOpen={(next) => goTo(next)}
                       onArchive={() => setArchiving(true)}
                       onDelete={() => setDeleting(true)}
                     />
@@ -939,8 +863,8 @@ function AgentProfile({
         <RepoDialog
           add={picking.add}
           onClose={() => setPicking(null)}
-          onUse={(next: RepoChoice) => {
-            set("repos", next);
+          onUse={(next) => {
+            saveRepos(next);
             setPicking(null);
           }}
         />
@@ -948,15 +872,11 @@ function AgentProfile({
 
       <WorkDialogs
         open={work}
-        brainAt={reopenAt ?? (section === "brain" ? brainAt : undefined)}
+        brainAt={section === "brain" ? brainAt : undefined}
+        onOpen={setWork}
         onClose={() => {
           setWork(null);
-          setReopenAt(undefined);
           if (section === "brain") onNavigate(tab);
-        }}
-        onReopen={(at) => {
-          setReopenAt(at);
-          setWork("brain");
         }}
       />
 
@@ -970,7 +890,7 @@ function AgentProfile({
         title={t("agentPage.leave.title")}
         description={t("agentPage.leave.text", { count: changes.length, ...g })}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button
@@ -996,30 +916,7 @@ function AgentProfile({
         </DialogFooter>
       </Dialog>
 
-      <Dialog
-        open={archiving}
-        onOpenChange={setArchiving}
-        title={t("agentPage.archive.title", g)}
-        description={t("agentPage.archive.text", g)}
-        closeLabel={t("common.close")}
-        width={440}
-      >
-        <DialogFooter>
-          <Button onClick={() => setArchiving(false)}>{t("common.cancel")}</Button>
-          <Button
-            variant="danger"
-            icon="archive"
-            onClick={() => {
-              archive.mutate();
-              setArchiving(false);
-              leave();
-            }}
-          >
-            {t("agentPage.archive.button")}
-          </Button>
-        </DialogFooter>
-      </Dialog>
-
+      <ArchiveAgentDialog agent={archiving ? agent : null} onClose={() => setArchiving(false)} onArchived={leave} />
       <DeleteAgentDialog agent={deleting ? agent : null} onClose={() => setDeleting(false)} onDeleted={leave} />
       {asks.dialog}
     </AgentEditProvider>

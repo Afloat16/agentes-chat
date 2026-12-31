@@ -1,21 +1,27 @@
 import type { ApprovalEmail } from "@agenteschat/client";
+import { withoutSignature } from "@agenteschat/client/lib/agent-email";
 import { Icon } from "@agenteschat/ui";
-import { useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { Fragment, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { EmailFiles } from "@/components/EmailFiles";
+import { EmailSignature } from "@/components/EmailSignature";
 import { useReveal } from "@/hooks/useReveal";
+import { Trans } from "@/i18n/Trans";
 import "./email-letter.css";
 
 /**
  * The email an approval writes, as it will be: De (the mailbox and its provider), Para, Assunto, the
- * text (folded to a few lines until "Ver mais" opens it in place, unless `full`) and the message it answers. Never
- * the raw values.
+ * text (folded to a few lines until "Ver mais" opens it in place, unless `full`), the files that leave with it and the
+ * message it answers. Never the raw values.
  */
 export function EmailLetter({ email, full }: { email: ApprovalEmail; full?: boolean }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const words = useRef<HTMLDivElement>(null);
   const reveal = useReveal(words, open);
-  const long = email.body.length > 220 || email.body.split("\n").length > 4;
+  const signature = email.signature?.picture ? email.signature : null;
+  const body = signature ? withoutSignature(email.body, signature) : email.body;
+  const long = body.length > 220 || body.split("\n").length > 4;
   const folded = !full && !open && long;
   const people: [string, string[]][] = [
     [t("approval.email.to"), email.to],
@@ -37,7 +43,18 @@ export function EmailLetter({ email, full }: { email: ApprovalEmail; full?: bool
             <div key={label} className="email-letter__row">
               <dt>{label}</dt>
               <dd>
-                <b>{list.join(", ")}</b>
+                <b>
+                  {list.map((address, i) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: the email's recipients, in its order
+                    <Fragment key={i}>
+                      {i > 0 && " "}
+                      <span className="email-letter__part">
+                        {address}
+                        {i < list.length - 1 && ","}
+                      </span>
+                    </Fragment>
+                  ))}
+                </b>
               </dd>
             </div>
           ) : null,
@@ -47,9 +64,10 @@ export function EmailLetter({ email, full }: { email: ApprovalEmail; full?: bool
           <dd className="email-letter__subject">{email.subject || t("approval.email.noSubject")}</dd>
         </div>
       </dl>
-      {email.body && (
+      {(body || signature) && (
         <div ref={words} className="email-letter__body" data-folded={folded ? "" : undefined}>
-          {email.body}
+          {body}
+          {signature && <EmailSignature shown={signature} name={email.from} />}
         </div>
       )}
       {folded && (
@@ -64,6 +82,7 @@ export function EmailLetter({ email, full }: { email: ApprovalEmail; full?: bool
           {t("channel.long.more")}
         </button>
       )}
+      <EmailFiles files={email.files} />
       {email.original && (
         <p className="email-letter__original ac-iconline">
           <Icon name="reply" size={14} />

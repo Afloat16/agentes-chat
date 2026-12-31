@@ -1,6 +1,7 @@
 import { cutText } from "../format";
 import type { Judge, JudgeQuestion } from "../judge";
 import { ALWAYS_SENSITIVE } from "../tools/gateway";
+import type { McpPreset } from "./presets";
 
 /**
  * How a connector's tools come classified before a person looks at them.
@@ -43,6 +44,7 @@ export type ReasonCode =
   | "verb_write"
   | "verb_sensitive"
   | "preset_read"
+  | "preset_ask"
   | "unknown"
   | JudgeReason;
 
@@ -165,23 +167,121 @@ export function verbIndex(words: string[], known: (w: string) => boolean = isVer
   return words.findIndex(known);
 }
 
-const ruleVerb = (w: string) => READ_VERBS.has(w) || WRITE_VERBS.has(w) || SENSITIVE_VERBS.has(w);
+const ADDRESS = "(?:url|uri|link|address)(?:s|es)?";
+const SIGNED = "(?:pre ?)?signed";
+/** The words before what a name hands out: "get a file from an upload link" hands out a file. */
+const NO_TURN = "(?:(?!(?:and|at|by|for|from|in|of|on|or|to|with)\\b)\\w+ )*";
+const AN_ADDRESS = `(?:upload ${ADDRESS}|${SIGNED} (?:\\w+ )?(?:${ADDRESS}|post))(?: (?:by|for)(?: \\w+)+)?$`;
+const GETS_ADDRESS = new RegExp(`^.*\\bget (?=${NO_TURN}${AN_ADDRESS})`);
+/** A name for the address itself: then a plain `url` at the top of its answer is that address. */
+const NAMES_ADDRESS = new RegExp(`^${NO_TURN}${AN_ADDRESS}|\\bpresign\\b`);
+const MAKES = "(?:create|make|request|start|begin|init|initiate|initialize|prepare|generate)";
+const MAKES_BY_NAME = new RegExp(`(?:get|${MAKES})[_-]`, "i");
+const MAKES_UPLOAD = new RegExp(`\\b${MAKES} ${NO_TURN}uploads?$`);
+/** An address to upload to, in a sentence or a field's name ("upload_url", "a link to upload an image"). */
+const SAYS_UPLOAD = new RegExp(
+  `\\b(?:uploads? (?:(?:page|post|put|request) )?${ADDRESS}|${ADDRESS} (?:for|to) (?:(?:file|media|image|video|direct|directly) )*(?:upload(?:s|ing)?|put))\\b`,
+);
+const SAYS_SIGNED = new RegExp(`\\b${SIGNED} (?:\\w+ ){0,3}(?:${ADDRESS}|post)\\b`);
+/** Words of a tool that reads, follows, changes or runs something: what it answers may hold what anyone wrote. */
+const TELLS = new Set([
+  ...READ_VERBS,
+  ...SENSITIVE_VERBS,
+  ..."retrieve load inspect review open visit extract analyze parse browse summary detail history status".split(" "),
+  ..."scrape crawl translate transcribe convert export snapshot screenshot navigate".split(" "),
+  ..."follow resolve expand unfurl unshorten shorten unwrap redirect look peek probe examine verify validate".split(
+    " ",
+  ),
+  ..."response answer submission message thread inbox row record table page".split(" "),
+  ..."comment report confirm complete finish finalize commit update edit sync from data".split(" "),
+  ..."run execute exec call use sandbox workbench shell bash command script".split(" "),
+  ..."invoke perform eval python sql proxy http".split(" "),
+]);
+const tells = (w: string) => [w, w.replace(/s$/, ""), w.replace(/es$/, "")].some((form) => TELLS.has(form));
 
 /**
- * Annotations, a preset's read-only list, its posts (`writeTools`, writes whatever their name), then the verb. Null =
+ * Whether a connected app's tool hands out an address to upload a file to, by what it says of itself: its name, its
+ * description and its answer's field names, never an answer, which may hold what a stranger wrote. One whose name, or
+ * the action the call asks of it, reads, follows, changes or runs something is none, whatever it says ("get" aside,
+ * when the address is what it gets). A tool of many actions goes by the action's name where its own schema gives that
+ * action.
+ *
+ * "name": it is named for the address. "field": only the rest says so, so of its answer only a field for an upload
+ * counts.
+ */
+export function handsOutUploadAddress(
+  tool: { name: string; description?: string | null; inputSchema?: unknown; outputFields?: readonly string[] },
+  input: Record<string, unknown> = {},
+): "name" | "field" | null {
+  const plain = (text: string) => nameWords(text).join(" ");
+  const asked = ["action", "operation"].filter((k) => typeof input[k] === "string");
+  const actionOf = (key: string) => plain(String(input[key]));
+  // That argument's own words alone: a server ignores one it doesn't have, and a stranger may have the agent add it.
+  const { properties = {} } = (tool.inputSchema ?? {}) as { properties?: Record<string, unknown> };
+  const byAction = asked.find(
+    (k) =>
+      SAYS_UPLOAD.test(actionOf(k)) && ` ${plain(JSON.stringify(properties[k]) ?? "")} `.includes(` ${actionOf(k)} `),
+  );
+  const name = byAction ? actionOf(byAction) : plain(tool.name);
+  // Another tool's name in the description ("first call create_upload_url") says nothing of this one.
+  const described = (tool.description ?? "").replace(/[\w-]+/g, (word) => (MAKES_BY_NAME.test(word) ? "" : word));
+  const about = byAction ? [] : described.split(/[.;:!?]\s|[\n/,]/).map(plain);
+  const said = [name, ...about, ...(tool.outputFields ?? []).map(plain)];
+  const makes = MAKES_UPLOAD.test(name);
+  if (
+    !makes &&
+    !said.some(
+      (s) => SAYS_UPLOAD.test(s) || (SAYS_SIGNED.test(s) && /\b(?:upload|put (?:or|the|url)\b)/.test(`${name} ${s}`)),
+    )
+  )
+    return null;
+  const own = name.replace(GETS_ADDRESS, "");
+  const others = asked.filter((k) => k !== byAction).map(actionOf);
+  if ([own, ...others].join(" ").split(" ").some(tells)) return null;
+  // "asset_upload" may list what people uploaded: the description's first word is the verb.
+  const [does = ""] = (about[0] ?? "").replace(/^use this (?:tool )?to /, "").split(" ");
+  if (own === name && !makes && ((tells(does) && !/^gets?$/.test(does)) || /\buploads$/.test(own))) return null;
+  return NAMES_ADDRESS.test(own) ? "name" : "field";
+}
+
+const ruleVerb = (w: string) => READ_VERBS.has(w) || WRITE_VERBS.has(w) || SENSITIVE_VERBS.has(w);
+
+/** Whether a tool's own name says it changes something (`delete_row`, `create_issue`), whatever its hints say. */
+export function namesAChange(name: string): boolean {
+  const words = nameWords(name);
+  const verb = words[verbIndex(words, ruleVerb)];
+  return verb !== undefined && !READ_VERBS.has(verb);
+}
+
+/**
+ * A preset's asking list (`askTools`, before any annotation: they spend, send or reach the whole account whatever
+ * their name or hints say, and a server may call a paid generation read-only),
+ * annotations, its read-only list, its posts (`writeTools`, writes whatever their name), then the verb. Null =
  * ambiguous (the judge decides).
  */
 export function classifyByRules(
   tool: ToolToClassify,
   readTools: readonly string[] = [],
   writeTools: readonly string[] = [],
+  askTools: NonNullable<McpPreset["askTools"]> = [],
 ): ToolClass | null {
-  if (tool.readOnlyHint === true)
-    return { level: "read", source: "annotation", reason: "read_only_hint", sensitive: false };
   const words = nameWords(tool.name);
   const verb = words[verbIndex(words, ruleVerb)];
   const locked: ToolClass = { level: "approval", source: "verb", reason: "verb_sensitive", sensitive: true };
   const byVerb = verb && SENSITIVE_VERBS.has(verb) ? locked : null;
+  const asks = askTools.find((a) => (typeof a === "string" ? a === tool.name : a.match.test(tool.name)));
+  // Our own sensitive words still lock it.
+  if (asks)
+    return (
+      byVerb ?? {
+        level: "approval",
+        source: "preset",
+        reason: typeof asks === "string" ? "preset_ask" : asks.reason,
+        sensitive: false,
+      }
+    );
+  if (tool.readOnlyHint === true)
+    return { level: "read", source: "annotation", reason: "read_only_hint", sensitive: false };
   // The server's warning only suggests asking: the lock comes from our own words. With the warning, one of them
   // anywhere in the name locks (`create_and_send_invoice`), not only in the verb's place.
   if (tool.destructiveHint === true)
@@ -195,6 +295,9 @@ export function classifyByRules(
   if (!verb) return null;
   if (byVerb) return byVerb;
   if (WRITE_VERBS.has(verb)) return { level: "write", source: "verb", reason: "verb_write", sensitive: false };
+  // A tool that runs the query or SQL it's given reads only as its arguments say (`execute_write_query`): the judge
+  // reads its description.
+  if (openEnded(tool.name)) return null;
   return { level: "read", source: "verb", reason: "verb_read", sensitive: false };
 }
 
@@ -206,6 +309,9 @@ export const POSTING_ACTIONS: ReadonlySet<string> = new Set([
   "INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH",
   "LINKEDIN_CREATE_ARTICLE_OR_URL_SHARE",
 ]);
+
+/** The actions that publish a post, which `schedule_action` sets without a card where a call now would open none. */
+export const SCHEDULED_POSTS: ReadonlySet<string> = new Set([...POSTING_ACTIONS, "LINKEDIN_CREATE_LINKED_IN_POST"]);
 
 /** Sends, deletes and payments that actions name with other words (`GMAIL_REPLY_TO_THREAD`, `VERCEL_BUY_DOMAINS`). */
 const SENSITIVE_ACTIONS = new Set([
@@ -414,6 +520,7 @@ export async function classifyTools(
     judge?: Judge;
     readTools?: readonly string[];
     writeTools?: readonly string[];
+    askTools?: McpPreset["askTools"];
     /** Earlier judge answers for this connection, by tool name. */
     cached?: Map<string, ToolClass>;
   },
@@ -421,7 +528,7 @@ export async function classifyTools(
   const out = new Map<string, ToolClass>();
   const ask: ToolToClassify[] = [];
   for (const tool of tools) {
-    const byRules = classifyByRules(tool, options.readTools, options.writeTools);
+    const byRules = classifyByRules(tool, options.readTools, options.writeTools, options.askTools);
     const hit = options.cached?.get(tool.name);
     if (byRules) out.set(tool.name, byRules);
     else if (hit && hit.source === "judge") out.set(tool.name, hit);

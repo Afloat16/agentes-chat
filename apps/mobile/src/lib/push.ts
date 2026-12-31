@@ -3,6 +3,8 @@ import * as Device from "expo-device";
 import { File, Paths } from "expo-file-system";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
+import { STILL_HERE_KIND } from "@/features/calls/logic";
+import { pushRings } from "@/features/calls/rings";
 import { authedFetch } from "./auth";
 import {
   createHolder,
@@ -12,15 +14,17 @@ import {
   fileUri,
   latin1,
   type ProfileFacts,
+  type PushData,
   pushTarget,
   quietWhileOpen,
   readProfile,
   readPushData,
   systemToken,
 } from "./push-payload";
+import { keptRegistration, PUSH_REGISTERED, registrationDue, registrationKey } from "./push-registration";
 import { accountsSharing, placeAccounts, placeKey, signedInServers } from "./server";
 import { pushPlace, serverOf } from "./server-choice";
-import { readValue, STORED, writeValue } from "./storage";
+import { readValue, readValueSync, STORED, writeValue } from "./storage";
 
 /**
  * Push notifications (ADR 0035 §4, ADR 0152, ADR 0178). The system's prompt comes only after our sheet on Conversas
@@ -47,28 +51,88 @@ export const holdOpenConversation = (open: OpenConversation) => openConversation
 export const openConversationNow = () => openConversation.get();
 
 /**
- * The island draws what arrives while the app is open (ADR 0071 §9): set while it is up, with the socket live. The
- * system's banner then stays away, so nothing shows twice; with the socket down the banner is still there.
+ * The workspace whose news the island draws while the app is open (ADR 0071 §9): set while it is up, with the socket
+ * live. The system's banner then stays away, so nothing shows twice; with the socket down the banner is still there.
  */
-let islandLive = false;
-export const setIslandLive = (live: boolean) => {
-  islandLive = live;
+let islandOrg: string | null = null;
+export const setIslandOrg = (orgId: string | null) => {
+  islandOrg = orgId;
 };
+
+/** Whether the island tells of this push: another workspace's it doesn't, but a ring draws itself in any (`pushRings`). */
+const onIsland = (data: PushData) =>
+  islandOrg !== null && (!data.orgId || data.orgId === islandOrg || data.kind === "call_incoming");
+
+/** Whether a push is for the server and the account the app is on now (ADR 0154, ADR 0183). */
+const isHere = (data: PushData) =>
+  pushPlace(data.server, placeKey(), signedInServers(), { user: data.user, accounts: placeAccounts() }).kind === "here";
+
+/** The pushes the phone shows, as the system lists them. */
+const shownPushes = async () =>
+  (await Notifications.getPresentedNotificationsAsync()).flatMap(({ request }) => {
+    const data = readPushData(request.content.data);
+    return data.notificationId ? [{ id: data.notificationId, key: request.identifier, data }] : [];
+  });
+
+/**
+ * Takes down the shown notifications `stale` picks, by the ids of those that say they are this account's: the server
+ * calls any other stale, so one that doesn't say whose it is stays, wherever a tap would open it. Never throws.
+ */
+export async function clearShownPushes(stale: (ids: string[]) => readonly string[] | Promise<readonly string[]>) {
+  const me = placeAccounts()[placeKey()]?.id;
+  if (!me) return;
+  try {
+    const shown = (await shownPushes()).filter(({ data }) => data.user === me && isHere(data));
+    if (shown.length === 0) return;
+    const gone = new Set(await stale(shown.map((n) => n.id)));
+    await Promise.all(shown.flatMap((n) => (gone.has(n.id) ? [Notifications.dismissNotificationAsync(n.key)] : [])));
+  } catch {
+    // Quiet: the next time the app comes to the front tries again.
+  }
+}
+
+/**
+ * Signed out of `place`: the notifications of its account leave the phone, and any that no account still signed in here
+ * would open. The others' stay. Called while the place's account is still known; nobody known there, nothing goes.
+ * Never throws.
+ */
+export async function clearPushesOf(place: string): Promise<void> {
+  // The server forgot this phone with the session, so the next sign-in registers it whatever was kept.
+  void writeValue(PUSH_REGISTERED, null);
+  // Read before the tray is: signing out goes on meanwhile and forgets the account.
+  const signedIn = signedInServers();
+  const accounts = placeAccounts();
+  if (!accounts[place]) return;
+  try {
+    const goes = ({ data }: { data: PushData }) =>
+      pushPlace(data.server, place, signedIn, { user: data.user, accounts }).kind !== "switch";
+    await Promise.all((await shownPushes()).filter(goes).map((n) => Notifications.dismissNotificationAsync(n.key)));
+  } catch {
+    // Quiet: signing out goes on.
+  }
+}
 
 /**
  * Notifications shown while the app is open: the island's, or else a banner with no sound; nothing for the
- * conversation on screen. The island only draws the server open now: another server's push keeps its banner
- * (ADR 0154).
+ * conversation on screen. The island only draws the workspace open now: a push of another one, or of another server,
+ * keeps its banner (ADR 0154). A call that rings with nothing here drawing it (its server says it in its own workspace
+ * alone, or the live connection is dead and not known to be yet) rings as it does with the app closed; during a call
+ * here, it shows without a sound.
  */
 export function configureForegroundPush() {
   Notifications.setNotificationHandler({
     handleNotification: async (notification) => {
       const data = readPushData(notification.request.content.data);
-      const here =
-        pushPlace(data.server, placeKey(), signedInServers(), { user: data.user, accounts: placeAccounts() }).kind ===
-        "here";
-      const quiet = here && (islandLive || quietWhileOpen(data, openConversation.get()));
-      return { shouldShowBanner: !quiet, shouldShowList: !quiet, shouldPlaySound: false, shouldSetBadge: false };
+      const rings = pushRings(data);
+      // Asked by the app itself, of a call whose page isn't in front.
+      const asks = data.kind === STILL_HERE_KIND;
+      const quiet = !rings && isHere(data) && (onIsland(data) || quietWhileOpen(data, openConversation.get()));
+      return {
+        shouldShowBanner: asks || !quiet,
+        shouldShowList: asks || !quiet,
+        shouldPlaySound: asks || rings === "loudly",
+        shouldSetBadge: false,
+      };
     },
   });
 }
@@ -79,6 +143,25 @@ export async function ensureAndroidChannel(name: string, description: string) {
     name,
     description,
     importance: Notifications.AndroidImportance.HIGH,
+  }).catch(() => {});
+}
+
+/**
+ * Android's channel for a call that rings (ADR 0297): the highest importance, with the system's sound, so it shows over
+ * what is on screen. The server names it on a ringing call's push. A ring that goes on by itself has a channel of its
+ * own (`CallRings`), made from what the person chose on this one.
+ */
+export const CALLS_CHANNEL = "calls";
+
+export async function ensureCallsChannel(name: string, description: string) {
+  if (Platform.OS !== "android") return;
+  await Notifications.setNotificationChannelAsync(CALLS_CHANNEL, {
+    name,
+    description,
+    importance: Notifications.AndroidImportance.MAX,
+    sound: "default",
+    vibrationPattern: [0, 400, 300, 400],
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
   }).catch(() => {});
 }
 
@@ -146,7 +229,9 @@ const REGISTER_WAIT_MS = 15_000;
 
 /**
  * Registers this phone for pushes. With `ask`, shows the system prompt when not decided yet; without
- * it, only registers when permission is already granted. Returns whether a token was registered.
+ * it, only registers when permission is already granted. Returns whether a token was registered. Unasked, a
+ * registration the servers already took (the same token, language and servers, within a day: `registrationDue`) isn't
+ * sent again.
  */
 export function registerForPush(registration: Registration): Promise<boolean> {
   const run = queue.then(() => register(registration));
@@ -186,6 +271,13 @@ async function register({ ask, locale, token: given }: Registration): Promise<bo
   // that hears it.
   const here = placeKey();
   const places = pushServers();
+  const key = registrationKey(
+    device,
+    places.map((p) => [p, accountsSharing(p)] as const),
+    Constants.expoConfig?.version ?? null,
+  );
+  const kept = readValueSync(PUSH_REGISTERED);
+  if (!ask && !registrationDue(kept, key, Date.now()) && (await readValue(STORED.pushToken)) === token) return true;
   const results = await Promise.all(places.filter((p) => p !== here).map((p) => registerOn(p, device)));
   if (places.includes(here)) results.push(await registerOn(here, device));
   if (!results.some(Boolean)) return false;
@@ -194,6 +286,8 @@ async function register({ ask, locale, token: given }: Registration): Promise<bo
   const previous = await readValue(STORED.pushToken);
   await writeValue(STORED.pushToken, token);
   await writeValue(STORED.pushOff, null);
+  // Kept only when every server took it: one that didn't is sent it again at the next launch.
+  await writeValue(PUSH_REGISTERED, results.every(Boolean) ? keptRegistration(key, Date.now()) : null);
   if (previous && previous !== token) await Promise.all(pushServers().map((server) => forgetToken(previous, server)));
   return true;
 }
@@ -215,7 +309,9 @@ async function registerOn(server: string, device: DeviceRegistration): Promise<b
     {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify(deviceBody({ ...device, sharedWith: accountsSharing(server) })),
+      body: JSON.stringify(
+        deviceBody({ ...device, sharedWith: accountsSharing(server), elsewhere: pushServers().length > 1 }),
+      ),
       signal: abort.signal,
     },
     server,
@@ -271,6 +367,8 @@ async function forgetToken(token: string, server: string): Promise<void> {
  */
 export async function unregisterPush({ optOut = true }: { optOut?: boolean } = {}): Promise<void> {
   if (optOut) await writeValue(STORED.pushOff, "1");
+  // The servers no longer have it: the next registration goes whatever it says.
+  await writeValue(PUSH_REGISTERED, null);
   const token = await readValue(STORED.pushToken);
   if (!token) return;
   await Promise.all(pushServers().map((server) => forgetToken(token, server)));
@@ -279,6 +377,7 @@ export async function unregisterPush({ optOut = true }: { optOut?: boolean } = {
 
 /** Signing out of one server while others stay (ADR 0154): only that one stops pushing to this phone. Never throws. */
 export async function unregisterPushOn(server: string): Promise<void> {
+  await writeValue(PUSH_REGISTERED, null);
   const token = await readValue(STORED.pushToken);
   if (token) await forgetToken(token, server);
 }

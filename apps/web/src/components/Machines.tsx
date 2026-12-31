@@ -1,5 +1,6 @@
 import type { Machine, MachineAccessReduce, MachinePause, MachineToolName } from "@agenteschat/client";
 import {
+  opensComputer,
   profilesApply,
   useAllAgents,
   useAskMachineFolder,
@@ -13,7 +14,7 @@ import {
 } from "@agenteschat/client";
 import { maintenanceOf } from "@agenteschat/client/lib/computer-maintenance";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { clockAt, joinNames, relativeTime } from "@agenteschat/client/lib/format";
+import { clockAt, joinNames, newName, relativeTime } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import {
   allowedFolders,
@@ -21,8 +22,11 @@ import {
   canReduceAccess,
   codexSandboxNote,
   computerKind,
+  computerShape,
   computerState,
+  egressOnlyEndedText,
   folderName,
+  geminiHeldWayOut,
   hostDescKey,
   isPaused,
   MACHINE_TOOLS,
@@ -40,6 +44,7 @@ import {
   CardHeader,
   Chip,
   ComputerPortrait,
+  cx,
   Dialog,
   DialogBody,
   DialogFooter,
@@ -51,28 +56,34 @@ import {
   Input,
   List,
   Locked,
-  Menu,
   MenuItem,
   MenuSeparator,
+  MoreMenu,
   ProviderLogo,
+  Select,
+  SettingNote,
+  Tip,
 } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOpenComputer } from "@/components/computer/open";
 import { MachineToolButton, useToolOneClick } from "@/components/devices/ToolOneClick";
 import { HelpLink } from "@/components/HelpLink";
 import { ErrorState, LoadingList } from "@/components/Loading";
+import { SignedOutLines } from "@/components/NoAi";
 import { useOrg } from "@/components/org-context";
-import { OpenPrefsButton, ToolsOffHereNote, useIsThisMac } from "@/components/ThisMac";
+import { OpenThisMacButton, ToolsOffHereNote, useIsThisMac } from "@/components/ThisMac";
+import { Trans } from "@/i18n/Trans";
 import { useToast } from "@/lib/toast";
 import { BrowserProfilesCard } from "./browser/BrowserProfiles";
 import { MachineBrowserCard } from "./browser/MachineBrowserCard";
+import { AgentProxyCard } from "./computer/AgentProxy";
 import { Egress } from "./computer/Egress";
 import { MachineDesktopUseCard } from "./desktop/MachineDesktopUseCard";
-import { MachineChip, osOf, TerminalFallback } from "./machine-bits";
+import { CommandBlock, MachineChip, osOf, TerminalFallback } from "./machine-bits";
 import { ComputerTitle, SetupFacts, useSetupView } from "./WorkspaceComputer";
 
 /** "Pausado até 16:24" (another day: "Pausado até 18 out 09:00"), "Pausado"; null when not paused now. */
@@ -115,11 +126,7 @@ function MachineMenu({
   const { t } = useTranslation();
   const label = t("machines.actions", { name: m.name });
   return (
-    <Menu
-      align="end"
-      label={label}
-      trigger={<Button size="sm" variant="ghost" iconOnly icon="more" aria-label={label} />}
-    >
+    <MoreMenu label={label}>
       <MenuItem icon="edit" onSelect={onRename}>
         {t("machines.rename")}
       </MenuItem>
@@ -132,7 +139,7 @@ function MachineMenu({
           </MenuItem>
         </>
       )}
-    </Menu>
+    </MoreMenu>
   );
 }
 
@@ -156,7 +163,7 @@ function MachineRow({
   return (
     <div className="ac-list__row machine-row ac-mediarow">
       <span className="machine-row__pic ac-mediarow__face">
-        <ComputerPortrait kind={computerKind(m.os)} state={computerState(m)} />
+        <ComputerPortrait kind={computerShape(m)} state={computerState(m)} />
       </span>
       <span className="ac-mediarow__head">
         <span className="list-title">
@@ -180,9 +187,7 @@ function MachineRow({
       <span className="ac-mediarow__end">
         <span className="machine-row__agents">
           {m.agents.length > 0 ? (
-            <span
-              className="row"
-              style={{ gap: 4 }}
+            <AvatarStack
               title={t("machines.usedBy", {
                 names: joinNames(
                   m.agents.map((a) => a.name),
@@ -193,7 +198,7 @@ function MachineRow({
               {m.agents.slice(0, 4).map((a) => (
                 <AgentAvatar key={a.id} agentId={a.id} size="sm" name={a.name} />
               ))}
-            </span>
+            </AvatarStack>
           ) : (
             <span className="small muted">{t("machines.noAgents")}</span>
           )}
@@ -243,7 +248,6 @@ function HostOffRow() {
 function RenameDialog({ machine, onClose }: { machine: Machine | null; onClose: () => void }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const toast = useToast();
   const action = useMachineAction(org.id);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -251,14 +255,14 @@ function RenameDialog({ machine, onClose }: { machine: Machine | null; onClose: 
     setName(machine?.name ?? "");
     setError(null);
   }, [machine]);
-  const clean = name.trim();
+  const clean = newName(name, machine?.name);
   return (
     <Dialog
       open={machine !== null}
       onOpenChange={(o) => !o && onClose()}
       title={t("machines.renameTitle")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <form
         onSubmit={(e) => {
@@ -267,10 +271,7 @@ function RenameDialog({ machine, onClose }: { machine: Machine | null; onClose: 
           action.mutate(
             { machineId: machine.id, action: "rename", name: clean },
             {
-              onSuccess: () => {
-                toast.show(t("machines.renamed", { name: clean }));
-                onClose();
-              },
+              onSuccess: onClose,
               onError: (err) => setError(errorText(t, err)),
             },
           );
@@ -317,7 +318,7 @@ function RemoveDialog({
       title={host ? t("machines.host.stopTitle") : t("machines.removeTitle", { name: machine?.name ?? "" })}
       description={host ? t("machines.host.stopText") : t("machines.removeText")}
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
     >
       <DialogFooter>
         <Button onClick={onClose}>{t("common.cancel")}</Button>
@@ -443,7 +444,7 @@ function ReduceDialog({ machine, reduce, onClose }: { machine: Machine; reduce: 
       title={title}
       description={text}
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
     >
       <DialogFooter>
         <Button onClick={onClose}>{t("common.cancel")}</Button>
@@ -480,18 +481,40 @@ function FoldersCard({ machine: m, onReduce }: { machine: Machine; onReduce: (r:
     agents.data?.find((a) => a.id === id)?.name ?? m.agents.find((a) => a.id === id)?.name ?? "";
   const access = m.access;
   const shared = sharedFolderOf(access);
-  const folders = allowedFolders(access);
+  const [agentId, setAgentId] = useState<string>();
+  const folders = allowedFolders(access).filter((f) => !agentId || f.agents.includes(agentId));
   // This very Mac with an app too old to report: update it from here (agentes for Mac, ADR 0036).
   const here = useIsThisMac(org.id, m.id);
   return (
     <Card aria-labelledby="sec-machine-folders">
       <CardHeader id="sec-machine-folders" icon="drive" title={t("machines.access.folders")} />
+      {m.canManage && (m.agents.length > 0 || agentId) && (
+        <Field label={t("machines.page.agents")}>
+          <Select
+            value={agentId ?? ""}
+            onValueChange={(id) => setAgentId(id || undefined)}
+            options={[
+              { value: "", label: t("vault.access.allAgents") },
+              ...(agentId && !m.agents.some((a) => a.id === agentId)
+                ? [{ value: agentId, label: nameOf(agentId) || agentId, disabled: true }]
+                : []),
+              ...m.agents.map((a) => ({
+                value: a.id,
+                label: a.name,
+                leading: <AgentAvatar agentId={a.id} size="sm" name={a.name} />,
+              })),
+            ]}
+          />
+        </Field>
+      )}
       {!access && m.canManage && here ? (
         <div className="row" style={{ gap: 12, alignItems: "center", flexWrap: "wrap" }}>
           <p className="small muted" style={{ margin: 0, flex: 1, minWidth: 200 }}>
             {t("machines.thisMac.noReport")}
           </p>
-          <OpenPrefsButton tab="updates">{t("machines.thisMac.update")}</OpenPrefsButton>
+          <OpenThisMacButton section="overview" focus="updates">
+            {t("machines.thisMac.update")}
+          </OpenThisMacButton>
         </div>
       ) : !access ? (
         // The server only shows the folders to admins and whoever connected it.
@@ -500,30 +523,32 @@ function FoldersCard({ machine: m, onReduce }: { machine: Machine; onReduce: (r:
         </p>
       ) : (
         <List aria-label={t("machines.access.folders")}>
-          <div className="ac-list__row machine-folder">
-            <span className="machine-row__icon">
+          <div className="ac-list__row ac-mediarow ac-mediarow--row machine-folder">
+            <span className="ac-mediarow__face">
               <Icon name="lock" />
             </span>
-            <span className="list-col" style={{ flex: "1 1 220px", minWidth: 0 }}>
-              <span className="machine-folder__name">{t("machines.access.ownFolder")}</span>
-              <span className="small muted">{t("machines.access.ownFolderText")}</span>
+            <span className="ac-mediarow__head">
+              <b>{t("machines.access.ownFolder")}</b>
             </span>
+            <span className="ac-mediarow__body small muted">{t("machines.access.ownFolderText")}</span>
           </div>
           {shared && (
-            <div className="ac-list__row machine-folder" data-shared-folder>
-              <span className="machine-row__icon">
+            <div className="ac-list__row ac-mediarow ac-mediarow--row machine-folder" data-shared-folder>
+              <span className="ac-mediarow__face">
                 <Icon name="members" />
               </span>
-              <span className="list-col" style={{ flex: "1 1 220px", minWidth: 0 }}>
-                <span className="machine-folder__name">{t("machines.shared.title")}</span>
-                <span className="small muted">{t("machines.shared.text")}</span>
+              <span className="ac-mediarow__head">
+                <b>{t("machines.shared.title")}</b>
+              </span>
+              <span className="ac-mediarow__body small muted">
+                <span>{t("machines.shared.text")}</span>
                 <code className="machine-folder__path">{shared}</code>
-                <span className="small muted">{sharedFolderFacts(t, i18n.language, m.disk)}</span>
+                <span>{sharedFolderFacts(t, i18n.language, m.disk)}</span>
               </span>
             </div>
           )}
           {folders.length === 0 && (
-            <div className="ac-list__row machine-folder">
+            <div className="ac-list__row">
               <span className="small muted">{t("machines.access.noFolders")}</span>
             </div>
           )}
@@ -531,16 +556,26 @@ function FoldersCard({ machine: m, onReduce }: { machine: Machine; onReduce: (r:
             const folder = folderName(f.path);
             const label = t("machines.access.folderActions", { folder });
             return (
-              <div key={f.path} className="ac-list__row machine-folder" data-folder={f.path}>
-                <span className="machine-row__icon">
+              <div
+                key={f.path}
+                className={cx(
+                  "ac-list__row ac-mediarow ac-mediarow--row machine-folder",
+                  canReduceAccess(m) && "ac-mediarow--control",
+                )}
+                data-folder={f.path}
+              >
+                <span className="ac-mediarow__face">
                   <Icon name="drive" />
                 </span>
-                <span className="list-col" style={{ flex: "1 1 220px", minWidth: 0 }}>
-                  <span className="machine-folder__name">{folder}</span>
-                  <code className="machine-folder__path">{f.path}</code>
+                <span className="ac-mediarow__head">
+                  <b>{folder}</b>
                 </span>
-                <span className="machine-folder__tail ac-captail">
-                  {f.agents.length > 0 ? (
+                <span className="ac-mediarow__body small muted">
+                  <code className="machine-folder__path">{f.path}</code>
+                  {f.agents.length === 0 && <span>{t("machines.access.nobody")}</span>}
+                </span>
+                <span className="ac-mediarow__end">
+                  {f.agents.length > 0 && (
                     <span className="machine-folder__agents">
                       <span className="ac-visually-hidden">
                         {t("machines.access.usedBy", { folder })}: {joinNames(f.agents.map(nameOf), t)}
@@ -551,29 +586,27 @@ function FoldersCard({ machine: m, onReduce }: { machine: Machine; onReduce: (r:
                         ))}
                       </AvatarStack>
                     </span>
-                  ) : (
-                    <span className="small muted">{t("machines.access.nobody")}</span>
                   )}
                   {canReduceAccess(m) && (
-                    <Menu
-                      align="end"
-                      label={label}
-                      trigger={<Button size="sm" variant="ghost" iconOnly icon="more" aria-label={label} />}
-                    >
-                      <MenuItem icon="trash" danger onSelect={() => onReduce({ kind: "folder", path: f.path })}>
-                        {t("machines.access.removeAll")}
-                      </MenuItem>
-                      {f.agents.length > 0 && <MenuSeparator />}
-                      {f.agents.map((id) => (
-                        <MenuItem
-                          key={id}
-                          icon="close"
-                          onSelect={() => onReduce({ kind: "folder", path: f.path, agent: { id, name: nameOf(id) } })}
-                        >
-                          {t("machines.access.removeAgent", { name: nameOf(id) })}
+                    <MoreMenu label={label}>
+                      {!agentId && (
+                        <MenuItem icon="trash" danger onSelect={() => onReduce({ kind: "folder", path: f.path })}>
+                          {t("machines.access.removeAll")}
                         </MenuItem>
-                      ))}
-                    </Menu>
+                      )}
+                      {!agentId && f.agents.length > 0 && <MenuSeparator />}
+                      {f.agents
+                        .filter((id) => !agentId || id === agentId)
+                        .map((id) => (
+                          <MenuItem
+                            key={id}
+                            icon="close"
+                            onSelect={() => onReduce({ kind: "folder", path: f.path, agent: { id, name: nameOf(id) } })}
+                          >
+                            {t("machines.access.removeAgent", { name: nameOf(id) })}
+                          </MenuItem>
+                        ))}
+                    </MoreMenu>
                   )}
                 </span>
               </div>
@@ -581,6 +614,7 @@ function FoldersCard({ machine: m, onReduce }: { machine: Machine; onReduce: (r:
           })}
         </List>
       )}
+      {m.canManage && !here && m.folderPick && <AskFolder key={agentId ?? ""} machine={m} agentId={agentId} />}
     </Card>
   );
 }
@@ -598,6 +632,7 @@ function ToolsCard({ machine: m, onReduce }: { machine: Machine; onReduce: (r: R
     tool === "cursor" || tool === "opencode" || tool === "grok" || tool === "antigravity" || tool === "devin"
       ? (access.tools[tool] ?? access.tools.codex)
       : access.tools[tool];
+  const held = isOn("antigravity") ? geminiHeldWayOut(t, m) : null;
   return (
     <Card aria-labelledby="sec-machine-tools">
       <CardHeader id="sec-machine-tools" icon="cog" title={t("machines.access.tools")} />
@@ -611,6 +646,25 @@ function ToolsCard({ machine: m, onReduce }: { machine: Machine; onReduce: (r: R
           // Commands, on, has a line under its name: the name rises to its tile's top and its state stays on the
           // name's line. A name alone centres on the tile, its state with it.
           const warn = tool === "commands" && on;
+          // Its button says the state too ("Turn off" is on): the chip only where there's nothing to press.
+          const action =
+            !on && oneClick?.kind === "allow" ? (
+              <MachineToolButton
+                machine={m}
+                tool={tool}
+                variant="default"
+                label={t("machines.access.enable")}
+                ariaLabel={t("machines.access.enableLabel", { tool: name })}
+              />
+            ) : on && canReduceAccess(m) ? (
+              <Button
+                size="sm"
+                aria-label={t("machines.access.disableLabel", { tool: name })}
+                onClick={() => onReduce({ kind: "tool", tool })}
+              >
+                {t("machines.access.disable")}
+              </Button>
+            ) : null;
           return (
             <div key={tool} className="ac-list__row machine-tool ac-mediarow ac-mediarow--row" data-tool={tool}>
               <span className="ac-mediarow__face">
@@ -631,31 +685,21 @@ function ToolsCard({ machine: m, onReduce }: { machine: Machine; onReduce: (r: R
                 </span>
               </span>
               {warn && <span className="ac-mediarow__body small muted">{t("machines.access.commandsWarn")}</span>}
-              <span className="machine-tool__tail ac-mediarow__end ac-mediarow__end--wrap">
-                <Chip icon={on ? "check" : "dash"}>{on ? t("machines.access.on") : t("machines.access.off")}</Chip>
-                {!on && oneClick?.kind === "allow" && (
-                  <MachineToolButton
-                    machine={m}
-                    tool={tool}
-                    variant="default"
-                    label={t("machines.access.enable")}
-                    ariaLabel={t("machines.access.enableLabel", { tool: name })}
-                  />
-                )}
-                {on && canReduceAccess(m) && (
-                  <Button
-                    size="sm"
-                    aria-label={t("machines.access.disableLabel", { tool: name })}
-                    onClick={() => onReduce({ kind: "tool", tool })}
-                  >
-                    {t("machines.access.disable")}
-                  </Button>
+              <span className="ac-mediarow__end">
+                {action ?? (
+                  <Chip icon={on ? "check" : "dash"}>{on ? t("machines.access.on") : t("machines.access.off")}</Chip>
                 )}
               </span>
             </div>
           );
         })}
       </List>
+      {held && (
+        <>
+          <SettingNote icon="alert">{held.text}</SettingNote>
+          {held.command && <CommandBlock command={held.command} />}
+        </>
+      )}
       {here && oneClick?.kind !== "allow" && !MACHINE_TOOLS.every(isOn) && <ToolsOffHereNote />}
     </Card>
   );
@@ -669,7 +713,7 @@ function ToolsCard({ machine: m, onReduce }: { machine: Machine; onReduce: (r: R
 function GrantCard({ machine: m }: { machine: Machine }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  // In the app, on this very Mac: straight to Preferences → Pastas (ADR 0036).
+  // In the app, on this very computer: straight to its Folders and tools (ADR 0036, ADR 0265).
   const here = useIsThisMac(org.id, m.id);
   const path = t("machines.access.pathPlaceholder");
   const agent = t("machines.access.agentPlaceholder");
@@ -677,6 +721,7 @@ function GrantCard({ machine: m }: { machine: Machine }) {
   const system = m.mode === "system";
   const allowExample = `${system ? "sudo " : ""}agentes-runner folders allow ${path} --agent ${agent}`;
   const app = allowsInApp(m.os);
+  if (m.canManage && m.folderPick && !here) return null;
   return (
     <Card aria-labelledby="sec-machine-grant">
       <CardHeader id="sec-machine-grant" icon="lock" title={t("machines.access.grantTitle")} />
@@ -685,15 +730,13 @@ function GrantCard({ machine: m }: { machine: Machine }) {
           <p className="small" style={{ margin: 0, flex: 1, minWidth: 200 }}>
             {t("machines.thisMac.grantHere")}
           </p>
-          <OpenPrefsButton tab="folders">{t("machines.thisMac.openFolders")}</OpenPrefsButton>
+          <OpenThisMacButton section="folders">{t("machines.thisMac.openFolders")}</OpenThisMacButton>
         </div>
-      ) : m.canManage && m.folderPick ? (
-        <AskFolder machine={m} />
       ) : m.canManage ? (
         <>
           <p className="small" style={{ margin: 0 }}>
             {app
-              ? t("machines.access.grantText")
+              ? t("machines.access.grantText", { device: t(`machines.thisMac.device.${computerKind(m.os)}`) })
               : system
                 ? t("machines.access.grantTextAdmin")
                 : t("machines.access.grantTextTerminal")}
@@ -715,46 +758,55 @@ function GrantCard({ machine: m }: { machine: Machine }) {
  * "Liberar uma pasta": the app on the computer opens its folder picker there; until a folder comes back from it, a
  * line says it waits for the person there.
  */
-function AskFolder({ machine: m }: { machine: Machine }) {
+function AskFolder({ machine: m, agentId }: { machine: Machine; agentId?: string }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const toast = useToast();
   const ask = useAskMachineFolder(org.id);
   // A folder allowed there (picked, or any other way, a folder already allowed given to more agents too) ends the wait.
-  const folders = JSON.stringify(m.access?.folders ?? []);
+  const folders = JSON.stringify(
+    agentId
+      ? (m.access?.folders.filter((f) => f.agents.includes(agentId)).map((f) => f.path) ?? [])
+      : (m.access?.folders ?? []),
+  );
   const [askedAt, setAskedAt] = useState<string | null>(null);
-  const asked = askedAt !== null && askedAt === folders;
+  if (askedAt !== null && askedAt !== folders) setAskedAt(null);
+  const asked = askedAt !== null;
   return (
-    <div className="row machine-grant__ask" style={{ gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-      <p className="small" style={{ margin: 0, flex: 1, minWidth: 200 }}>
-        {asked ? (
+    <div
+      className="row machine-grant__ask"
+      style={{ gap: 12, alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap" }}
+    >
+      {asked && (
+        <p className="small" style={{ margin: 0, flex: 1, minWidth: 200 }}>
           <span className="ac-iconline" role="status">
             <Icon name="spinner" size={14} />
             {t("machines.access.pickWaiting", { machine: m.name })}
           </span>
-        ) : (
-          t("machines.access.pickText", { machine: m.name })
-        )}
-      </p>
-      <Button
-        variant="primary"
-        icon="drive"
-        loading={ask.isPending}
-        onClick={() =>
-          ask.mutate(
-            { machineId: m.id },
-            {
-              onSuccess: () => {
-                setAskedAt(folders);
-                toast.show(t("machines.access.picked", { machine: m.name }));
+        </p>
+      )}
+      <Tip button tip={t("machines.access.pickText", { machine: m.name })} look="ac-msg__tip">
+        <Button
+          variant="primary"
+          icon="drive"
+          loading={ask.isPending}
+          disabled={Boolean(agentId && !m.agents.some((a) => a.id === agentId))}
+          onClick={() =>
+            ask.mutate(
+              { machineId: m.id, ...(agentId ? { agentId } : {}) },
+              {
+                onSuccess: () => {
+                  setAskedAt(folders);
+                  toast.show(t("machines.access.picked", { machine: m.name }));
+                },
+                onError: (err) => toast.show(errorText(t, err), "error"),
               },
-              onError: (err) => toast.show(errorText(t, err), "error"),
-            },
-          )
-        }
-      >
-        {t("machines.access.pick")}
-      </Button>
+            )
+          }
+        >
+          {t("machines.access.pick")}
+        </Button>
+      </Tip>
     </div>
   );
 }
@@ -769,7 +821,7 @@ function OpenComputerButton({ agentId, name, shown }: { agentId: string; name: s
   const openComputer = useOpenComputer();
   // Inside the row of the right hand's shared place (`SeatContext`), it is that place this asks about and opens.
   const seat = useSeat(agentId);
-  if (!useDesktopStatus(org.id, agentId).isSuccess) return null;
+  if (!opensComputer(useDesktopStatus(org.id, agentId))) return null;
   return (
     <Button
       size="sm"
@@ -883,7 +935,7 @@ export function MachineAccessCards({ machine: m }: { machine: Machine }) {
   const [reduce, setReduce] = useState<Reduce | null>(null);
   return (
     <>
-      <FoldersCard machine={m} onReduce={setReduce} />
+      <FoldersCard key={m.id} machine={m} onReduce={setReduce} />
       <ToolsCard machine={m} onReduce={setReduce} />
       <MachineBrowserCard machine={m} onTurnOff={() => setReduce({ kind: "tool", tool: "browser" })} />
       {profilesApply(m) && <BrowserProfilesCard machine={m} />}
@@ -937,6 +989,9 @@ export function MachinePage({ machineId }: { machineId: string }) {
   const title = machineTitle(m, t("machines.host.label"));
   // What most people never need, behind "Detalhes": the host's description, the version, the way out to the internet,
   // where agents work and who connected it.
+  // The workspace computer's agents have no internet now (lent "only" and that computer carries nothing, or ours).
+  const cutOff = Boolean(managed && (m.egressOffline || (m.online && m.egressWaiting) || m.noInternet === "ours"));
+  const onlyEnded = egressOnlyEndedText(t, m);
   const details = [
     m.kind === "host" && (
       <span key="host" className="small">
@@ -948,8 +1003,9 @@ export function MachinePage({ machineId }: { machineId: string }) {
         {t("machines.versionShort", { version: m.runnerVersion })}
       </span>
     ),
-    // Egress draws nothing without an observation, a wait or a move: only then does it count as a detail.
-    managed && (m.networkTransition || (m.online && (m.egressWaiting || m.egress?.ip || m.egressVia))) && (
+    // Egress draws nothing without an observation, a wait or a move: only then does it count as a detail. Its agents
+    // with no internet is never a detail: it shows under the status (`cutOff`).
+    !cutOff && ((m.online && m.egressVia) || (managed && (m.networkTransition || (m.online && m.egress?.ip)))) && (
       <Egress key="egress" machine={m} />
     ),
     // System mode: each agent works in its own home, never in the folder the computer was connected from.
@@ -979,14 +1035,11 @@ export function MachinePage({ machineId }: { machineId: string }) {
       {back}
       <Card aria-labelledby="sec-machine">
         <div className="row machine-page__head">
-          <ComputerPortrait
-            className="machine-page__icon"
-            kind={computerKind(m.os)}
-            state={computerState(m)}
-            size={96}
-          />
+          <ComputerPortrait className="machine-page__icon" kind={computerShape(m)} state={computerState(m)} size={96} />
           <span className="list-col machine-page__title">
-            {managed ? <ComputerTitle name={title}>{heading}</ComputerTitle> : heading}
+            <span className="row dv-title ac-captop">
+              {managed ? <ComputerTitle name={title}>{heading}</ComputerTitle> : heading}
+            </span>
             {/* One status word: paused outranks online. */}
             <span className="row" style={{ gap: 6, alignItems: "center", flexWrap: "wrap" }}>
               {paused ? (
@@ -1010,6 +1063,12 @@ export function MachinePage({ machineId }: { machineId: string }) {
             </span>
           )}
           {paused && <span className="small muted">{t("machines.pausedHint")}</span>}
+          {cutOff && <Egress machine={m} />}
+          {onlyEnded && (
+            <span role="status" className="setup-line small">
+              {onlyEnded}
+            </span>
+          )}
         </div>
         {details.length > 0 && (
           <Disclosure summary={t("common.details")} className="machine-page__more">
@@ -1017,6 +1076,7 @@ export function MachinePage({ machineId }: { machineId: string }) {
           </Disclosure>
         )}
         <MachineAgents machine={m} />
+        <SignedOutLines agentIds={m.agents.map((a) => a.id)} />
       </Card>
       {/* Nobody in the workspace changes what its own computer allows, admins included. */}
       {!m.canManage && !managed && (
@@ -1025,9 +1085,12 @@ export function MachinePage({ machineId }: { machineId: string }) {
         </p>
       )}
       {managed ? (
-        <p className="page__note">
-          <HelpLink slug="workspace-computer">{t("computers.about")}</HelpLink>
-        </p>
+        <>
+          <AgentProxyCard machineId={m.id} canChange={m.canManage} />
+          <p className="page__note">
+            <HelpLink slug="workspace-computer">{t("computers.about")}</HelpLink>
+          </p>
+        </>
       ) : (
         <MachineAccessCards machine={m} />
       )}

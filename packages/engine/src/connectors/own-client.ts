@@ -24,7 +24,7 @@ export interface OwnOAuthClient {
 
 /** The server's authorization server and its metadata; refused when it doesn't sign in with OAuth. */
 async function issuerOf(deps: McpOAuthDeps, serverUrl: string) {
-  const url = await assertPublicHttpsUrl(serverUrl.trim(), deps.resolveHost);
+  const url = await assertPublicHttpsUrl(serverUrl.trim(), deps.resolveHost, { localMcp: true });
   const probe = await probeMcpServer(deps, url.toString());
   if (probe.kind !== "oauth") throw new ValidationError("This server doesn't sign in with OAuth", "connector.no_oauth");
   const meta = await authServerMetadata(deps, probe.issuer);
@@ -36,7 +36,7 @@ async function rowOf(deps: McpOAuthDeps, orgId: string, issuer: string) {
   const [row] = await deps.db
     .select()
     .from(oauthClients)
-    .where(and(eq(oauthClients.orgId, orgId), eq(oauthClients.issuer, issuer)));
+    .where(and(eq(oauthClients.orgId, orgId), eq(oauthClients.issuer, issuer), isNull(oauthClients.retiredAt)));
   return row ?? null;
 }
 
@@ -117,6 +117,8 @@ export async function setOwnOAuthClient(
     scope: scopes,
     tokenAuthMethod,
     providedByPerson: true,
+    // Registered at the provider by the admin, with the callback `view` showed them: `PUBLIC_URL`'s alone.
+    redirectUris: null,
   };
   const row = await deps.db.transaction(async (tx) => {
     const [saved] = existing

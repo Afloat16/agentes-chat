@@ -2,8 +2,10 @@
 
 - Status: Accepted
 - Date: 2026-11-03
+- Amended by: 0339 (§8, §15 and §16 on the phone: a board's title lists the others in place of a page of boards, a
+  question of one or two answers is a tray, a choice opens where it is pressed, and a widget's page reads first)
 - Extends: ADR 0053 (routines and unattended work: a widget is redone by a routine of its own), 0085 (roles and permissions: who sees a board), 0108 (Home: "My Home" is its board), 0113 (live blocks: what is pinned is a chart, not a live block), 0125 (an audience by role, the same model), 0071 (notifications: alerts and requests wait on the person)
-- Code: `packages/db/src/schema/dashboards.ts` (`dashboards`, `dashboard_widgets`, `dashboard_widget_updates`), migration `0199_dashboards.sql`; `packages/ui/src/widgets/spec.ts` (`@agenteschat/ui/widgets/spec`: `WidgetSpec`, `validateWidgetSpec`, `chartBlockToWidgetSpec`, schedules, sizes, caps); `packages/engine/src/dashboards/*` (`access.ts`, `service.ts`, `pin.ts`, `cost.ts`, `suggestions.ts`, `refresh.ts`, `proposals.ts`, `tools.ts`, `events.ts`, `types.ts`), `routines.ts` and `routine-ledger.ts` (the `widget` target), `tools/run-policy.ts` (a widget's refresh run), `notifications.ts` (`widget_alert`, `widget_failed`, `dashboard_proposal`); server `routes/app/dashboards.ts`, `dashboard-schemas.ts`; client `packages/client/src/dashboards/*`; web `packages/ui/src/widgets/*`, `pages/HomePage.tsx` (the mural), `pages/DashboardsPage.tsx`, `pages/DashboardPage.tsx`, `components/dashboards/*`; phone `app/(app)/dashboards.tsx` (pushed from `src/features/chats/DashboardsEntry.tsx` on the home), `src/features/dashboards/*`
+- Code: `packages/db/src/schema/dashboards.ts` (`dashboards`, `dashboard_widgets`, `dashboard_widget_updates`), migration `0199_dashboards.sql`; `packages/ui/src/widgets/spec.ts` (`@agenteschat/ui/widgets/spec`: `WidgetSpec`, `validateWidgetSpec`, `chartBlockToWidgetSpec`, schedules, sizes, caps); `packages/engine/src/dashboards/*` (`access.ts`, `service.ts`, `pin.ts`, `cost.ts`, `suggestions.ts`, `refresh.ts`, `proposals.ts`, `tools.ts`, `events.ts`, `types.ts`), `routines.ts` and `routine-ledger.ts` (the `widget` target), `tools/run-policy.ts` (a widget's refresh run), `notifications.ts` (`widget_alert`, `widget_failed`, `dashboard_proposal`); server `routes/app/dashboards.ts`, `dashboard-schemas.ts`; client `packages/client/src/dashboards/*`; web `packages/ui/src/widgets/*`, `pages/HomePage.tsx` with `components/home/*` (its parts) and `components/widgets/HomeWidgets.tsx` (its widgets), `pages/DashboardsPage.tsx`, `pages/DashboardPage.tsx`, `components/dashboards/*`; phone `app/(app)/dashboards.tsx` (pushed from `src/features/chats/DashboardsEntry.tsx` on the home), `src/features/dashboards/*`
 
 ## Context
 
@@ -21,31 +23,35 @@ people than asked.
 ## Decision
 
 1. **A widget is a block, the agent that looks after it and a routine that redoes it in place.** Its data is a
-   `WidgetSpec` of one of six kinds: `kpi` (one number with its move, a note and a small trend), `goal` (progress to a
-   goal), `bars`, `line`, `list` (rows with a word each, `ok` or `warn`) and `text` (a few sentences). The spec is data
-   only, checked by one function every package shares (`validateWidgetSpec` in `@agenteschat/ui/widgets/spec`): the
-   kind's fields, text trimmed and clipped at a word's end, numbers finite, one value per label, at most 24 points,
-   8 rows, 6 sentences; a `note` is one short sentence of at most 140 characters (§17).
+   `WidgetSpec` of one of twelve kinds (§21): `kpi` (one number with its move, a note and a small trend), `stats` (two
+   to four numbers of one subject side by side), `goal` (progress to a goal), `bars`, `rank` (a ranking with bars lying
+   down), `line`, `days` (a number per day over weeks, as pixels), `status` (services and their last checks),
+   `funnel` (steps that lose people on the way), `share` (parts of a whole), `list` (rows with a word each, `ok` or
+   `warn`) and `text` (a few sentences). The spec is data only, checked by one function every package shares
+   (`validateWidgetSpec` in `@agenteschat/ui/widgets/spec`): the kind's fields, text trimmed and clipped at a word's
+   end, numbers finite, one value per label, at most 24 points, 8 rows, 6 sentences, half a year of days; a `note` is
+   one short sentence on one line, at most 72 characters, 28 on a card a quarter of the board wide (§17, §23).
    The person asks for a kind or `auto` (the agent picks). A chat chart reads as a widget (`chartBlockToWidgetSpec`:
    `number` → kpi, `bar` and `pie` → bars, `line` → line). Big numbers use the app's sans font, bold, tabular figures;
    charts are the chat's own drawing (a clean stroke in the agent's deep tone over a 2-pixel dither in its light tone).
-2. **A dashboard is a board of widgets.** Four columns on the web, two on the phone; a widget is S (1×1), M (2×1) or L
-   (2×2), and its place is one order on the board (`position`), packed by the grid. "Organize" drags to reorder and
-   changes sizes; the phone shows a 2-wide widget across the row. A board holds at most 24 widgets; a workspace at most
+2. **A dashboard is a board of widgets.** A grid of fixed cells on the web, two columns on the phone; a widget's size
+   is cells, width × height (§23), and its place is one order on the board (`position`), packed by the grid.
+   "Organize" drags to reorder and changes sizes; the phone shows a widget half the board wide or more across the row. A board holds at most 24 widgets; a workspace at most
    200 boards (people's home boards apart).
-3. **Where a widget comes from.** "+ Widget" (beside "Organize", one pill in the board's head): the dialog is the
+3. **Where a widget comes from.** "+ Widget" (beside "Organize", small buttons in the page header: Início's and a board's): the dialog is the
    widget itself, and the card is the form. What to follow is written in its body (with three suggestions per agent,
    asked once a day of the workspace's cheap model from the agent's role and the connections it may read); the
    agent's face in its footer opens a dialog of the agents the person can talk to (each with its role and the
    connectors it reads with); beside it how often it updates; the bell in its head an alert on or off with its
-   condition ("drops 20% below yesterday"); S/M/L its size; the format a dropdown; the board under the card. Nothing
+   condition ("drops 20% below yesterday"); its size in cells (§23); the format a dropdown; the board under the card. Nothing
    shows example data: Test builds the card in place (§16). "Pin" on a chart an agent sent (on the chart in the message, or "Pin from chat" in the dialog): the
    widget keeps the chart's data as it was and the message's agent looks after it; updating it is optional ("No, just
    pin" is `manual`). Agents make widgets too (§10).
 4. **The routine that redoes it is a routine.** A widget that updates has its own row in `routines` (made the first
    time it needs one: a schedule, its first build, "Update now") with the target
    `{ type: "widget", widgetId, dashboardId }`: its name is the widget's title, its instructions what the person asked,
-   its creator whoever asked (accountable, never behind its run, ADR 0053 §1). Everything ADR 0053 built holds as is:
+   its creator its person (accountable, never behind its run, ADR 0053 §1; addendum of
+   2026-12-26). Everything ADR 0053 built holds as is:
    firing with `FOR UPDATE SKIP LOCKED`, one run at a time, a computer away, the ledger closed on every ending, the
    failure streak that pauses after five, the standing checks, the budget and plan pauses. Its background run works in
    the routine's own room; its `deliverTo` is its creator's DM with the agent, only for the rare card it may raise.
@@ -63,6 +69,35 @@ people than asked.
    A run that ends without the call fails the widget (`no_update`); a failed run carries its routine code
    (`budget_exceeded`, `waiting_computer`, `creator_left`…). "Ask for a change" queues a run with the person's words; it
    may change the title, the kind and the standing instructions.
+
+   Addendum (2026-12-19): a refresh also runs commands on its agent's computer (`run_code`, a skill's script) and reads
+   its screen (`desktop_read`, `desktop_screenshot`, `apps_read`), with the limits and approvals of a routine's run (an
+   agent that always asks asks for each command; no background task, no driving the screen). An agent can build a
+   widget whose only source is a command (a query over SSH, a script on its computer); refusing it there left such a
+   widget failing on every update. The refresh is told to run only commands that read, and to fail with why in the
+   person's words and the way out when its computer is away or a command is refused. `create_widget` tells the agent
+   at once when its run read with a tool the updates can't use (a connected app's tool that isn't a read, a tool the
+   run policy doesn't know, asking another agent; `widgetRefreshCantUse`, marked on the call's step), so it switches
+   the source or tells the person before the first scheduled update fails.
+
+   Addendum (2026-12-23): "Allow" on the widget. An agent that asks only before what is risky reads a connected app in a
+   conversation with a person there to approve; its widget's refresh has nobody, so a tool the app doesn't mark as a
+   read was refused and the widget kept failing, with nothing on it that solved it. Such a tool is now offered to the
+   refresh's agent marked as needing the person's word, and a call to it is refused as before, the refusal keeping what
+   "Always approve" would keep (`data.widgetGrant` on the call's step; no arguments). While that refusal is what the
+   last update failed on, the widget says what would solve it (`failure.allow`: the app, the tool and, for SQL, the
+   queries' target), and "Allow" stands in Resolve's place. It opens what is covered from now on, that it holds in
+   conversations too, and that the app may be changed when the tool isn't marked as a read.
+   Confirming keeps the same rules as "Always approve" (ADR 0015), audited the same way, and redoes the widget
+   (`POST …/widgets/{id}/allow` with the keys shown; `widget.allow_changed`, 409, when they are no longer what it
+   lacks).
+
+   The refresh itself gains nothing: it runs what a kept rule covers, as it did. Allow is shown only to someone who may
+   edit the widget and decides its agent's approvals; for a person's own connection, to that person alone (ADR 0099);
+   never for an agent that always asks, whose rules aren't kept. For SQL it covers only queries proven to read. A tool
+   whose name says it changes something (create, delete, send) is never offered: a refresh only reads. A widget that
+   failed before this has no refusal kept: Resolve runs it once more, and Allow appears if that is what it lacks.
+   Such a refusal is a person's to lift, so the widget never retries by itself (§6, addendum of 2026-12-24).
 6. **States, history, alerts.** A widget is `building` (its first run), `ok`, `updating` (a run is redoing it; the last
    data stays on screen) or `failed` (a human reason and "Resolve", which runs it again, takes the routine over when its
    creator can no longer run it, and resumes it when it paused itself: failures, its creator gone or out of the board).
@@ -81,10 +116,25 @@ people than asked.
    budget (admins), another model for a model's own limit (its owner and admins), or its computer opened. A refresh
    is never long work, whatever its size, so it never pauses near the limit (ADR 0118, addendum of 2026-11-23). Each
    update or failure is kept with what it showed (`dashboard_widget_updates`, the latest 20), shown in the widget's
-   panel. When the alert is on and the agent says its condition was met, the person who set the alert hears it in
-   "Waiting on you" (`widget_alert`, waiting, one row per widget merging while open); never in the chat. A widget that
-   stops updating tells its creator once per failure streak (`widget_failed`, inbox only), resolved by its next good
-   update.
+   panel. When the alert is on and the agent says its condition was met, the person who set the alert hears it as an
+   unread notice in the inbox, pushed to their devices with routines (`widget_alert`, one row per widget merging while
+   unread); never in "Waiting on you", which holds only what the person must decide or answer, and never in the
+   chat (amended 2026-12-11: alerts were waiting before). A widget that stops updating tells its creator once per
+   failure streak (`widget_failed`, inbox only), resolved by its next good update.
+
+   Addendum (2026-12-24): one more try. A scheduled widget that stopped after five failures in a row stayed stopped once
+   the cause was gone. It now gets one try by itself (`retryStoppedWidgets`), 20 hours after it stopped: longer than
+   most outages and a day's limits, and before a daily widget's next slot. The 30-minute resume of ADR 0177 no longer
+   reaches widgets: it would spend the one try while a longer outage still lasts, and start every widget the outage
+   stopped at the same slot. The routine goes back on with its count left at five: a good update clears it and the
+   schedule goes on, one more failure stops it again past five, and from there only a person's action (Resolve, Allow, a
+   change) starts it. So the try costs one run, never five, and can't loop. No try when a person has to act: the last
+   failed run's error is its key, plan, model or budget (`PERSON_RUN_ERRORS`), or a call in it was refused for want of a
+   permission or an access, found a connection to reconnect, or was `update_widget` with `needs_person`. None either for
+   a widget updated only when asked, one stopped for another reason, one stopped over 30 days ago, or a workspace with
+   "Look after the team" off. At most 10 are looked at every 10 minutes, the longest stopped first, and each starts then
+   rather than at its next slot, so many stopped on one day start over hours. Widgets that stopped before this get their
+   try the same way.
 7. **Schedules, the floor, the cap and the cost.** Every 30 minutes (`half`), every hour, every day at 08:00, every
    Monday at 08:00 (in the time zone of whoever set it up), or only when asked (`manual`): never more often than every
    30 minutes, so the 15-minute floor of routines never binds. A workspace keeps at most 60 widgets updating on a
@@ -112,7 +162,8 @@ people than asked.
    board with no role left (a role deleted) is its owner's alone until shared again.
 9. **"My Home".** Every person has a home board (`kind` `home`, always private, made the first time it is read): the
    widgets of their Home. On the web Home shows it as a mural of four columns where "Waiting on you" and "Working
-   now" are fixed tiles among the widgets (`home_tiles`), moved and resized with them in Organize.
+   now" are fixed tiles among the widgets (`home_tiles`), moved and resized with them in Organize. Since the addendum of
+   2026-12-30 the widgets are one part of Home and those two are others, each put where the person wants it or away.
 10. **Agents make boards and widgets.** Built-in tools, listed for every agent like the chat's own: `list_dashboards`,
     `create_dashboard`, `create_widget` (on a board the person behind the run edits, by default the one they asked it
     to build or their home, with data at once when the agent has it) and `share_dashboard`. A board an agent makes is
@@ -135,7 +186,8 @@ people than asked.
 13. **Live.** Ids only go out (`dashboard.changed`, `dashboard.widget` with the widget's status): a private or home
     board's events to its owner alone, any other's to the workspace, and a change that took a board away from people
     to everyone; the apps fetch what they may see again.
-14. **On the web.** Home shows "My Home" as the mural (§9) with Organize and "+" (a new widget) in its header; a
+14. **On the web.** Home shows "My Home" as the mural (§9) under no title of its own (the greeting is the page's one):
+    Organize, "+" (a new widget) and "Painéis" (Dashboards) sit in Início's page header; a
     board has no add tile of its own. "Dashboards" is always in the sidebar's "More" menu, like the task manager (no
     fixed row; the open page shows under "More" while you are on it), and in ⌘K; it opens the Dashboards page: "My
     Home", then the boards grouped "Workspace", "Your roles" and "Only yours", each with a dithered thumbnail of its
@@ -151,7 +203,7 @@ people than asked.
     yet, one card asks for a widget), and at its end "Add" (for who edits that board) beside "See all", which pushes the list, `/dashboards`. The tab bar is unchanged (Chats, Threads,
     Agents, Activity and Search): a sixth tab would push search out of Android's bar, which holds five at most. The
     list shows "My Home" first, then the same groups. Everything is a pushed screen with a back button, never a sheet:
-    the list, a board (two columns, a 2-wide widget across the row), a widget (big, how it updates, history, remove,
+    the list, a board (two columns, a widget half the board wide or more across the row), a widget (big, how it updates, history, remove,
     ask for a change), a new widget (the card on top holds only its title and the ask with its suggestions; agent,
     format, size, schedule, alert and board are rows under it, each a finger's target, and Test, then Add, sit at the
     screen's foot over the keyboard: a form squeezed inside the card left 24-point controls on a phone),
@@ -182,12 +234,14 @@ people than asked.
     card on the phone shows it whole; sentence case, in the person's language, no period at the end) and refuses a longer one rather than cutting it; it may rename
     it again only on a change request, and never once a person named it (`dashboard_widgets.title_set_by_user`: a title
     given on create, a different title on confirm, or Rename). Until it is named the apps show a generic "New widget".
-    A `note` longer than one short sentence (140 characters) is a tool error the agent fixes; the apps clamp a note to
-    two lines with an ellipsis instead of cutting characters, and text the server keeps is clipped only at a word's end.
+    A `note` is what the agent says about the data, on one line of the card's foot beside its name: longer than its
+    card allows (72 characters, 28 on a card 2 cells wide: `noteLimitFor`, the refresh run is told which) is a tool error
+    the agent fixes, never cut. A card narrowed later ends it in "…" and shows it whole on hover and in the panel;
+    text the server keeps is clipped only at a word's end.
 18. **A board on Início.** "Use on Home" in any board's menu shows that board on the person's Início instead of My
     Home, for them alone (`organization_members.home_dashboard_id`, `PUT …/dashboards/home-choice`); seeing the board
-    is enough, since Início only shows it. The fixed tiles stay (they are My Home's), the board's widgets follow them,
-    and "+" and Organize change that board when the person edits it. The choice has no foreign key: a board deleted or
+    is enough, since Início only shows it. What else Início shows stays (it is kept on My Home), and "+" and Organize
+    change that board when the person edits it. The choice has no foreign key: a board deleted or
     no longer shown to them reads as none, and Início is My Home again. Meanwhile My Home opens as a board page of its
     own (Dashboards' first card), whose menu brings Início back to it; the chosen board's card says "On Home". Home's
     head says "See all", which opens Dashboards, on the web and the phone.
@@ -195,7 +249,9 @@ people than asked.
     under the same access check, so a draft's is its creator's alone) carries `step`: the tool call its run is in (the
     name, the connected app's label and service, when it started; never the input), null between calls. The apps say it
     in the chat's own words for a call, never a tool's name, with the time it has taken and a Stop that deletes the
-    draft and keeps the ask; the draft's poll and its events refresh it. The run starts with what it needs in hand:
+    draft and keeps the ask; the draft's poll and its events refresh it. A board's list carries the same `step` on
+    each widget being built or updated, so a card's foot says it after the agent's name ("Atlas reading GitHub").
+    The run starts with what it needs in hand:
     on Claude Code, whose ToolSearch holds our tools back by default, the bridge's list marks `update_widget`, the web
     and the connected apps' reads (60 at most) to be listed from the first round (`widgetUpFront`), and its prompt
     forbids arithmetic and waiting in a shell.
@@ -229,6 +285,73 @@ people than asked.
     A widget's run that reaches its end without `update_widget` taking its data is told once, in the same run, that
     only that call reaches the widget (ADR 0097's one extra turn of a routine); still without it, it fails as
     `no_update`.
+21. **The card (2026-12).** Every card has the same parts in the same places, on the web and the phone: the small
+    title with when its data was read in its corner (the card's buttons take that corner under the pointer, the time
+    gone first); how a number moved on its own line; a chart's unit as a quiet word; a number's trend edge to edge,
+    as tall as the card's free height (no empty band between the number and its line), its dither faded out 10 over
+    the foot; and the agent's foot, one line on the card itself under a hairline, last on every card: its face, its
+    name and its note. The face has the same room over, under and beside it, the foot's height kept (16 on the web,
+    14 on a phone's board, 12 on its strip). Every line's dither, the chat's charts' too, starts in the line's own
+    cell, solid a few cells deep, and is cut on the curve, so it meets the stroke with no gap and no steps; a widget's
+    last point is a square ringed in the card's color. "Ask for a change" names its agent in the field's own chip.
+    The time, the numbers and the bars' ends close on one edge. Building or updating, a light in the agent's tone runs round the card's
+    edge and the foot says what the agent is doing (`step`, else building/updating), its face in its aura (ADR 0084 §25); a
+    first build shows the agent's dither wave, an update keeps the last data readable and only its trend breathes.
+    Under the pointer the card stays put and its agent, on its own with no tile, peeks over the top edge. The board
+    was first a mosaic of cards as tall as what they held (in steps of 24); §23 replaced it. The newer kinds draw in the agent's
+    tones: `stats` (each number with its move and trend), `rank` (fixed columns, so every bar starts and ends at the
+    same x), `days` (a column per week, months and weekdays in the reader's language, today outlined), `status` (one
+    grid for every row, the checks as ticks, the state in words in the attention tone), `funnel` (each step's bar the
+    first step's width: those who got there full, those that step lost light; its number at the edge, the share that
+    went on beside its name) and `share` (one bar cut in the agent's dither, densest first, and a legend in percent).
+22. **The agent comments on its data (2026-12).** The foot of §21 goes: what the agent says is a balloon right after
+    the block, in the chat's bubble tone (the ink at 6% on the card, 10% on dark), its face in its small tile inside
+    (16), one line ending in "…" with the whole sentence on hover (the panel shows it whole). Under a number it sits
+    right under it and how it moved, its corner by the number tight, and the trend runs after it edge to edge down to
+    the card's bottom, so a number's card is a step shorter (252 for 276 on the web); after any other block it closes
+    the card. Its name is read to a screen reader before its words, not shown: the face says who. Building or updating,
+    the balloon says the step. With nothing to say, its face and name close the card; a failure or a wait says why in
+    the same place, and no card has a hairline over its foot. On the phone the same balloon closes a board's card and
+    the strip's (16 both). The charts are lighter: the dither's cell is 1 point (2 before), its tones a step nearer the
+    card, solid 2 cells under the line and then thinning, near and far tones mixed on one threshold, out by the
+    bottom; the line is 1.5 on a card (1.8 in the chat, 2.25 big), the bars' tile 1 px and their edge 1. On the phone a trend that closes the card (under the balloon, or on a card with no foot of the agent's) runs into
+    the card's bottom edge with its dither held solid the last two rows and its end columns filled, so no empty band
+    is left under it; only over the agent at rest does it end 6 over it, thinned out by then.
+
+    Addendum (2026-12-09): a failure is the agent's word too, in the same balloon, never a warning line in the foot.
+    The balloon says one short line, on a card and on the widget's own screen alike: "I couldn't update this", or "I
+    need an AI to update this" while its agent has none; the way out stands beside it (Resolve, or Connect for the AI,
+    or nothing for whoever can't), or under it on a card with no room for both. The reason, often a paragraph the agent
+    wrote, never goes in the balloon: on the web it is behind the ⓘ beside the balloon and in the panel's history line;
+    on the phone, the history on the widget's screen. A wait (a plan's reset, a paused budget) still says why in the
+    foot, as before.
+23. **Sizes are cells (2026-12-09).** The mosaic of §21 let a card's height follow what it held: a two-line wait, a
+    balloon or none moved a card by a step, and the cards around it broke out of line by a few pixels. A board is now a
+    grid of fixed cells: 8 columns (4 on a narrow window, 2 on a phone-sized one) and rows 120 high, 12 between cells
+    both ways (`BOARD_COLUMNS`, `BOARD_ROW`, `BOARD_GAP`). A widget's size is `w` × `h` cells: 2 wide (a quarter of the
+    board), 4 (half) or 8 (all of it), and 2, 3 or 4 rows tall, nine sizes written "4 × 3" (`WIDGET_SIZES`, `"4x3"` in
+    the API and the agents' tools). A card is exactly as big as its cells, whatever it holds: a number's trend, a line
+    and bars take the free height; content past the cells fades out under "See more", which opens the widget whole.
+    Organize changes a size from a menu on the card's size (each size drawn on the board's cells), not by cycling. A
+    new widget starts at its kind's size (`defaultSize`): a number or a goal 2 × 2; a list, a ranking, checks, a funnel,
+    text or days 4 × 3; charts and the rest 4 × 2; Home's fixed tiles 4 × 3. The old sizes became cells (migration): S is
+    2 × 2, M 4 × 2 (4 × 3 for the tall kinds above), L 4 × 4. The phone keeps its two columns with heights from the
+    content: a widget 4 or more cells wide takes the row. The short note limit (§1, §17) goes with the 2-wide card.
+
+24. **Choosing and folding on Home (2026-12-14).** Home offers the dashboards the member can see, a way back to
+    My Home and a link to the full list. An administrator can set one dashboard already shared with the whole
+    workspace as the default, or clear it. A partial unique index permits one default per organization. Deleting
+    that board or narrowing its audience clears the flag in the same write. Setting a default never grants access
+    or changes anyone's widgets.
+
+    This extends §18. A membership with no choice follows the workspace default, including existing members and
+    people who join later. A personal choice takes precedence while the board is visible. Choosing My Home stores
+    the member's own home board id. The API still accepts and returns null for My Home. Choosing the workspace
+    default again clears the preference. The list returns the effective board, the default and whether the member
+    follows it. With no visible choice and no default, Home shows the person's own board.
+
+    Until the addendum of 2026-12-30 the five Home sections folded on the web, remembered in the browser per member and
+    organization. On a phone the board switcher stays beside the title even when the widget strip is folded.
 
 ## Consequences
 
@@ -255,3 +378,110 @@ people than asked.
   wait days for its owner to look, and nothing needs to wait for it (§11).
 - **Posting the refreshed chart in a channel.** What people do today, and what this replaces: the latest number gets
   buried, and the conversation fills with reports nobody asked to read.
+
+## Addendum (2026-12-22): the phone's strip has no title
+
+§15's strip was headed by its board's name, with a chevron to fold it and another to switch boards. Every card already
+says what it is, so the strip stands alone and is named only to a screen reader. What there is to do with it is at its
+end: add a widget, switch boards when there is more than one, see them all. A board with no widget yet is one row in
+the list's own shape, "Acompanhe seus números", and nothing at all for someone who can't add one and has no other board
+to switch to. While it loads the strip holds its cards' place, so the list under it never moves.
+
+Its cards are 176 points tall and grow with the person's text size, up to 1.3 times, as the words in them do
+(`stripCardHeight`). At one height, larger words pushed the chart at a card's foot out of it.
+
+## Addendum (2026-12-25): New dashboard asks who sees it
+
+A dashboard a person made started private, and showing it meant opening Share afterwards. On the web, New dashboard now
+asks "Who sees it" under the name: everyone in the workspace, already picked, or only the person. Under it stays the
+line Share shows, that whoever sees a board sees its data (§12), with the rest behind the ⓘ: a board open from the
+start has no Publish step before an agent's widget shows on it. Roles stay in Share, and who edits still starts as its
+owner and admins.
+
+Someone without `post` isn't asked: their dashboard is private, as the server requires, and the dialog says so.
+
+A dashboard an agent makes still starts private and waits for the person's Publish (§10, §11), because it can carry
+what one person's own connections returned. Dashboards that exist keep their audience.
+
+## Addendum (2026-12-26): a widget runs as its person, and reads a person's own things only for their own words
+
+A routine reaches what its creator reaches, so in Routines only its creator changes its instructions or where it
+reports, and anyone else takes it over first (ADR 0053). A board's editors are several people, and a widget is changed
+in place, so there the change is the taking over: whoever writes its instructions, gives it to another agent or moves it
+to another board becomes the widget's person and its routine's creator, in the same transaction, and must be able to
+talk to its agent.
+
+**Who wrote it is kept** (`dashboard_widgets.prompt_by`, `alert_by`). Each firing compares them with who it runs as. When
+part of what it asks is someone else's (their instructions after a move or a new agent, their alert condition, a change
+asked on their instructions, a routine Resolve took over), the update works for nobody in particular, as a webhook's
+does (ADR 0144): no one's own connections, mailboxes, Vault items, devices or pages limited to people, only what the
+team shares with the agent. The agent is told, so a widget that needs one of those says who can make it theirs: whoever
+has that access edits it and writes its instructions, and its alert's condition when that is someone else's. An update
+keeps the words it fired with when someone else's come in meanwhile.
+
+An agent that rewrites the instructions for someone (a change request, `edit_widget`) folds what they asked into the
+words it read, so those keep their writers too, the alert's included. Words that aren't one known person's have no
+writer (`prompt_by` empty) and count as someone else's: a chart pinned from an answer to somebody else, or a widget an
+agent makes or edits in a run other people wrote into, that text from outside feeds, or that nobody asked for.
+
+- **An alert's condition** takes someone who may talk to the agent and leaves the widget with its person.
+- **A schedule** changes how often and not what, so it keeps the person too; setting one takes someone who may talk to
+  the agent, as pinning a chart with a schedule does (§3). Turning it off takes only the right to edit.
+- **"Update now"** changes nobody: the same words run again as the same person.
+- **"Ask for a change"** runs as who asked, and two people's asks waiting at once make two runs. The widget changes
+  hands when that run rewrites its instructions, which are then both people's words. An asker who can no longer talk to
+  the agent or see the board ends their ask alone; the routine goes on.
+- **Its name and its board's**, size, look and order stay any editor's and hand nothing over: the agent reads names as
+  data.
+- **An update of someone else's under way** when the instructions change stops and is made again, a change request with
+  its words and its asker; what still waits in line stays there.
+
+Widgets from before have their person and their routine's creator as the writers of their instructions, and whoever last
+set the alert as the writer of its condition.
+
+A task that starts when another is done ("Depois de") follows the same rule: it starts in the name of who set the order
+or last changed what it asks, the files added in its conversation included, or which agents have it. Changed by an agent
+with nobody behind it, it doesn't start by itself. Undo on a routine someone took over since brings back its earlier
+instructions only for its creator now.
+
+## Addendum (2026-12-30): each person chooses what their Home shows
+
+A folded section (§24) stayed on the page as a strip as wide as the board: a title, a chevron and nothing else, up to
+five of them one under the other, in the one browser where they were folded. Someone who doesn't want to see a thing
+wants it gone, and wants what is left in their own order. The two fixed tiles (§9) didn't keep theirs: sized in the
+board's cells, each took three rows for one line of news, and folded or empty it left its place for the top of the grid.
+
+**Home on the web is an ordered list of six parts, each shown or put away**: where the person left off, what waits on
+them, who works now, the widgets, what got done since their last visit and the routines coming up (`HOME_PARTS` in
+`packages/client/src/lib/home.ts`, `HOME_TILE_KEYS` in the engine). Nothing folds.
+
+- "Customize", in Home's header, lists them, each with its switch and the grip that moves it (dragged, or by its keys),
+  and the page beside it changes as they choose. A part's own ⋯ puts it away too, with Undo, and opens that list, also
+  while the widgets are being organized: the list ends Organize, whose moves are kept as they are made.
+- A part shows only with something in it. One that is on with nothing in it says so in the list. "Waiting on you" and
+  "Working now" show while empty too, in one line: that nothing waits is an answer.
+- Panels stand two to a row, as tall as what they hold or as the one beside them. One that would stand alone takes the
+  whole row and lays its own rows side by side (`wideParts`).
+
+**The choice is the person's, on their home board**, so their other browsers and the desktop app follow it:
+`dashboards.home_tiles`, the column the two tiles had, now holds each part's place and whether it is put away. No
+migration: a row from before names two tiles and no `widgets`, and reads as nothing chosen. The usual order is kept as
+nothing chosen as well (an empty list), so whoever never chose, or went back to it, follows what Home brings next, and a
+part added later shows after the one that usually comes before it. What each browser had folded isn't carried over.
+While the choice can't be read, Home shows the usual parts and says so, with a way to try again: a page kept empty until
+it comes would hide what waits on them.
+
+**The widgets are one part**, whichever board Home shows (§18), and a board's grid (§23) holds widgets alone, on Home as
+on its own page. What it costs: a panel goes above or below the widgets, no longer beside one in their grid as a fixed
+tile could. In exchange a panel's height is its own, and the same list says everything Home shows.
+
+With the widgets put away, "+", the board's switcher and Organize leave the header with them. A widget opened by its
+address still opens its panel. One that lands on the person's own home board (made, pinned or moved there, by them or by
+an agent for them) shows the part again: what was just put there would be nowhere to be seen.
+
+**An older app changes nothing it doesn't know.** `PUT …/dashboards/{id}/layout` still takes `tiles`. Without `widgets`
+among them they come from an app that knows two tiles, and what is stored stays. Without `hidden`, a part stays as it
+was.
+
+On the phone the home is Conversas, whose own parts are chosen in Personalizar Conversas and kept on the device
+(ADR 0035).

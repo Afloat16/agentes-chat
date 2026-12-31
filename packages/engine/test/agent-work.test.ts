@@ -40,7 +40,14 @@ async function delegated(root?: string) {
     f.db,
     f.owner.id,
     f.org.id,
-    { name: "Infra", handle: "infra", role: "Servers", instructions: "You run them.", credentialId: f.credential.id },
+    {
+      name: "Infra",
+      handle: "infra",
+      role: "Servers",
+      instructions: "You run them.",
+      credentialId: f.credential.id,
+      audienceMode: "everyone",
+    },
     { model: "claude-sonnet-5-5" },
   );
   await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
@@ -149,7 +156,7 @@ describe("work one agent handed another (ADR 0084 addendum)", () => {
     });
   });
 
-  test("waits on who may decide its approval, on someone else for everyone else", async () => {
+  test("waits on whom its approval was asked of, as their inbox was; on someone else for everyone else", async () => {
     f = await setup();
     const { infra, helper } = await delegated();
     const bia = await addMember(f.db, f.org.id, "member", "bia");
@@ -179,9 +186,10 @@ describe("work one agent handed another (ADR 0084 addendum)", () => {
       createdAt: new Date(Date.now() - 180_000),
     });
 
-    // The agent's owner decides it; so does the workspace's owner (every key). Caio waits like everyone else.
+    // Asked of the agent's owner. The workspace's owner may decide it too (every key) but wasn't asked: for them it
+    // waits on someone else, as for Caio.
     expect(await workOf(bia.id, infra.id)).toMatchObject({ state: "you", ask: "approval", channelId: f.general.id });
-    expect(await workOf(f.owner.id, infra.id)).toMatchObject({ state: "you", ask: "approval" });
+    expect(await workOf(f.owner.id, infra.id)).toMatchObject({ state: "approval", ask: null });
     const theirs = await workOf(caio.id, infra.id);
     expect(theirs).toMatchObject({ state: "approval", ask: null });
     // Waiting counts from when the wait began, not from the hand-off.
@@ -191,6 +199,20 @@ describe("work one agent handed another (ADR 0084 addendum)", () => {
     const [c] = await consultationsIn(f.db, f.org.id, f.general.id);
     expect(c).toMatchObject({ kind: "note", waiting: "approval" });
     expect(Date.now() - (c?.waitingSince?.getTime() ?? 0)).toBeGreaterThanOrEqual(170_000);
+
+    // Nobody answers for the agent: its approvals go to the admins, and wait on them.
+    await f.db.update(schema.approvals).set({ ownerUserId: null }).where(eq(schema.approvals.runId, helper.id));
+    expect(await workOf(f.owner.id, infra.id)).toMatchObject({ state: "you", ask: "approval" });
+    expect(await workOf(bia.id, infra.id)).toMatchObject({ state: "approval", ask: null });
+    // The people a request names are asked instead, the workspace's owner among the rest.
+    const approvers = { userIds: [caio.id], label: "Caio", requestedBy: null, requesterDecides: false };
+    await f.db
+      .update(schema.approvals)
+      .set({ ownerUserId: bia.id, approvers })
+      .where(eq(schema.approvals.runId, helper.id));
+    expect(await workOf(caio.id, infra.id)).toMatchObject({ state: "you", ask: "approval" });
+    expect(await workOf(bia.id, infra.id)).toMatchObject({ state: "approval" });
+    expect(await workOf(f.owner.id, infra.id)).toMatchObject({ state: "approval" });
   });
 
   test("a wait's clock holds while people write: from its question, and a run in line from when it was made", async () => {

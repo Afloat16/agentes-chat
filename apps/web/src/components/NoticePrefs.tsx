@@ -1,30 +1,44 @@
-import { type NoticeCategory, useNoticePrefs, useSetNoticePref } from "@agenteschat/client";
-import { Button, Card, CardHeader, Chip, Icon, type IconName, InfoHint, Switch } from "@agenteschat/ui";
-import { cloneElement, isValidElement, type ReactElement, type ReactNode, useState } from "react";
+import {
+  type NoticeCategory,
+  type NoticeLevel,
+  type NoticePrefs,
+  useNoticePrefs,
+  useSetNoticeLevel,
+  useSetNoticePref,
+} from "@agenteschat/client";
+import { inNoticeFrom } from "@agenteschat/client/lib/notice-from";
+import { NOTICE_LEVELS, noticeGroups } from "@agenteschat/client/lib/notice-prefs";
+import {
+  Button,
+  Card,
+  CardHeader,
+  Icon,
+  OptionList,
+  Section,
+  SettingRow,
+  SettingRows,
+  Switch,
+  Token,
+  TokenList,
+} from "@agenteschat/ui";
+import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { LoadingLine } from "@/components/Loading";
-import { OpenOnPhoneDialog } from "@/components/OpenOnPhone";
+import { ErrorState, LoadingLine } from "@/components/Loading";
+import { NoticeFromDialog, type NoticeSubject, useNoticeSubjects } from "@/components/NoticeFromDialog";
 import { useOrg } from "@/components/org-context";
-import { SurfacePrefRow } from "@/components/SurfaceLink";
+import { OpenThisMacButton } from "@/components/ThisMac";
 import { useBrowserNotices } from "@/components/WebPush";
-import { inDesktopApp } from "@/lib/desktop";
+import { desktopHasSettingsLayer, inDesktopApp } from "@/lib/desktop";
 import { useToast } from "@/lib/toast";
 
-const ICONS: Record<NoticeCategory, IconName> = {
-  waiting: "waiting",
-  replies: "reply",
-  mentions: "message",
-  threads: "thread",
-  tasks: "issues",
-  routines: "routines",
-  computers: "computer",
-  reactions: "smile",
-};
+/** Kinds whose name says it all: no ⓘ beside them. */
+const PLAIN: ReadonlySet<NoticeCategory> = new Set(["waiting", "tasks", "reactions", "computers"]);
 
 /**
- * Configurações › Notificações (ADR 0071 §8): where notifications reach me (this browser, my phone, the Mac app),
- * then one switch per kind for this workspace. The inbox keeps everything; these choose what becomes a push or a
- * banner.
+ * Configurações › Notificações (ADR 0071 §8): where notifications reach me (this browser, and the way to the apps),
+ * how much notifies in one choice, then one switch per kind for this workspace, by who it is from. The inbox keeps
+ * everything; these choose what becomes a push or a banner.
  */
 export function NoticePrefsSection() {
   const { t } = useTranslation();
@@ -32,223 +46,164 @@ export function NoticePrefsSection() {
   const toast = useToast();
   const prefs = useNoticePrefs(org.id);
   const set = useSetNoticePref(org.id);
+  const failed = { onError: () => toast.show(t("noticePrefs.failed"), "error") };
   const browser = useBrowserNotices();
   const phones = prefs.data?.phones ?? 0;
-  const [phoneCode, setPhoneCode] = useState(false);
+  const navigate = useNavigate();
 
   return (
     <>
       <Card aria-labelledby="notice-where">
-        <CardHeader id="notice-where" icon="bell" title={t("noticePrefs.whereTitle")} />
-        <div className="settings-rows">
+        <CardHeader id="notice-where" title={t("noticePrefs.whereTitle")} />
+        <SettingRows>
           {browser.shown && !inDesktopApp() && (
-            <PrefRow
+            <SettingRow
               id="notice-browser"
-              icon="globe"
-              label={t("noticePrefs.browser")}
+              title={t("noticePrefs.browser")}
               hint={browser.blocked ? undefined : t("shell.browserNoticesHint")}
               status={browser.blocked && t("shell.browserNoticesBlocked")}
-              control={
-                <Switch
-                  checked={browser.on}
-                  onCheckedChange={browser.change}
-                  disabled={browser.blocked || browser.busy}
-                  aria-label={t("noticePrefs.browser")}
-                />
-              }
-            />
+            >
+              <Switch
+                checked={browser.on}
+                onCheckedChange={browser.change}
+                disabled={browser.blocked || browser.busy}
+                aria-label={t("noticePrefs.browser")}
+              />
+            </SettingRow>
           )}
-          <PrefRow
-            id="notice-phone"
-            icon="phone"
-            label={t("noticePrefs.phone")}
-            hint={t(phones > 0 ? "noticePrefs.phoneOn" : "noticePrefs.phoneOff")}
-            control={
-              prefs.data &&
-              (phones > 0 ? (
-                <Chip icon="check" tone="done">
-                  {t("noticePrefs.on")}
-                </Chip>
-              ) : (
-                <Button size="sm" icon="phone" aria-label={t("shell.openOnPhone")} onClick={() => setPhoneCode(true)}>
-                  {t("noticePrefs.phoneOpen")}
-                </Button>
-              ))
+          <SettingRow
+            id="notice-apps"
+            title={t("settings.section.download")}
+            status={phones > 0 && t("noticePrefs.phoneOn")}
+            onOpen={() =>
+              void navigate({
+                to: "/org/$orgId/settings/$section",
+                params: { orgId: org.id, section: "download" },
+              })
             }
           />
-          <PrefRow id="notice-mac" icon="computerMac" label={t("noticePrefs.mac")} hint={t("noticePrefs.macHelp")} />
-          <SurfacePrefRow />
-        </div>
-        <OpenOnPhoneDialog open={phoneCode} onClose={() => setPhoneCode(false)} />
+          {/* In the app its notifications are the app's own choice, made in its settings. The row names this computer
+              by its system ("This PC", "This Mac"), as "This browser". */}
+          {inDesktopApp() && desktopHasSettingsLayer() && (
+            <SettingRow id="notice-mac" title={t("settings.thisDevice.title")} hint={t("noticePrefs.macHelp")}>
+              <OpenThisMacButton section="app" focus="notifications">
+                {t("settings.thisDevice.section.app")}
+              </OpenThisMacButton>
+            </SettingRow>
+          )}
+        </SettingRows>
       </Card>
 
       <Card aria-labelledby="notice-what">
-        <CardHeader id="notice-what" icon="preference" title={t("noticePrefs.whatTitle")} />
+        <CardHeader id="notice-what" title={t("noticePrefs.level.title")} subtitle={t("noticePrefs.mutedNote")} />
         {prefs.data ? (
-          <div className="settings-rows">
-            {prefs.data.categories.map((c) => (
-              <PrefRow
-                key={c.id}
-                id={`notice-${c.id}`}
-                icon={ICONS[c.id]}
-                label={t(`noticePrefs.category.${c.id}.title`)}
-                hint={t(`noticePrefs.category.${c.id}.help`)}
-                control={
-                  <Switch
-                    checked={c.on}
-                    onCheckedChange={(on) =>
-                      set.mutate(
-                        { category: c.id, on },
-                        { onError: () => toast.show(t("noticePrefs.failed"), "error") },
-                      )
-                    }
-                    aria-label={t(`noticePrefs.category.${c.id}.title`)}
-                  />
-                }
-              />
-            ))}
-          </div>
+          <NoticeLevelChoice prefs={prefs.data} />
         ) : prefs.isError ? (
-          <p className="muted">{t("noticePrefs.loadFailed")}</p>
+          <ErrorState message={t("noticePrefs.loadFailed")} onRetry={() => void prefs.refetch()} />
         ) : (
           <LoadingLine width={320} />
         )}
       </Card>
+
+      {prefs.data &&
+        noticeGroups(prefs.data).map((g) => (
+          <Card key={g.id} aria-labelledby={`notice-group-${g.id}`}>
+            <CardHeader id={`notice-group-${g.id}`} title={t(`noticePrefs.group.${g.id}`)} />
+            <SettingRows>
+              {g.categories.map((c) => (
+                <SettingRow
+                  key={c.id}
+                  id={`notice-${c.id}`}
+                  title={t(`noticePrefs.category.${c.id}.title`)}
+                  hint={PLAIN.has(c.id) ? undefined : t(`noticePrefs.category.${c.id}.help`)}
+                >
+                  <Switch
+                    checked={c.on}
+                    onCheckedChange={(on) => set.mutate({ category: c.id, on }, failed)}
+                    aria-label={t(`noticePrefs.category.${c.id}.title`)}
+                  />
+                </SettingRow>
+              ))}
+            </SettingRows>
+          </Card>
+        ))}
     </>
   );
 }
 
+const LEVEL_ICONS = { people: "members", agents: "agent", all: "bell", chosen: "audiencePeople" } as const;
+
+/** The ones picked shown by name; past them it counts, and the dialog has them all. */
+const NAMED = 8;
+
 /**
- * One line of the person's own settings: its icon (or their face), its name with an ⓘ for what it does (`hint`), then
- * its control, centred on each other. Under the name only what must stay in sight (`status`: why the control is off,
- * the value a line opens to); a value before the control (`value`: the plan it uses, a card's day and hour, on a phone
- * under the name of a line with a switch). With `onOpen` the whole line is a
- * button that opens something, a chevron at its end, and it takes no ⓘ (a button can't hold one). With a switch a press
- * anywhere on the line toggles it, its name the switch's label. Several controls (`actions`: a day, an hour and Parar de
- * receber) go under the words when they don't fit beside them, from the words' edge; one control keeps its place.
+ * How much notifies, in one choice: a level, or only the people, roles and agents picked by name, in a dialog. Under it,
+ * who they are and the way back to it.
  */
-export function PrefRow({
-  id,
-  icon,
-  lead,
-  label,
-  hint,
-  status,
-  value,
-  control,
-  actions,
-  onOpen,
-}: {
-  id: string;
-  icon?: IconName;
-  /** In place of the icon: the person's face. */
-  lead?: ReactNode;
-  label: string;
-  /** What the setting does, behind an ⓘ beside the name: plain sentences only. */
-  hint?: ReactNode;
-  /** What must stay in sight under the name: why the control is off, what it waits on, what the line opens to. */
-  status?: ReactNode;
-  /**
-   * A value before the control (a plan's logo and name, a card's day and hour selects, who a switch is for). A line
-   * that opens something says its state in `status`: beside the name, a long one sends the chevron to a line of its own.
-   */
-  value?: ReactNode;
-  control?: ReactNode;
-  /** In place of `control`: several controls or buttons, which wrap under the words rather than keep their place. */
-  actions?: ReactNode;
-  onOpen?: () => void;
-}) {
+function NoticeLevelChoice({ prefs }: { prefs: NoticePrefs }) {
   const { t } = useTranslation();
-  const toggle = isValidElement(control) && control.type === Switch;
-  // One button (or the chip that stands for its outcome) keeps the name's line at every width (`.settings-row--button`).
-  const button = isValidElement(control) && (control.type === Button || control.type === Chip);
-  const switchId = toggle ? ((control.props as { id?: string }).id ?? `${id}-switch`) : undefined;
-  const described = [hint && !onOpen && `${id}-help`, status && `${id}-status`].filter(Boolean).join(" ");
-  const end = toggle
-    ? cloneElement(control as ReactElement<{ id?: string; "aria-describedby"?: string }>, {
-        id: switchId,
-        "aria-describedby": described || undefined,
-      })
-    : control;
-  const name = toggle ? (
-    // The switch's label, stretched over the line (`.settings-row__hit`), so a press on its words or its room toggles.
-    <label htmlFor={switchId} className="settings-row__label settings-row__hit">
-      {label}
-    </label>
-  ) : (
-    <span className="settings-row__label">{label}</span>
-  );
-  const face = (
-    <span className="settings-row__icon" aria-hidden="true">
-      {lead ?? (icon && <Icon name={icon} size={16} />)}
-    </span>
-  );
-  const statusLine = status && (
-    <span
-      className="settings-row__status"
-      id={`${id}-status`}
-      title={onOpen && typeof status === "string" ? status : undefined}
-    >
-      {status}
-    </span>
-  );
-  const words = (
-    <span className={actions ? "settings-row__text" : "settings-row__text ac-actrow__text"}>
-      {hint && !onOpen ? (
-        <span className="ac-hintline">
-          {name}
-          <InfoHint id={`${id}-help`} name={t("common.about", { label })}>
-            {hint}
-          </InfoHint>
-        </span>
-      ) : (
-        name
-      )}
-      {!actions && statusLine}
-    </span>
-  );
-  // The icon and the name share a line; the status goes under them and the controls under or beside the whole, both
-  // from the row's edge, never leaving the icon a column beside three lines.
-  if (actions)
-    return (
-      <div className="settings-row settings-row--lead settings-row--acts ac-actline">
-        <span className="settings-row__lead">
-          {face}
-          {words}
-          {statusLine}
-        </span>
-        <span className="settings-row__end">{actions}</span>
-      </div>
-    );
-  const body = (
+  const { org } = useOrg();
+  const toast = useToast();
+  const setLevel = useSetNoticeLevel(org.id);
+  const subjects = useNoticeSubjects();
+  const [picking, setPicking] = useState(false);
+  const { level, from } = prefs;
+  // A server from before the levels has only the switches.
+  if (level === undefined) return null;
+  const levels = [...NOTICE_LEVELS, ...(from === undefined ? [] : (["chosen"] as const))];
+  return (
     <>
-      {face}
-      {words}
-      {value && <span className="settings-row__value">{value}</span>}
-      {onOpen ? (
-        <Icon name="chevronRight" size={16} className="settings-row__chevron" />
-      ) : (
-        end && <div className="settings-row__end">{end}</div>
+      <OptionList
+        layout="tiles"
+        aria-label={t("noticePrefs.level.title")}
+        value={level ?? ""}
+        onValueChange={(to: NoticeLevel | "chosen" | "") => {
+          if (to === "chosen") setPicking(true);
+          else if (to) setLevel.mutate(to, { onError: () => toast.show(t("noticePrefs.failed"), "error") });
+        }}
+        options={levels.map((l) => ({
+          value: l,
+          title: t(`noticePrefs.level.${l}`),
+          description: t(`noticePrefs.level.text.${l}`),
+          leading: <Icon name={LEVEL_ICONS[l]} size={20} />,
+        }))}
+      />
+      {level === null && <p className="small muted">{t("noticePrefs.level.custom")}</p>}
+      {level === "chosen" && from && subjects && (
+        <Section
+          title={t("noticePrefs.from.title")}
+          action={
+            <Button size="sm" onClick={() => setPicking(true)}>
+              {t("profile.audienceEdit")}
+            </Button>
+          }
+        >
+          <Picked who={subjects.filter((s) => inNoticeFrom(from, s.key))} />
+        </Section>
       )}
+      {picking && subjects && <NoticeFromDialog from={from} subjects={subjects} onClose={() => setPicking(false)} />}
     </>
   );
-  if (onOpen)
-    return (
-      <button type="button" className="settings-row ac-actrow settings-row--lead settings-row--open" onClick={onOpen}>
-        {body}
-      </button>
-    );
+}
+
+/** Who was picked, a face and a name each. */
+function Picked({ who }: { who: NoticeSubject[] }) {
+  const { t } = useTranslation();
+  if (who.length === 0) return <span className="small muted">{t("noticePrefs.from.nobody")}</span>;
+  // One left out alone takes no less room than its count.
+  const named = who.length > NAMED + 1 ? who.slice(0, NAMED) : who;
   return (
-    <div
-      className={
-        toggle
-          ? "settings-row ac-actrow settings-row--lead settings-row--toggle"
-          : button
-            ? "settings-row ac-actrow settings-row--lead settings-row--button"
-            : "settings-row ac-actrow settings-row--lead"
-      }
-    >
-      {body}
-    </div>
+    <TokenList label={t("noticePrefs.from.title")}>
+      {named.map((s) => (
+        <li key={s.key}>
+          <Token leading={s.face("token")}>{s.name}</Token>
+        </li>
+      ))}
+      {named.length < who.length && (
+        <li>
+          <Token>{t("notifications.namesMore", { count: who.length - named.length })}</Token>
+        </li>
+      )}
+    </TokenList>
   );
 }

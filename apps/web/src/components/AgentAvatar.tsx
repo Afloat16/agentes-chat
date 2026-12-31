@@ -1,19 +1,12 @@
 import type { Actor } from "@agenteschat/client";
 import { agentStateIn } from "@agenteschat/client";
+import { type Stopper, type StopperNames, stopperName } from "@agenteschat/client/lib/notices";
 import { type AgentFace, agentFaceWord, isOutOfOffice } from "@agenteschat/client/lib/presence";
 import { splitAtNames } from "@agenteschat/client/lib/text";
-import {
-  type AgentAppearance,
-  type AgentState,
-  Avatar,
-  type AvatarProps,
-  PixelSpinner,
-  type PixelSpinnerSize,
-} from "@agenteschat/ui";
+import { type AgentAppearance, type AgentState, Avatar, type AvatarProps, PixelSpinner } from "@agenteschat/ui";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
-import { colorOf } from "@/components/Sky";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useAgentPresence, usePersonPresence } from "@/hooks/usePresence";
 import { opensItsBlock } from "@/lib/inline";
@@ -63,19 +56,43 @@ export function AgentAvatar(props: AgentAvatarProps) {
   );
 }
 
-/** An agent named in a line of text: its face at the text's size, then its name (`.ac-who`). */
+/**
+ * An agent named in a line of text: its face at the text's size, then its name (`.ac-who`). `working`: the line says
+ * it works now, so the face stands in its tile, in its aura, as every agent at work does (ADR 0084 §26).
+ */
 export function AgentWho({
   agentId,
   name,
   appearance,
+  state,
+  working = false,
 }: {
   agentId?: string;
   name: string;
   appearance?: AgentAppearance;
+  state?: AgentState;
+  working?: boolean;
 }) {
   return (
     <span className="ac-who" ref={markLead}>
-      <AgentAvatar agentId={agentId} size="xs" name={name} appearance={appearance} />
+      <AgentAvatar
+        agentId={agentId}
+        size="xs"
+        name={name}
+        appearance={appearance}
+        state={working ? "thinking" : state}
+        framed={working || undefined}
+      />
+      <b>{name}</b>
+    </span>
+  );
+}
+
+/** A person named in a line of text outside the workspace's directory (a toast): their photo or initials, their name. */
+export function PersonWho({ name, image }: { name: string; image?: string | null }) {
+  return (
+    <span className="ac-who" ref={markLead}>
+      <Avatar kind="person" name={name} imageUrl={image} size="xs" />
       <b>{name}</b>
     </span>
   );
@@ -119,16 +136,50 @@ export function ActorWho({
 }
 
 const markLead = (el: HTMLElement | null) => {
-  el?.toggleAttribute("data-lead", opensItsBlock(el));
+  // The box a sentence's last name shares with its "…" is part of the line: what is before that box counts.
+  el?.toggleAttribute("data-lead", opensItsBlock(el.closest(".ac-typing__last") ?? el));
 };
 
 /** `text` with the agent's name, where it first stands as a word, drawn as `AgentWho`. */
 export function withAgentFace(text: string, name: string, agentId?: string): ReactNode {
-  return withAgentFaces(text, [{ name, agentId }]);
+  return withFaces(text, [{ name, agentId }]);
 }
 
-/** `text` with each agent's name, where it first stands as a word, drawn as `AgentWho` ("Atlas respondeu à Ada"). */
-export function withAgentFaces(text: string, who: { name: string; agentId?: string }[]): ReactNode {
+/** Someone a sentence names: an agent (`agentId`, `working` while the sentence says it works) or a person. */
+export interface Named {
+  name: string;
+  agentId?: string | null;
+  personId?: string | null;
+  working?: boolean;
+}
+
+/** Whoever did something (a message's author, a member), as a sentence names them. */
+export const namedActor = (actor: { type: string; id: string | null }, name: string): Named =>
+  actor.type === "agent"
+    ? { name, agentId: actor.id }
+    : actor.type === "person"
+      ? { name, personId: actor.id }
+      : { name };
+
+/** Whoever stopped an agent (`stopperOf`), as `stopLine` names them: none for the viewer ("You") or nobody. */
+export function namedStopper(stopper: Stopper, names: StopperNames): Named[] {
+  const name = stopperName(stopper, names);
+  if (!name || !stopper || stopper.kind === "you") return [];
+  return [stopper.kind === "agent" ? { name, agentId: stopper.agentId } : { name, personId: stopper.userId }];
+}
+
+/**
+ * `text` with the face of each one it names before their name, where it first stands as a word ("[face] Atlas respondeu
+ * à [face] Ada"). Someone with no id here (they left, an app) stays as words.
+ */
+export function withAgentFaces(text: string, named: readonly Named[]): ReactNode {
+  return withFaces(
+    text,
+    named.filter((w) => w.name && (w.agentId || w.personId)),
+  );
+}
+
+function withFaces(text: string, who: readonly Named[]): ReactNode {
   const parts = splitAtNames(
     text,
     who.map((w) => w.name),
@@ -139,8 +190,13 @@ export function withAgentFaces(text: string, who: { name: string; agentId?: stri
       {parts.map((p, i) => {
         if (typeof p === "string") return p;
         const w = who[p];
-        // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one sentence, in order
-        return <AgentWho key={i} agentId={w?.agentId} name={w?.name ?? ""} />;
+        return w?.personId ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one sentence, in order
+          <ActorWho key={i} actor={{ type: "person", id: w.personId }} name={w.name} />
+        ) : (
+          // biome-ignore lint/suspicious/noArrayIndexKey: same
+          <AgentWho key={i} agentId={w?.agentId ?? undefined} name={w?.name ?? ""} working={w?.working} />
+        );
       })}
     </>
   );
@@ -160,68 +216,112 @@ function PresentAgentAvatar(props: AgentAvatarProps & { agentId: string }) {
   );
 }
 
-function LiveAgentAvatar({
+type LiveAvatarProps = Omit<AgentAvatarProps, "presence"> & { agentId: string; presence: AgentFace | null };
+
+function LiveAgentAvatar(props: LiveAvatarProps) {
+  // Explicit state (e.g. historical timeline messages with `state="idle"`) skips the `useStreams` subscription completely.
+  if (props.state !== undefined) return <StaticAgentAvatar {...props} resolvedState={props.state} />;
+  return <StreamingAgentAvatar {...props} />;
+}
+
+function StreamingAgentAvatar({ agentId, channelId, running, asleep, ...rest }: LiveAvatarProps) {
+  const live = useStreams((s) => agentStateIn(s, agentId, channelId));
+  const idle = running ? "thinking" : asleep ? "sleeping" : "idle";
+  return (
+    <StaticAgentAvatar
+      agentId={agentId}
+      channelId={channelId}
+      running={running}
+      asleep={asleep}
+      resolvedState={live === "idle" ? idle : live}
+      {...rest}
+    />
+  );
+}
+
+function StaticAgentAvatar({
   agentId,
   agent,
   appearance,
-  channelId,
-  state,
-  running,
+  channelId: _channelId,
+  state: _state,
+  running: _running,
   presence,
-  asleep,
+  asleep: _asleep,
+  resolvedState,
   ...rest
-}: Omit<AgentAvatarProps, "presence"> & { agentId: string; presence: AgentFace | null }) {
-  const live = useStreams((s) => agentStateIn(s, agentId, channelId));
+}: LiveAvatarProps & { resolvedState: NonNullable<AgentAvatarProps["state"]> }) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const known = dir.anyAgent(agentId);
-  const idle = running ? "thinking" : asleep ? "sleeping" : "idle";
   return (
     <Avatar
       kind="agent"
-      state={state ?? (live === "idle" ? idle : live)}
+      state={resolvedState}
       appearance={appearance ?? lookOf(known ?? agent)}
       initials={dir.agentInitials(agentId)}
-      presence={presence}
+      // Out of the team it is nowhere to be found: no badge, where "free" would say it answers.
+      presence={known?.former ? null : presence}
       {...rest}
     />
   );
 }
 
 /**
- * The working indicator for an agent's work (the pixel orbit in its own
- * tones); the neutral one is `Icon name="spinner"` / `PixelSpinner` alone.
+ * An agent's work as a mark beside words (a task's, a mission's, a thread's state): its small face at work, in its
+ * aura, where a spinner in its tones stood (ADR 0084 §26). Decoration unless `label` names it. With no agent known,
+ * the neutral loader. Where the agent's own face already sits beside the words, that face says it instead.
  */
-export function AgentSpinner({
-  agentId,
-  size = 14,
-  label,
-}: {
-  agentId: string | null | undefined;
-  size?: PixelSpinnerSize;
-  label?: string;
-}) {
+export function WorkingFace({ agentId, label }: { agentId: string | null | undefined; label?: string | undefined }) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const agent = agentId ? dir.agentById.get(agentId) : undefined;
-  return <PixelSpinner size={size} color={agent ? colorOf(agent) : undefined} label={label} />;
+  if (!agentId) return <PixelSpinner size={14} label={label} />;
+  return (
+    <AgentAvatar
+      agentId={agentId}
+      name={label ?? dir.anyAgent(agentId)?.name ?? ""}
+      size="xs"
+      framed
+      state="thinking"
+      labelled={Boolean(label)}
+    />
+  );
 }
 
 /**
- * Anyone's avatar by actor: agents get the living symbol with their look,
- * people their photo or initials.
+ * An author or participant identifies who is there. Only a caller showing presence or work in this
+ * particular conversation should animate the agent, even when that agent is busy elsewhere.
  */
 export function ActorAvatar({
   actor,
   name,
+  running,
   ...rest
 }: Omit<AvatarProps, "kind" | "running" | "state" | "imageUrl" | "appearance" | "presence"> & {
   actor: { type: "agent" | "person"; id: string };
   /** The live presence badge (ADR 0084). */
   presence?: boolean;
+  /** An agent at work: its face in its aura (ADR 0084 §26). A person's face has none. */
+  running?: boolean;
 }) {
-  if (actor.type === "agent") return <AgentAvatar agentId={actor.id} name={name} {...rest} />;
+  if (actor.type === "agent") {
+    const state = running === undefined && rest.presence ? undefined : running ? "thinking" : "idle";
+    return <AgentAvatar agentId={actor.id} name={name} state={state} {...rest} />;
+  }
   return <PersonAvatar id={actor.id} name={name} {...rest} />;
+}
+
+/** Whoever wrote a message, by its `author`: their face, or a plain one for an app or someone unknown. */
+export function AuthorFace({
+  author,
+  running,
+  ...rest
+}: Omit<Parameters<typeof ActorAvatar>[0], "actor" | "presence"> & { author: { type: string; id: string | null } }) {
+  return (author.type === "person" || author.type === "agent") && author.id ? (
+    <ActorAvatar actor={{ type: author.type, id: author.id }} running={running} {...rest} />
+  ) : (
+    <Avatar {...rest} />
+  );
 }
 
 type PersonAvatarProps = Omit<AvatarProps, "kind" | "imageUrl" | "presence"> & {

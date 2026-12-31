@@ -19,11 +19,14 @@ import { getAgent } from "../agents";
 import { agentIdsSeen, isPlaybook, ownsAgent, readsPlaybook, seesAgentDetails } from "../audience";
 import { caches, rulesPresenceKey } from "../cache";
 import { isAgentOnlyDm, personAgentDmKey } from "../dms";
-import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import { wordsGone } from "../forwarded";
 import { type Judge, triesToChangePermissions } from "../judge";
 import { can, getMembership, type Membership, requirePermission } from "../organizations";
+import { enqueue } from "../outbox";
 import { hasContact } from "../outside";
 import { isRightHandId, rightHandId } from "../right-hand";
+import { isMailRoomKey } from "../routine-brief";
 import { enqueueIndex, userVisibleChannels } from "../search";
 import { type Plan, planConsolidation } from "./judgments";
 
@@ -78,6 +81,13 @@ const SECRET_PATTERNS = [...KEY_FORMATS, /\b(password|senha|passwd|secret|api[_ 
 
 /** Memories and context never carry credentials (docs/adr/0017). */
 export const looksLikeSecret = (text: string) => SECRET_PATTERNS.some((p) => p.test(text));
+
+/** `text` with what `looksLikeSecret` finds in it put as `mark`; the word that names it ("password:") stays. */
+export const maskSecrets = (text: string, mark: string) =>
+  SECRET_PATTERNS.reduce(
+    (t, p) => t.replace(new RegExp(p, `${p.flags}g`), (found) => `${/^[^:=]*[:=]\s*/.exec(found)?.[0] ?? ""}${mark}`),
+    text,
+  );
 
 /** How much of a file is read as text for credentials; past it, only a private key's header is looked for. */
 const FILE_SCAN_BYTES = 8 * 1024 * 1024;
@@ -180,6 +190,86 @@ export const isInfraFact = (i: Pick<ContextItem, "kind" | "subjectKey" | "title"
 /** A person stands behind it in their own words (human evidence), not only through an app or an agent's claim. */
 export const personSaid = (i: Pick<ContextItem, "createdByKind" | "evidence">) =>
   i.createdByKind === "person" && i.evidence.some((e) => e.type === "human");
+
+// ── The messages it came from ────────────────────────────────────────────────
+
+/**
+ * Whether an item goes when the messages it came from are deleted (ADR 0336). What an agent noted on its own stays; what
+ * its learning took from a person's or another agent's words, with nothing else behind it, goes with them.
+ */
+export const goesWithSources = (
+  i: Pick<NewContextItem, "kind" | "evidence" | "sourceIds"> & { createdByKind?: string },
+): boolean => {
+  if (i.createdByKind !== "agent" || i.kind === "rule") return true;
+  const evidence = i.evidence ?? [];
+  return (
+    evidence.some((e) => e.type === "human" || e.type === "agent") &&
+    evidence.every((e) => i.sourceIds?.includes(e.ref))
+  );
+};
+
+/** An item with something in it: one whose messages were deleted is an empty row, kept for their Undo. */
+export const notForgottenSql = () => ne(contextItems.content, "");
+
+/**
+ * Refuses an item whose messages were all deleted while it was being written. They are held, so that a delete that
+ * comes now waits, and finds the item to forget. Before any lock on an item, in the order a delete takes them.
+ */
+export async function requireLiveSources(
+  tx: Executor,
+  input: Pick<NewContextItem, "orgId" | "kind" | "sourceIds" | "evidence" | "createdByKind">,
+) {
+  const ids = [...new Set(input.sourceIds ?? [])];
+  if (ids.length === 0 || !goesWithSources(input)) return;
+  const sources = await tx
+    .select({ body: messages.body, meta: messages.meta, deletedAt: messages.deletedAt })
+    .from(messages)
+    .where(and(eq(messages.orgId, input.orgId), inArray(messages.id, ids)))
+    .for("share");
+  if (sources.length === ids.length && sources.every(wordsGone))
+    throw new ConflictError("Not saved: the message this came from was deleted");
+}
+
+/**
+ * The same for words taken from memory read earlier (a new version, a copy, a skill, a proposal): refuses when one of
+ * these items says something else now, as one emptied with its message does. Their messages are held first, then the
+ * items, in the order a delete takes them.
+ */
+export async function requireAsRead(
+  tx: Executor,
+  orgId: string,
+  read: Pick<ContextItem, "id" | "content" | "sourceIds">[],
+) {
+  const sources = [...new Set(read.flatMap((i) => i.sourceIds))];
+  if (sources.length > 0)
+    await tx
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(eq(messages.orgId, orgId), inArray(messages.id, sources)))
+      .for("share");
+  const now = await tx
+    .select({ id: contextItems.id, content: contextItems.content })
+    .from(contextItems)
+    .where(
+      and(
+        eq(contextItems.orgId, orgId),
+        inArray(
+          contextItems.id,
+          read.map((i) => i.id),
+        ),
+      ),
+    )
+    .for("update");
+  const said = new Map(now.map((i) => [i.id, i.content]));
+  if (read.some((i) => said.get(i.id) !== i.content))
+    throw new ConflictError("Not saved: the memory this came from changed meanwhile");
+}
+
+/** For a job that goes over many items: what `requireAsRead` refuses waits for its next run. */
+export const skipChanged = (error: unknown) => {
+  if (!(error instanceof ConflictError)) throw error;
+  return null;
+};
 
 // ── Subjects and similarity ──────────────────────────────────────────────────
 
@@ -291,6 +381,20 @@ export function wordSetSimilarity(wa: Set<string>, wb: Set<string>) {
 
 export const SAME_ITEM_SIMILARITY = 0.8;
 
+/** The numbers among a text's words, as one key: of all its words, where `wordSet` stops at a length. */
+export const numbersIn = (text: string) =>
+  [...new Set(wordList(text))]
+    .filter((w) => /\p{N}/u.test(w))
+    .sort()
+    .join(" ");
+
+/**
+ * Whether two memories are the same one: nearly the same words, and the same numbers. In a long sentence a new port, price
+ * or date is one word of twenty, and merging would keep the old value and drop the new one.
+ */
+export const sameItem = (a: string, b: string) =>
+  similarity(a, b) >= SAME_ITEM_SIMILARITY && numbersIn(a) === numbersIn(b);
+
 /**
  * The same sentence give or take a few words: the shorter one's words, in order, inside the longer one. `similarity`
  * reads a swapped word or a new order as close, and in a sentence that is another one ("loja 3", "loja 4").
@@ -329,7 +433,9 @@ export async function howToChannels(
   channel: { id: string; kind: string; dmKey: string | null },
   text: string,
 ): Promise<string[]> {
-  return isAgentOnlyDm(channel) && !(await namesSomeone(db, orgId, text)) ? [] : [channel.id];
+  // What a stranger wrote never reaches the agent's other work by itself.
+  if (!isAgentOnlyDm(channel) || isMailRoomKey(channel.dmKey)) return [channel.id];
+  return (await namesSomeone(db, orgId, text)) ? [channel.id] : [];
 }
 
 // ── Writing ──────────────────────────────────────────────────────────────────
@@ -344,6 +450,8 @@ export interface NewContextItem {
   subject?: string;
   title?: string;
   content: string;
+  /** Where the full, current version lives (`contextItems.link`): blank or null for none. */
+  link?: string | null;
   sourceIds?: string[];
   channelIds?: string[];
   trust?: "high" | "low";
@@ -359,9 +467,13 @@ export interface NewContextItem {
   disputed?: boolean;
 }
 
+/** The most text one item keeps. */
+export const MAX_ITEM_CHARS = 8000;
+
 /** Inserts an item (content checked) and enqueues its indexing, in the caller's transaction. */
 export async function insertContextItem(tx: Executor, input: NewContextItem): Promise<ContextItem> {
-  checkContent(`${input.title ?? ""}\n${input.content}`);
+  const link = memoryLink(input.link);
+  checkContent(`${input.title ?? ""}\n${input.content}\n${link ?? ""}`);
   const evidence = input.evidence ?? [];
   const [row] = await tx
     .insert(contextItems)
@@ -373,7 +485,8 @@ export async function insertContextItem(tx: Executor, input: NewContextItem): Pr
       agentId: input.agentId ?? null,
       subjectKey: normalizeSubject(input.subject ?? input.title ?? input.content.slice(0, 120)),
       title: (input.title ?? "").slice(0, 300),
-      content: input.content.slice(0, 8000),
+      content: input.content.slice(0, MAX_ITEM_CHARS),
+      link,
       sourceIds: input.sourceIds ?? [],
       channelIds: [...new Set(input.channelIds ?? [])],
       trust: input.trust ?? "high",
@@ -395,8 +508,26 @@ export async function insertContextItem(tx: Executor, input: NewContextItem): Pr
   await enqueueIndex(tx, { orgId: input.orgId, kind: "context_item", sourceId: row.id });
   caches.contextPresence.delete(`${input.orgId}:`);
   if (row.kind === "rule" && row.agentId) caches.contextPresence.delete(rulesPresenceKey(row.orgId, row.agentId));
+  // A person's rule for one agent may hold for every agent: the right hand looks once the conversation moved on.
+  if (row.kind === "rule" && row.agentId && row.createdByKind === "person" && row.scopeType !== "person")
+    await enqueue(tx, {
+      orgId: row.orgId,
+      kind: RULE_SPREAD_JOB,
+      payload: { itemId: row.id },
+      dedupeKey: `${RULE_SPREAD_JOB}:${row.id}`,
+      runAt: new Date(Date.now() + RULE_SPREAD_DELAY_MS),
+      maxAttempts: 3,
+    });
   return row;
 }
+
+/** A memory's link as stored: one line, at most 500 characters; null when there is none. */
+export const memoryLink = (link: unknown) =>
+  typeof link === "string" ? link.replace(/\s+/g, " ").trim().slice(0, 500) || null : null;
+
+/** The right hand's look at a new rule (`right-hand-rules.ts`), queued with it. */
+export const RULE_SPREAD_JOB = "right_hand.rule_spread";
+const RULE_SPREAD_DELAY_MS = 15 * 60_000;
 
 /** Replaces `old` by a new version (history kept: `superseded_by`, archived). */
 export async function supersede(tx: Executor, old: ContextItem, next: NewContextItem): Promise<ContextItem> {
@@ -449,7 +580,7 @@ export interface MemoryJudging {
 /**
  * Adds a fact, decision, preference or lesson, consolidating with what
  * exists on the same subject in the same scope (same agent for lessons):
- * - near-identical content → merged (evidence united, recurrence +1, confidence max);
+ * - near-identical content (`sameItem`) → merged (evidence united, recurrence +1, confidence max);
  * - different content on the same subject → the new one supersedes the old
  *   (a contradiction keeps history; nothing is deleted silently);
  * - otherwise → created.
@@ -470,12 +601,16 @@ export async function consolidateItem(
   if (judge && judging.semantic) {
     const plan = await planConsolidation(db, judge, input);
     if (plan) {
-      const done = await db.transaction((tx) => applyPlan(tx, input, plan, judging.mayReplace));
+      const done = await db.transaction(async (tx) => {
+        await requireLiveSources(tx, input);
+        return applyPlan(tx, input, plan, judging.mayReplace);
+      });
       if (done) return done;
     }
   }
   const subjectKey = normalizeSubject(input.subject ?? input.title ?? input.content.slice(0, 120));
   return db.transaction(async (tx) => {
+    await requireLiveSources(tx, input);
     const existing = await tx
       .select()
       .from(contextItems)
@@ -500,7 +635,7 @@ export async function consolidateItem(
     const old = existing[0];
     if (!old) return { action: "created", item: await insertContextItem(tx, input) };
 
-    if (similarity(old.content, input.content) >= SAME_ITEM_SIMILARITY) {
+    if (sameItem(old.content, input.content)) {
       return { action: "merged", item: await mergeInto(tx, old, input) };
     }
     if (judging.mayReplace && !judging.mayReplace(old)) return keepBeside(tx, old, input);
@@ -527,7 +662,8 @@ async function keepBeside(tx: Executor, old: ContextItem, input: NewContextItem)
 
 /** The same item again: evidence united, recurrence +1, confidence max; low trust is sticky. */
 async function mergeInto(tx: Executor, old: ContextItem, input: NewContextItem) {
-  checkContent(input.content);
+  const link = memoryLink(input.link);
+  checkContent(`${input.content}\n${link ?? ""}`);
   const evidence = mergeEvidence(old.evidence, input.evidence ?? []);
   // A person saying it again in their own words vouches for what an untrusted source wrote alike (ADR 0167).
   const vouched =
@@ -549,6 +685,7 @@ async function mergeInto(tx: Executor, old: ContextItem, input: NewContextItem) 
       trust: low ? "low" : "high",
       sourceIds: [...new Set([...old.sourceIds, ...(input.sourceIds ?? [])])],
       channelIds: [...new Set([...old.channelIds, ...(input.channelIds ?? [])])],
+      ...(link ? { link } : {}),
       updatedAt: new Date(),
     })
     .where(eq(contextItems.id, old.id))
@@ -618,6 +755,13 @@ async function applyPlan(
 // ── Reading and editing (APIs: "What Ada knows") ────────────────────────────
 
 /**
+ * The conversations whose memory a person sees and edits (`userVisibleChannels`), closed code sessions included: their
+ * agents still recall it where everyone reads the session (ADR 0215 §19), so its people still see it.
+ */
+export const memoryVisibleChannels = (db: Database, orgId: string, userId: string) =>
+  userVisibleChannels(db, orgId, userId, { archived: "code" });
+
+/**
  * A person's preferences: theirs, and who reviews memory, except what the right hand keeps for one person (its
  * `remember` and its learning): nobody else reads that, admins included (ADR 0137).
  */
@@ -653,7 +797,7 @@ export async function listContextItems(
 ) {
   const membership = await requirePermission(db, actorId, orgId, "read");
   const [visible, seen] = await Promise.all([
-    userVisibleChannels(db, orgId, actorId),
+    memoryVisibleChannels(db, orgId, actorId),
     agentIdsSeen(db, actorId, orgId),
   ]);
   const rows = await db
@@ -668,7 +812,7 @@ export async function listContextItems(
         filter.createdBy?.length ? inArray(contextItems.createdByKind, filter.createdBy) : undefined,
         filter.agentId ? eq(contextItems.agentId, filter.agentId) : undefined,
         filter.kinds?.length ? inArray(contextItems.kind, filter.kinds) : undefined,
-        filter.includeArchived ? undefined : eq(contextItems.status, "active"),
+        filter.includeArchived ? notForgottenSql() : eq(contextItems.status, "active"),
         arrayContained(contextItems.channelIds, visible),
       ),
     )
@@ -695,7 +839,7 @@ export async function listAgentMemoryRows(
   options: { current?: boolean } = {},
 ) {
   const membership = await requirePermission(db, actorId, orgId, "read");
-  const [visible, agent] = await Promise.all([userVisibleChannels(db, orgId, actorId), getAgent(db, orgId, agentId)]);
+  const [visible, agent] = await Promise.all([memoryVisibleChannels(db, orgId, actorId), getAgent(db, orgId, agentId)]);
   const rows = await db
     .select()
     .from(contextItems)
@@ -704,6 +848,7 @@ export async function listAgentMemoryRows(
         eq(contextItems.orgId, orgId),
         eq(contextItems.agentId, agentId),
         options.current ? isNull(contextItems.supersededBy) : undefined,
+        notForgottenSql(),
         preferencesSeenBy(membership, actorId),
         arrayContained(contextItems.channelIds, visible),
       ),
@@ -718,7 +863,7 @@ export async function listAgentMemoryRows(
  */
 export async function listOrgMemoryRows(db: Database, actorId: string, orgId: string, limit = 300) {
   const membership = await requirePermission(db, actorId, orgId, "read");
-  const visible = await userVisibleChannels(db, orgId, actorId);
+  const visible = await memoryVisibleChannels(db, orgId, actorId);
   const rows = await db
     .select({ item: contextItems, agent: agents })
     .from(contextItems)
@@ -758,7 +903,7 @@ async function requireEdit(db: Database, actorId: string, item: ContextItem) {
   if (item.agentId) {
     const agent = await getAgent(db, item.orgId, item.agentId);
     if (agent && ownsAgent(agent, actorId, membership.roleIds)) {
-      if (item.channelIds?.length && !itemVisibleIn(item, await userVisibleChannels(db, item.orgId, actorId)))
+      if (item.channelIds?.length && !itemVisibleIn(item, await memoryVisibleChannels(db, item.orgId, actorId)))
         throw new NotFoundError("Item not found");
       return;
     }
@@ -772,7 +917,7 @@ async function requireEdit(db: Database, actorId: string, item: ContextItem) {
  */
 async function saidBy(db: Database, actorId: string, item: ContextItem) {
   if (!(await getMembership(db, actorId, item.orgId))) return false;
-  if (item.channelIds.length > 0 && !itemVisibleIn(item, await userVisibleChannels(db, item.orgId, actorId)))
+  if (item.channelIds.length > 0 && !itemVisibleIn(item, await memoryVisibleChannels(db, item.orgId, actorId)))
     return false;
   if (item.createdByKind === "person" && item.createdById === actorId) return true;
   const refs = item.evidence.filter((e) => e.type === "human" && UUID_REF.test(e.ref)).map((e) => e.ref);
@@ -798,13 +943,13 @@ async function loadItem(db: Database, orgId: string, itemId: string) {
   const [row] = await db
     .select()
     .from(contextItems)
-    .where(and(eq(contextItems.id, itemId), eq(contextItems.orgId, orgId)));
+    .where(and(eq(contextItems.id, itemId), eq(contextItems.orgId, orgId), notForgottenSql()));
   if (!row) throw new NotFoundError("Item not found");
   return row;
 }
 
 /**
- * A person edits an item: content edits create a new version (history kept),
+ * A person edits an item: content and title edits create a new version (history kept),
  * pin and archive change it in place. An edit by a person is human evidence.
  */
 export async function editContextItem(
@@ -820,20 +965,25 @@ export async function editContextItem(
   const onlyConfirms =
     input.confirmed === true &&
     input.content === undefined &&
+    input.title === undefined &&
     input.pinned === undefined &&
     input.archived === undefined;
   if (!onlyConfirms || !(await saidBy(db, actorId, item))) await requireEdit(db, actorId, item);
+  const edited =
+    (input.content !== undefined && input.content !== item.content) ||
+    (input.title !== undefined && input.title !== item.title);
   // A rule passes `requireEdit` only for its giver, the agent's owner or an admin: people who may give it anyway.
-  if (input.content !== undefined && input.content !== item.content && item.kind !== "rule") {
-    await checkPermissionText(judge, orgId, `${input.title ?? item.title ?? ""}\n${input.content}`, {
+  if (edited && item.kind !== "rule") {
+    await checkPermissionText(judge, orgId, `${input.title ?? item.title}\n${input.content ?? item.content}`, {
       db,
       userId: actorId,
     });
   }
   let current = item;
-  if (input.content !== undefined && input.content !== item.content) {
-    current = await db.transaction((tx) =>
-      supersede(tx, item, {
+  if (edited) {
+    current = await db.transaction(async (tx) => {
+      await requireAsRead(tx, orgId, [item]);
+      return supersede(tx, item, {
         orgId,
         kind: item.kind,
         scopeType: item.scopeType as NewContextItem["scopeType"],
@@ -843,6 +993,7 @@ export async function editContextItem(
         // A summary of the old text would sit above the new one: kept only when the person edited it too.
         title: input.title ?? "",
         content: input.content ?? item.content,
+        link: item.link,
         sourceIds: item.sourceIds,
         channelIds: item.channelIds,
         trust: "high",
@@ -852,8 +1003,8 @@ export async function editContextItem(
         createdByKind: "person",
         // A rule holds by its giver (`rulesForPerson`): an owner's or admin's edit keeps it the giver's.
         createdById: item.kind === "rule" && item.createdByKind === "person" ? (item.createdById ?? actorId) : actorId,
-      }),
-    );
+      });
+    });
   }
   // Confirmar vouches for what came from outside or isn't verified yet (ADR 0167); saving an app-sent item's text
   // unchanged confirms it too (ADR 0119 item 5).
@@ -991,17 +1142,18 @@ export const teamMemorySql = () =>
 export const teamWideSql = () =>
   sql`(${teamMemorySql()} and ${contextItems.kind} in ('rule', 'preference') and ${contextItems.channelIds} = '{}')`;
 
+/** `teamMemorySql` for an item in hand. */
+export const isTeamMemory = (i: Pick<ContextItem, "agentId" | "createdByKind" | "kind">) =>
+  !i.agentId && i.createdByKind === "person" && (TEAM_KINDS as readonly string[]).includes(i.kind);
+
 /** `teamWideSql` for an item in hand. */
 export const isTeamWide = (i: Pick<ContextItem, "agentId" | "createdByKind" | "kind" | "channelIds">) =>
-  !i.agentId &&
-  i.createdByKind === "person" &&
-  (i.kind === "rule" || i.kind === "preference") &&
-  i.channelIds.length === 0;
+  isTeamMemory(i) && (i.kind === "rule" || i.kind === "preference") && i.channelIds.length === 0;
 
 /** "Memória do time": the current team memories a member may see (the channels they read). */
 export async function listTeamMemories(db: Database, actorId: string, orgId: string) {
   await requirePermission(db, actorId, orgId, "read");
-  const visible = await userVisibleChannels(db, orgId, actorId);
+  const visible = await memoryVisibleChannels(db, orgId, actorId);
   const items = await db
     .select()
     .from(contextItems)
@@ -1030,6 +1182,7 @@ export async function makeTeamMemory(db: Database, actorId: string, orgId: strin
   if (!item.agentId || item.status !== "active" || !(TEAM_KINDS as readonly string[]).includes(item.kind))
     throw new ValidationError("Only an agent's current fact, decision, preference or rule can become the team's");
   return db.transaction(async (tx) => {
+    await requireAsRead(tx, orgId, [item]);
     const team = await insertContextItem(tx, {
       orgId,
       kind: item.kind,
@@ -1039,6 +1192,7 @@ export async function makeTeamMemory(db: Database, actorId: string, orgId: strin
       subject: item.subjectKey,
       title: item.title,
       content: item.content,
+      link: item.link,
       sourceIds: item.sourceIds,
       channelIds: [],
       trust: "high",
@@ -1060,12 +1214,7 @@ export async function makeTeamMemory(db: Database, actorId: string, orgId: strin
             sql`${contextItems.agentId} is not null`,
           ),
         )
-    ).filter(
-      (c) =>
-        c.id === item.id ||
-        c.subjectKey === item.subjectKey ||
-        similarity(c.content, item.content) >= SAME_ITEM_SIMILARITY,
-    );
+    ).filter((c) => c.id === item.id || c.subjectKey === item.subjectKey || sameItem(c.content, item.content));
     for (const c of copies) {
       await tx
         .update(contextItems)
@@ -1084,7 +1233,7 @@ export async function getContextItems(db: Database, orgId: string, ids: string[]
   return db
     .select()
     .from(contextItems)
-    .where(and(eq(contextItems.orgId, orgId), inArray(contextItems.id, ids)));
+    .where(and(eq(contextItems.orgId, orgId), inArray(contextItems.id, ids), notForgottenSql()));
 }
 
 /**
@@ -1104,7 +1253,7 @@ export async function revertMemoryChange(
 ) {
   const item = await loadItem(db, orgId, itemId);
   const membership = await requirePermission(db, actorId, orgId, "read");
-  const visible = await userVisibleChannels(db, orgId, actorId);
+  const visible = await memoryVisibleChannels(db, orgId, actorId);
   const rightHands = item.agentId ? await isRightHandId(db, orgId, item.agentId) : false;
   if (!itemVisibleIn(item, visible) || !seesPreference(membership, actorId, item, rightHands))
     throw new NotFoundError("Item not found");
@@ -1126,7 +1275,7 @@ export async function revertMemoryChange(
   const [previous] = await db
     .select()
     .from(contextItems)
-    .where(and(eq(contextItems.orgId, orgId), eq(contextItems.supersededBy, item.id)))
+    .where(and(eq(contextItems.orgId, orgId), eq(contextItems.supersededBy, item.id), notForgottenSql()))
     .orderBy(desc(contextItems.createdAt))
     .limit(1);
   return db.transaction(async (tx) => {

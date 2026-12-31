@@ -1,6 +1,6 @@
 # 0085. Workspace roles: roles that add up
 
-- Status: Accepted (built: the server, the shared client, the web and the phone app; channel and agent exceptions, and guests, come next). Amended 2026-11-04: §3 and §13 (`use_others_plans`); 2026-11-05: §3 and §14 (`mention_everyone`); 2026-11-12: §14 (judged once); §3 and §13 (`use_others_plans` retired); 2026-11-13: §10 and §12 (the cargo page, the addendum below); 2026-11-14: every member creates agents (the addendum below); 2026-11-17: §5 (who edits an agent, and agent keys reach only the agents a person talks to: the addendum below); 2026-11-21: §5 (a role answers for an agent: the addendum below)
+- Status: Accepted (built: the server, the shared client, the web and the phone app; channel and agent exceptions, and guests, come next). Amended 2026-11-04: §3 and §13 (`use_others_plans`); 2026-11-05: §3 and §14 (`mention_everyone`); 2026-11-12: §14 (judged once); §3 and §13 (`use_others_plans` retired); 2026-11-13: §10 and §12 (the cargo page, the addendum below); 2026-11-14: every member creates agents (the addendum below); 2026-11-17: §5 (who edits an agent, and agent keys reach only the agents a person talks to: the addendum below); 2026-11-21: §5 (a role answers for an agent: the addendum below); 2026-12-02: that addendum's item 4 (choosing the AI of an agent a role answers for); 2026-12-25: duplicating an agent (its addendum below) and a new agent starts private (the last addendum below)
 - Date: 2026-10-30
 - Revises: ADR 0006 (the fixed owner / admin / member table)
 - Code: `packages/engine/src/permissions.ts`, `packages/engine/src/audience.ts` (addenda: the audience by role; `keysReach`, `managesAgent`, `editsAgent`, `managesRoutinesOf`, `ownsOrManagesAgent`, `setAgentEditors`, `REACH_COLUMNS`, `ACCESS_COLUMNS`), `packages/engine/src/agents.ts` (`requireAgentManager`, `mayUpdateFields`, `editAgent`, `createAgent`), `packages/engine/src/roles.ts`, `packages/engine/src/organizations.ts` (`Membership`, `can`, `outranks`, `heirOf`), `packages/db/src/schema/tenancy.ts` (`org_roles`, `organization_member_roles`), `packages/db/src/schema/agents.ts` (`editor_user_ids`, `editor_role_ids`), migrations `0130_roles`, `0211_own_computers`, `0272_everyone_creates_agents` and `0302_agent_editors`, `apps/server/src/routes/app/roles.ts`, `packages/client/src/lib/permissions.ts`, `packages/client/src/lib/roles.ts`, `packages/client/src/lib/audience.ts` (`managesAgent`, `editsAgent`, `editorsSummary`), `packages/ui/src/components/RoleMark.tsx`, `apps/web/src/components/roles/RolesSection.tsx`, `apps/web/src/components/AgentAudience.tsx` (`EditorsChoice`), `apps/mobile/src/features/agents/AgentEditorsScreen.tsx`
@@ -48,7 +48,7 @@ A workspace uses its roles like departments, and "Só algumas pessoas" took peop
 
 A front-desk agent that people may talk to orchestrates specialists they may not. Access followed the person behind the request, so the front desk's `ask_agent` to a specialist was refused for a person outside the specialist's audience, and the person read that the specialist's access wasn't open to them.
 
-1. **The switch.** Each agent's "Quem pode falar com o <nome>" card has "Outros agentes podem consultar o <nome>" / "Other agents can consult <name>", on by default (`agents.consultable`, migration `0164_agent_consultable`). It shows when the audience leaves someone out (not under "Todos do workspace"). It is part of the audience (`AgentAudience.consultable`, absent = keep), changed by the agent's owner or an admin, audited as `agent.audience_changed`. On the web it sits under the three choices; on the phone, in "Editar agente".
+1. **The switch.** Each agent's "Quem pode falar com o <nome>" card has "Outros agentes podem consultar o <nome>" / "Other agents can consult <name>", on by default (`agents.consultable`, migration `0164_agent_consultable`; off on a new agent since the addendum "a new agent starts private"). It shows when the audience leaves someone out (not under "Todos do workspace"). It is part of the audience (`AgentAudience.consultable`, absent = keep), changed by the agent's owner or an admin, audited as `agent.audience_changed`. On the web it sits under the three choices; on the phone, in "Editar agente".
 2. **One rule.** `canTalkTo` takes a `viaAgent` speaker (`viaAgent(speaker)`): asked by another agent for a person, an agent that takes consultations (`takesConsultations`) is reachable even outside its audience. The person still needs `talk_to_agents`, and with nobody behind the run (a routine whose creator left, an unattended run) nobody's reach widens. The agent-side paths use it: `ask_agent` and `tell_agent` (`reachableAgent`), an agent's @mention of an agent outside the conversation or of a member it couldn't wake (`settleReach`, `reachWillHand`), the team in the prompt, `find_agent` and the closest-handle hints. Every person-side path (a person's message, DM, router pick, routine, issue, mailbox, the agents list's `canTalk`) keeps the direct rule, and `audienceSql` stays the person's rule: mentions in the agents' DM wake nobody, so no SQL path needs the agent one.
 3. **It answers the agent, never the person.** A consultation runs in the two agents' DM as before. A member an agent @mentioned for such a person isn't woken in that conversation: it gets the mention as a hand-off note in the agents' DM (`meta.reach`: reason `audience` with a `consultationId`, "Consultei a Nina em particular: ela responde a mim, não direto aqui"), and the author gets no "wasn't woken" notice. Its run answers agents only (`answersAgentsOnly`): `consultationOrigin` returns nothing for it, so its approval cards, questions and secret requests stay in the agents' DM instead of the person's conversation (`ask_user` there is refused), and `send_dm` and `post_message` are refused. Its connectors, mailboxes and files act under its own scopes, as any consulted run's.
 4. **Approvals.** Its sensitive actions still ask: the request goes to whoever decides for it (its owner, or whoever may approve actions, `approverIds`), never to the person it was consulted for, whose conversation doesn't get the card.
@@ -104,6 +104,8 @@ A team wanted a department's people, not one person, to answer for the departmen
 4. **What needs one person works as with no owner.** Whose personal plan thinks for it (ADR 0059), who signs its commits, the devices reached through its owner, the personal connections and skills given to an owner's own agents and the language of its browser's start page all read `owner_user_id` alone. An agent on its owner's plan handed to a role goes back to the API, as for a new owner who doesn't own the plan.
 5. **On screen.** The web's "Responsável" picker lists "Cargos" above "Pessoas" (the Select's own groups), each role with its mark and how many people hold it, and says under it that whoever holds the role gets the agent's requests and notices and any of them decides. The agent's "Com quem" card reads the role and its count; Aprovações says "Quem decide: Qualquer pessoa de …" to whoever may decide and "Aguardando …" with the role's name to the rest; Equipe shows, groups and sorts by the role, counts the agents a person's roles answer for under "Meus", and gives each role its column on the org chart before the people. The phone shows a role owner wherever it shows an owner; it has no owner picker, as before.
 
+*Amended 2026-12-02:* a few AI checks still read `owner_user_id` alone, so an agent a role answers for looked like one with no owner there. Who holds the role changes its model in place (`mayPickModel` reads `ownsAgentMe`), and the apps' no-AI banners, setup card, a new workspace's Connect step, failed-run fixes and the phone's AI screen read the same rule. An admin outside the role signs their own plan in for it (`canUsePlans` is true when the plan's person is the caller: no one person owns it, and they are an admin or hold the role), as the server already let them. Someone who may do neither reads who may, "an admin or whoever holds {role}" (`noAi.lockedRole`), never "only an admin".
+
 ## Addendum (2026-11-24): an agent's instructions wait on who looks after it
 
 A proposal to change an agent's instructions comes from what the agent was told, and only the people who talk to it know that. An admin was asked to decide changes to agents they never speak with, on words they had not seen.
@@ -113,3 +115,119 @@ A proposal to change an agent's instructions comes from what the agent was told,
 3. **Nobody looks after it.** With no owner and no named editor (or a role nobody holds), the rule is the one before: who reviews memory, or who edits the agent.
 4. **What stays.** Editing the instructions on the agent's page is unchanged (`editsAgent`), and so is who sees a proposal. The workspace's context, memory, roles, access and skills keep their deciders.
 
+
+## Addendum (2026-11-29): a DM a private agent sends someone always arrives
+
+A teammate's private agent ("Só o responsável") sent someone what its owner asked, by `send_dm`. The inbox and the push named it, but the web sidebar left the DM out (its agents were the ones that talk to the person, plus, for who manages agents, those whose DM opens under "Mostrar agentes que não falam comigo"), and so did the phone for anyone whose DM with it wouldn't open (`hiddenAgentIds`). The message was there, unread, with no row and no count.
+
+1. **Listed when it holds something.** A DM that has a message (or something unread) is listed and counted in both apps, whoever the agent answers: `hiddenDm` (`packages/client/src/lib/audience.ts`) leaves out only an empty DM with an agent whose DM wouldn't open, so the sidebar, the phone's conversations, the tab's and the app icon's numbers all agree (`dmHoldsMessages`). The web sidebar takes its agents from every agent the server sent, unlisted ones too, so a private agent unlisted to the person still has its row once it wrote them. Nothing changes on the server: `listDms` always returned it and an existing DM stays readable (`openDm`).
+2. **No toggle.** "Mostrar agentes que não falam comigo" and the sidebar view's `showAllAgents` are gone. A stored value is ignored on read (`sidebarViewOf`) and dropped from what an older app sends.
+3. **Whose it is.** In the lists, a teammate's private agent (`othersPrivateAgent`: it answers only its owner, and that isn't the person) shows its owner's first name ("de João"; a role's name when a role answers for it) where its role goes (`agentListTag`). The sidebar rows carry no lock or globe, and the DM's header no "Pessoal" chip.
+4. **The way out.** In a teammate's private agent's DM, in place of the composer: "A Ada trabalha só para João. Para responder, fale com João." and "Abrir conversa com João", which opens the person's DM with the owner (web `WorksForNote`, phone `AgentLocked`). An agent a role answers for, and one kept to some people, keep the notice they had, with "Quero falar com ela" for who may let themselves in.
+5. **Still private.** The owner's own conversation with the agent is theirs alone: the recipient sees only what was sent to them. "Só o responsável" says what happens to what it sends (`audience.modeText.owner`).
+
+## Addendum (2026-12-02): writing to agents in DMs is its own key
+
+A company may want its people to talk to agents in channels, where the team sees who asked for what and the answers
+help everyone, and not in DMs. `talk_to_agents` covered both, so the only way to stop DMs was to stop talking to agents.
+
+1. **The key.** `dm_agents`, "Conversar com agentes em DM", sits right under `talk_to_agents` in the agents area (its
+   ⓘ now reads "Chamar pelo nome nos canais."). `everyone` holds it in a new workspace (`EVERYONE_DEFAULTS`), and
+   migration 0386 gives it to every role that held `talk_to_agents`, so no workspace changes until an admin turns it
+   off. Administrators and owners always hold it. A personal workspace's roles screen leaves the row out (ADR 0159:
+   `listRoles` drops it from the areas there); the key still holds.
+2. **What it stops.** Only the person writing to an agent in a DM: a new DM with an agent isn't opened (`openDm`), and
+   a message in one is refused (`postPersonMessage`, through `requireDmWriter`), both with `audience.no_dm` and the
+   agent's name. The person's right hand is never covered, and DMs between agents aren't either. A DM already there
+   opens and stays readable, and search still finds it.
+3. **Agents still write to them.** `send_dm` lands in the person's DM whatever their roles hold, so an admin can have
+   an agent send people news in their DMs. The person reads it and can't answer there.
+4. **The way out.** In place of the composer, on the web (`NoDmNote`) and the phone (`AgentNoDm`): "Seus cargos não
+   incluem conversa direta com agentes. Chame o Atlas num canal, onde o time acompanha." and "Ir para #canal", the
+   first channel the agent works in that the person is in, else the first one of theirs the person sees
+   (`callChannelOf`, from the agent's channels); no button when they share none. The agent's profile card shows the
+   same line in place of its message box. Rows, menus and pickers that lead to a DM to write in ask `startsDm` (it
+   opens for me, `opensDm`, and I write there, `writesDm`), and empty DMs with those agents leave the lists
+   (`hiddenAgentIds`).
+
+## Addendum (2026-12-25): duplicating an agent
+
+"Duplicar" makes a new agent with another's settings: instructions, AI, skills, apps, repositories, who talks to it and
+who edits it (`duplicateAgent`, `packages/engine/src/agent-duplicate.ts`). Its memories, chats, channels, routines,
+files, email address and "always approve" rules stay with the source, as does what someone gave to that one agent
+(Vault items, browser profiles, a plugin's account, its own keys). The copy gets an address of its own.
+
+1. **Who.** `create_agents`, and owning or managing the source. Never the right hand, nor an agent the server's
+   operator holds.
+2. **Whose.** Who manages the source copies it for the source's owner, a role included. Anyone else (its owner, or who
+   holds its owner role) gets a copy of their own.
+3. **Never wider than its source, nor than a new agent of the copier's.** Without `manage_agents` the budget, the two
+   counts among the brakes and the approvals level are the stricter of the two. The team's apps the source had go along;
+   another person's own connection doesn't, unless they copy the agent or own it. A denied tool stays denied, and
+   "all tools" doesn't reach a plugin's account of the source. Its email is on or off as the source's and answers the
+   same senders, and the copy of an agent with no computer has none.
+4. **What only some may give goes through the call that gives it by hand:** a department, a line, a database (who
+   manages the agent), a mailbox (its owner alone, and sending asks again), a computer, a plan. A refusal leaves that
+   one thing out of the copy, and the answer names it (`left`). A sign-in made for one agent stays with it, and the
+   copy thinks through the API.
+
+## Addendum (2026-12-25): a new agent starts private
+
+A new agent answered the whole workspace, though nobody had said so: whoever made one for themselves found out only by
+opening "Quem pode falar". It now starts private and is shared on purpose, in every workspace, as a personal one's
+already did (ADR 0159 §3a).
+
+1. **The rule is `createAgent`'s**, so every way to make an agent has it: the app's screens, an agent's proposal, the
+   right hand's team card and the templates, a package, an import and the connected apps' `create_agent`. With no
+   audience given a new agent answers only whoever answers for it (`owner`): a person, or whoever holds its owner role
+   at the time. With nobody answering for it nobody could use it, so it answers everyone.
+2. **An audience given holds**, whichever it is. A copy ("Duplicar") answers whom its source answers.
+3. **Other agents are no way around it.** `consultable` starts off on a new agent, unless the call that makes it says
+   otherwise. Its owner's other agents still work with it for its owner, since `canTalkTo` takes the owner first. It
+   stays off when the agent is shared with everyone, where it means nothing, and when it is taken back: then nobody
+   outside reaches it by any way, at once.
+4. **Made for someone else's request.** A card created by someone other than the person it was made for (an admin it was
+   sent to) makes an agent that answers both, its creator as its owner and that person by name: they asked for an agent
+   they can use.
+5. **What doesn't change.** Agents already there keep whom they answer and whether others consult them: no migration
+   touches them. The right hand answers everyone: it is made elsewhere, and the column's own default (`everyone`) is
+   its own. What a private agent shows to whom is as before (`isPrivateAgent`): unlisted, no page and no DM for who
+   isn't its owner, an administrator or named by its "Quem pode editar", its messages in shared channels still saying
+   who wrote them, and "Editar agentes" reading its facts alone. What comes with no person behind it, an email from
+   outside or an integration app's mention, still reaches only an agent that answers everyone, whatever "who can write"
+   its address has.
+6. **Never named to who it is private from.** A proposal checked against the agents already there (`agentsLike`) and
+   the connected apps' `create_agent`, which answers with the agent of the same name, pass over a teammate's private
+   one. "Nova missão" (`eligibleMissionAgents`) leaves it out, and the usage views (`orgUsageOverview`,
+   `orgPlanUsage`, `agentPlanUsage`) count what it used without naming it, except to who sees everyone's usage
+   (`view_usage`) and to the owner of the plan account it uses. A template's agent joins #general to say hi
+   (`sayTeamHello`) only when it answers everyone or nobody else is here.
+7. **On screen** (web). Where an agent is made, one row, "Quem pode falar", starts at "Só você, por enquanto" and takes
+   everyone or some people and roles right there (`NewAudience`): the new agent's dialog and its review of a proposal,
+   the proposal's own card, the team card, the templates and a package's card. A team's or a package's choice holds
+   for each of its agents. The import's preview says its new agents answer only who imports them. Someone alone in a
+   personal workspace isn't asked. The phone asks in the same places, on a new agent's card and on the cards that
+   propose one (`features/agents/NewAudience.tsx`); a package's choice there is on its card.
+8. **On the API.** `POST …/agents` as before; `audienceChosen` with `proposal` says the person chose `audience` in the
+   review, without which the card's own holds (older apps fill `audience` in by themselves), and from the phone app,
+   whose versions that never ask send everyone, an `everyone` without it counts as left out. `audience` on
+   `POST …/agent-proposals/{id}/create`, `POST …/team-proposals/{id}/create`, `POST …/team-templates/{id}/use` and in
+   a package's choices. The proposal's card keeps what was chosen (`applied.audience`), the team's in `params.audience`,
+   which `propose_team` sets only when the person said everyone talks to its agents (`everyone`).
+
+## Addendum (2026-12-29): where no agent answers a person, their message says so
+
+New agents start private, so a person who joins a team can write in a channel whose agents all answer somebody else. The
+router then asks nobody and nothing came back.
+
+1. **The line.** Under the person's last message in a channel, or in one of its plain threads, when it names nobody and
+   none of the agents that answer there on their own (`autoReply`) answers them (`nobodyAnswers`, `silenceOf`, read once
+   per conversation by `useTalkPlace`): whom those agents answer, by name when it is one person, and "Pedir a João". It
+   stands at every such message and only under the last one, on the web and the phone, and goes once anyone writes after
+   it. Where every agent waits for a mention, such a message is for people and says nothing. A message that names or
+   answers a person, one to everyone, or whose receipt already says why nobody comes (no AI, the month's allowance used
+   up), gets none. An agent the channel lists is named in it: the channel's own members already show it.
+2. **The ask.** The same as "Pedir para falar" under a message that names an agent (`askToTalk`), now also from a message
+   that names none: for the first of those agents, to who looks after it, answered once, always or not now. While one
+   waits, the next message says so and asks nothing again.
+3. **What doesn't change.** Who an agent answers, and that a new one starts private.

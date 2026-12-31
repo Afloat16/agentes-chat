@@ -1,11 +1,26 @@
 import { expect, test } from "bun:test";
+import { HELP } from "../src/help/index";
 import { helpEn } from "../src/help/pages.en";
 import { helpPtBR } from "../src/help/pages.pt-BR";
 import { en, ptBR } from "../src/index";
-import { unplainCalls, unplainLeaves } from "./plain-marks";
+import { EMAIL_WITHOUT_HYPHEN, unplainCalls, unplainLeaves } from "./plain-marks";
 
 test("the app's words and the help pages: no semicolon, no em dash", () => {
   expect([en, ptBR, helpEn, helpPtBR].flatMap((tree) => unplainLeaves(tree))).toEqual([]);
+});
+
+test("English quotes a name with “ ”, never the « » other languages use", () => {
+  expect([en, helpEn].flatMap((tree) => unplainLeaves(tree, /[«»]/))).toEqual([]);
+});
+
+test("Portuguese spells it e-mail", () => {
+  expect([ptBR, helpPtBR].flatMap((tree) => unplainLeaves(tree, EMAIL_WITHOUT_HYPHEN))).toEqual([]);
+  expect(["Email", "Ler emails"].filter((text) => EMAIL_WITHOUT_HYPHEN.test(text))).toHaveLength(2);
+});
+
+// A dash is grammar in some languages (Russian writes "X — Y" for "X is Y"); a semicolon is not, in any of them.
+test("the help pages in every language: no semicolon", () => {
+  expect(Object.values(HELP).flatMap((pages) => unplainLeaves(pages, /;/))).toEqual([]);
 });
 
 test("code keeps its marks, words don't", () => {
@@ -16,14 +31,8 @@ test("code keeps its marks, words don't", () => {
     d: { blocks: [{ code: "cd x; ls" }] },
     e: "A — B",
     x: { code: "Code from the email; check your spam" },
-    members: { column: { group: "{{name}} — {{count}}", label: "A — B" } },
   };
-  expect(unplainLeaves(tree)).toEqual([
-    "a: Two; one",
-    "e: A — B",
-    "x.code: Code from the email; check your spam",
-    "members.column.label: A — B",
-  ]);
+  expect(unplainLeaves(tree)).toEqual(["a: Two; one", "e: A — B", "x.code: Code from the email; check your spam"]);
 });
 
 test("the server's words: each call that answers people, never a log line", () => {

@@ -4,19 +4,18 @@
 //!
 //! Each home lives in `~/.agentes-runner/orgs/<localId>/` and runs the bundled sidecar
 //! `agentes-runner app --home <dir>`. Its stdout carries one JSON line per message of the
-//! control protocol (`packages/adapters/src/runner-control.ts`); we forward every line to the
-//! web views as the `runner://line` event, tagged with the home id, and write the web view's
-//! requests to its stdin. Product logic stays in the runner and in TypeScript: this file only
-//! spawns, relays, restarts with backoff and stops.
+//! control protocol (`packages/adapters/src/runner-control.ts`); we relay shared events and individual
+//! replies with the home id and write the web view's requests to its stdin. Product logic stays
+//! in the runner and in TypeScript: this file only spawns, relays, restarts with backoff and stops.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
@@ -43,9 +42,9 @@ pub struct RunnerInfo {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct LinePayload {
-    home_id: String,
-    line: String,
+struct LinePayload<'a> {
+    home_id: &'a str,
+    line: &'a str,
 }
 
 #[derive(Clone, Serialize)]
@@ -73,6 +72,7 @@ struct Runner {
 #[derive(Default)]
 pub struct Runners {
     inner: Mutex<BTreeMap<String, Runner>>,
+    prepared: Once,
     quitting: AtomicBool,
     shut_down: AtomicBool,
 }
@@ -116,14 +116,15 @@ fn make_private_dir(dir: &PathBuf) -> Result<(), String> {
     Ok(())
 }
 
+/// Local web views that consume runner control events (never broadcast to the remote site `main` or `main-cover`).
+const RUNNER_LISTENERS: &[&str] = &["popover", crate::app_layer::LABEL, crate::notch::LABEL];
+
 fn emit_state(app: &AppHandle, home_id: &str, running: bool, removed: bool) {
-    let _ = app.emit(
+    crate::emit_to_views(
+        app,
+        RUNNER_LISTENERS,
         STATE_EVENT,
-        StatePayload {
-            home_id: home_id.to_string(),
-            running,
-            removed,
-        },
+        &StatePayload { home_id: home_id.to_string(), running, removed },
     );
 }
 
@@ -133,9 +134,16 @@ impl Runners {
         self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// Fast in-memory check: whether any runner home exists at all (zero disk I/O).
+    pub fn has_any(&self) -> bool {
+        !self.lock().is_empty()
+    }
+
     /// Whether any home is signed in to an organization (its config holds a token).
     pub fn any_paired(&self) -> bool {
-        self.lock().values().any(|r| paired_home(&r.dir))
+        // Menu refreshes can involve several files. Leave the runner map free for IPC during those reads.
+        let homes: Vec<_> = self.lock().values().map(|r| r.dir.clone()).collect();
+        homes.iter().any(|dir| paired_home(dir))
     }
 
     pub fn is_shut_down(&self) -> bool {
@@ -154,13 +162,9 @@ impl Runners {
             .collect()
     }
 
-    /// Finds the homes on disk and starts one runner for each of the app's own (before any runs, attempts that
-    /// never finished signing in go).
-    pub fn start_all(&self, app: &AppHandle) {
-        if let Ok(root) = orgs_root(app) {
-            drop_unpaired(&root);
-        }
-        self.rescan(app);
+    /// Startup runs in the background. Finish its cleanup before a new pairing can create a still-empty home.
+    fn prepare(&self, root: &std::path::Path) {
+        self.prepared.call_once(|| drop_unpaired(root));
     }
 
     /// Runs the homes of the app's on disk: the runner of each one that isn't running yet starts (new homes of
@@ -171,8 +175,10 @@ impl Runners {
             return;
         }
         let Ok(root) = orgs_root(app) else { return };
+        self.prepare(&root);
         let own = crate::local_server::answering_loopback(app);
-        let homes = app_homes(&root, own.as_deref());
+        let (opened, id) = (crate::servers::get(app).servers, &app.config().identifier);
+        let homes = app_homes(&root, own.as_deref(), &|dir, server| crate::ownership::own_home(dir, server, &opened, id));
         let gone: Vec<String> = {
             let map = self.lock();
             let running: Vec<(String, PathBuf)> = map.iter().map(|(id, r)| (id.clone(), r.dir.clone())).collect();
@@ -217,11 +223,16 @@ impl Runners {
 
     /// A new, empty home (the caller then sends `pair.start`).
     pub fn add(&self, app: &AppHandle) -> Result<String, String> {
+        if crate::processor::too_old() {
+            return Err(crate::processor::OLD_PROCESSOR.into());
+        }
         let root = orgs_root(app)?;
+        self.prepare(&root);
         let id = new_id();
         let dir = root.join(&id);
         make_private_dir(&root)?;
         make_private_dir(&dir)?;
+        crate::ownership::stamp(&dir, &app.config().identifier).map_err(|e| e.to_string())?;
         self.lock().insert(id.clone(), Runner::new(dir));
         self.spawn(app, &id)?;
         Ok(id)
@@ -230,16 +241,21 @@ impl Runners {
     pub fn spawn(&self, app: &AppHandle, home_id: &str) -> Result<(), String> {
         {
             let mut map = self.lock();
+            if self.is_quitting() {
+                return Err("quitting".into());
+            }
             let runner = map.get_mut(home_id).ok_or("unknown home")?;
             if runner.child.is_some() {
                 return Ok(());
             }
             let dir = runner.dir.to_string_lossy().into_owned();
-            let command = app
-                .shell()
-                .sidecar(SIDECAR)
-                .map_err(|e| e.to_string())?
-                .args(["app", "--home", dir.as_str()]);
+            let command = app.shell().sidecar(SIDECAR).map_err(|e| e.to_string())?;
+            #[cfg(target_os = "linux")]
+            let command = command.env_clear().envs(crate::outside::appimage::whole());
+            let command = command
+                .args(["app", "--home", dir.as_str()])
+                // The system's certificates too, as the runner's own services have it (`runnerService`).
+                .env("NODE_USE_SYSTEM_CA", "1");
             let (mut rx, child) = command.spawn().map_err(|e| e.to_string())?;
             runner.generation += 1;
             runner.child = Some(child);
@@ -254,12 +270,18 @@ impl Runners {
             tauri::async_runtime::spawn(async move {
                 let mut lines = LineSplitter::default();
                 let mut exit_code: Option<i32> = None;
+                let mut silent = true;
                 while let Some(event) = rx.recv().await {
                     match event {
                         CommandEvent::Stdout(bytes) => {
-                            for line in lines.push(&bytes) {
-                                handle_line(&app, &id, generation, &line);
+                            silent = false;
+                            for (line, kind) in lines.push(&bytes) {
+                                handle_line(&app, &id, generation, &line, kind);
                             }
+                        }
+                        CommandEvent::Stderr(bytes) if silent => {
+                            silent = false;
+                            crate::local_server::hear(&app, &String::from_utf8_lossy(&bytes));
                         }
                         CommandEvent::Terminated(payload) => {
                             exit_code = payload.code;
@@ -298,8 +320,11 @@ impl Runners {
         }
     }
 
-    /// Starts the runner again after the backoff, unless it was stopped meanwhile.
+    /// Starts the runner again after the backoff, unless it was stopped meanwhile or this processor can't run it.
     fn schedule_restart(&self, app: &AppHandle, home_id: &str) {
+        if crate::processor::too_old() {
+            return;
+        }
         let delay = {
             let mut map = self.lock();
             let Some(runner) = map.get_mut(home_id) else { return };
@@ -451,76 +476,126 @@ struct LineSplitter {
     buf: Vec<u8>,
 }
 
-/// A whole protocol line: every message is one JSON object (a bare number or string could be the
-/// tail of a line cut in two).
-fn is_json(bytes: &[u8]) -> bool {
-    bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{')
-        && matches!(serde_json::from_slice::<serde_json::Value>(bytes), Ok(serde_json::Value::Object(_)))
+/// The fields used by the shell. Serde skips the rest, including large logos, logs and diagnostics.
+#[derive(Deserialize)]
+struct Envelope<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Option<&'a str>,
+    #[serde(borrow)]
+    id: Option<&'a str>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Delivery {
+    Shared,
+    Hello,
+    Reply { label: &'static str, event: &'static str },
+}
+
+/// A complete object, even when the plugin stripped its newline. Keep unknown ids compatible with older clients.
+/// An independent event name per client keeps Tauri from sending the payload to other web views' JS engines.
+fn delivery(bytes: &[u8]) -> Option<Delivery> {
+    if bytes.len() > MAX_LINE
+        || bytes.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{')
+        || bytes.iter().rev().find(|b| !b.is_ascii_whitespace()) != Some(&b'}')
+    {
+        return None;
+    }
+    let header: Envelope<'_> = serde_json::from_slice(bytes).ok()?;
+    match header.kind {
+        Some("hello") => Some(Delivery::Hello),
+        Some("reply") => Some(match header.id.and_then(|id| id.split_once('-')).map(|(prefix, _)| prefix) {
+            Some("app") => Delivery::Reply { label: crate::app_layer::LABEL, event: "runner://reply/app" },
+            Some("popover") => Delivery::Reply { label: "popover", event: "runner://reply/popover" },
+            Some("notch") => Delivery::Reply { label: crate::notch::LABEL, event: "runner://reply/notch" },
+            _ => Delivery::Shared,
+        }),
+        _ => Some(Delivery::Shared),
+    }
 }
 
 impl LineSplitter {
-    fn push(&mut self, chunk: &[u8]) -> Vec<Vec<u8>> {
+    fn push(&mut self, chunk: &[u8]) -> Vec<(Vec<u8>, Delivery)> {
         let mut out = Vec::new();
-        if !self.buf.is_empty() {
-            let first = match chunk.iter().position(|b| *b == b'\n') {
-                Some(pos) => &chunk[..pos],
-                None => chunk,
-            };
-            if is_json(first) {
-                let mut joined = self.buf.clone();
-                joined.extend_from_slice(first);
-                if !is_json(&joined) {
+        for part in chunk.split_inclusive(|b| *b == b'\n') {
+            let piece = part.strip_suffix(b"\n").unwrap_or(part);
+            let before = self.buf.len();
+            self.buf.extend_from_slice(piece);
+            if let Some(kind) = delivery(&self.buf) {
+                out.push((std::mem::take(&mut self.buf), kind));
+                continue;
+            }
+            if before > 0 {
+                // A whole line after stray output. A valid continuation always wins (even a nested object).
+                if let Some(kind) = delivery(piece) {
                     self.buf.clear();
+                    out.push((piece.to_vec(), kind));
                 }
             }
-        }
-        self.buf.extend_from_slice(chunk);
-        while let Some(pos) = self.buf.iter().position(|b| *b == b'\n') {
-            let line: Vec<u8> = self.buf.drain(..=pos).collect();
-            out.push(line);
-        }
-        if is_json(&self.buf) {
-            out.push(std::mem::take(&mut self.buf));
-        }
-        if self.buf.len() > MAX_LINE {
-            self.buf.clear();
+            if part.ends_with(b"\n") || self.buf.len() > MAX_LINE {
+                self.buf.clear();
+            }
         }
         out
     }
 }
 
-fn handle_line(app: &AppHandle, home_id: &str, generation: u64, raw: &[u8]) {
-    let text = String::from_utf8_lossy(raw);
+fn handle_line(app: &AppHandle, home_id: &str, generation: u64, raw: &[u8], kind: Delivery) {
+    let Ok(text) = std::str::from_utf8(raw) else { return };
     let line = text.trim();
-    if line.is_empty() || line.len() > MAX_LINE {
-        return;
-    }
-    if line.contains("\"hello\"") {
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(line) {
-            if value.get("type").and_then(|t| t.as_str()) == Some("hello") {
-                let runners = app.state::<Runners>();
-                let mut map = runners.lock();
-                if let Some(runner) = map.get_mut(home_id) {
-                    if runner.generation == generation {
-                        runner.hello = Some(value);
-                    }
+    if kind == Delivery::Hello {
+        if let Ok(value) = serde_json::from_str(line) {
+            let runners = app.state::<Runners>();
+            let mut map = runners.lock();
+            if let Some(runner) = map.get_mut(home_id) {
+                if runner.generation == generation {
+                    runner.hello = Some(value);
                 }
             }
         }
     }
-    let _ = app.emit(
-        LINE_EVENT,
-        LinePayload {
-            home_id: home_id.to_string(),
-            line: line.to_string(),
-        },
-    );
+    let payload = LinePayload { home_id, line };
+    match kind {
+        Delivery::Reply { label, event } => {
+            let _ = app.emit_to(label, event, &payload);
+        }
+        _ => crate::emit_to_views(app, RUNNER_LISTENERS, LINE_EVENT, &payload),
+    }
 }
 
-/// The homes on disk the app runs, by id: every signed-in home but the ones another program keeps
-/// (`managedBy: "host"`, a terminal install's `agentes-runner host` shares this folder), unless they are the
-/// server here's own (`own_server`, its loopback address).
-pub fn app_homes(root: &std::path::Path, own_server: Option<&str>) -> Vec<(String, PathBuf)> {
+/// In the app's config folder once `settle` ran.
+const SETTLED: &str = "computer-connections.json";
+
+/// Once, at the first start of an app that tells its own homes from another app's in the same folder: in an app
+/// already in use, the homes there keep running, so they get its stamp. In one that never opened a server, they are
+/// what something else left (another app, or an earlier install of this one), and wait for the person to open their
+/// server here (`ownership::own_home`).
+pub fn settle(app: &AppHandle) {
+    let Ok(config) = app.path().app_config_dir() else { return };
+    let done = config.join(SETTLED);
+    if done.exists() {
+        return;
+    }
+    if !crate::servers::get(app).servers.is_empty() {
+        let Ok(root) = orgs_root(app) else { return };
+        for (_, dir) in app_homes(&root, None, &|dir, _| crate::ownership::stamped(dir).is_none()) {
+            if let Err(err) = crate::ownership::stamp(&dir, &app.config().identifier) {
+                eprintln!("agentes: {} keeps no mark: {err}", dir.display());
+                return;
+            }
+        }
+    }
+    let _ = fs::create_dir_all(&config).and_then(|()| fs::write(&done, "{}\n"));
+}
+
+/// The homes on disk the app runs, by id: the signed-in ones that are its own (`own`, by a home's folder and server),
+/// and the server here's (`own_server`, its loopback address). Never the others another program keeps
+/// (`managedBy: "host"`, a terminal install's `agentes-runner host` shares this folder).
+pub fn app_homes(
+    root: &std::path::Path,
+    own_server: Option<&str>,
+    own: &dyn Fn(&std::path::Path, Option<&str>) -> bool,
+) -> Vec<(String, PathBuf)> {
     let Ok(entries) = fs::read_dir(root) else { return Vec::new() };
     let mut out = Vec::new();
     for entry in entries.flatten() {
@@ -530,8 +605,12 @@ pub fn app_homes(root: &std::path::Path, own_server: Option<&str>) -> Vec<(Strin
             continue;
         }
         let config = home_config(&entry.path());
-        let host = config.as_ref().is_some_and(|c| c.get("managedBy").and_then(|m| m.as_str()) == Some("host"));
-        if !host || config.as_ref().is_some_and(|c| crate::host_sync::is_host_home(c, own_server)) {
+        let text = |key: &str| config.as_ref().and_then(|c| c.get(key)).and_then(|v| v.as_str());
+        let runs = match text("managedBy") {
+            Some("host") => config.as_ref().is_some_and(|c| crate::host_sync::is_host_home(c, own_server)),
+            _ => own(&entry.path(), text("server")),
+        };
+        if runs {
             out.push((name, entry.path()));
         }
     }
@@ -548,9 +627,21 @@ pub fn host_homes(app: &AppHandle, server: &str) -> Vec<(String, PathBuf)> {
 }
 
 fn host_homes_in(root: &std::path::Path, server: &str) -> Vec<(String, PathBuf)> {
-    app_homes(root, Some(server))
-        .into_iter()
-        .filter(|(_, dir)| home_config(dir).is_some_and(|c| crate::host_sync::is_host_home(&c, Some(server))))
+    app_homes(root, Some(server), &|_, _| false)
+}
+
+/// The loopback ports the homes a server's own host wrote name, whichever app or install that server was.
+pub fn host_ports(app: &AppHandle) -> Vec<u16> {
+    orgs_root(app).map(|root| host_ports_in(&root)).unwrap_or_default()
+}
+
+fn host_ports_in(root: &std::path::Path) -> Vec<u16> {
+    let Ok(entries) = fs::read_dir(root) else { return Vec::new() };
+    entries
+        .flatten()
+        .filter_map(|e| home_config(&e.path()))
+        .filter(|c| c["managedBy"] == "host")
+        .filter_map(|c| c["server"].as_str()?.parse::<tauri::Url>().ok()?.port())
         .collect()
 }
 
@@ -584,25 +675,49 @@ fn home_config(dir: &std::path::Path) -> Option<serde_json::Value> {
 
 /// A home's `config.json` has a machine token: it is signed in (the token itself is never read further).
 fn paired_home(dir: &std::path::Path) -> bool {
-    fs::read_to_string(dir.join("config.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|v| v.get("token").and_then(|t| t.as_str()).map(|t| !t.is_empty()))
-        .unwrap_or(false)
+    home_config(dir).is_some_and(|v| v.get("token").and_then(|t| t.as_str()).is_some_and(|t| !t.is_empty()))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{app_homes, drop_unpaired, host_homes_in, no_longer_ours, LineSplitter};
+    use super::{app_homes, delivery, drop_unpaired, host_homes_in, host_ports_in, no_longer_ours, Delivery, LineSplitter};
     use std::path::PathBuf;
+
+    #[test]
+    fn the_menu_sees_pairing_changes_without_restarting_the_runner() {
+        let dir = std::env::temp_dir().join(format!("agentes-menu-{}", std::process::id()));
+        let runners = super::Runners::default();
+        std::fs::create_dir_all(&dir).unwrap();
+        runners.lock().insert("local".into(), super::Runner::new(dir.clone()));
+        let config = dir.join("config.json");
+        std::fs::write(&config, r#"{"token":""}"#).unwrap();
+        assert!(!runners.any_paired());
+        std::fs::write(&config, r#"{"token":"example"}"#).unwrap();
+        assert!(runners.any_paired());
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(!runners.any_paired());
+    }
+
+    #[test]
+    fn an_early_pairing_survives_the_startup_scan() {
+        let root = std::env::temp_dir().join(format!("agentes-pairing-{}", std::process::id()));
+        let runners = super::Runners::default();
+        std::fs::create_dir_all(root.join("abandoned")).unwrap();
+        runners.prepare(&root);
+        assert!(!root.join("abandoned").exists());
+        std::fs::create_dir_all(root.join("pairing")).unwrap();
+        runners.prepare(&root);
+        assert!(root.join("pairing").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn no_homes_no_runner_and_a_terminal_install_s_homes_left_alone() {
         let root = std::env::temp_dir().join(format!("agentes-homes-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        assert!(app_homes(&root, None).is_empty());
+        assert!(app_homes(&root, None, &|_, _| true).is_empty());
         std::fs::create_dir_all(&root).unwrap();
-        assert!(app_homes(&root, None).is_empty());
+        assert!(app_homes(&root, None, &|_, _| true).is_empty());
         for (id, config) in [
             ("a1b2c3d4", Some(r#"{"server":"https://agentes.tail1234.ts.net","token":"agm_x"}"#)),
             ("0e7c1d2a-0000-4000-8000-000000000001", Some(r#"{"server":"http://127.0.0.1:3000","managedBy":"host"}"#)),
@@ -613,16 +728,17 @@ mod tests {
                 std::fs::write(root.join(id).join("config.json"), c).unwrap();
             }
         }
-        let ids: Vec<String> = app_homes(&root, None).into_iter().map(|(id, _)| id).collect();
+        let ids: Vec<String> = app_homes(&root, None, &|_, _| true).into_iter().map(|(id, _)| id).collect();
         assert_eq!(ids, vec!["a1b2c3d4".to_string()]);
+        assert!(app_homes(&root, None, &|_, server| server != Some("https://agentes.tail1234.ts.net")).is_empty());
         assert!(root.join("deadbeef").exists(), "a pairing in progress keeps its home while runners run");
         drop_unpaired(&root);
         assert!(!root.join("deadbeef").exists(), "at start, an attempt that never paired goes");
         assert!(root.join("0e7c1d2a-0000-4000-8000-000000000001").exists());
         // The server the app runs here at another address: still a terminal install's home.
-        assert_eq!(app_homes(&root, Some("http://127.0.0.1:4310")).len(), 1);
+        assert_eq!(app_homes(&root, Some("http://127.0.0.1:4310"), &|_, _| true).len(), 1);
         // The server the app runs here: its host homes are the app's.
-        let ids: Vec<String> = app_homes(&root, Some("http://127.0.0.1:3000")).into_iter().map(|(id, _)| id).collect();
+        let ids: Vec<String> = app_homes(&root, Some("http://127.0.0.1:3000"), &|_, _| true).into_iter().map(|(id, _)| id).collect();
         assert_eq!(ids, vec!["0e7c1d2a-0000-4000-8000-000000000001".to_string(), "a1b2c3d4".to_string()]);
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -644,9 +760,9 @@ mod tests {
         }
         let running: Vec<(String, PathBuf)> =
             ["a1b2c3d4", host, "feedf00d"].iter().map(|id| (id.to_string(), root.join(id))).collect();
-        assert!(no_longer_ours(&running, &app_homes(&root, Some("http://127.0.0.1:4310"))).is_empty());
+        assert!(no_longer_ours(&running, &app_homes(&root, Some("http://127.0.0.1:4310"), &|_, _| true)).is_empty());
         // Stopped running here: its host home stops (and stays on disk); a pairing in progress goes on.
-        assert_eq!(no_longer_ours(&running, &app_homes(&root, None)), vec![host.to_string()]);
+        assert_eq!(no_longer_ours(&running, &app_homes(&root, None, &|_, _| true)), vec![host.to_string()]);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -665,11 +781,28 @@ mod tests {
         }
         assert_eq!(host_homes_in(&root, "http://127.0.0.1:4310"), vec![(own.to_string(), root.join(own))]);
         assert!(host_homes_in(&root, "http://127.0.0.1:4311").is_empty());
+        let mut ports = host_ports_in(&root);
+        ports.sort();
+        assert_eq!(ports, vec![3000, 4310], "a new server here takes neither");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
-    fn texts(lines: Vec<Vec<u8>>) -> Vec<String> {
-        lines.into_iter().map(|l| String::from_utf8(l).unwrap().trim().to_string()).collect()
+    #[test]
+    fn only_replies_with_a_known_client_prefix_go_to_a_single_view() {
+        for (name, label) in [("app", "main-app"), ("popover", "popover"), ("notch", crate::notch::LABEL)] {
+            let line = format!(r#"{{"data":{{"type":"hello"}},"id":"{name}-abc-42","type":"reply"}}"#);
+            let Some(Delivery::Reply { label: view, event }) = delivery(line.as_bytes()) else { panic!() };
+            assert_eq!(label, view);
+            assert_eq!(event, format!("runner://reply/{name}"));
+        }
+        assert_eq!(delivery(br#"{"type":"event","event":{"type":"reply","id":"app-1"}}"#), Some(Delivery::Shared));
+        assert_eq!(delivery(br#"{"type":"reply","id":"other-app-1"}"#), Some(Delivery::Shared));
+        assert_eq!(delivery(br#"{"type":"hello"}"#), Some(Delivery::Hello));
+        assert_eq!(delivery(br#"{"type":"reply","id":"app-1""#), None);
+    }
+
+    fn texts(lines: Vec<(Vec<u8>, Delivery)>) -> Vec<String> {
+        lines.into_iter().map(|(l, _)| String::from_utf8(l).unwrap().trim().to_string()).collect()
     }
 
     #[test]

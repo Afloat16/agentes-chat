@@ -15,6 +15,7 @@ import type {
   MissionSummary,
   PlanItem,
 } from "../api/types";
+import { MISSIONS_RETIRED } from "./missions-retired";
 
 /**
  * Missions (ADR 0029): the pure
@@ -126,13 +127,6 @@ export function waitingText(t: TFunction, m: Pick<Mission, "pending" | "canAct">
 }
 
 /** "1 h 25", "14 min", "40 s": a span in the person's language. */
-/** How often an elapsed label must tick: 1 s under a minute, 15 s under an hour, then a minute. */
-export function tickFor(ageSeconds: number): number {
-  if (ageSeconds < 60) return 1000;
-  if (ageSeconds < 3600) return 15_000;
-  return 60_000;
-}
-
 export function formatSpan(t: TFunction, seconds: number): string {
   const s = Math.max(0, Math.round(seconds));
   if (s < 60) return t("missions.span.s", { s });
@@ -144,6 +138,10 @@ export function formatSpan(t: TFunction, seconds: number): string {
     return rest ? t("missions.span.hm", { h, m: String(rest).padStart(2, "0") }) : t("missions.span.h", { h });
   return t("missions.span.d", { count: Math.floor(h / 24) });
 }
+
+/** How long ago a mission started, on its header: "now" in its first minute (never a clock at "0 s"), then "12 min ago". */
+export const missionSince = (t: TFunction, seconds: number) =>
+  seconds < 60 ? t("common.now") : t("missions.pinned.since", { span: formatSpan(t, seconds) });
 
 /** How long a task has run (or ran), in seconds. */
 export function taskSeconds(task: Pick<MachineTask, "seconds" | "startedAt" | "status">, now = Date.now()): number {
@@ -213,7 +211,10 @@ export function summaryParts(s: MissionSummary): { key: SummaryKey; count: numbe
   return parts.filter((p) => p.key === "plan" || p.count > 0);
 }
 
-/** Composer commands (English, like the server's): `/mission <goal>`, `/stop`, `/pause`, `/resume`, `/summary`, `/plan`. */
+/**
+ * Composer commands (English, like the server's): `/stop`, `/pause`, `/resume`, `/summary`, `/plan` in a mission's
+ * thread, and `/mission <goal>`, words like any other since missions were retired.
+ */
 export const MISSION_COMMANDS = ["mission", "stop", "pause", "resume", "summary", "plan"] as const;
 export type MissionCommand = (typeof MISSION_COMMANDS)[number];
 
@@ -222,7 +223,7 @@ export function parseMissionCommand(text: string): { command: MissionCommand; ar
   if (!m?.[1]) return null;
   const command = m[1].toLowerCase() as MissionCommand;
   const arg = (m[2] ?? "").trim();
-  if (command === "mission" && !arg) return null;
+  if (command === "mission" && (MISSIONS_RETIRED || !arg)) return null;
   if (command !== "mission" && arg) return null;
   return { command, arg };
 }

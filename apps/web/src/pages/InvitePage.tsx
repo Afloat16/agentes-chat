@@ -1,6 +1,21 @@
 import type { AskToJoinResult, InvitationPreview } from "@agenteschat/client";
-import { ApiError, invitationQuery, invitationStateQuery, keys, useAuthConfig, useMe } from "@agenteschat/client";
-import { authErrorText, errorCode, errorText, invitedErrorText, knownErrorText } from "@agenteschat/client/lib/errors";
+import {
+  ApiError,
+  invitationQuery,
+  invitationStateQuery,
+  keys,
+  useAuthConfig,
+  useMe,
+  useTellInviter,
+} from "@agenteschat/client";
+import {
+  authErrorText,
+  errorCode,
+  errorText,
+  invitedErrorText,
+  knownErrorText,
+  TWO_STEP_NEEDED,
+} from "@agenteschat/client/lib/errors";
 import { formatShortDate, joinNames } from "@agenteschat/client/lib/format";
 import { INVITATION_MAIL_PARAM, signInPath } from "@agenteschat/client/lib/guards";
 import { type HumanAction, type HumanCheck, withHumanCheck } from "@agenteschat/client/lib/human-check";
@@ -14,6 +29,7 @@ import {
   typedCode,
 } from "@agenteschat/client/lib/join-requests";
 import {
+  around,
   emailTypoFix,
   isEmail,
   looksLikePassword,
@@ -23,6 +39,7 @@ import {
 } from "@agenteschat/client/lib/text";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
+  AvatarStack,
   Button,
   cx,
   type Expression,
@@ -35,25 +52,42 @@ import {
   Textarea,
 } from "@agenteschat/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Navigate, useNavigate } from "@tanstack/react-router";
-import { type FormEvent, type KeyboardEvent, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { Link, Navigate, useNavigate } from "@tanstack/react-router";
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { useAuth } from "@/auth/context";
 import { AgentAvatar } from "@/components/AgentAvatar";
-import { AuthShell } from "@/components/AuthLayout";
+import { AuthShell, OpenAgentesButton } from "@/components/AuthLayout";
 import { OrgMark } from "@/components/ProfilePhoto";
 import { prepareBurst } from "@/components/Sky";
 import { rememberSignIn, SocialButtons, useSocialProviders } from "@/components/SocialButtons";
 import { useNow } from "@/hooks/useNow";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { TYPED_VALUES } from "@/i18n";
+import { Trans } from "@/i18n/Trans";
 import { inDesktopApp } from "@/lib/desktop";
 import { useHumanCheck } from "@/lib/human-check";
+import { preloadable } from "@/lib/lazy-dialog";
 import { lookOf } from "@/lib/look";
+import { useOpenJoined } from "@/lib/member-welcome";
+import { publicOrigin } from "@/lib/public-origin";
+import { softBreaks } from "@/lib/soft-breaks";
 import { STORAGE_KEYS, sessionStore } from "@/lib/storage";
-import { NameHint, PasswordHelp, passwordHelp } from "@/pages/AuthPage";
+import { NameHint, PasswordHelp, passwordHelp, TermsLine } from "@/pages/AuthPage";
 import "./invite.css";
+
+/** Loaded once a right password asks for it: the sign-in pages are in the first load, and few accounts have it on. */
+const SecondStep = preloadable(() => import("@/components/SecondStep").then((m) => m.SecondStep));
 
 /**
  * An invitation's page (ADR 0090), in the sign-in's language: the workspace on top, its first agent asking one thing
@@ -72,7 +106,7 @@ export function InvitePage({ token, join = false, mail }: { token: string; join?
   if (invitation.kind === "link") return <LinkInvitation token={token} preview={invitation} />;
   // A paused or deleting workspace's invitation takes nobody, as a closed link says.
   if (invitation.closed) return <ClosedInvitation preview={invitation} />;
-  if (invitation.full) return <FullWorkspace preview={invitation} />;
+  if (invitation.full) return <FullWorkspace token={token} preview={invitation} />;
   return <EmailInvitation token={token} preview={invitation} join={join} proof={mail} />;
 }
 
@@ -92,6 +126,8 @@ interface OrgFacts {
   yours?: number;
   /** A personal workspace (ADR 0159): its name ("Personal") says nothing to who is invited, whose space it is does. */
   personal?: boolean;
+  /** An invitation link: its first questions never name who shared it, so this line does. */
+  link?: boolean;
 }
 
 const orgOf = (preview: InvitationPreview): OrgFacts => ({
@@ -102,6 +138,7 @@ const orgOf = (preview: InvitationPreview): OrgFacts => ({
   more: preview.moreAgents ?? 0,
   yours: preview.yours ?? 0,
   personal: isPersonal(preview),
+  link: preview.kind === "link",
 });
 
 /** "Ana" from "Ana Souza": the host names whoever invited as a person would. */
@@ -187,7 +224,10 @@ function Host({ agent, expression, busy }: { agent?: Agentish | null; expression
   return <AgentAvatar name={agent.name} appearance={lookOf(agent)} size="lg" expression={expression} state={state} />;
 }
 
-/** The workspace: its logo (else its initial), its name, who invited, and the faces and names of who works there. */
+/**
+ * The workspace: its logo (else its initial), its name, who shared a link, and the faces and names of who works there.
+ * An email invitation's card names who invited, so this line doesn't too.
+ */
 function OrgLine({ org }: { org: OrgFacts }) {
   const { t } = useTranslation();
   const agents = org.agents ?? [];
@@ -218,20 +258,22 @@ function OrgLine({ org }: { org: OrgFacts }) {
     : org.by
       ? t("invite.personalName", { name: org.by })
       : t("invite.personalNameNoName");
-  const from = org.by && !org.personal ? t("invite.from", { name: org.by }) : null;
+  const from = org.link && org.by && !org.personal ? t("invite.from", { name: org.by }) : null;
   return (
     <div className="invite__org ac-faceline">
       <OrgMark logo={org.logo} size={32} />
       <div className="invite__org-text">
-        <b className={cx("invite__org-name", (from || crew) && "ac-captop")}>{name}</b>
-        {from && <span>{from}</span>}
+        <span className={cx("invite__org-head", crew && "ac-captop")}>
+          <b className="invite__org-name">{name}</b>
+          {from && <span> · {from}</span>}
+        </span>
         {crew && (
           <span className="invite__crew">
-            <span className="invite__faces" aria-hidden="true">
+            <AvatarStack className="invite__faces" aria-hidden="true">
               {agents.map((a) => (
                 <AgentAvatar key={a.id} name={a.name} appearance={lookOf(a)} size="xs" />
               ))}
-            </span>
+            </AvatarStack>
             <span>{crew}</span>
           </span>
         )}
@@ -240,7 +282,7 @@ function OrgLine({ org }: { org: OrgFacts }) {
   );
 }
 
-/** A link's steps as bars: the ones before done, the one under way lit. */
+/** The steps as bars: the ones before done, the one under way lit. */
 function StepBars({ at, total }: { at: number; total: number }) {
   const { t } = useTranslation();
   return (
@@ -275,9 +317,12 @@ function Who({
 }) {
   const { t } = useTranslation();
   return (
-    <span className={cx("auth__who", ok && "auth__who--ok")} title={locked ? t("invite.emailHelp") : undefined}>
-      <Icon name={ok ? "check" : locked ? "lock" : "mail"} size={14} />
-      <span className="auth__who-email">{email}</span>
+    <span
+      className={cx("auth__who ac-iconline", ok && "auth__who--ok")}
+      title={locked ? t("invite.emailHelp") : undefined}
+    >
+      <Icon name={ok ? "check" : "mail"} size={14} />
+      <span className="auth__who-email">{softBreaks(email, "@")}</span>
       {onChange && (
         <button type="button" className="auth__who-change" onClick={onChange}>
           {t("auth.flow.change")}
@@ -299,18 +344,8 @@ function ErrorLine({ error }: { error: string | null }) {
 
 /** The Terms and the Privacy policy, where the server has both. */
 function Terms() {
-  const { t } = useTranslation();
   const config = useAuthConfig().data;
-  if (!config?.termsUrl || !config.privacyUrl) return null;
-  return (
-    <p className="auth__fine">
-      {t("auth.termsBefore")}
-      <a href={config.termsUrl}>{t("auth.terms")}</a>
-      {t("auth.termsMiddle")}
-      <a href={config.privacyUrl}>{t("auth.privacy")}</a>
-      {t("auth.termsAfter")}
-    </p>
-  );
+  return <TermsLine terms={config?.termsUrl} privacy={config?.privacyUrl} />;
 }
 
 /** Something under way: the pixel orbit, in the host's own tones, beside what for and whose, in a well. */
@@ -379,6 +414,7 @@ function usePasswordField(
           className="auth__big"
           type={show ? "text" : "password"}
           aria-label={fresh ? t("invite.createPassword") : t("auth.password")}
+          placeholder={fresh ? t("invite.createPassword") : t("auth.password")}
           autoComplete={fresh ? "new-password" : "current-password"}
           value={value}
           onChange={(e) => change(e.target.value)}
@@ -443,6 +479,9 @@ function useSignOutHere(token: string) {
 
 type EmailStep = "accept" | "other" | "name" | "newPassword" | "password" | "social" | "forgot" | "sent";
 
+/** A new account's questions, as bars over them. */
+const NEW_ACCOUNT_STEPS: readonly EmailStep[] = ["name", "newPassword"];
+
 /** The steps that send something a bot could flood, and what their bot check is for (ADR 0075). */
 const EMAIL_CHECKS: Partial<Record<EmailStep, HumanAction>> = {
   newPassword: "sign-up",
@@ -475,7 +514,7 @@ function EmailInvitation({
   const api = useApi();
   const auth = useAuth();
   const qc = useQueryClient();
-  const navigate = useNavigate();
+  const openJoined = useOpenJoined();
   const user = useMe().data?.user ?? null;
   const config = useAuthConfig().data;
   const signOutHere = useSignOutHere(token);
@@ -494,6 +533,8 @@ function EmailInvitation({
   const [error, setError] = useState<string | null>(null);
   const [wrong, setWrong] = useState(false);
   const [pending, setPending] = useState(false);
+  // The password was right and the account asks for its second step (ADR 0352).
+  const [second, setSecond] = useState(false);
   const running = useRef(false);
   const header = useRef<HTMLElement>(null);
   const human = useHumanCheck(EMAIL_CHECKS[step] ?? null);
@@ -538,14 +579,17 @@ function EmailInvitation({
     }
   };
 
-  /** Accepts as the account signed in now, then opens the workspace from the host. */
+  /**
+   * Accepts as the account signed in now, then opens the workspace from the host: their own onboarding first when they
+   * may create agents there and have none yet (`useOpenJoined`).
+   */
   const accept = async (signedInNow = false): Promise<boolean> => {
     try {
       const { orgId } = await api.orgs.acceptInvitation(token, proof);
       const burst = prepareBurst(header.current ?? document.body);
       await qc.invalidateQueries({ queryKey: keys.me });
       burst();
-      await navigate({ to: "/org/$orgId", params: { orgId } });
+      await openJoined(orgId);
       return true;
     } catch (e) {
       // A known code in the invited person's words (a full workspace says whom to tell), never the server's English.
@@ -582,6 +626,11 @@ function EmailInvitation({
         auth.signIn({ email: invited, password }, humanCheck),
       );
       if (!result.ok) {
+        if (result.code === TWO_STEP_NEEDED) {
+          await SecondStep.load().catch(() => null);
+          setSecond(true);
+          return false;
+        }
         setWrong(result.status === 401);
         // Checked by code: a refused origin is a 403 too, and its own words tell an admin what to fix.
         setError(result.status === 401 ? null : authErrorText(t, result));
@@ -594,7 +643,7 @@ function EmailInvitation({
   const sendReset = () =>
     run(async () => {
       const result = await withHumanCheck(human.check, (check) =>
-        auth.requestPasswordReset({ email: invited, redirectTo: `${window.location.origin}/reset-password` }, check),
+        auth.requestPasswordReset({ email: invited, redirectTo: `${publicOrigin()}/reset-password` }, check),
       );
       if (result.ok) go("sent");
       else setError(authErrorText(t, result));
@@ -666,28 +715,15 @@ function EmailInvitation({
   const mail = webmailOf(invited);
   const bubble: Record<EmailStep, [string, string?]> = {
     accept: [calledYou, t("invite.signedInLead", { email: invited })],
-    other: [
-      t("invite.otherTitle", { email: invited }),
-      t(modeKey(preview, "invite.otherLead"), { other: otherEmail, org }),
-    ],
+    other: [t("invite.otherTitle"), t("invite.signedInLead", { email: otherEmail })],
     name: [hello, t(modeKey(preview, "invite.nameLead"))],
     newPassword: [
       first ? t("auth.flow.newPasswordNamed", { name: first }) : t("auth.flow.newPassword"),
       t(modeKey(preview, "invite.newPasswordLead"), { org }),
     ],
-    password: wrong
-      ? [t("auth.flow.wrong")]
-      : [
-          t("auth.flow.password"),
-          by
-            ? t(modeKey(preview, "invite.passwordLead"), { name: by, org })
-            : t(modeKey(preview, "invite.passwordLeadNoName"), { org }),
-        ],
-    social: [
-      calledYou,
-      providers.length > 0 ? t("invite.socialLead", { providers: providerNames }) : t("auth.flow.socialLead"),
-    ],
-    forgot: [t("auth.flow.forgot"), t("auth.flow.forgotLead")],
+    password: wrong ? [t("auth.flow.wrong")] : [t("auth.flow.password"), t("invite.passwordLead")],
+    social: providers.length > 0 ? [calledYou, t("invite.socialLead", { providers: providerNames })] : [calledYou],
+    forgot: [t("auth.flow.forgot")],
     sent: [t("auth.flow.sent", { email: invited }), t("auth.flow.sentLead")],
   };
   const [title, lead] = bubble[step];
@@ -711,17 +747,28 @@ function EmailInvitation({
         </>
       );
       break;
-    case "other":
+    case "other": {
+      // A long address wraps after its "@", never inside its domain.
+      const label = t("invite.switch", { email: invited });
+      const at = around(label, invited);
       body = (
         <>
-          <Who email={otherEmail} />
           <ErrorLine error={error} />
-          <Button variant="primary" size="lg" block loading={pending} onClick={() => void switchAccount()}>
-            {t("invite.switch", { email: invited })}
+          <Button variant="primary" size="lg" block wrap loading={pending} onClick={() => void switchAccount()}>
+            {at ? (
+              <>
+                {at[0]}
+                {softBreaks(invited, "@")}
+                {at[1]}
+              </>
+            ) : (
+              label
+            )}
           </Button>
         </>
       );
       break;
+    }
     case "name":
       body = (
         <>
@@ -832,13 +879,34 @@ function EmailInvitation({
               </a>
             </Button>
           )}
-          <Button size="lg" block onClick={() => go(signInStep)}>
+          <Button variant={mail ? "default" : "primary"} size="lg" block onClick={() => go(signInStep)}>
             {t("auth.flow.backToSignIn")}
           </Button>
         </>
       );
       break;
   }
+
+  if (second)
+    return (
+      <AuthShell>
+        <Suspense fallback={null}>
+          <SecondStep
+            onDone={() => {
+              setSecond(false);
+              rememberSignIn("email");
+              void run(() => accept(true));
+            }}
+            onStartOver={(why) => {
+              setSecond(false);
+              setPassword("");
+              go("password");
+              if (why) setError(why);
+            }}
+          />
+        </Suspense>
+      </AuthShell>
+    );
 
   return (
     <InviteScreen
@@ -850,6 +918,11 @@ function EmailInvitation({
       busy={pending}
       step={step}
       bubble={`${step}-${wrong}`}
+      progress={
+        NEW_ACCOUNT_STEPS.includes(step)
+          ? { at: NEW_ACCOUNT_STEPS.indexOf(step) + 1, total: NEW_ACCOUNT_STEPS.length }
+          : undefined
+      }
       onSubmit={submit}
       header={header}
     >
@@ -858,27 +931,103 @@ function EmailInvitation({
   );
 }
 
-/** Closed (a link turned off or run out, a paused or deleting workspace): only that, and whom to ask (ADR 0068). */
+/**
+ * The way out of an invitation that takes nobody: the app for who is signed in. For who isn't, the sign-in says whom it
+ * is for: someone new who made an account there would end up in a workspace of their own, outside the team. `under`: it
+ * goes under the button that tells whoever invited, never as the main one.
+ */
+function WayOut({ under = false }: { under?: boolean }) {
+  const { t } = useTranslation();
+  if (useMe().data?.user) return <OpenAgentesButton variant={under ? "default" : "primary"} />;
+  return (
+    <Button asChild size="lg" block>
+      <Link to="/login">{t("invite.ask.haveAccountSignIn")}</Link>
+    </Button>
+  );
+}
+
+/**
+ * An invitation or a link with no room left (ADR 0090, 0184): one press tells whoever invited, by email, and the same
+ * link works once there's room. The way out stays under it, alone where no email goes out: nobody would be told. `lead`:
+ * what the page says before.
+ */
+function NoRoom({
+  token,
+  preview,
+  title,
+  lead,
+  expression,
+  step,
+}: {
+  token: string;
+  preview: InvitationPreview;
+  title: string;
+  lead: string;
+  expression?: Expression;
+  step: string;
+}) {
+  const { t, i18n } = useTranslation();
+  const emails = sendsEmail(useAuthConfig().data);
+  const tell = useTellInviter(token);
+  const by = preview.invitedBy ? firstName(preview.invitedBy) : null;
+  const told = tell.isSuccess;
+  return (
+    <InviteScreen
+      org={orgOf(preview)}
+      host={preview.agents?.[0]}
+      expression={told ? "happy" : expression}
+      title={title}
+      lead={told ? (by ? t("invite.expiredAsked", { name: by }) : t("invite.expiredAskedNoName")) : lead}
+      step={told ? `${step}-told` : step}
+    >
+      {emails && (
+        <>
+          <ErrorLine error={tell.error ? errorText(t, tell.error, i18n.language) : null} />
+          <Button
+            variant="primary"
+            size="lg"
+            block
+            disabled={told}
+            loading={tell.isPending}
+            onClick={() => tell.mutate()}
+          >
+            {told ? t("invite.askedNew") : by ? t("invite.tell", { name: by }) : t("invite.tellNoName")}
+          </Button>
+          {told && <p className="auth__fine">{t("invite.tellComes")}</p>}
+        </>
+      )}
+      <WayOut under={emails} />
+    </InviteScreen>
+  );
+}
+
+/**
+ * Closed: a link turned off or run out, or a workspace that takes nobody now (paused, being deleted), and whom to ask
+ * (ADR 0068). Neither names who sent it.
+ */
 function ClosedInvitation({ preview }: { preview: InvitationPreview }) {
   const { t } = useTranslation();
   return (
     <InviteScreen
       org={orgOf(preview)}
       expression="closed"
-      title={t("invite.ask.closedTitle")}
-      lead={t("invite.ask.closedText")}
+      title={t(preview.paused ? "invite.pausedTitle" : "invite.ask.closedTitle")}
+      lead={t(preview.paused ? "invite.pausedLead" : "invite.ask.closedText")}
       step="closed"
-    />
+    >
+      <WayOut />
+    </InviteScreen>
   );
 }
 
-/** A link that took all its people (ADR 0184): only that, and whom to ask for a new one. */
-function FullLink({ preview }: { preview: InvitationPreview }) {
+/** A link that took all its people (ADR 0184): only that, and whoever sent it told. */
+function FullLink({ token, preview }: { token: string; preview: InvitationPreview }) {
   const { t } = useTranslation();
   const by = preview.invitedBy ? firstName(preview.invitedBy) : null;
   return (
-    <InviteScreen
-      org={orgOf(preview)}
+    <NoRoom
+      token={token}
+      preview={preview}
       expression="closed"
       title={t("invite.ask.fullTitle")}
       lead={by ? t("invite.ask.fullLead", { name: by }) : t("invite.ask.fullLeadNoName")}
@@ -888,18 +1037,16 @@ function FullLink({ preview }: { preview: InvitationPreview }) {
 }
 
 /** No seat left: said before anyone makes an account, and the same link works once one opens (ADR 0090). */
-function FullWorkspace({ preview }: { preview: InvitationPreview }) {
+function FullWorkspace({ token, preview }: { token: string; preview: InvitationPreview }) {
   const { t } = useTranslation();
   return (
-    <InviteScreen
-      org={orgOf(preview)}
-      host={preview.agents?.[0]}
+    <NoRoom
+      token={token}
+      preview={preview}
       title={t(modeKey(preview, "invite.fullTitle"), { org: preview.orgName })}
       lead={t("invite.fullLead")}
       step="full"
-    >
-      <p className="auth__fine">{t("invite.fullFine")}</p>
-    </InviteScreen>
+    />
   );
 }
 
@@ -915,13 +1062,17 @@ function GoneInvitation({ token }: { token: string }) {
   const me = useMe();
   const emails = sendsEmail(useAuthConfig().data);
   const state = useQuery(invitationStateQuery(api, token));
-  const [asked, setAsked] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const tell = useTellInviter(token);
+  const asked = tell.isSuccess;
   if (state.isPending) return <Loading />;
   if (state.isError) return <LoadFailed retrying={state.isFetching} retry={() => void state.refetch()} />;
   const dead = state.data;
-  if (!dead) return <InviteScreen title={t("invite.goneTitle")} lead={t("invite.goneLead")} step="gone" />;
+  if (!dead)
+    return (
+      <InviteScreen title={t("invite.goneTitle")} lead={t("invite.goneLead")} step="gone">
+        <WayOut />
+      </InviteScreen>
+    );
   const date = formatShortDate(i18n.language, dead.at);
 
   if (dead.state === "accepted") {
@@ -935,7 +1086,6 @@ function GoneInvitation({ token }: { token: string }) {
         : navigate({ to: "/login", search: { redirect: `/org/${orgId}` } });
     return (
       <InviteScreen
-        org={{ name: orgName, personal: isPersonal(mine) }}
         expression="happy"
         title={t(modeKey(mine, "invite.usedTitle"), { org: orgName })}
         lead={t("invite.usedLead", { date })}
@@ -949,19 +1099,6 @@ function GoneInvitation({ token }: { token: string }) {
   }
 
   const by = dead.invitedBy ? firstName(dead.invitedBy) : null;
-  const askNew = async () => {
-    setPending(true);
-    setError(null);
-    try {
-      await api.invites.requestNew(token);
-      setAsked(true);
-    } catch (e) {
-      // A link replaced by a newer invitation, cancelled or already accepted has no one to ask.
-      setError(knownErrorText(t, e, i18n.language) ?? t("invite.askNewFailed"));
-    } finally {
-      setPending(false);
-    }
-  };
   // Asking is an email to whoever invited: a server that sends none would never deliver it.
   const lead = !emails
     ? by
@@ -984,13 +1121,24 @@ function GoneInvitation({ token }: { token: string }) {
     >
       {emails && (
         <>
-          <ErrorLine error={error} />
-          <Button variant="primary" size="lg" block disabled={asked} loading={pending} onClick={() => void askNew()}>
+          {/* A link replaced by a newer invitation, cancelled or already accepted has no one to ask. */}
+          <ErrorLine
+            error={tell.error ? (knownErrorText(t, tell.error, i18n.language) ?? t("invite.askNewFailed")) : null}
+          />
+          <Button
+            variant="primary"
+            size="lg"
+            block
+            disabled={asked}
+            loading={tell.isPending}
+            onClick={() => tell.mutate()}
+          >
             {asked ? t("invite.askedNew") : t("invite.askNew")}
           </Button>
           {asked && <p className="auth__fine">{t("invite.expiredComes")}</p>}
         </>
       )}
+      <WayOut under={emails} />
     </InviteScreen>
   );
 }
@@ -1031,10 +1179,9 @@ function LinkInvitation({ token, preview }: { token: string; preview: Invitation
   const [asked, setAsked] = useState<Asked | null>(() => readAsked(token));
   // Waiting goes on while it signs in, so the page never flashes the account's own form on the way in.
   if (asked) return <Waiting token={token} preview={preview} asked={asked} />;
-  // A link that took all the people it may (ADR 0184): said before anyone asks, with whom to ask for another.
-  if (preview.full) return <FullLink preview={preview} />;
   if (user) return <AskAsAccount token={token} preview={preview} />;
   if (preview.closed) return <ClosedInvitation preview={preview} />;
+  if (preview.full) return <FullLink token={token} preview={preview} />;
   if (!emails) return <AskForm token={token} preview={preview} />;
   return (
     <AskSteps
@@ -1163,6 +1310,7 @@ function CodeField({
           <Input
             ref={input}
             className="auth__big ac-input--code"
+            placeholder={"0".repeat(CODE_LENGTH)}
             aria-label={t("invite.ask.code")}
             inputMode="numeric"
             autoComplete="one-time-code"
@@ -1522,6 +1670,7 @@ function Waiting({ token, preview, asked }: { token: string; preview: Invitation
   const auth = useAuth();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const openJoined = useOpenJoined();
   const header = useRef<HTMLElement>(null);
   const started = useRef(false);
   const [answer, setAnswer] = useState<Answer | null>(null);
@@ -1543,7 +1692,10 @@ function Waiting({ token, preview, asked }: { token: string; preview: Invitation
   });
   const got = claim.data;
 
-  /** Approved: "Aprovado" for a moment while the one-time sign-in goes through, then the workspace. */
+  /**
+   * Approved: "Aprovado" for a moment while the one-time sign-in goes through, then the workspace, or their own
+   * onboarding first (`useOpenJoined`).
+   */
   const enter = async (orgId: string, signIn: string) => {
     if (started.current) return;
     started.current = true;
@@ -1552,7 +1704,7 @@ function Waiting({ token, preview, asked }: { token: string; preview: Invitation
     const burst = prepareBurst(header.current ?? document.body);
     await qc.invalidateQueries({ queryKey: keys.me });
     burst();
-    await navigate({ to: "/org/$orgId", params: { orgId } });
+    await openJoined(orgId);
   };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: each answer once; signing in starts on the first
@@ -1618,6 +1770,7 @@ function Waiting({ token, preview, asked }: { token: string; preview: Invitation
         header={header}
       >
         {answer.reason && <Reason text={answer.reason} />}
+        <WayOut />
       </InviteScreen>
     );
   if (answer?.state === "ended")
@@ -1668,6 +1821,7 @@ function AskAsAccount({ token, preview }: { token: string; preview: InvitationPr
   const api = useApi();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const openJoined = useOpenJoined();
   const user = useMe().data?.user ?? null;
   const config = useAuthConfig();
   const signOutHere = useSignOutHere(token);
@@ -1737,14 +1891,19 @@ function AskAsAccount({ token, preview }: { token: string; preview: InvitationPr
     else void ask(proof);
   };
 
+  // Approved now: their own onboarding first, as on accepting (`useOpenJoined`). Someone who was already a member opens
+  // the workspace, as before.
   const open = async (orgId: string) => {
     await qc.invalidateQueries({ queryKey: keys.me });
-    await navigate({ to: "/org/$orgId", params: { orgId } });
+    if (view.state === "in" && !view.already) await openJoined(orgId);
+    else await navigate({ to: "/org/$orgId", params: { orgId } });
   };
 
   switch (view.state) {
     case "closed":
       return <ClosedInvitation preview={preview} />;
+    case "full":
+      return <FullLink token={token} preview={preview} />;
     case "in": {
       const orgId = view.orgId;
       return (
@@ -1778,7 +1937,9 @@ function AskAsAccount({ token, preview }: { token: string; preview: InvitationPr
           title={t("invite.ask.approvedTitle")}
           lead={emailsGoOut ? t("invite.ask.approvedEmail", { email: address }) : t("invite.ask.approvedNoEmail")}
           step="approved"
-        />
+        >
+          <WayOut />
+        </InviteScreen>
       );
     case "denied":
       return (
@@ -1791,6 +1952,7 @@ function AskAsAccount({ token, preview }: { token: string; preview: InvitationPr
           step="denied"
         >
           {view.reason && <Reason text={view.reason} />}
+          <WayOut />
         </InviteScreen>
       );
     case "sent":
@@ -1809,11 +1971,7 @@ function AskAsAccount({ token, preview }: { token: string; preview: InvitationPr
           }
           step="sent"
         >
-          <WaitCard
-            host={host}
-            title={t(modeKey(preview, "invite.ask.waitCard"), { org })}
-            sub={t("invite.ask.waitBy", { name: user?.name ?? "", email: address })}
-          />
+          <WayOut />
         </InviteScreen>
       );
   }

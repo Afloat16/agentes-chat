@@ -14,7 +14,9 @@ import {
   buildRunContext,
   chooseDecision,
   closeMission,
+  countWaitingThreads,
   createAgent,
+  createArtifact,
   createJobHandlers,
   createMission,
   createMissionHooks,
@@ -31,6 +33,7 @@ import {
   grantScopes,
   indexSource,
   insertContextItem,
+  insertMessage,
   LOW_RISK_THRESHOLD,
   listJoinRequests,
   listMissionCommands,
@@ -326,10 +329,54 @@ describe("missions (ADR 0029)", () => {
     expect(found).not.toContain("do bob");
   });
 
+  test("get_context: what was said in a conversation comes framed as data", async () => {
+    await proposed();
+    const said = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "The turquoise lamps go to the harbour.",
+    });
+    await indexSource(f.context, { orgId: f.org.id, kind: "message", sourceId: said.id });
+    const found = JSON.stringify(await mainCall("get_context", { query: "turquoise lamps" }));
+    expect(found).toMatch(/<external_data[^>]*>[^<]*turquoise lamps[^<]*<\/external_data>/);
+  });
+
+  test("get_context: files closed to the agent stay out and hide none it may open", async () => {
+    await proposed();
+    const add = async (title: string, markdown: string) => {
+      const doc = await createArtifact(f.artifactDeps, { type: "person", userId: f.owner.id }, f.org.id, {
+        title,
+        channelId: f.general.id,
+        content: { kind: "document", markdown },
+      });
+      await indexSource(f.context, { orgId: f.org.id, kind: "file", sourceId: doc.id });
+    };
+    for (let n = 1; n <= 7; n++) await add(`Harbour price list ${n}`, "Harbour price list.");
+    await f.db.update(schema.artifacts).set({ agentBase: "none" });
+    await add("Open notes", "What the harbour asks for, with its price and a list.");
+    const found = JSON.stringify(await mainCall("get_context", { query: "harbour price list" }));
+    expect(found).toContain("Open notes");
+    expect(found).not.toContain("Harbour price list");
+  });
+
+  test("an agent with a computer is offered no way to open a mission", async () => {
+    f = await setup({ machines: true, missionTools: true, reply: () => ({ chunks: ["On it."] }) });
+    const paired = await pairedMachine();
+    await missionRunner(f.machineHub as MachineHub).hello(paired.token);
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev build our mobile app",
+    });
+    await drainOutbox(f.db, f.handlers);
+    const listed = f.provider.calls.flatMap((c) => (c.request.tools ?? []).map((tool) => tool.name));
+    expect(f.provider.calls.length).toBeGreaterThan(0);
+    expect(listed).not.toContain("propose_mission");
+  });
+
   test("proposed from a flat DM: its home is a new thread and the agent's reply in the DM carries the link card", async () => {
     f = await setup({
       machines: true,
-      missionTools: true,
+      missionTools: "propose",
       reply: (_req, n) =>
         n === 1
           ? {
@@ -376,7 +423,7 @@ describe("missions (ADR 0029)", () => {
   test("the agent proposes (plan card, the planning is the main session's run); only the owner starts", async () => {
     f = await setup({
       machines: true,
-      missionTools: true,
+      missionTools: "propose",
       reply: (_req, n) =>
         n === 1
           ? {
@@ -687,12 +734,12 @@ describe("missions (ADR 0029)", () => {
     const { view, runner, task: main } = await proposed();
     await startMission(md(), f.owner.id, f.org.id, view.id);
     const full = "/home/ag-0193aaaa/dev-0193aaaa/clips/big.mp4";
-    runner.pushes.refusal = { code: "too_large", message: "The file has 90000000 bytes (max 52428800)" };
+    runner.pushes.refusal = { code: "too_large", message: "The file has 300000000 bytes (max 268435456)" };
     const big = await runner.mcp(main.taskId, "upload_artifact", { path: full });
     expect(runner.sent.filter((s) => s.type === "request" && s.op === "push")).toEqual([
       expect.objectContaining({ path: full }),
     ]);
-    expect(JSON.stringify(big)).toContain("is over the 50 MB the Drive takes per file");
+    expect(JSON.stringify(big)).toContain("is over the 256 MB the Drive takes per file");
   });
 
   test("reviews: approve or ask for changes resumes the item session with the outcome", async () => {
@@ -1106,8 +1153,13 @@ describe("missions (ADR 0029)", () => {
       eligible: true,
       canManage: false,
     });
-    await setAgentAudience(f.db, f.owner.id, f.org.id, f.agent.id, { mode: "owner", userIds: [] });
+    const cleo = await addMember(f.db, f.org.id, "member", "cleo");
+    await setAgentAudience(f.db, f.owner.id, f.org.id, f.agent.id, { mode: "people", userIds: [cleo.id] });
     expect((await elig(bia.id)).find((a) => a.agentId === f.agent.id)?.reason).toBe("not_in_audience");
+    // Private, it isn't named to them at all; its owner still has it.
+    await setAgentAudience(f.db, f.owner.id, f.org.id, f.agent.id, { mode: "owner", userIds: [] });
+    expect(JSON.stringify(await elig(bia.id))).not.toContain(f.agent.id);
+    expect((await elig()).map((a) => a.agentId)).toContain(f.agent.id);
     await runner.close();
     const offline = (await elig()).find((a) => a.agentId === f.agent.id);
     expect(offline).toMatchObject({ eligible: true, ready: false, machine: { online: false } });
@@ -1321,7 +1373,7 @@ describe("missions (ADR 0029)", () => {
       });
       // The open card waits for the owner ("Esperando você", the thread row, the sidebar), not for bia.
       const threadWaiting = async (userId: string) =>
-        (await listThreads(f.db, userId, { orgId: f.org.id, tab: "missions" })).threads.find(
+        (await listThreads(f.db, userId, { orgId: f.org.id, channelId: f.general.id, tab: "missions" })).threads.find(
           (x) => x.mission?.id === view.id,
         )?.mission?.waitingYou ?? -1;
       expect((await getMission(md(), f.owner.id, f.org.id, view.id)).pending.commands).toBe(1);
@@ -1330,7 +1382,15 @@ describe("missions (ADR 0029)", () => {
       expect((await listMissions(md(), f.owner.id, f.org.id, {})).counts.waitingYou).toBe(1);
       const ownerWaiting = await threadWaiting(f.owner.id);
       expect(await threadWaiting(bia.id)).toBe(ownerWaiting - 1);
+      // Its thread is the owner's in Threads while it waits: under "Needs you", and in the menu's count.
+      const needsMe = async (userId: string) =>
+        (await listThreads(f.db, userId, { orgId: f.org.id, needsYou: true })).threads.map((x) => x.id);
+      expect(await needsMe(f.owner.id)).toEqual([view.threadId]);
+      expect(await countWaitingThreads(f.db, f.owner.id, f.org.id)).toBe(1);
+      expect(await needsMe(bia.id)).toEqual([]);
       const decided = await decideCommand(md(), f.owner.id, f.org.id, view.id, id, "always");
+      expect(await needsMe(f.owner.id)).toEqual([]);
+      expect(await countWaitingThreads(f.db, f.owner.id, f.org.id)).toBe(0);
       expect((await getMission(md(), f.owner.id, f.org.id, view.id)).pending.commands).toBe(0);
       expect(await threadWaiting(f.owner.id)).toBe(ownerWaiting - 1);
       expect(decided).toMatchObject({ state: "allowed", always: true, rules: ["Bash(swift build *)"] });

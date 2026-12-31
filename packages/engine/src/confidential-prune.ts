@@ -1,7 +1,8 @@
 import type { BlobStoreResolver, PubSub } from "@agenteschat/adapters";
-import { and, type Database, eq, inArray, isNotNull, lt, notInArray, or, schema, sql } from "@agenteschat/db";
+import { and, type Database, eq, inArray, isNotNull, isNull, lt, notInArray, or, schema, sql } from "@agenteschat/db";
 import { ARTIFACT_TRASH_DAYS } from "./artifacts";
 import { UUID } from "./authority";
+import { caches } from "./cache";
 import { CONFIDENTIAL_KEEP_DAYS, CONFIDENTIAL_STUB, sealStragglers } from "./confidential";
 import { publishMessageCreated } from "./events";
 import { type Message, messageView } from "./messages";
@@ -18,7 +19,9 @@ const {
   artifactVersions,
   confidentialThreads,
   contextItems,
+  messageForwards,
   messages,
+  messageVersions,
   threads,
 } = schema;
 
@@ -58,7 +61,7 @@ export async function pruneConfidential(
   const old = await db.select().from(confidentialThreads).where(lt(confidentialThreads.markedAt, cutoff));
   for (const thread of old) {
     const ofThread = and(eq(agentRuns.orgId, thread.orgId), eq(agentRuns.threadRootId, thread.rootMessageId));
-    const blanked = await db.transaction(async (tx) => {
+    const { rows: blanked, briefs } = await db.transaction(async (tx) => {
       // What a run of the thread wrote outside it is sealed like the thread's own messages and goes with them: its
       // long work's report where the work was asked, or the copy of it where the work was handed from. Found by the
       // run's and the work's own pointers: no index of `messages` leads from a run to what it wrote.
@@ -81,9 +84,28 @@ export async function pruneConfidential(
             : undefined,
         ),
       );
-      const kept = and(inThread, sql`coalesce(${messages.meta}->>'pruned', '') <> 'true'`);
+      // A deleted one holds no words already (`messages_keep_deleted_empty`): they wait for Undo in its versions.
+      const kept = and(inThread, isNull(messages.deletedAt), sql`coalesce(${messages.meta}->>'pruned', '') <> 'true'`);
+      const versions = await tx
+        .delete(messageVersions)
+        .where(
+          and(
+            eq(messageVersions.orgId, thread.orgId),
+            inArray(messageVersions.messageId, tx.select({ id: messages.id }).from(messages).where(inThread)),
+          ),
+        )
+        .returning({ meta: messageVersions.meta });
+      await tx
+        .delete(messageForwards)
+        .where(
+          and(
+            eq(messageForwards.orgId, thread.orgId),
+            inArray(messageForwards.messageId, tx.select({ id: messages.id }).from(messages).where(inThread)),
+          ),
+        );
       // Read before the words go: what its messages carried as files.
-      const attached = (await tx.select({ meta: messages.meta }).from(messages).where(kept)).flatMap((m) =>
+      const carried = await tx.select({ id: messages.id, meta: messages.meta }).from(messages).where(kept);
+      const attached = [...carried, ...versions].flatMap((m) =>
         (Array.isArray(m.meta.artifacts) ? (m.meta.artifacts as { id?: unknown }[]) : []).flatMap((a) =>
           typeof a?.id === "string" && UUID.test(a.id) ? [a.id] : [],
         ),
@@ -172,6 +194,7 @@ export async function pruneConfidential(
           .update(agentRuns)
           .set({
             transcript: null,
+            bridge: null,
             // Its code is the server's own word; what follows the colon may be another program's.
             error: sql`case when ${agentRuns.error} ~ '^[a-z_]+(:|$)' then split_part(${agentRuns.error}, ':', 1) end`,
           })
@@ -186,8 +209,9 @@ export async function pruneConfidential(
           .where(inArray(approvals.runId, runIds));
       }
       result.runs += runIds.length;
-      return rows;
+      return { rows, briefs: carried.filter((m) => m.meta.routineBrief).map((m) => m.id) };
     });
+    for (const id of briefs) caches.routineBriefs.delete(`${thread.orgId}:${id}`);
     await dropThreadVoice({ db, blobs: deps.blobs }, thread);
     result.messages += blanked.length;
     if (deps.pubsub) for (const row of blanked) await publishMessageCreated(deps.pubsub, messageView(row));

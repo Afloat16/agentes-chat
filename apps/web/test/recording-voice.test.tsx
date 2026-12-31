@@ -6,7 +6,7 @@ setupDom();
 import { fakeMicrophone } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent } from "@testing-library/react";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
-import { renderApp, screen, settle } from "./render";
+import { renderApp, saidIn, screen, settle } from "./render";
 
 let restore = () => {};
 afterEach(() => {
@@ -32,7 +32,8 @@ const frame = (userId: string, kind?: "voice") => ({
   ttlMs: 5000,
   ...(kind ? { kind } : {}),
 });
-const pill = () => document.querySelector(".ac-typing") as HTMLElement;
+/** The line above the composer, where people typing or recording show. */
+const pill = () => document.querySelector(".channel__composer > .ac-typing") as HTMLElement;
 const composer = () => screen().getByRole("combobox", { name: /Mensagem para/ });
 const typed = (text: string) => act(async () => fireEvent.change(composer(), { target: { value: text } }));
 const record = () =>
@@ -45,12 +46,10 @@ const typingSent = (socket: { sent: unknown[] }) =>
   socket.sent
     .filter((f) => (f as { type: string }).type === "typing")
     .map((f) => (f as { kind?: string }).kind ?? "typing");
-/** The pill's words as read: without the faces' initials and the marks, which screen readers skip too. */
-const words = () => {
-  const text = pill().querySelector(".ac-typing__text")?.cloneNode(true) as HTMLElement | undefined;
-  for (const hidden of text?.querySelectorAll('[aria-hidden="true"]') ?? []) hidden.remove();
-  return text?.textContent ?? "";
-};
+const words = () => saidIn(pill().querySelector(".ac-typing__text"));
+/** The people the pill names, each right after their face. */
+const faced = () =>
+  [...pill().querySelectorAll('.ac-who > .ac-avatar[data-kind="person"] + b')].map((b) => b.textContent);
 const withMarina = () => {
   const state = seedState();
   const joao = state.members.find((m) => m.userId === "u-joao");
@@ -68,19 +67,18 @@ const withMarina = () => {
 };
 
 describe("“gravando áudio…” beside “está digitando…”", () => {
-  test("someone recording: three bars where the dots are, their face, their words; writing takes over, their message ends it", async () => {
+  test("someone recording: three bars where the dots are, his face and his words; writing takes over, their message ends it", async () => {
     const { socket } = await open();
     await push(socket, frame("u-joao", "voice"));
     await settle();
-    expect(pill().dataset.active).toBe("true");
+    expect(pill().dataset.typing).toBe("true");
     expect(words()).toBe("João está gravando áudio…");
-    // The bars, never the dots, and the face beside the bars: their group is the line.
+    // The bars, never the dots: their group is the line.
     expect(pill().querySelector(".ac-typing__dots")).toBeNull();
     const voice = pill().querySelector(".ac-typing__group") as HTMLElement;
     expect(voice.querySelector(".ac-typing__bars")?.getAttribute("aria-hidden")).toBe("true");
     expect(voice.querySelectorAll(".ac-typing__bars > span")).toHaveLength(3);
-    expect(voice.querySelectorAll(".ac-typing__tok .ac-avatar")).toHaveLength(1);
-    expect(pill().querySelectorAll(".ac-typing__tok .ac-avatar")).toHaveLength(1);
+    expect(faced()).toEqual(["João"]);
     // The pill still tells screen readers.
     expect(pill().getAttribute("aria-live")).toBe("polite");
     // He writes now: the latest frame wins.
@@ -88,8 +86,9 @@ describe("“gravando áudio…” beside “está digitando…”", () => {
     await settle();
     expect(words()).toBe("João está digitando…");
     expect(pill().querySelector(".ac-typing__bars")).toBeNull();
-    // The dots lead the conversation's last row, in a face's column.
-    expect(document.querySelector(".working-tail__face .ac-typing__dots")).not.toBeNull();
+    // The dots lead the line; the conversation has no working row (that is the agents').
+    expect(pill().querySelector(":scope > .ac-typing__dots")).not.toBeNull();
+    expect(document.querySelector(".working-tail")).toBeNull();
     // Back to recording, then his voice message arrives: gone at once.
     await push(socket, frame("u-joao", "voice"));
     await settle();
@@ -110,7 +109,7 @@ describe("“gravando áudio…” beside “está digitando…”", () => {
       },
     });
     await settle();
-    expect(pill().dataset.active).toBe("false");
+    expect(pill().dataset.typing).toBeUndefined();
   });
 
   test("a voice message too big for its event, which only names who sent it, ends their line at once all the same", async () => {
@@ -126,7 +125,7 @@ describe("“gravando áudio…” beside “está digitando…”", () => {
       authorUserId: "u-joao",
     });
     await settle();
-    expect(pill().dataset.active).toBe("false");
+    expect(pill().dataset.typing).toBeUndefined();
   });
 
   test("one writes and another records: each verb a group with its own mark and faces, who writes first", async () => {
@@ -135,26 +134,27 @@ describe("“gravando áudio…” beside “está digitando…”", () => {
     await push(socket, frame("u-joao"));
     await settle();
     expect(words()).toBe("João está digitando · Marina Alves está gravando áudio…");
-    // Nothing leads the pill: each group opens with its mark, then its faces, then its words.
+    // Nothing leads the pill: each group opens with its mark, then its words.
     expect(pill().querySelector(":scope > .ac-typing__dots, :scope > .ac-typing__avatars")).toBeNull();
+    expect(faced()).toEqual(["João", "Marina Alves"]);
     const [typing, recording] = [...pill().querySelectorAll(".ac-typing__group")] as HTMLElement[];
     expect(typing?.firstElementChild?.className).toBe("ac-typing__dots");
-    expect(typing?.querySelectorAll(".ac-typing__tok .ac-avatar")).toHaveLength(1);
     // The " · " goes with who types: short of room, who records takes a line of their own, never cut.
-    expect(typing?.querySelector(".ac-typing__people")?.textContent).toBe("João está digitando · ");
+    expect(saidIn(typing?.querySelector(".ac-typing__people"))).toBe("João está digitando · ");
     expect(recording?.firstElementChild?.className).toBe("ac-typing__bars");
-    expect(recording?.querySelectorAll(".ac-typing__tok .ac-avatar")).toHaveLength(1);
-    expect(recording?.querySelector(".ac-typing__people")?.textContent).toBe("Marina Alves está gravando áudio…");
+    expect(saidIn(recording?.querySelector(".ac-typing__people"))).toBe("Marina Alves está gravando áudio…");
   });
 
-  test("agents at work come first, as with typing: their words, then the bars and who records", async () => {
+  test("agents at work keep their row: who records is the line above the composer, never in theirs", async () => {
     const { socket } = await open();
     await push(socket, { type: "agent.run", threadId: null, runId: "r-a", agentId: ADA_ID, status: "running" });
     await push(socket, { type: "agent.run", threadId: null, runId: "r-b", agentId: ATLAS_ID, status: "running" });
     await push(socket, frame("u-joao", "voice"));
     await settle();
-    expect(words()).toBe("Ada e Atlas estão trabalhando · João está gravando áudio…");
-    expect(pill().querySelector(".ac-typing__agents")?.textContent).toBe("Ada e Atlas estão trabalhando · ");
+    const row = document.querySelector(".working-tail .ac-typing__text");
+    expect(row?.textContent).toBe("Ada e Atlas estão trabalhando…");
+    expect(document.querySelector(".working-tail .ac-typing__bars, .working-tail .ac-avatar--person")).toBeNull();
+    expect(words()).toBe("João está gravando áudio…");
     expect(pill().querySelector(".ac-typing__dots")).toBeNull();
     expect(pill().querySelector(".ac-typing__group .ac-typing__bars")).not.toBeNull();
   });
@@ -176,14 +176,17 @@ describe("“gravando áudio…” beside “está digitando…”", () => {
     for (const id of ["u-aleksandra", "u-jo", "u-huong", "u-meiling"]) await push(socket, frame(id, "voice"));
     await settle();
     expect(words()).toBe("Aleksandra Wiśniewska-Kowalczyk e mais 3 estão gravando áudio…");
-    // Three faces at most by the bars; the sentence says the rest.
-    expect(pill().querySelectorAll(".ac-typing__group .ac-typing__tok")).toHaveLength(3);
+    // No faces: the sentence says who.
+    expect(pill().querySelector(".ac-typing__tok")).toBeNull();
     await push(socket, { type: "agent.run", threadId: null, runId: "r-a", agentId: ADA_ID, status: "running" });
     await push(socket, { type: "agent.run", threadId: null, runId: "r-b", agentId: ATLAS_ID, status: "running" });
     await push(socket, frame("u-bartholomew"));
     await settle();
     expect(words()).toBe(
-      "Ada e Atlas estão trabalhando · Bartholomew Fitzgerald-Montgomery III está digitando · Aleksandra Wiśniewska-Kowalczyk e mais 3 estão gravando áudio…",
+      "Bartholomew Fitzgerald-Montgomery III está digitando · Aleksandra Wiśniewska-Kowalczyk e mais 3 estão gravando áudio…",
+    );
+    expect(document.querySelector(".working-tail .ac-typing__text")?.textContent).toBe(
+      "Ada e Atlas estão trabalhando…",
     );
   });
 

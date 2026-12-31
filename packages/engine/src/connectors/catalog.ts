@@ -1,4 +1,5 @@
 import type { OutcomeKind } from "../context/outcomes";
+import { isGitHostId } from "../git/hosts/refs";
 
 /**
  * Connector catalog: which MCP servers agentes.chat knows, and how each of
@@ -22,10 +23,7 @@ export interface ConnectorTool {
   title?: string;
   /** Outcome recorded when the call succeeds (ground truth for lessons); `subject` is a template. */
   onSuccess?: { kind: OutcomeKind; subject: string };
-  /**
-   * Served by agentes.chat under this exact name (the git tools), never taken from the vendor's MCP server: access
-   * lists and denies it by that name.
-   */
+  /** Served by agentes.chat, never taken from the vendor's MCP server. Its name to an agent: `catalogToolName`. */
   ours?: boolean;
   /**
    * Where the agent's own words go on GitHub (ADR 0156): a `body` gets the agent's signature line when given
@@ -33,8 +31,20 @@ export interface ConnectorTool {
    * `Co-Authored-By` and the person's credit when given.
    */
   sign?: { field: "body" | "message" | "commit_message"; always?: true };
-  /** A sensitive tool of ours that asks every time: no "Aprovar sempre" (it spends money or lets people in). */
+  /**
+   * A sensitive tool of ours that spends money or lets people in. "Aprovar sempre" is offered on it as on every tool
+   * that asks (ADR 0173 §11), but its rule is kept by the tool's listed name (`rememberedVerb`).
+   */
   askAlways?: true;
+}
+
+/**
+ * The name "Aprovar sempre" keeps a tool of our own connectors by (`ToolDefinition.rememberAs`), so its rules outlive a
+ * renamed connection. Undefined: by the name the tool is listed as, as every other catalog tool.
+ */
+export function rememberedVerb(def: Pick<ConnectorDefinition, "native" | "tools">, verb: string): string | undefined {
+  const tool = def.tools[verb];
+  return def.native && tool?.sensitive && !tool.askAlways ? verb : undefined;
 }
 
 /** Catalog groups (the app translates them, `connectors.category.*`): development, product, docs, data (analytics), payments, sales, support, marketing, automation, social. */
@@ -117,7 +127,7 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
       ),
       "git.write": s(
         "Push branches (git push)",
-        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches (delete_branches) and pushing to someone else's branch (request_branch_push) ask for approval first.",
+        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches (delete_branches) and pushing to someone else's branch (request_branch_push) ask for approval first, unless the agent never asks.",
       ),
       "pr.read": s("Read pull requests", "List and read pull requests and their checks."),
       "pr.write": s("Open pull requests", "Open pull requests and comment on them."),
@@ -368,6 +378,7 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
     },
     scopes: {
       "ads.read": s("Read ads", "List ad accounts, campaigns, ad sets and ads, and read their results."),
+      "pages.read": s("Read Pages", "List the Facebook Pages shared in the sign-in, and read what they published."),
       "ads.write": s(
         "Manage ads",
         "Create campaigns, ad sets and ads (always paused), edit and pause them. Turning one on and changing a budget always ask; archiving and deleting ask.",
@@ -379,6 +390,8 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
       list_ad_sets: { scope: "ads.read", ours: true },
       list_ads: { scope: "ads.read", ours: true },
       get_insights: { scope: "ads.read", ours: true },
+      list_pages: { scope: "pages.read", ours: true },
+      list_page_posts: { scope: "pages.read", ours: true },
       create_campaign: { scope: "ads.write", ours: true },
       create_ad_set: { scope: "ads.write", ours: true },
       create_ad: { scope: "ads.write", ours: true },
@@ -465,7 +478,7 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
       ),
       "git.write": s(
         "Push branches (git push)",
-        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first.",
+        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first, unless the agent never asks.",
       ),
       "pr.write": s("Open merge requests", "Open merge requests from a pushed branch. Merging stays with people."),
     },
@@ -500,7 +513,7 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
       ),
       "git.write": s(
         "Push branches (git push)",
-        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first.",
+        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first, unless the agent never asks.",
       ),
       "pr.write": s("Open pull requests", "Open pull requests from a pushed branch. Merging stays with people."),
     },
@@ -528,7 +541,7 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
       ),
       "git.write": s(
         "Push branches (git push)",
-        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Pushing to someone else's branch asks for approval first.",
+        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Pushing to someone else's branch asks for approval first, unless the agent never asks.",
       ),
     },
     tools: {
@@ -555,6 +568,7 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
       list_chats: { scope: "messages.read", ours: true },
       read_messages: { scope: "messages.read", ours: true },
       get_chat: { scope: "messages.read", ours: true },
+      download_file: { scope: "messages.read", ours: true },
       send_message: { scope: "messages.write", ours: true },
       send_file: { scope: "messages.write", ours: true },
       edit_message: { scope: "messages.write", ours: true },
@@ -580,10 +594,55 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
       },
     },
   },
+  clarity: {
+    id: "clarity",
+    category: "data",
+    label: "Microsoft Clarity",
+    description: "A Clarity project's traffic, engagement and frustration signals for the last 3 days.",
+    serverUrl: "https://www.clarity.ms/export-data/api/v1",
+    auth: ["api_key"],
+    native: true,
+    scopes: {
+      "insights.read": s(
+        "Read the dashboard",
+        "Read the project's figures for the last 1 to 3 days, by browser, device, country, source, campaign or page. Clarity allows 10 reads a day per project.",
+      ),
+    },
+    tools: {
+      live_insights: { scope: "insights.read", ours: true },
+    },
+  },
 };
 
 /** Our scope string for a connector scope, as stored in `agent_scopes`: `github:pr.merge`. */
 export const connectorScope = (connector: string, scope: string) => `${connector}:${scope}`;
+
+/**
+ * Name the model sees for a connector tool: `github_merge_pull_request`. A prefix takes underscores only (`meta-ads_…`
+ * would read as two words); the tool's own name keeps its hyphens.
+ */
+export const exposedToolName = (prefix: string, tool: string) =>
+  `${prefix.replace(/-/g, "_")}_${tool}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+
+/**
+ * The one name of a catalog connector's tool: what the agent calls, what its access lists and what a grant or a denial
+ * of it is stored by. It starts with its connection's prefix, but for the git tools, served under the catalog's name.
+ */
+export const catalogToolName = (c: { connector: string; toolPrefix: string }, tool: string) =>
+  isGitHostId(c.connector) && CONNECTOR_CATALOG[c.connector]?.tools[tool]?.ours
+    ? tool
+    : exposedToolName(c.toolPrefix, tool);
+
+/**
+ * A grant or a denial of one tool (`tool:…`, `deny:…`) under that one name: access used to list our own connectors'
+ * tools by the catalog's bare name (`deny:send_message`), so grants stored then, and an app opened before, still say
+ * it. Any other scope as it is.
+ */
+export function fullToolScope(c: { connector: string; toolPrefix: string } | null | undefined, scope: string): string {
+  const [, kind, tool] = /^(tool:|deny:)(.+)$/.exec(scope) ?? [];
+  const def = c && CONNECTOR_CATALOG[c.connector];
+  return kind && tool && def && Object.hasOwn(def.tools, tool) ? `${kind}${catalogToolName(c, tool)}` : scope;
+}
 
 /** Fills an approval title template with the call's parameters. */
 export function fillTitle(template: string, input: Record<string, unknown>): string {

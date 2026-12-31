@@ -1,4 +1,4 @@
-import { keys, useApi } from "@agenteschat/client";
+import { type ApprovalEmailFile, keys, useApi, useArtifact } from "@agenteschat/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { router } from "@/ui/navigation";
@@ -6,13 +6,13 @@ import { useOrgId } from "../shared/hooks";
 import { type FileRef, fileRoute, whereKnown } from "./logic";
 
 /**
- * Opens a file from wherever it shows (a message, the Drive, a search, a file's pill, a task): a picture or a video
- * straight in the picture viewer, one transition, among the pictures and videos beside it (`siblings`, in the order
- * they show); anything else in the file screen (`fileRoute`). `from`: the deck it opened from, told where the person
- * stops; `replace`: in the current screen's place (a file's link that turned out to be a picture).
+ * Opens a file from wherever it shows (the Drive, a search, a file's pill, a task): a picture or a video straight in
+ * the picture viewer, one transition, among the pictures and videos beside it (`siblings`, in the order they show);
+ * anything else in the file screen (`fileRoute`). A message's pictures and videos open in the lightbox instead
+ * (`openMedia`). `replace`: in the current screen's place (a file's link that turned out to be a picture).
  */
-export function openFile(ref: FileRef, siblings?: readonly FileRef[], how: { from?: string; replace?: boolean } = {}) {
-  const route = fileRoute(ref, siblings, how.from);
+export function openFile(ref: FileRef, siblings?: readonly FileRef[], how: { replace?: boolean } = {}) {
+  const route = fileRoute(ref, siblings);
   if (how.replace) router.replace(route);
   else router.push(route);
 }
@@ -42,4 +42,11 @@ export function useOpenFile() {
     },
     [api, qc, orgId],
   );
+}
+
+/** Opens a file an email carries as files open everywhere; undefined until it is known that this person sees it. */
+export function useOpenEmailFile({ id, version, name }: Pick<ApprovalEmailFile, "id" | "version" | "name">) {
+  const open = useOpenFile();
+  const seen = useArtifact(useOrgId(), id).data;
+  return id && seen ? () => void open({ id, title: name, ...(version ? { version } : {}) }) : undefined;
 }

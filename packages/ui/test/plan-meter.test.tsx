@@ -27,13 +27,17 @@ const at = (ms: number) => new Date(NOW + ms).toISOString();
 
 const text: PlanMeterText = {
   window: (w) => (w.kind === "five_hour" ? "5 horas" : w.kind === "seven_day" ? "Semana" : (w.label ?? "Outro")),
+  used: (percent) => `${percent}% usado`,
   short: (w) => (w.kind === "five_hour" ? "5h" : w.kind === "seven_day" ? "semana" : (w.label ?? "outro")),
   resets: (iso) => `renova ${iso.slice(11, 16)}`,
   almost: "Quase no limite",
   limited: (until) => (until ? `No limite até ${until.slice(11, 16)}` : "No limite"),
+  paid: (by) => (by === "credits" ? "Usando os créditos" : "Usando o uso extra"),
+  credits: (c) => (c.left ? { name: "Créditos", amount: c.unlimited ? "Ilimitados" : String(c.balance) } : null),
   updated: (iso) => `Atualizado ${iso.slice(11, 16)}`,
   ago: (iso) => `atualizado ${iso.slice(11, 16)}`,
   stale: (iso) => `números antigos, de ${iso.slice(11, 16)}`,
+  lastRead: (windows, iso) => `${windows}: última leitura ${iso.slice(11, 16)}`,
 };
 
 const rows = (el: HTMLElement) =>
@@ -58,9 +62,9 @@ test("a bar per window, tightest first, each with its percentage and reset; how 
   expect(el.querySelector(".ac-planmeter__state")).toBeNull();
   // The same share: the shorter window first.
   expect(rows(el)).toEqual([
-    ["5 horas", "62%", "renova 14:00"],
-    ["Semana", "35%", "renova 12:00"],
-    ["Fable", "35%", null],
+    ["5 horas", "62% usado", "renova 14:00"],
+    ["Semana", "35% usado", "renova 12:00"],
+    ["Fable", "35% usado", null],
   ]);
   const meters = [...el.querySelectorAll("[role=meter]")];
   expect(meters.map((m) => [m.getAttribute("aria-label"), m.getAttribute("aria-valuenow")])).toEqual([
@@ -172,7 +176,7 @@ test("a window whose reset already passed is empty again, and the limit with it"
   ]);
   expect(planState(usage, NOW).state).toBe("ok");
   const { container } = render(<PlanMeter usage={usage} text={text} now={NOW} />);
-  expect(rows(container)[1]).toEqual(["5 horas", "0%", null]);
+  expect(rows(container)[1]).toEqual(["5 horas", "0% usado", null]);
 });
 
 test("compact: the two tightest windows in one line after the account's name, one bar for the fullest, every window on hover", () => {
@@ -186,12 +190,12 @@ test("compact: the two tightest windows in one line after the account's name, on
   };
   const { container } = render(<PlanMeter usage={usage} text={text} now={NOW} compact label="Claude Team" />);
   const el = container.querySelector(".ac-planmeter--compact") as HTMLElement;
-  expect(el.querySelector(".ac-planmeter__line")?.textContent).toBe("Claude Team · semana 40% · 5h 12%");
+  expect(el.querySelector(".ac-planmeter__line")?.textContent).toBe("Claude Team · semana 40% · 5h 12% usado");
   const meters = [...el.querySelectorAll("[role=meter]")];
   expect(meters.map((m) => [m.getAttribute("aria-label"), m.getAttribute("aria-valuenow")])).toEqual([
     ["Semana", "40"],
   ]);
-  expect(el.title).toBe("Semana 40% · renova 12:00\n5 horas 12% · renova 14:00\nFable 3%");
+  expect(el.title).toBe("Semana 40% usado · renova 12:00\n5 horas 12% usado · renova 14:00\nFable 3% usado");
   // Far from the limit: no state line, no reset, no age.
   expect(el.dataset.state).toBe("ok");
   expect(el.querySelector(".ac-planmeter__state")).toBeNull();
@@ -200,7 +204,7 @@ test("compact: the two tightest windows in one line after the account's name, on
   cleanup();
   // Where the name is the row's own title (Contas de IA): the windows alone.
   const bare = render(<PlanMeter usage={usage} text={text} now={NOW} compact />).container;
-  expect(bare.querySelector(".ac-planmeter__line")?.textContent).toBe("semana 40% · 5h 12%");
+  expect(bare.querySelector(".ac-planmeter__line")?.textContent).toBe("semana 40% · 5h 12% usado");
 });
 
 test("compact near the limit says when it renews, and at the limit until when", () => {
@@ -218,7 +222,7 @@ test("compact near the limit says when it renews, and at the limit until when", 
       compact
     />,
   ).container;
-  expect(almost.querySelector(".ac-planmeter__line")?.textContent).toBe("semana 91% · 5h 20%");
+  expect(almost.querySelector(".ac-planmeter__line")?.textContent).toBe("semana 91% · 5h 20% usado");
   expect(almost.querySelector(".ac-planmeter__state")?.textContent).toBe("Quase no limite · renova 13:00");
   cleanup();
   const full = render(
@@ -243,15 +247,15 @@ test("compact says how old its numbers are from 10 minutes, and out of date past
         compact
       />,
     ).container.querySelector(".ac-planmeter--compact") as HTMLElement;
-  expect(read(9 * 60_000).querySelector(".ac-planmeter__line")?.textContent).toBe("5h 30%");
+  expect(read(9 * 60_000).querySelector(".ac-planmeter__line")?.textContent).toBe("5h 30% usado");
   cleanup();
   const old = read(51 * 60_000);
-  expect(old.querySelector(".ac-planmeter__line")?.textContent).toBe("5h 30% · atualizado 11:09");
+  expect(old.querySelector(".ac-planmeter__line")?.textContent).toBe("5h 30% usado · atualizado 11:09");
   expect(old.dataset.stale).toBeUndefined();
   cleanup();
   const stale = read(7 * HOUR);
-  // Past 6 hours a number is no longer one to trust: only how old it is, and no bar.
-  expect(stale.querySelector(".ac-planmeter__line")?.textContent).toBe("5h atualizado 05:00");
+  // Past 6 hours a number is no longer one to trust: only when it was last read, and no bar.
+  expect(stale.querySelector(".ac-planmeter__line")?.textContent).toBe("5h: última leitura 05:00");
   expect(stale.dataset.stale).toBe("true");
   expect(stale.querySelector("[role=meter]")).toBeNull();
   expect(planLine({ windows: [{ kind: "five_hour", usedPercent: 30 }], at: at(-6 * HOUR) }, text, NOW)).toMatchObject({
@@ -451,11 +455,11 @@ test("full meter: a model group's quotas under its own heading, after the accoun
     li.querySelector(".ac-planmeter__pct")?.textContent,
   ]);
   expect(items).toEqual([
-    ["Todos os modelos", "5 horas", "3%"],
-    [null, "Semana", "2%"],
-    ["Só Claude and GPT", "Semana", "100%"],
-    [null, "5 horas", "0%"],
-    ["Só Gemini 4 Argon", "Semana", "1%"],
+    ["Todos os modelos", "5 horas", "3% usado"],
+    [null, "Semana", "2% usado"],
+    ["Só Claude and GPT", "Semana", "100% usado"],
+    [null, "5 horas", "0% usado"],
+    ["Só Gemini 4 Argon", "Semana", "1% usado"],
   ]);
   // The account isn't at its limit, and each bar says whose it is.
   expect((container.firstChild as HTMLElement).dataset.state).toBe("ok");
@@ -479,13 +483,18 @@ test("a window whose own reading is out of date shows only its age, after the kn
     ["seven_day", true],
   ]);
   const line = planLine(usage, text, NOW);
-  expect(line).toMatchObject({ line: "5h 12% · semana atualizado 05:00", stale: true, age: null, state: "ok" });
+  expect(line).toMatchObject({
+    line: "5h 12% usado · semana: última leitura 05:00",
+    stale: true,
+    age: null,
+    state: "ok",
+  });
   expect(line?.top?.kind).toBe("five_hour");
-  expect(line?.title).toBe("5 horas 12% · renova 14:00\nSemana atualizado 05:00 · renova 12:00");
+  expect(line?.title).toBe("5 horas 12% usado · renova 14:00\nSemana: última leitura 05:00");
   // The full meter: its age in place of the percentage, no bar, no reset it may no longer have.
   const { container } = render(<PlanMeter usage={usage} text={text} now={NOW} />);
   expect(rows(container)).toEqual([
-    ["5 horas", "12%", "renova 14:00"],
+    ["5 horas", "12% usado", "renova 14:00"],
     ["Semana", "atualizado 05:00", null],
   ]);
   expect([...container.querySelectorAll("[role=meter]")].map((m) => m.getAttribute("aria-label"))).toEqual(["5 horas"]);
@@ -499,4 +508,40 @@ test("a window whose own reading is out of date shows only its age, after the kn
     used: 0,
     stale: false,
   });
+});
+
+test("a full week with credits left isn't at its limit: it says so and how many, except where the plan is lent", () => {
+  const usage: PlanMeterUsage = {
+    windows: [{ kind: "seven_day", usedPercent: 100, resetsAt: at(48 * HOUR) }],
+    credits: { left: true, balance: 1250 },
+    creditsOn: true,
+    at: at(-60_000),
+  };
+  const { container } = render(<PlanMeter usage={usage} text={text} now={NOW} />);
+  const el = container.querySelector(".ac-planmeter") as HTMLElement;
+  expect(el.dataset.level).toBe("almost");
+  expect(el.querySelector(".ac-planmeter__state")?.textContent).toBe("Usando os créditos");
+  expect(rows(el)).toEqual([
+    ["Semana", "100% usado", "renova 12:00"],
+    ["Créditos", "1250", null],
+  ]);
+  expect(planLine(usage, text, NOW)?.alert).toBe("Usando os créditos · 1250 · renova 12:00");
+  expect(planState(usage, NOW).state).toBe("almost");
+  expect(planState(usage, NOW, false)).toMatchObject({ state: "limited", until: at(48 * HOUR) });
+  // A refusal is a refusal, and no credits leaves the limit as it was.
+  expect(planState({ ...usage, limited: true }, NOW).state).toBe("limited");
+  expect(planState({ ...usage, credits: { left: false, ended: true } }, NOW).state).toBe("limited");
+});
+
+test("credits its owner didn't turn on are shown, never gone on into: the full week is the limit", () => {
+  const usage: PlanMeterUsage = {
+    windows: [{ kind: "seven_day", usedPercent: 100, resetsAt: at(48 * HOUR) }],
+    credits: { left: true, balance: 1250 },
+    at: at(-60_000),
+  };
+  expect(planState(usage, NOW)).toMatchObject({ state: "limited", until: at(48 * HOUR) });
+  const { container } = render(<PlanMeter usage={usage} text={text} now={NOW} />);
+  const el = container.querySelector(".ac-planmeter") as HTMLElement;
+  expect(el.dataset.level).toBe("limited");
+  expect(rows(el)).toContainEqual(["Créditos", "1250", null]);
 });

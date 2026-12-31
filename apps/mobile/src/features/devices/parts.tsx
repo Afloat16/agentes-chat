@@ -1,29 +1,39 @@
 import type { ComputerDevice, DeviceStatus, PhoneDevice } from "@agenteschat/client";
 import { useRoles } from "@agenteschat/client";
-import { permissionWaitLines } from "@agenteschat/client/lib/devices";
+import {
+  cleanDescription,
+  DEVICE_DESCRIPTION_MAX,
+  joinLends,
+  permissionWaitLines,
+  workFailedLines,
+} from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { computerShape } from "@agenteschat/client/lib/machines";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, TextInput, View } from "react-native";
-import { ComputerPortrait } from "@/computer/ComputerPortrait";
+import { StyleSheet, View } from "react-native";
+import { ComputerIcon, ComputerPortrait } from "@/computer/ComputerPortrait";
 import { useOrg } from "@/providers/org";
 import {
   Button,
   Chip,
   CodeWords,
-  fieldText,
+  DecisionRow,
   GroupedField,
   GroupedList,
   GroupedRow,
+  GroupedTextField,
   Icon,
   InkOrbit,
   Text,
   useToast,
 } from "@/ui";
-import { AskButtons } from "../chat/asks";
 import { AgentFace } from "../shared/Face";
-import { useColors, useDirectory, useMeId, useWhen } from "../shared/hooks";
-import { successHaptic, useSurface } from "../shared/parts";
+import { useColors, useDirectory, useMeId, useSince, useWhen } from "../shared/hooks";
+import { PromptForm } from "../shared/PromptForm";
+import { successHaptic, Tile } from "../shared/parts";
+import { SheetHostProvider, useSheet } from "../shared/SheetHost";
+import { WAITING_FACE, WaitingCard } from "../shared/WaitingCard";
 import { audienceText, computerPortrait, type DeviceJoin, joinFacts, phonePortrait, statusView } from "./logic";
 import { useDeviceMutation, useDevices } from "./queries";
 
@@ -103,41 +113,48 @@ export function useAudienceText() {
 
 /**
  * A computer that ran a connect link, waiting for the link's maker: "build-box wants to join Acme", its facts (system,
- * address, rough place) and Let it join / Deny. Answered here, it leaves the list by itself.
+ * address, rough place) and Let it join / Refuse. Answered here, it leaves the list by itself. The same card among the
+ * devices and in the inbox, whose notice is over once it is answered (`onDone`).
  */
-export function JoinRequestCard({ request: r }: { request: DeviceJoin }) {
+export function JoinRequestCard({ request: r, onDone }: { request: DeviceJoin; onDone?: (joined: boolean) => void }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const surface = useSurface();
+  const c = useColors();
+  const since = useSince();
+  const name = r.name || r.hostname;
   return (
-    <View style={[styles.card, surface]}>
-      <Text variant="callout" tone="ink" style={styles.bold}>
-        {t("mobile.devices.join.title", { name: r.name || r.hostname, org: org?.name ?? "" })}
-      </Text>
-      <Text variant="small" tone="muted">
+    <WaitingCard
+      leading={
+        <Tile size={WAITING_FACE}>
+          <ComputerIcon kind={computerShape(r)} size={18} color={c.muted} />
+        </Tile>
+      }
+      name={name}
+      from={since(r.createdAt)}
+      title={t("mobile.devices.join.title", { name, org: org?.name ?? "" })}
+      decision={<JoinButtons request={r} {...(onDone ? { onDone } : {})} />}
+    >
+      <Text variant="subhead" tone="muted">
         {joinFacts(t, r)}
       </Text>
-      <JoinInternetLine />
-      <View style={styles.buttons}>
-        <JoinButtons request={r} />
-      </View>
-    </View>
+      <JoinInternetLine os={r.os} />
+    </WaitingCard>
   );
 }
 
-/** Under Let it join, in a workspace with its own computer: this computer will lend it its internet (ADR 0237). */
-export function JoinInternetLine() {
+/** Over Let it join, where computers lend their internet: this one will too, but a server box (ADR 0237). */
+function JoinInternetLine({ os }: { os: string }) {
   const { t } = useTranslation();
-  const lends = useDevices().data?.devices.some((d) => d.machineKind === "managed") === true;
+  const lends = joinLends(useDevices().data, os);
   return lends ? (
-    <Text variant="small" tone="muted">
+    <Text variant="subhead" tone="muted">
       {t("devices.shareInternetJoin")}
     </Text>
   ) : null;
 }
 
-/** Let it join / Deny for a computer asking to join, on its card or on its notice in Atividade. */
-export function JoinButtons({ request: r, onDone }: { request: DeviceJoin; onDone?: (joined: boolean) => void }) {
+/** Let it join / Refuse, at the foot of the card of a computer asking to join. */
+function JoinButtons({ request: r, onDone }: { request: DeviceJoin; onDone?: (joined: boolean) => void }) {
   const { t } = useTranslation();
   const toast = useToast();
   const approve = useDeviceMutation((api, orgId, id: string) => api.devices.approveRequest(orgId, id, {}));
@@ -145,11 +162,11 @@ export function JoinButtons({ request: r, onDone }: { request: DeviceJoin; onDon
   const busy = approve.isPending || deny.isPending;
   const failed = (err: unknown) => toast({ title: errorText(t, err), icon: "x" });
   return (
-    <AskButtons
-      primary={
+    <DecisionRow
+      main={
         <Button
           variant="primary"
-          size="card"
+          size="ask"
           wide
           label={t("mobile.devices.join.allow")}
           disabled={busy}
@@ -165,9 +182,9 @@ export function JoinButtons({ request: r, onDone }: { request: DeviceJoin; onDon
           }
         />
       }
-      secondary={
+      other={
         <Button
-          size="card"
+          size="ask"
           variant="secondary"
           wide
           label={t("mobile.devices.join.deny")}
@@ -210,58 +227,92 @@ export function ConnectedHero({ portrait, title, line }: { portrait: ReactNode; 
   );
 }
 
-/**
- * A phone's name, typed in place as the account's name is (`GroupedField`): saved when the keyboard closes, if it
- * changed (who may change it only).
- */
+/** A phone's name on its page: a row that opens its own form (who may change it only), as a file's name in the Drive. */
 export function PhoneNameField({ phone }: { phone: Pick<PhoneDevice, "id" | "name" | "mayManage"> }) {
+  return (
+    <SheetHostProvider>
+      <PhoneName phone={phone} />
+    </SheetHostProvider>
+  );
+}
+
+/**
+ * What a device is for, in a few words: agents read it to pick the right one (as a description, never as
+ * instructions). Typed in place and saved when the keyboard closes, if it changed; read-only to who may not change it.
+ */
+export function DeviceDescriptionField({
+  description,
+  mayManage,
+  onSave,
+}: {
+  description: string;
+  mayManage: boolean;
+  onSave: (description: string, done: { onError: (err: unknown) => void }) => void;
+}) {
   const { t } = useTranslation();
-  const c = useColors();
   const toast = useToast();
-  const [name, setName] = useState(phone.name);
-  const rename = useDeviceMutation((api, orgId, v: string) => api.devices.updatePhone(orgId, phone.id, { name: v }));
-  const save = () => {
-    const clean = name.trim();
-    if (!clean || clean === phone.name) {
-      setName(phone.name);
-      return;
-    }
-    rename.mutate(clean, {
-      onSuccess: () => toast({ title: t("mobile.devices.page.renamed", { name: clean }), icon: "check" }),
-      onError: (err) => {
-        setName(phone.name);
-        toast({ title: errorText(t, err), icon: "x" });
-      },
-    });
-  };
-  const label = t("mobile.devices.page.name");
-  if (!phone.mayManage)
+  const [text, setText] = useState(description);
+  const label = t("devices.description.title");
+  if (!mayManage)
     return (
-      <GroupedField label={label}>
-        <Text variant="callout" numberOfLines={1}>
-          {phone.name}
+      <GroupedField label={label} stacked>
+        <Text variant="callout" tone={description ? "ink" : "muted"}>
+          {description || t("devices.description.none")}
         </Text>
       </GroupedField>
     );
+  const save = () => {
+    const clean = cleanDescription(text);
+    setText(clean);
+    if (clean === description) return;
+    onSave(clean, {
+      onError: (err) => toast({ title: errorText(t, err), icon: "x" }),
+    });
+  };
   return (
-    <GroupedField label={label}>
-      <TextInput
-        value={name}
-        onChangeText={setName}
-        onEndEditing={save}
-        editable={!rename.isPending}
-        returnKeyType="done"
-        autoCorrect={false}
-        accessibilityLabel={label}
-        style={[fieldText("callout"), styles.input, { color: c.ink }]}
-      />
-    </GroupedField>
+    <GroupedTextField
+      label={label}
+      hint={{ name: t("common.about", { label }), text: t("devices.description.hint") }}
+      value={text}
+      onChangeText={setText}
+      onEndEditing={save}
+      maxLength={DEVICE_DESCRIPTION_MAX}
+      multiline
+      placeholder={t("devices.description.placeholder")}
+    />
+  );
+}
+
+function PhoneName({ phone }: { phone: Pick<PhoneDevice, "id" | "name" | "mayManage"> }) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const sheet = useSheet();
+  const rename = useDeviceMutation((api, orgId, v: string) => api.devices.updatePhone(orgId, phone.id, { name: v }));
+  const label = t("mobile.devices.page.name");
+  const change = () =>
+    sheet.open(
+      <PromptForm
+        title={label}
+        placeholder={label}
+        submitLabel={t("common.save")}
+        initial={phone.name}
+        onSubmit={async (name) => {
+          try {
+            if (name !== phone.name) await rename.mutateAsync(name);
+            successHaptic();
+            sheet.close();
+          } catch (err) {
+            toast({ title: errorText(t, err), icon: "x" });
+          }
+        }}
+      />,
+    );
+  return (
+    <GroupedRow label={label} value={phone.name} {...(phone.mayManage ? { chevron: true, onPress: change } : {})} />
   );
 }
 
 const styles = StyleSheet.create({
-  // As the account's name field: the field's own line, no padding of its own at the sides.
-  input: { flex: 1, paddingVertical: 12, paddingHorizontal: 0 },
   hero: { alignItems: "center", gap: 8, paddingTop: 24, paddingBottom: 24, paddingHorizontal: 16 },
   heroTitle: { flexDirection: "row", alignItems: "center", gap: 8, maxWidth: "100%" },
   tick: { width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center" },
@@ -270,10 +321,26 @@ const styles = StyleSheet.create({
   status: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8, rowGap: 4, marginTop: 4 },
   centered: { justifyContent: "center", marginTop: 0 },
   centerText: { textAlign: "center" },
-  card: { borderRadius: 14, padding: 16, gap: 4 },
-  bold: { fontWeight: "600" },
-  buttons: { marginTop: 12 },
 });
+
+/** Under an online computer's state: its agents that can't run anything there, what to do, and what it said. */
+export function WorkFailed({ device }: { device: ComputerDevice }) {
+  const { t } = useTranslation();
+  if (!device.workFailed) return null;
+  const words = workFailedLines(t, device.workFailed, device.name);
+  return (
+    <GroupedList>
+      <GroupedRow
+        icon="info"
+        label={words.title}
+        labelLines={0}
+        sub={words.said ? `${words.next} ${words.said}` : words.next}
+        subLines={0}
+        subTone="amber"
+      />
+    </GroupedList>
+  );
+}
 
 /**
  * The OS permissions a computer waits on, under its state: what and where, that it is allowed in the agentes.chat app

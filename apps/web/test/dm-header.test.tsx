@@ -13,6 +13,7 @@ import {
   ORG_ID,
   seedDm,
   seedState,
+  withChatPrefs,
   withRightHand,
 } from "./fake-api";
 import { headerSearchBox, renderApp, screen, settle } from "./render";
@@ -52,6 +53,19 @@ describe("who the DM is with, one button", () => {
     expect(line.classList.contains("channel__topic--line")).toBe(true);
     expect(within(header).getByRole("button", { name: "Perfil de Ada" }).getAttribute("title")).toBe(line.textContent);
     expect(line.textContent).toContain("observabilidade de tudo · de");
+  });
+
+  test("on a phone the line says only what it is, as the phone app's bar: whose goes, and stays in the tip", async () => {
+    // The tail is what a phone's CSS hides (`.channel__topic-tail`, at the width the AI's pill turns into its mark).
+    const head = (h: HTMLElement) => h.querySelector(".dm-who .channel__topic--line")?.firstChild?.textContent;
+    const tail = (h: HTMLElement) => h.querySelector(".dm-who .channel__topic-tail")?.textContent;
+    const tip = (h: HTMLElement) => h.querySelector(".dm-who__hit")?.getAttribute("title");
+    let header = await go(seedState(), `dm/agent/${ADA_ID}`);
+    expect([head(header), tail(header), tip(header)]).toEqual(["Dev", " · de João", "Dev · de João"]);
+    cleanup();
+    header = await go(withRightHand(seedState()), `dm/agent/${LODI_ID}`);
+    // The right hand has no owner to say.
+    expect([head(header), tail(header)]).toEqual(["seu braço direito", undefined]);
   });
 
   test("a person's opens their profile card, as their name in a message does", async () => {
@@ -126,7 +140,7 @@ describe("the DM's search is the channel's, held to the DM", () => {
     await click(within(panel).getByRole("button", { name: "Ir para a mensagem de Ada" }));
     expect(screen().queryByRole("complementary", { name: "Resultados da busca" })).toBeNull();
     const row = document.querySelector(`article[data-message-id="m-${dm}"]`);
-    expect(row?.classList.contains("ac-msg--focus")).toBe(true);
+    expect(row?.hasAttribute("data-message-focus")).toBe(true);
   });
 
   test("a DM opened for the first time, after the DM list loaded, holds its search to it too", async () => {
@@ -137,8 +151,8 @@ describe("the DM's search is the channel's, held to the DM", () => {
       router.navigate({ to: "/org/$orgId/dm/person/$userId", params: { orgId: ORG_ID, userId: "u-joao" } }),
     );
     await settle(8);
-    const header = document.querySelector(".channel__header") as HTMLElement;
-    const box = headerSearchBox(header);
+    const box = headerSearchBox();
+    expect(box.getAttribute("placeholder")).toBe("Buscar nesta conversa");
     await act(async () => fireEvent.change(box, { target: { value: "zebra" } }));
     await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
     await act(() => new Promise((r) => setTimeout(r, 300)));
@@ -152,7 +166,7 @@ describe("where Lodi's name comes from", () => {
   const story = "O nome vem de lodestar, a estrela que guia os navegantes.";
   const cardOf = async (state: FakeState) => {
     seedDm(state, { type: "agent", id: LODI_ID });
-    await go(state, `dm/agent/${LODI_ID}`);
+    await go(withChatPrefs(state, { dmStyle: "comfortable" }), `dm/agent/${LODI_ID}`);
     await click(document.querySelector("article .profile-trigger--name") as HTMLElement);
     return screen().getByRole("dialog", { name: "Perfil" });
   };
@@ -163,7 +177,8 @@ describe("where Lodi's name comes from", () => {
     cleanup();
     const header = await go(withRightHand(seedState()), `dm/agent/${LODI_ID}`);
     await click(within(header).getByRole("button", { name: "Perfil de Lodi" }));
-    expect(document.body.textContent).toContain(story);
+    await click(screen().getByRole("button", { name: "Como funciona" }));
+    expect(screen().getByRole("dialog", { name: "Como funciona" }).textContent).toContain(story);
   });
 
   test("renamed, it has another story: none is told", async () => {
@@ -280,5 +295,112 @@ describe("the profile in the panel is part of the address", () => {
     await act(async () => router.history.back());
     await settle(8);
     expect(panel()).toBeTruthy();
+  });
+});
+
+describe("agent settings keyboard shortcut", () => {
+  const PANEL = { name: "Perfil da Ada" };
+  const panel = () => screen().queryByRole("complementary", PANEL);
+  const settingsTab = () =>
+    within(screen().getByRole("tablist", { name: "Seções da Ada" })).getByRole("tab", { name: /^Configurações/ });
+
+  test("Ctrl+. toggles the Settings panel even from the composer, stays open on incoming messages, and ignores presses while a dialog is open", async () => {
+    const state = seedState();
+    const dmId = seedDm(state, { type: "agent", id: ADA_ID }, { body: "Primeira resposta" });
+    const { router, sockets } = await renderApp(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, { api: createFakeApi(state) });
+    await settle(8);
+    const composer = document.querySelector<HTMLTextAreaElement>('textarea[id^="composer-"]');
+    composer?.focus();
+    await act(async () => fireEvent.keyDown(composer ?? window, { key: ".", code: "Period", ctrlKey: true }));
+    await settle(6);
+    expect(panel()).toBeTruthy();
+    expect(settingsTab().getAttribute("aria-selected")).toBe("true");
+    expect(router.state.location.search).toMatchObject({ agent: ADA_ID, agentTab: "settings" });
+
+    const ws = sockets.last();
+    await act(async () => {
+      ws.open();
+      ws.push({
+        type: "message.created",
+        channelId: dmId,
+        message: {
+          id: "m-dm-incoming",
+          channelId: dmId,
+          threadId: null,
+          author: { type: "agent", id: ADA_ID },
+          body: "Segunda resposta",
+          mentionedAgentIds: [],
+          agentRunId: null,
+          createdAt: new Date().toISOString(),
+        },
+      });
+    });
+    await settle(4);
+    expect(panel()).toBeTruthy();
+    expect(settingsTab().getAttribute("aria-selected")).toBe("true");
+
+    await act(async () => fireEvent.keyDown(window, { key: ".", code: "Period", ctrlKey: true }));
+    await settle(4);
+    expect(panel()).toBeNull();
+
+    await act(async () => fireEvent.keyDown(window, { key: "k", metaKey: true }));
+    await settle(2);
+    expect(screen().getByRole("dialog")).toBeTruthy();
+    await act(async () => fireEvent.keyDown(window, { key: ".", code: "Period", ctrlKey: true }));
+    await settle(4);
+    expect(panel()).toBeNull();
+  });
+
+  test("ignores a physical Period key that types a Latin letter (such as Ctrl+V on Dvorak)", async () => {
+    await go(seedState(), `dm/agent/${ADA_ID}`);
+    const paste = new KeyboardEvent("keydown", {
+      key: "v",
+      code: "Period",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => {
+      window.dispatchEvent(paste);
+    });
+    await settle(4);
+    expect(paste.defaultPrevented).toBe(false);
+    expect(panel()).toBeNull();
+  });
+
+  test("works for named editors with Cmd+. and stays silent for members without edit rights and in person DMs", async () => {
+    const editorState = seedState();
+    if (editorState.me?.organizations[0]) editorState.me.organizations[0].role = "member";
+    const editableAda = editorState.agents.find((a) => a.id === ADA_ID);
+    if (editableAda) editableAda.editors = { userIds: ["u-walter"], roleIds: [] };
+    await go(editorState, `dm/agent/${ADA_ID}`);
+    await act(async () => fireEvent.keyDown(window, { key: ".", code: "Period", metaKey: true }));
+    await settle(6);
+    expect(panel()).toBeTruthy();
+    expect(settingsTab().getAttribute("aria-selected")).toBe("true");
+    cleanup();
+
+    const memberState = seedState();
+    if (memberState.me?.organizations[0]) memberState.me.organizations[0].role = "member";
+    await go(memberState, `dm/agent/${ADA_ID}`);
+    await act(async () => fireEvent.keyDown(window, { key: ".", code: "Period", ctrlKey: true }));
+    await settle(4);
+    expect(panel()).toBeNull();
+    cleanup();
+
+    const noDetailsState = seedState();
+    if (noDetailsState.me?.organizations[0]) noDetailsState.me.organizations[0].role = "member";
+    const restrictedAda = noDetailsState.agents.find((a) => a.id === ADA_ID);
+    if (restrictedAda) restrictedAda.seesDetails = false;
+    await go(noDetailsState, `dm/agent/${ADA_ID}`);
+    await act(async () => fireEvent.keyDown(window, { key: ".", code: "Period", ctrlKey: true }));
+    await settle(4);
+    expect(panel()).toBeNull();
+    cleanup();
+
+    await go(seedState(), "dm/person/u-joao");
+    await act(async () => fireEvent.keyDown(window, { key: ".", code: "Period", ctrlKey: true }));
+    await settle(4);
+    expect(screen().queryByRole("complementary", { name: /Perfil/ })).toBeNull();
   });
 });

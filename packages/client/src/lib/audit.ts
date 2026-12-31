@@ -1,12 +1,13 @@
+import { CODING_MODES } from "@agenteschat/providers/coding";
 import type { TFunction } from "i18next";
 import type { AuditQuery, AuditRow } from "../api/types";
 import { serviceKey, toolActivity } from "./activity";
-import { approvalTitle } from "./approval-words";
+import { approvalTitle, isBranchPush } from "./approval-words";
 import { billingHoldOf } from "./billing";
 import { reviewFlaggedOf } from "./errors";
 import { formatInt, formatShortDate, lowerFirst } from "./format";
 import { COMPUTERS_ROW } from "./roles";
-import { stepLabel, toolWhy } from "./work";
+import { stepLabel, toolWhy, toolWords } from "./work";
 
 /*
  * Configurações › Auditoria in words, for the web and the phone alike: the shortcuts on top, a row's sentence
@@ -21,6 +22,9 @@ export const OPERATOR_REPLIED = "operator.support_replied";
 const byOperator = (row: AuditRow) => row.action === OPERATOR_READ || row.action === OPERATOR_REPLIED;
 /** Whoever runs the server tells the workspace, afterwards, that it read content to investigate suspected abuse. */
 export const OPERATOR_DISCLOSED = "operator.content_review_disclosed";
+
+/** What a person changed on their two-step sign-in (`auth.two_step`, ADR 0352). */
+const TWO_STEP_CHANGES = ["on", "off", "codes", "recovery", "ending", "kept", "provider"] as const;
 
 /** The shortcuts over the list: one view at a time. */
 export type AuditShow = "all" | "problems" | "waiting" | "people";
@@ -73,6 +77,12 @@ export function auditPhrase(t: TFunction, row: AuditRow, locale?: string): strin
   if (row.action === TOOL_CALL) {
     const kind = auditStr(row.details.kind);
     const connector = auditStr(row.details.connector);
+    // Refused or failed, nothing was done: never "Used…" or "Created…".
+    if (notThrough(row)) {
+      if (connector) return t("audit.call.tried", { app: connector });
+      if (kind === "computer") return t("audit.call.triedComputer");
+      return t("audit.call.triedTool", { tool: toolWords(t, row.target.id ?? "", locale) });
+    }
     if (connector) return t(kind === "read" ? "audit.call.consulted" : "audit.call.used", { app: connector });
     if (kind === "computer") return t("audit.call.computer");
     // The chat's words for our own tools ("Criou uma tarefa"); its guesses from a name's prefix ("Leu o
@@ -90,11 +100,39 @@ export function auditPhrase(t: TFunction, row: AuditRow, locale?: string): strin
   }
   if (row.action === OPERATOR_REPLIED) return t("audit.operatorReply.sentence", { who: operatorWho(t, row) });
   if (row.action === OPERATOR_DISCLOSED) return t("audit.operatorReview.sentence", { who: operatorWho(t, row) });
+  if (row.action === "connector.audience_changed") return t("audit.change.appAudience");
   if (row.action === "organization.accent_changed") return t("audit.change.accentChanged");
+  if (row.action === "organization.two_step_required")
+    return t(`audit.change.twoStep.${row.details.on === true ? "required" : "notRequired"}`);
+  if (row.action === "auth.two_step") {
+    const change = TWO_STEP_CHANGES.find((c) => c === row.details.change);
+    if (change)
+      return t(
+        `audit.change.twoStep.${change}`,
+        change === "provider" ? { provider: auditStr(row.details.provider) } : {},
+      );
+  }
+  if (row.action === "organization.agents_paused") return t("audit.change.agentsPaused");
+  if (row.action === "organization.agents_resumed") return t("audit.change.agentsResumed");
+  if (row.action === "drive.link_ended") return t("audit.change.publicLinkEnded");
+  if (row.action === "drive.link_restored") return t("audit.change.publicLinkRestored");
+  // A person sent a routine back to its agent, retiring its script (ADR 0317).
+  if (row.action === "routine.script_undone") return t("audit.change.routineScriptUndone");
   if (row.action === "agent.merged_without_asking") {
     return t("audit.change.mergedWithoutAsking", { repo: row.target.id ?? "" });
   }
+  if (row.action === "agent.approval_rule_added") return t("audit.change.approvalRuleAdded");
+  if (row.action === "agent.approval_rule_removed") return t("audit.change.approvalRuleRemoved");
   const [area = "", rest = ""] = row.action.split(".");
+  if (row.action === "coding.mode_changed") {
+    const to = auditStr(row.details.to);
+    const mode = CODING_MODES.find((m) => m === to);
+    if (mode) return t("coding.audit.mode_changed", { mode: t(`coding.mode.${mode}.title`) });
+  }
+  if (area === "coding") {
+    const what = (["destination_changed", "started", "sent", "stopped", "merged"] as const).find((s) => s === rest);
+    if (what) return t(`coding.audit.${what}`);
+  }
   if (area === "approval") {
     const status = (["approved", "refused", "expired"] as const).find((s) => s === rest);
     if (status) return t(`audit.change.approval.${status}`);
@@ -120,6 +158,10 @@ export function auditPhrase(t: TFunction, row: AuditRow, locale?: string): strin
     ).find((s) => s === rest);
     const app = auditStr(row.details.app) ?? auditStr(row.details.client);
     if (what && app) return t(`audit.change.apps.${what}`, { app });
+  }
+  if (area === "skill") {
+    const what = SKILL_ACTIONS.find((s) => s === rest);
+    if (what) return t(`audit.change.skill.${what}`);
   }
   // The Vault (ADR 0144): its own sentences, since a value shown or copied and a password manager connected don't
   // read as "<verb> <area>".
@@ -213,6 +255,16 @@ const OUTSIDE_ACTIONS: Record<string, "approved" | "removed" | "left"> = {
   "member.removed": "removed",
   "member.left": "left",
 };
+
+/** Who may do what with a skill, and what became of a change to one (ADR 0348). */
+const SKILL_ACTIONS = [
+  "access_changed",
+  "responsible_changed",
+  "change_approved",
+  "change_refused",
+  "change_withdrawn",
+  "change_reopened",
+] as const;
 
 /** The Vault's actions (ADR 0144), each with a sentence of its own. */
 const VAULT_ACTIONS = [
@@ -310,7 +362,11 @@ function auditCallTitle(t: TFunction, row: AuditRow) {
   const params = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
   // The row keeps the connection's label ("GitHub"): its key tells the tool's own name apart from it.
   const label = auditStr(row.details.connector);
-  return approvalTitle(t, { tool: row.target.id ?? "", title, params, connector: label ? serviceKey(label) : null });
+  const tool = row.target.id ?? "";
+  // The card's title says 24 h, which only an approval sets: not a kept rule or an agent that never asks.
+  const [branch, repo] = [auditStr(params.branch), auditStr(params.repo)];
+  if (isBranchPush(tool) && !row.details.approvalId && branch && repo) return `${branch} (${repo})`;
+  return approvalTitle(t, { tool, title, params, connector: label ? serviceKey(label) : null });
 }
 
 /** What the row is about in its own words (the call's title in the person's words, a change's name). */

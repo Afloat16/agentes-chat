@@ -2,22 +2,26 @@ import type { OrgRole, Person } from "@agenteschat/client";
 import { useChangeRole, useSetMemberRoles } from "@agenteschat/client";
 import { firstName } from "@agenteschat/client/lib/format";
 import { useHeldWhile } from "@agenteschat/client/lib/hold";
+import { personalHelperRole } from "@agenteschat/client/lib/personal-view";
 import {
   giveRole,
   isBelow,
+  isEveryone,
   ownerCandidates,
   PEOPLE_SEARCH_FROM,
   peopleWith,
   roleName,
 } from "@agenteschat/client/lib/roles";
+import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { matchesWords } from "@agenteschat/ui/search";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { GroupedFooter, GroupedList, GroupedRow, SearchField, useToast } from "@/ui";
+import { GROUPED_ROW, GroupedFooter, GroupedList, GroupedRow, SearchField, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { Gap, SettingsPage } from "../settings/parts";
 import { Face } from "../shared/Face";
+import { NoMatch } from "../shared/FirstUse";
 import { goBack, successHaptic, tapHaptic } from "../shared/parts";
 import { givableRoles, givesRole, OWNER_ROLE } from "./logic";
 import { ask, CargoMark, Gone, rolesHref, useFail, useMailLossAsk, useRolesData, useSetCargo, Waiting } from "./parts";
@@ -51,7 +55,6 @@ function useTakeOut() {
       if (p.userId !== viewer.userId) return take(role, name, p);
       const sure = await ask(
         { title: t("mobile.roles.people.selfTitle", { name }), text: t("mobile.roles.people.selfText", { name }) },
-        t("common.cancel"),
         t("rolesPage.remove"),
         true,
       );
@@ -103,7 +106,7 @@ export function RolePeopleScreen({ roleId }: { roleId: string }) {
           return (
             <GroupedRow
               key={p.userId}
-              leading={<Face who={{ type: "person", id: p.userId }} size={30} live={false} />}
+              leading={<Face who={{ type: "person", id: p.userId }} size={GROUPED_ROW.lead} live={false} />}
               label={p.userId === viewer.userId ? `${p.name}${t("common.youSuffix")}` : p.name}
               sub={p.email}
               subLines={2}
@@ -124,7 +127,7 @@ export function RolePeopleScreen({ roleId }: { roleId: string }) {
       </GroupedList>
       {holders.length === 0 ? <GroupedFooter>{t("rolesPage.nobody", { name })}</GroupedFooter> : null}
       {query.trim() && holders.length > 0 && shown.length === 0 ? (
-        <NoMatch q={query.trim()} clear={() => setQuery("")} />
+        <NoMatch q={query.trim()} onClear={() => setQuery("")} />
       ) : null}
     </SettingsPage>
   );
@@ -201,6 +204,7 @@ export function AddToRoleScreen({ roleId }: { roleId: string }) {
   return (
     <SettingsPage
       title={title}
+      subtitle={t("rolesPage.addSub")}
       // Adicionar in the bar, as every form's word that saves: a search's keyboard never hides it.
       action={{
         label: picked.size ? t("rolesPage.addCount", { count: picked.size }) : t("rolesPage.add"),
@@ -209,7 +213,6 @@ export function AddToRoleScreen({ roleId }: { roleId: string }) {
       }}
       busy={busy}
     >
-      <GroupedFooter>{t("rolesPage.addSub")}</GroupedFooter>
       {candidates.length > PEOPLE_SEARCH_FROM ? (
         <View style={styles.search}>
           <SearchField
@@ -225,12 +228,12 @@ export function AddToRoleScreen({ roleId }: { roleId: string }) {
         {shown.map((p) => (
           <GroupedRow
             key={p.userId}
-            leading={<Face who={{ type: "person", id: p.userId }} size={30} live={false} />}
+            leading={<Face who={{ type: "person", id: p.userId }} size={GROUPED_ROW.lead} live={false} />}
             label={p.name}
             sub={p.email}
             subLines={2}
-            media
             checked={picked.has(p.userId)}
+            many
             onPress={() => {
               tapHaptic();
               setPicked((now) => {
@@ -244,7 +247,7 @@ export function AddToRoleScreen({ roleId }: { roleId: string }) {
       </GroupedList>
       {candidates.length === 0 ? <GroupedFooter>{t("rolesPage.noOneLeft", { name })}</GroupedFooter> : null}
       {query.trim() && candidates.length > 0 && shown.length === 0 ? (
-        <NoMatch q={query.trim()} clear={() => setQuery("")} />
+        <NoMatch q={query.trim()} onClear={() => setQuery("")} />
       ) : null}
     </SettingsPage>
   );
@@ -252,24 +255,33 @@ export function AddToRoleScreen({ roleId }: { roleId: string }) {
 
 /**
  * Cargos de Carla, from Membros: a switch per cargo the viewer may give, each saving on its own (the mailbox
- * question first when it would take one), every switch off while one saves. Todos is everyone's: said under them.
+ * question first when it would take one), every switch off while one saves. Under them, only what the list leaves out
+ * (none to give, a personal workspace's helper role, cargos above the viewer's), as the web's menu: never Todos, which
+ * it never lists.
  */
 export function PersonRolesScreen({ userId }: { userId: string }) {
   const { t } = useTranslation();
   const fail = useFail();
-  const { data, people, failed, error, retry, viewer } = useRolesData();
+  const { org, data, people, failed, error, retry, viewer } = useRolesData();
   const cargo = useSetCargo();
   const person = people?.find((p) => p.userId === userId);
   const title = person ? t("members.rolesOf", { name: firstName(person.name) }) : t("rolesPage.rolesCta");
   if (!data || !people) return <Waiting title={title} failed={failed} error={error} retry={retry} />;
   if (!person) return <Gone title={title} />;
   const roles = givableRoles(data.roles);
+  const helper = isPersonal(org) ? personalHelperRole(data.roles) : null;
+  const note = !roles.length
+    ? t("members.noRolesToGive")
+    : helper
+      ? t("members.everyoneNotePersonal", { role: helper.name })
+      : data.roles.some((r) => !isEveryone(r) && !r.givable)
+        ? t("members.rolesAbove")
+        : null;
   const flip = async (role: OrgRole, on: boolean) => {
     if (!on && person.userId === viewer.userId) {
       const name = roleName(t, role);
       const sure = await ask(
         { title: t("mobile.roles.people.selfTitle", { name }), text: t("mobile.roles.people.selfText", { name }) },
-        t("common.cancel"),
         t("rolesPage.remove"),
         true,
       );
@@ -290,7 +302,7 @@ export function PersonRolesScreen({ userId }: { userId: string }) {
           return (
             <GroupedRow
               key={r.id}
-              leading={<CargoMark role={r} size={30} />}
+              leading={<CargoMark role={r} />}
               label={r.name}
               labelLines={0}
               media
@@ -301,21 +313,8 @@ export function PersonRolesScreen({ userId }: { userId: string }) {
           );
         })}
       </GroupedList>
-      <GroupedFooter>{roles.length ? t("members.everyoneNote") : t("members.noRolesToGive")}</GroupedFooter>
+      {note && <GroupedFooter>{note}</GroupedFooter>}
     </SettingsPage>
-  );
-}
-
-/** A search that names nobody: what was looked for, and a way to clear it. */
-function NoMatch({ q, clear }: { q: string; clear: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <>
-      <GroupedFooter>{t("rolesPage.holders.noMatch", { q })}</GroupedFooter>
-      <GroupedList>
-        <GroupedRow icon="x" label={t("filters.clearSearch")} onPress={clear} />
-      </GroupedList>
-    </>
   );
 }
 

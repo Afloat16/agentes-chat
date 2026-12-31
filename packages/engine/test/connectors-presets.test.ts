@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { dark } from "@agenteschat/tokens";
+import { contrastRatio } from "@agenteschat/tokens/accent";
+import { markOnDark } from "@agenteschat/tokens/mark-surface";
 import {
   CONNECTOR_BRANDS,
   type ConnectorDeps,
+  classifyByRules,
   completeOAuth,
   connectorListing,
   createApiKeyConnection,
@@ -13,6 +17,7 @@ import {
   probeMcpServer,
   revokeAtProvider,
   startOAuth,
+  type ToolClass,
 } from "../src";
 import { type Fixture, setup } from "./fixtures";
 
@@ -31,6 +36,8 @@ describe("one-click MCP connectors", () => {
     expect(mcpPreset("linear")?.serverUrl).toBe("https://mcp.linear.app/mcp");
     expect(presetForServer("https://mcp.linear.app/mcp/")?.id).toBe("linear");
     expect(presetForServer("https://example.com/mcp")).toBeNull();
+    expect(presetForServer("https://backend.composio.dev/api/v3.1/toolkits/unknown_service")).toBeNull();
+    expect(() => presetForServer("not a url")).toThrow(TypeError);
   });
 
   test("Datadog: one preset per site, each at its own site's server", () => {
@@ -74,6 +81,18 @@ describe("one-click MCP connectors", () => {
     ]);
     expect(mcpPreset("vercel")).toMatchObject({ serverUrl: "https://mcp.vercel.com", category: "dev", soon: true });
     expect(mcpPreset("figma")).toMatchObject({ serverUrl: "https://mcp.figma.com/mcp", soon: true });
+    // Those that refuse only our https return sign in through the desktop app (ADR 0299), and stay soon until a real
+    // sign-in proves it.
+    expect(
+      MCP_PRESETS.filter((p) => p.returnsToComputer)
+        .map((p) => [p.id, p.soon])
+        .sort(),
+    ).toEqual(
+      ["canva", "figma", "intercom", "intercom-eu", "mercadopago", "semrush", "square", "vercel"].map((id) => [
+        id,
+        true,
+      ]),
+    );
     const listed = connectorListing({ oauthApps: {} });
     const entry = (id: string) => listed.find((e) => e.id === id);
     expect(entry("asana")).toMatchObject({ kind: "remote_mcp", available: false, soon: true });
@@ -104,15 +123,229 @@ describe("one-click MCP connectors", () => {
     expect(auth(false)).toMatchObject({ intercom: ["oauth", "api_key"], "intercom-eu": ["oauth", "api_key"] });
   });
 
+  test("PlanetScale: its own server, one click with OAuth or its service token as the key (a Bearer token)", () => {
+    const url = "https://mcp.pscale.dev/mcp/planetscale";
+    expect(presetForServer(`${url}/`)).toMatchObject({ id: "planetscale", category: "dev" });
+    expect(presetForServer(url)?.keyScheme).toBeUndefined();
+    expect(connectorListing({ oauthApps: {}, cloud: true }).find((e) => e.id === "planetscale")).toMatchObject({
+      kind: "remote_mcp",
+      serverUrl: url,
+      available: true,
+      soon: false,
+      auth: ["oauth", "api_key"],
+      iconUrl: "/connectors/planetscale.svg",
+    });
+  });
+
+  test("the one-click servers checked 2026-12: each at its vendor's address, in its mark, connectable here and on the Cloud", () => {
+    const tiles: [string, string, string][] = [
+      ["descript", "https://api.descript.com/v2/mcp", "marketing"],
+      ["runway", "https://mcp.runwayml.com/mcp", "marketing"],
+      ["huggingface", "https://huggingface.co/mcp?login", "dev"],
+      ["apollo", "https://mcp.apollo.io/mcp", "sales"],
+      ["mailchimp", "https://mcp.mailchimp.com/mcp", "marketing"],
+      ["cloudflare", "https://mcp.cloudflare.com/mcp", "dev"],
+      ["cloudflare-browser", "https://browser.mcp.cloudflare.com/mcp", "automation"],
+      ["perplexity", "https://api.perplexity.ai/mcp", "automation"],
+      ["tavily", "https://mcp.tavily.com/mcp", "automation"],
+      ["exa", "https://mcp.exa.ai/mcp", "automation"],
+      ["firecrawl", "https://mcp.firecrawl.dev/v2/mcp-oauth", "automation"],
+      ["apify", "https://mcp.apify.com", "automation"],
+      ["context7", "https://mcp.context7.com/mcp/oauth", "dev"],
+      ["digitalocean", "https://mcp.digitalocean.com/mcp", "dev"],
+      ["render", "https://mcp.render.com/mcp", "dev"],
+      ["otter", "https://mcp.otter.ai/mcp", "docs"],
+      ["readai", "https://api.read.ai/mcp", "docs"],
+      ["lucid", "https://mcp.lucid.app/mcp", "docs"],
+      ["lucid-readonly", "https://mcp.lucid.app/mcp/readonly", "docs"],
+      ["egnyte", "https://mcp-server.egnyte.com/mcp", "docs"],
+      ["cloudinary", "https://asset-management.mcp.cloudinary.com/mcp", "marketing"],
+      ["similarweb", "https://mcp.similarweb.com", "marketing"],
+      ["customerio", "https://mcp.customer.io/mcp", "marketing"],
+      ["customerio-eu", "https://mcp-eu.customer.io/mcp", "marketing"],
+      ["helpscout", "https://mcp.helpscout.net/mcp", "support"],
+      ["gorgias", "https://mcp.gorgias.com/mcp", "support"],
+      ["pylon", "https://mcp.usepylon.com", "support"],
+      ["pylon-eu", "https://mcp.eu.usepylon.com", "support"],
+      ["ramp", "https://mcp.ramp.com/mcp", "payments"],
+      ["hex", "https://app.hex.tech/mcp", "data"],
+      ["clickhouse", "https://mcp.clickhouse.cloud/mcp", "data"],
+      ["motherduck", "https://api.motherduck.com/mcp", "data"],
+    ];
+    for (const cloud of [true, false]) {
+      const listed = connectorListing({ oauthApps: {}, cloud });
+      for (const [id, url, category] of tiles) {
+        expect(presetForServer(`${url}/`)?.id).toBe(id);
+        const entry = listed.find((e) => e.id === id);
+        expect(entry).toMatchObject({
+          kind: "remote_mcp",
+          category,
+          serverUrl: url,
+          available: true,
+          soon: false,
+          auth: ["oauth", "api_key"],
+        });
+        expect(entry?.iconUrl).toMatch(/^\/connectors\/[a-z0-9]+\.svg$/);
+      }
+    }
+  });
+
+  test("a preset's own scopes ask for less than its server offers: Ramp and Hugging Face only read", () => {
+    expect(mcpPreset("ramp")?.scopes?.every((s) => s.endsWith(":read"))).toBe(true);
+    expect(mcpPreset("huggingface")?.scopes).toEqual(["openid", "profile", "read-mcp", "read-repos"]);
+    expect(mcpPreset("customerio")?.scopes).toEqual(["read", "write"]);
+    expect(mcpPreset("gorgias")?.scopes).not.toContain("rules:write");
+  });
+
+  test("a preset's asking tools arrive asking for approval, whatever their name or hints; admins may free them, our own sensitive words stay locked", () => {
+    const asks = (id: string, name: string, hints: { readOnlyHint?: boolean } = {}) =>
+      classifyByRules({ name, ...hints }, [], [], mcpPreset(id)?.askTools);
+    const unlocked: ToolClass = { level: "approval", source: "preset", reason: "preset_ask", sensitive: false };
+    expect(asks("runway", "generate_video")).toEqual(unlocked);
+    // `edit` and `create` would make them plain writes.
+    expect(asks("runway", "edit_video")).toEqual(unlocked);
+    expect(asks("runway", "create_ad")).toEqual(unlocked);
+    expect(asks("descript", "create_social_clips")).toEqual(unlocked);
+    // DigitalOcean's router: `invoke_tool` runs any of its tools.
+    expect(asks("digitalocean", "invoke_tool")).toEqual(unlocked);
+    expect(asks("mailchimp", "mailchimp_post_campaigns_id_actions_schedule")).toEqual(unlocked);
+    expect(asks("mailchimp", "mailchimp_call_tool", { readOnlyHint: true })).toEqual(unlocked);
+    expect(asks("apollo", "apollo_people_bulk_match")).toEqual(unlocked);
+    expect(asks("descript", "prompt_project_agent")).toEqual(unlocked);
+    // Cloudflare's code mode: `execute` runs any API call, `search` only reads its spec.
+    expect(asks("cloudflare", "execute")).toEqual(unlocked);
+    expect(asks("cloudflare", "search")).toMatchObject({ level: "read" });
+    // Not on a list, the usual rules: a read stays free.
+    expect(asks("runway", "get_task")).toMatchObject({ level: "read" });
+    // On a list but sending by its own name: still locked.
+    expect(classifyByRules({ name: "send_campaign" }, [], [], ["send_campaign"])).toMatchObject({ sensitive: true });
+  });
+
+  test("ElevenLabs: its hosted server, signing in only (it takes no key), here and on the Cloud", () => {
+    const url = "https://api.elevenlabs.io/v1/mcp";
+    expect(presetForServer(`${url}/`)).toMatchObject({ id: "elevenlabs", category: "marketing", oauthOnly: true });
+    // It has no registration: the CIMD document is the way in without `prefersCimd`, which only skips a working DCR.
+    expect(presetForServer(url)?.prefersCimd).toBeUndefined();
+    for (const cloud of [true, false]) {
+      expect(connectorListing({ oauthApps: {}, cloud }).find((e) => e.id === "elevenlabs")).toMatchObject({
+        kind: "remote_mcp",
+        serverUrl: url,
+        available: true,
+        soon: false,
+        auth: ["oauth"],
+        iconUrl: "/connectors/elevenlabs.svg",
+      });
+    }
+  });
+
+  test("ElevenLabs: generations (its credits) and changes ask first, even marked read-only; reads stay reads", () => {
+    const preset = mcpPreset("elevenlabs");
+    const level = (name: string, readOnlyHint?: boolean) => {
+      const c = classifyByRules({ name, readOnlyHint }, preset?.readTools, [], preset?.askTools);
+      return c && [c.level, c.reason];
+    };
+    expect(level("text_to_speech", true)).toEqual(["approval", "spends_money"]);
+    expect(level("generate_image")).toEqual(["approval", "spends_money"]);
+    expect(level("create_video")).toEqual(["approval", "spends_money"]);
+    expect(level("compose_music")).toEqual(["approval", "spends_money"]);
+    expect(level("create_agent")).toEqual(["approval", "verb_write"]);
+    expect(level("update_agent")).toEqual(["approval", "verb_write"]);
+    expect(level("create_webhook")).toEqual(["approval", "verb_write"]);
+    // Deleting stays locked as sensitive, as on any server.
+    expect(classifyByRules({ name: "delete_voice" }, [], [], preset?.askTools)).toMatchObject({
+      level: "approval",
+      reason: "verb_sensitive",
+      sensitive: true,
+    });
+    expect(level("list_agents")).toEqual(["read", "verb_read"]);
+    expect(level("get_conversation")).toEqual(["read", "verb_read"]);
+    expect(level("list_voices")).toEqual(["read", "verb_read"]);
+    expect(level("get_speech_history")).toEqual(["read", "verb_read"]);
+    // Another server's tools keep the usual rules.
+    expect(classifyByRules({ name: "text_to_speech", readOnlyHint: true })?.level).toBe("read");
+  });
+
+  test("Kling AI: credit-spending generations ask even with readOnlyHint, lookups read, uploads write, deletes stay locked", () => {
+    const url = "https://kling.ai/mcp";
+    for (const cloud of [true, false]) {
+      expect(connectorListing({ oauthApps: {}, cloud }).find((e) => e.id === "kling")).toMatchObject({
+        kind: "remote_mcp",
+        label: "Kling AI",
+        category: "marketing",
+        serverUrl: url,
+        available: true,
+        soon: false,
+        auth: ["oauth", "api_key"],
+        iconUrl: "/connectors/kling.svg",
+      });
+    }
+    expect(presetForServer(`${url}/`)).toMatchObject({ id: "kling" });
+    const preset = mcpPreset("kling");
+    const classify = (name: string, readOnlyHint?: boolean) =>
+      classifyByRules({ name, readOnlyHint }, preset?.readTools, [], preset?.askTools);
+    for (const name of [
+      "text_to_image",
+      "text_to_video",
+      "draft_to_final_video",
+      "motion_control",
+      "audio_edit",
+      "logout",
+    ]) {
+      for (const hint of [undefined, true]) {
+        expect(classify(name, hint)).toEqual({
+          level: "approval",
+          source: "preset",
+          reason: "preset_ask",
+          sensitive: false,
+        });
+      }
+    }
+    for (const name of ["who_am_i", "skill_catalog", "query_tasks", "query_membership_and_credits", "element_list"]) {
+      expect(classify(name, true)).toMatchObject({ level: "read" });
+    }
+    expect(classify("file_upload")).toMatchObject({ level: "write", sensitive: false });
+    expect(classify("element_delete")).toMatchObject({ level: "approval", sensitive: true });
+  });
+
+  test("Executor: one click at its hosted server, or the address of one's own; code-mode runs ask, lookups read", () => {
+    const url = "https://mcp.executor.sh/mcp";
+    for (const cloud of [true, false]) {
+      expect(connectorListing({ oauthApps: {}, cloud }).find((e) => e.id === "executor")).toMatchObject({
+        kind: "remote_mcp",
+        serverUrl: url,
+        available: true,
+        auth: ["oauth", "api_key"],
+        address: "optional",
+        iconUrl: "/brands/executor.png",
+      });
+    }
+    // No other one-click server offers an address of one's own.
+    expect(
+      connectorListing({ oauthApps: {} })
+        .filter((e) => e.kind === "remote_mcp" && e.address)
+        .map((e) => e.id),
+    ).toEqual(["executor"]);
+    const preset = mcpPreset("executor");
+    const level = (name: string) => classifyByRules({ name }, preset?.readTools, [], preset?.askTools)?.level;
+    for (const name of ["call", "execute", "resume"]) expect(level(name)).toBe("approval");
+    for (const name of ["search", "describe", "skills"]) expect(level(name)).toBe("read");
+  });
+
   test("every connector in the catalog has a logo the web app serves", () => {
     const web = resolve(import.meta.dir, "../../../apps/web/public");
     for (const b of Object.values(CONNECTOR_BRANDS)) {
-      expect(existsSync(`${web}/${b.own ? "brands" : "connectors"}/${b.file}.svg`)).toBe(true);
+      expect(existsSync(`${web}/${b.own ? "brands" : "connectors"}/${b.file}.${b.png ? "png" : "svg"}`)).toBe(true);
     }
     const missing = connectorListing({ oauthApps: {} })
       .filter((e) => !e.iconUrl)
       .map((e) => e.id);
     expect(missing).toEqual([]);
+  });
+
+  test("every one-color logo in its brand's color reads on a dark tile", () => {
+    for (const [id, { color }] of Object.entries(CONNECTOR_BRANDS)) {
+      if (color) expect([id, contrastRatio(markOnDark(color), dark.raised) >= 3]).toEqual([id, true]);
+    }
   });
 
   test("a server without protected-resource metadata: OAuth at its own origin when it registers clients", async () => {

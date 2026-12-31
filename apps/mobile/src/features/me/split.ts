@@ -6,29 +6,27 @@ import { createSplitStore, type SplitStore } from "../shared/split-store";
  */
 
 /**
- * Você's own pages, each opened beside the list there: Status, every preference a row pushes, About and Account (the
- * bar's Editar). What isn't one of them keeps being pushed: the workspaces, the workspace's settings, an agent, the
- * work (tasks, Drive…). Sounds and Appearance change in their row's menu, with no page.
+ * Você's own pages, each opened beside the list there: your status (from its bubble's menu), every preference a row
+ * opens, About and Account (the bar's pencil too). What Aparência holds is pushed from it, and so is what isn't one of
+ * them: the workspaces, the workspace's settings, its places, the AI accounts.
  */
 export const ME_PAGES = [
   "/me/status",
+  "/me/appearance",
   "/me/notifications",
-  "/me/approvals",
+  "/me/sounds",
   "/me/start",
-  "/me/activity",
-  "/me/chat-look",
-  "/me/agent-style",
-  "/me/app-icon",
   "/me/language",
-  "/me/about",
   "/me/account",
+  "/me/linked-accounts",
+  "/me/about",
 ] as const;
 
 export type MePageHref = (typeof ME_PAGES)[number];
 
 /**
- * What stands beside the list while no page is chosen: the first preference, Notifications (always listed, in either
- * kind of workspace). Never pushed when the device closes.
+ * What stands beside the list while no page is chosen: Notifications, always listed, in either kind of workspace. Never
+ * pushed when the device closes.
  */
 export const ME_FALLBACK: MePageHref = "/me/notifications";
 

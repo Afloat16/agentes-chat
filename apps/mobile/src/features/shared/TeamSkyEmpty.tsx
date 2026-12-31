@@ -1,9 +1,10 @@
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from "react-native-reanimated";
-import { haptics, Icon, Sky, Text, useTheme } from "@/ui";
+import { EmptyState, haptics, Icon, Pressable, Sky, Text, useTheme } from "@/ui";
+import { useRowSize } from "@/ui/RoomyPage";
 import { AgentFace } from "./Face";
 import { useColors, useDirectory } from "./hooks";
 
@@ -22,8 +23,10 @@ const HAPPY_MS = 1200;
  * A list with nothing in it, right on the page (no card, no box): the pixel sky as a horizon band, a few of the team
  * on it (the right hand first), blinking as they do in the list, then one headline and one calm line, and at most
  * one quiet action under them. Threads and Atividade empty, where the subject is the agents' work. With no agent
- * yet the sky stands alone. `celebrate` (read when it appears): the person just emptied the list, so the faces hop up
- * from under the horizon one by one, happy for a moment, the words rise in after them and the phone taps once.
+ * yet, the app's own agent over the words (`EmptyState`), as every other empty place: a sky band with nobody on it
+ * read as a picture that didn't load. `celebrate` (read when it appears): the person just emptied the list, so the
+ * faces hop up from under the horizon one by one, happy for a moment, the words rise in after them and the phone taps
+ * once.
  */
 export function TeamSkyEmpty({
   title,
@@ -60,6 +63,7 @@ export function TeamSkyEmpty({
     0,
     FACES,
   );
+  if (ids.length === 0) return <EmptyState agent mood="deal" title={title} subtitle={text} action={action} />;
   return (
     <View style={styles.box}>
       <View style={styles.horizon} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -103,13 +107,14 @@ function HopIn({ on, index, children }: { on: boolean; index: number; children: 
 export function RetryLine({ onRetry }: { onRetry: () => void }) {
   const { t } = useTranslation();
   const c = useColors();
+  const { side } = useRowSize();
   return (
     <Pressable
       onPress={onRetry}
       accessibilityRole="button"
       accessibilityLabel={`${t("common.loadFailed")}. ${t("mobile.common.retry")}`}
       hitSlop={8}
-      style={({ pressed }) => [styles.retry, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.retry, { marginHorizontal: side }, pressed && styles.pressed]}
     >
       <Icon name="wifi" size={16} color={c.muted} />
       <Text variant="subhead" tone="muted" style={styles.retryText}>
@@ -146,7 +151,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     marginTop: 24,
-    marginHorizontal: 16,
     minHeight: 44,
   },
   retryText: { flexShrink: 1 },
