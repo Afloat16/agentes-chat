@@ -52,6 +52,7 @@ import { killTree } from "./exec";
 import { envValue } from "./executors";
 import {
   CODEX_MCP_ENV,
+  codexOwnSettings,
   codexWritableRoots,
   type IpcReply,
   ipcCall,
@@ -207,11 +208,13 @@ export function codexAtLeast(version: string | undefined, min = CODEX_APP_MIN_VE
  * The `codex app-server` arguments: our `-c` overrides (a process serves one folder, one set of roots
  * and one permission profile). No network in the sandbox (ADR 0053 §3): a command that needs it asks,
  * and the command policy answers. Its writable roots are ours too (none but the agent's folders),
- * whatever the Codex home's config says.
+ * whatever the Codex home's config says, and so are its settings (`codexOwnSettings`).
  */
 export function codexAppServerArgs(input: {
   /** The process id: our MCP bridge is `mcp --run <id>` (`McpTaskInfo` in the bridge's registry). */
   processId: string;
+  /** The folder its threads work in. */
+  cwd: string;
   mcp?: { command?: string[] };
   writableRoots?: string[];
   /** Protocol 28: the agent's context limit (a process serves one). */
@@ -231,6 +234,8 @@ export function codexAppServerArgs(input: {
     CODEX_LIVE_SEARCH,
     "-c",
     codexWritableRoots(input.writableRoots ?? []),
+    "-c",
+    codexOwnSettings(input.cwd, input.windows ? "win32" : undefined),
     ...(input.windows ? codexWindowsConfig(input.windows).flatMap((c) => ["-c", c]) : []),
     ...codexContextOverride(input.contextTokens),
     ...(input.mcp
@@ -1185,6 +1190,7 @@ export class CodexAppServers implements CodexAppRunner {
     const platform = opts.platform ?? process.platform;
     const args = codexAppServerArgs({
       processId: id,
+      cwd: input.cwd,
       mcp: { ...(opts.mcpCommand ? { command: opts.mcpCommand } : {}) },
       ...(input.writableRoots?.length ? { writableRoots: input.writableRoots } : {}),
       ...(input.contextTokens ? { contextTokens: input.contextTokens } : {}),

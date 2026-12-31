@@ -25,6 +25,7 @@ import {
   type RequestScope,
   VOICE_MIN_FREE_BYTES,
 } from "../../runner/handlers";
+import { inOwnFolder } from "../../runner/launch";
 import { Supervisor, type WorkerState } from "../../runner/supervisor";
 import { runWorker } from "../../runner/worker";
 import { removeDirs, tempDir, waitFor } from "./helpers";
@@ -203,6 +204,20 @@ test.if(posix)(
     await waitFor(() => !alive(start?.pid), 8000);
   },
 );
+
+test.if(posix)("a worker's turn: our tools start from our program's own folder", async () => {
+  const t = workerMode();
+  const { voice: _, inCall: __, ...turn } = answer();
+  const run = { ...turn, prompt: "hi", mcp: { token: "tok" }, permissions: { mode: "work" } };
+  const out = (await handleRequest(t.ctx, run as unknown as MachineRequest, scope().scope)) as Reply;
+  expect(out.final.type).toBe("done");
+  const args = startsIn(t.log)[0]?.args ?? [];
+  const { mcpServers } = JSON.parse(readFileSync(args[args.indexOf("--mcp-config") + 1] ?? "", "utf8"));
+  expect([mcpServers.agentes.command, ...mcpServers.agentes.args]).toEqual([
+    ...inOwnFolder([process.execPath, "/nonexistent/agentes-runner.mjs"]),
+    ...["mcp", "--task", expect.any(String)],
+  ]);
+});
 
 test.if(posix)("a worker: one of our own tools kills it", async () => {
   process.env.FAKE_CLAUDE_EXTRA_TOOL = "mcp__agentes__search";
