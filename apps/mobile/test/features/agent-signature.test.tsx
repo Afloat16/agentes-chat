@@ -356,6 +356,8 @@ describe("where it leaves", () => {
   test("a sent email shows its picture, and its words once", async () => {
     await openEmail(item({}));
     expect(pictureOf("Ada, Acme")).toContain("/api/app/signature.png");
+    // A photo comes with square corners.
+    expect(styleOf(on().getByRole("img", { name: "Ada, Acme" })).borderRadius).toBe(14);
     expect(words()).toContain(`Thursday works for us.Orders${AI}`);
     expect(words().split(AI)).toHaveLength(2);
   });
