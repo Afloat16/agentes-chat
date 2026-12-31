@@ -10,12 +10,10 @@ import {
   heldAt,
   holdFrom,
   KEY_W,
-  keyEnd,
+  keyMiddle,
   keyShown,
+  keySpan,
   keysWidth,
-  LEAD_END,
-  leadWidth,
-  PLATE,
   staysOpen,
   swipeActs,
   swipeArmed,
@@ -80,33 +78,56 @@ describe("where a row's swipe starts", () => {
 });
 
 describe("the iPhone's keys under a row", () => {
-  test("each key comes in as the row uncovers it, the outermost first; all are there once the row rests open", () => {
-    expect([0, 1, 2].map((place) => keyShown(40, place) > 0)).toEqual([true, false, false]);
-    expect([0, 1, 2].map((place) => keyShown(KEY_W * 2, place))).toEqual([1, 1, 0]);
-    expect([0, 1, 2].map((place) => keyShown(OPEN, place))).toEqual([1, 1, 1]);
+  const strip = (moved: number, count: number, taken = 0) =>
+    Array.from({ length: count }, (_, place) => keySpan(moved, count, place, taken));
+
+  test("color fills what the row uncovers, wherever the finger is, with no gap and nothing under the row", () => {
+    for (const count of [1, 2, 3])
+      for (const moved of [0, 7, 40, KEY_W, 180, ROW]) {
+        const keys = strip(moved, count);
+        expect(keys[0]?.end).toBe(0);
+        for (const [place, key] of keys.entries())
+          expect(key.end + key.width).toBeCloseTo(keys[place + 1]?.end ?? moved, 6);
+      }
+    // A row passing its own place on the way back uncovers nothing.
+    expect(strip(-3, 2)).toEqual([
+      { end: 0, width: 0 },
+      { end: 0, width: 0 },
+    ]);
   });
 
-  test("open, the keys stand in one row at one pace, and the outermost plate ends where the rows' times do", () => {
-    expect(OPEN).toBe(212);
+  test("open, each key has its whole width, its icon and word in its middle", () => {
+    expect(OPEN).toBe(3 * KEY_W);
     expect(keysWidth(0)).toBe(0);
-    expect(keyEnd(2) + KEY_W).toBe(OPEN);
-    expect(LEAD_END).toBe(20);
-    // The others stand in the middle of their room: the air between two plates is the same all along.
-    const quietEnd = keyEnd(1) + (KEY_W - PLATE.width) / 2;
-    expect(quietEnd - (LEAD_END + PLATE.width)).toBe(KEY_W - PLATE.width);
+    for (const key of strip(OPEN, 3)) {
+      expect(key.width).toBe(KEY_W);
+      expect(keyShown(key.width)).toBe(1);
+      expect(keyMiddle(key.width, 0)).toBe(KEY_W / 2);
+    }
+    expect(keyShown(12)).toBe(0);
   });
 
-  test("past the keys the outermost grows a little, and takes the row's whole way once letting go does it", () => {
-    expect(leadWidth(100, OPEN, 0)).toBe(PLATE.width);
-    expect(leadWidth(OPEN + 20, OPEN, 0)).toBe(PLATE.width + 10);
-    expect(leadWidth(OPEN + 400, OPEN, 0)).toBe(PLATE.width + 40);
-    // Taken: 20 from the edge and 8 before the row.
-    expect(leadWidth(300, OPEN, 1)).toBe(300 - 28);
+  test("the outermost takes the whole strip once letting go does it, its icon beside the row", () => {
+    const [lead, other] = strip(300, 3, 1);
+    expect(lead).toEqual({ end: 0, width: 300 });
+    expect(other?.width).toBe(100);
+    expect(keyMiddle(300, 1)).toBe(300 - KEY_W / 2);
+    // On its way there and back it never leaves the strip.
+    for (const taken of [0, 0.3, 0.7, 1]) {
+      const { width } = keySpan(300, 3, 0, taken);
+      expect(width).toBeLessThanOrEqual(300);
+      expect(keyMiddle(width, taken) + KEY_W / 2).toBeLessThanOrEqual(width);
+    }
   });
 
   test("a full swipe is felt as the finger crosses its line and as it goes back, never twice for a shaky hand", () => {
     const crosses = (at: number, was: boolean) => fullSwipe(at, OPEN, ROW, was);
-    expect(felt([60, 212, 240, 252, 248, 255, 262, 224, 180, 260], crosses)).toEqual([252, -224, 260]);
+    const line = OPEN + 24;
+    expect(felt([60, OPEN, line - 1, line, line - 4, line + 3, line - 25, 180, line + 8], crosses)).toEqual([
+      line,
+      -(line - 25),
+      line + 8,
+    ]);
     // Its keys always show first: on a narrow row, or on one with a single key, the line still stands past them.
     expect(fullSwipe(OPEN + 10, OPEN, 280, false)).toBe(false);
     expect(fullSwipe(keysWidth(1) + 10, keysWidth(1), ROW, false)).toBe(false);
@@ -114,7 +135,6 @@ describe("the iPhone's keys under a row", () => {
   });
 
   test("let go short of it with a whole key in view, the row waits open; as much of the way back closes it", () => {
-    expect(keyShown(KEY_W, 0)).toBe(1);
     expect(staysOpen(KEY_W + 1, 0, OPEN, false)).toBe(true);
     expect(staysOpen(KEY_W - 1, 0, OPEN, false)).toBe(false);
     expect(staysOpen(OPEN - KEY_W + 1, 0, OPEN, true)).toBe(true);
@@ -194,7 +214,7 @@ describe("what a conversation's swipe offers", () => {
     expect(rowKeys(dm, true, null, true)).toEqual(["unfavorite"]);
   });
 
-  test("every key's word stands under its plate whole, at its one size, in every language", () => {
+  test("every key's word stands in it whole, at its one size, in every language", () => {
     const long: string[] = [];
     for (const [code, words] of Object.entries({ ...FEATURES, en: featureKeysEn, "pt-BR": featureKeysPtBR })) {
       const said = words as typeof featureKeysEn;
