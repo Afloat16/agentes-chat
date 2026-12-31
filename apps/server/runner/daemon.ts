@@ -1802,15 +1802,21 @@ export class RunnerDaemon implements RequestObserver {
       readyRoom,
       log,
     });
-    const voice = new VoiceBrains({ root: path.join(home, "voice-brains"), accounts: this.accounts, log });
+    const onRateLimits = (account: string | null, rateLimits: unknown) =>
+      this.accounts.noteCodexRateLimits(account ?? OWN_USAGE_ID.codex, rateLimits);
+    const voice = new VoiceBrains({
+      root: path.join(home, "voice-brains"),
+      accounts: this.accounts,
+      onRateLimits,
+      log,
+    });
     const codexRuns = new Map<string, McpTaskInfo>();
     // Codex turns on long-lived app-servers (live steering); `codex exec` where they can't run.
     const codexApp = new CodexAppServers({
       runs: codexRuns,
       ...codexLimits(config),
       spawn: spawnBehind,
-      onRateLimits: (account, rateLimits) =>
-        this.accounts.noteCodexRateLimits(account ?? OWN_USAGE_ID.codex, rateLimits),
+      onRateLimits,
       log,
     });
     const mcp = new McpBridge({

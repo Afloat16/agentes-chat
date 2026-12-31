@@ -664,11 +664,15 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
     readyRoom,
     log,
   });
+  const codexRateLimits = (account: string | null, rateLimits: unknown) => {
+    if (account) link.usage("codex", account, rateLimits);
+  };
   const voice = new VoiceBrains({
     root: path.join(home, "voice-brains"),
     accounts,
     ...(o.claudeCommand ? { claudeCommand: o.claudeCommand } : {}),
     ...(cli ? { spawn: cli } : {}),
+    onRateLimits: codexRateLimits,
     log,
   });
   const codexRuns = new Map<string, McpTaskInfo>();
@@ -676,9 +680,7 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
     runs: codexRuns,
     ...codexLimits(),
     ...(cli ? { spawn: cli } : {}),
-    onRateLimits: (account, rateLimits) => {
-      if (account) link.usage("codex", account, rateLimits);
-    },
+    onRateLimits: codexRateLimits,
     log,
   });
   // Claude Code's own tools for a CLI root runs on a shared sign-in: nothing here until root opens a bridge.
