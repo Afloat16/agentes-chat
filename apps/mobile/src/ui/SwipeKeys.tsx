@@ -190,5 +190,5 @@ const styles = StyleSheet.create({
   line: { position: "absolute", top: 0, bottom: 0, left: 0, width: StyleSheet.hairlineWidth },
   start: { left: 0 },
   end: { right: 0 },
-  word: { width: KEY_W - 4, textAlign: "center", fontWeight: weights.semibold },
+  word: { width: KEY_W, textAlign: "center", fontWeight: weights.semibold },
 });

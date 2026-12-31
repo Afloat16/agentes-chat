@@ -6,10 +6,13 @@ import { environmentManager } from "@tanstack/react-query";
 import { fakeAgentEmailOf } from "../../../web/test/fake-api";
 import { EMAIL_HEALTH } from "../../../web/test/fakes/agent-email";
 import { emailDomainRefusals } from "../../../web/test/fakes/email-domain";
+import { adasEmail } from "../../pictures/email";
+import { gesturesOf, isOn, pans } from "../native";
 import {
   ADA_ID,
   actionsOf,
   asked,
+  controls,
   field,
   meAsAdmin,
   meWithRole,
@@ -22,6 +25,8 @@ import {
   seedState,
   show,
   submit,
+  tell,
+  toPress,
   type,
   until,
   words,
@@ -235,6 +240,185 @@ describe("its email", () => {
     await pressAction("Unread, \u2068Lin\u2069", "More options");
     await press("Mark all as read");
     expect(mail?.threads.get(ADA_ID)?.some((row) => row.unread)).toBe(false);
+  });
+
+  /** A finger takes the row across the screen, to the right or to the left, and lets go; false: the row doesn't follow. */
+  async function swipe(name: string, toward: "right" | "left") {
+    const [pan] = gesturesOf(pans, toPress(name)).filter(isOn);
+    const across = toward === "right" ? 380 : -380;
+    const [toLeft, toRight] = pan?.activeOffsetX ?? [];
+    if (!pan || (toward === "right" ? across < toRight : across > toLeft)) return false;
+    const at = { absoluteX: across, translationX: across, velocityX: 0, canceled: false };
+    await tell(() => {
+      pan.onBegin({ ...at, absoluteX: 0, translationX: 0 });
+      pan.onActivate(at);
+      pan.onUpdate(at);
+      pan.onDeactivate(at);
+    });
+    return true;
+  }
+  const LIN = "\u2068Lin\u2069";
+  /** An email from Lin in the inbox, and one held in Spam. */
+  const two = (mail: Mail) => {
+    mail.threads.set(ADA_ID, [
+      thread({ id: "th-2", name: "Lin", unread: true }),
+      thread({ id: "th-3", name: "Accounts", state: "held", reason: "phishing", snippet: "" }),
+    ]);
+    mail.conversations.set("th-2", { id: "th-2", subject: "Hi", items: [item({ id: "it-2" })], more: false });
+  };
+
+  test("in the inbox a swipe to the right marks a row, and one to the left moves it to Spam with a way back", async () => {
+    const { state } = await open(two);
+    // What a finger can do, a screen reader has as the row's actions.
+    expect(actionsOf(`Unread, ${LIN}`)).toEqual(["Mark as read", "Move to spam", "More options"]);
+    expect(await swipe(`Unread, ${LIN}`, "right")).toBe(true);
+    expect(actionsOf(LIN)).toEqual(["Mark as unread", "Move to spam", "More options"]);
+    expect(await swipe(LIN, "right")).toBe(true);
+    await pressAction(`Unread, ${LIN}`, "Mark as read");
+    expect(asked(state, "agentEmail.markRead").map((args) => args.slice(2, 4))).toEqual([
+      ["th-2", true],
+      ["th-2", false],
+      ["th-2", true],
+    ]);
+    expect(await swipe(LIN, "left")).toBe(true);
+    expect(pressable(LIN)).toBeNull();
+    expect(words()).toContain("Moved to Spam");
+    await press("Undo");
+    await until(() => expect(pressable(LIN)).not.toBeNull());
+    await pressAction(LIN, "Move to spam");
+    expect(asked(state, "agentEmail.setSpam").map((args) => args.slice(2))).toEqual([
+      ["th-2", true],
+      ["th-2", false],
+      ["th-2", true],
+    ]);
+  });
+
+  test("in Spam a row is only marked: no swipe takes it out", async () => {
+    const { state } = await open(two);
+    await press(/^Spam/);
+    const accounts = "\u2068Accounts\u2069";
+    expect(actionsOf(accounts)).toEqual(["Mark as unread", "More options"]);
+    expect(await swipe(accounts, "left")).toBe(false);
+    expect(await swipe(accounts, "right")).toBe(true);
+    expect(asked(state, "agentEmail.markRead").map((args) => args.slice(2, 4))).toEqual([["th-3", false]]);
+    expect(asked(state, "agentEmail.setSpam")).toEqual([]);
+    expect(asked(state, "agentEmail.release")).toEqual([]);
+    // Nor does the finger that tried press the row.
+    const before = phone.opened.length;
+    await press(`Unread, ${accounts}`, { across: -200 });
+    expect(phone.opened).toHaveLength(before);
+  });
+
+  test("in Sent, and with a server older than the marks, a row doesn't swipe", async () => {
+    await open((mail) => mail.threads.set(ADA_ID, [thread({ lastIsOurs: true })]));
+    await press(/^Sent/);
+    const to = "To: \u2068Northwind Supplies\u2069";
+    expect([await swipe(to, "right"), await swipe(to, "left")]).toEqual([false, false]);
+    const before = phone.opened.length;
+    await press(to, { across: -200 });
+    expect(phone.opened).toHaveLength(before);
+    await open((mail) => {
+      two(mail);
+      const list = mail.client.list;
+      mail.client.list = async (...args) => ({ ...(await list(...args)), asOf: undefined });
+    });
+    const row = `Unread, ${LIN}`;
+    expect([await swipe(row, "right"), await swipe(row, "left"), actionsOf(row)]).toEqual([false, false, []]);
+  });
+
+  test("a row doesn't swipe while its mark is on the way, and one being moved is off the list until it is refused", async () => {
+    let answers = () => {};
+    let refuses = () => {};
+    let slow = false;
+    const { state } = await open((mail) => {
+      two(mail);
+      const { markRead, list } = mail.client;
+      mail.client.list = (...args) => (slow ? never() : list(...args));
+      mail.client.markRead = async (...args) => {
+        await markRead(...args);
+        await new Promise<void>((done) => {
+          answers = done;
+        });
+      };
+      mail.client.setSpam = () =>
+        new Promise((_, refused) => {
+          refuses = () => refused(new ApiError(500, "internal", "Something broke"));
+        });
+    });
+    await swipe(`Unread, ${LIN}`, "right");
+    // The row still takes the finger, or the system would leave the page with it.
+    expect([await swipe(LIN, "right"), await swipe(LIN, "left")]).toEqual([true, true]);
+    // Nor from the row's actions.
+    await pressAction(LIN, "Mark as unread");
+    expect(asked(state, "agentEmail.markRead")).toHaveLength(1);
+    expect(pressable(LIN)).not.toBeNull();
+    await tell(answers);
+    expect(await swipe(LIN, "left")).toBe(true);
+    expect(pressable(LIN)).toBeNull();
+    expect(words()).not.toContain("Moved to Spam");
+    // Refused, it is back at once: it doesn't wait for a list a bad network may never bring.
+    slow = true;
+    await tell(refuses);
+    await until(() => expect(pressable(LIN)).not.toBeNull());
+    expect(words()).not.toContain("Moved to Spam");
+  });
+
+  test("rows moved to Spam stay off the list, whatever is done next and however slowly the list is read", async () => {
+    const MAYA = "\u2068Maya\u2069";
+    const three = (mail: Mail) => {
+      mail.threads.set(ADA_ID, [
+        thread({ id: "th-2", name: "Lin" }),
+        thread({ id: "th-4", name: "Maya", unread: true }),
+        thread({ id: "th-5", name: "Omar" }),
+      ]);
+      for (const id of ["th-2", "th-4", "th-5"])
+        mail.conversations.set(id, { id, subject: "Hi", items: [item({ id: `it-${id}` })], more: false });
+    };
+    const rows = () => [LIN, MAYA, `Unread, ${MAYA}`, "\u2068Omar\u2069"].filter((name) => pressable(name));
+    let read: "now" | "never" | "fails" = "now";
+    const slowly = (mail: Mail) => {
+      three(mail);
+      const { list } = mail.client;
+      mail.client.list = (...args) =>
+        read === "never"
+          ? never()
+          : read === "fails"
+            ? Promise.reject(new ApiError(500, "internal", "Something broke"))
+            : list(...args);
+    };
+    // One after the other, before the list was read once.
+    await open(slowly);
+    read = "never";
+    await swipe(LIN, "left");
+    await swipe(`Unread, ${MAYA}`, "left");
+    expect(rows()).toEqual(["\u2068Omar\u2069"]);
+    // Another one marked meanwhile, which asks for the list again.
+    read = "now";
+    await open(slowly);
+    read = "never";
+    await swipe(LIN, "left");
+    await swipe(`Unread, ${MAYA}`, "right");
+    expect(rows()).not.toContain(LIN);
+    // And a list that can't be read.
+    read = "now";
+    await open(slowly);
+    read = "fails";
+    await swipe(LIN, "left");
+    await until(() => expect(words()).toContain("Moved to Spam"));
+    expect(rows()).toEqual([`Unread, ${MAYA}`, "\u2068Omar\u2069"]);
+  });
+
+  test("the made-up workspace of the pictures has a full mailbox, one conversation in Spam holding ten emails", async () => {
+    const { api } = await show(<AgentEmailScreen id={ADA_ID} />, { server: adasEmail });
+    const rows = () => controls().filter((name) => name.includes("\u2068"));
+    expect(rows().length).toBeGreaterThanOrEqual(8);
+    expect(rows().filter((name) => name.startsWith("Unread")).length).toBeGreaterThanOrEqual(3);
+    await press(/^Spam/);
+    expect(rows()).toHaveLength(3);
+    await press(/^Sent/);
+    expect(rows().length).toBeGreaterThanOrEqual(2);
+    const held = await api.agentEmail?.thread(ORG_ID, ADA_ID, "held");
+    expect(held?.items.filter((email) => email.state === "held")).toHaveLength(10);
   });
 
   test("what waits for me is one line over the inbox that opens that very request", async () => {

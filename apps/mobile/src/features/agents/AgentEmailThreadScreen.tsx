@@ -168,7 +168,7 @@ export function AgentEmailThreadScreen({
       label: t("agentEmail.spam.move"),
       onPress: () => {
         goBack();
-        moveToSpam(threadId);
+        void moveToSpam(threadId);
       },
     });
   const more = moreAction(title, menu, { label: t("common.more"), cancel: t("common.cancel") });

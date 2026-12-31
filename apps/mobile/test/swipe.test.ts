@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { STRINGS, type Strings } from "@agenteschat/i18n";
 import type { RowAction } from "../src/features/channel-sectors/menus";
 import { ROW_KEYS, type RowKey, rowKeys } from "../src/features/chats/row-keys";
 import { featureKeysEn } from "../src/features/i18n/keys.en";
@@ -219,7 +220,8 @@ describe("what a conversation's swipe offers", () => {
     for (const [code, words] of Object.entries({ ...FEATURES, en: featureKeysEn, "pt-BR": featureKeysPtBR })) {
       const said = words as typeof featureKeysEn;
       const { forget, ruleRemove } = said.intentAgents.knows;
-      for (const word of [...Object.values(said.chats.swipe), said.activity.done, forget, ruleRemove])
+      const spam = (STRINGS[code as keyof typeof STRINGS] as Strings).agentEmail.folder.spam;
+      for (const word of [...Object.values(said.chats.swipe), said.activity.done, forget, ruleRemove, spam])
         if ([...word].length > WORD_MAX) long.push(`${code}: ${word}`);
     }
     expect(long).toEqual([]);
