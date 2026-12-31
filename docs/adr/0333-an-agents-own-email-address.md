@@ -290,6 +290,8 @@ address is on for every agent.
     an address they may trust. An address or a phone number is refused by plain rules. Jev is asked for the rest:
     whether it asks for money or a secret, passes for somebody else or denies that an AI writes, spells an address out
     or shows one, or is hateful or sexual. An upload is first drawn again at its size, so nothing but pixels is kept.
+    A photo, alone or behind the agent, goes as a JPEG, for a PNG light enough for an email specks its smooth parts; the
+    email's HTML and the apps round its corners.
     When Jev doesn't answer nothing is saved and the agent signs as before. No other model may answer for it where the
     server has a Jev key, since a workspace can bring a model of its own. Without a key the workspace's small model
     reads the words, and where there is none only the plain rules hold: that server is its owner's. A workspace's own
