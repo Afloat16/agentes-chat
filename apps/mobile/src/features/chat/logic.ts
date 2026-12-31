@@ -1247,17 +1247,17 @@ export const bubbleInk = (tone: ChatTone, colors: Pick<AppColors, "onAction">) =
   tone === "ink" ? colors.onAction : tone === "strong" ? "#ffffff" : undefined;
 
 /**
- * An address's pill in a message's words (a known service's, any other site's: `LinkPillText`). Off a bubble, on the
- * sunken plate. On a bubble no plate, where its gray made a third gray on the bubble's (ADR 0259): its words take a
- * link's underline in its place, so it still reads as a link. Over a solid bubble of mine (`ink`, the bubble's words'
- * color) its words and icons take that color, as a mention's and code's do, and its underline that color at half, as
- * the web's: the page's ink vanished there.
+ * An address, a file's or a task's name among a message's words (`LinkPillText`, `FilePillText`, `IdRefText`): with a
+ * link's underline and no plate, for behind words that wrap a plate is a rectangle in steps (ADR 0259). Over a solid
+ * bubble of mine (`ink`, the bubble's words' color) its words and icons take that color, as a mention's and code's do,
+ * and its underline that color at half, as the web's: the page's ink vanished there.
  */
-export function pillLook(bubble: boolean, colors: Pick<AppColors, "ink" | "muted" | "faint" | "sunken">, ink?: string) {
+export function namedLook(colors: Pick<AppColors, "ink" | "muted" | "faint">, ink?: string) {
+  const color = ink ?? colors.ink;
   const line = ink ? `${ink}80` : colors.faint;
   return {
-    pill: { backgroundColor: bubble ? "transparent" : colors.sunken, color: ink ?? colors.ink },
-    words: bubble ? { textDecorationLine: "underline" as const, textDecorationColor: line } : null,
+    color,
+    words: { color, textDecorationLine: "underline" as const, textDecorationColor: line },
     icon: ink ?? colors.muted,
   };
 }
