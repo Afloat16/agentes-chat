@@ -28,6 +28,38 @@ test("the server's pool starts its sessions with its timeouts; its LISTEN connec
   }
 });
 
+test("idleTimeoutMs sets postgres.js idle_timeout in whole seconds on the pool only, and directUrl routes LISTEN separately", async () => {
+  const pool = createDatabase({
+    url: "postgres://u:p@127.0.0.1:6432/pooler",
+    directUrl: "postgres://u:p@127.0.0.1:5432/direct",
+    poolMax: 1,
+    idleTimeoutMs: 1_500,
+  });
+  const subsecond = createDatabase({
+    url: "postgres://u:p@127.0.0.1:1/x",
+    poolMax: 1,
+    idleTimeoutMs: 250,
+  });
+  const disabled = createDatabase({
+    url: "postgres://u:p@127.0.0.1:1/x",
+    poolMax: 1,
+    idleTimeoutMs: 0,
+  });
+  const listen = pool.listenClient?.();
+  try {
+    expect(pool.client?.options.idle_timeout).toBe(2);
+    expect(subsecond.client?.options.idle_timeout).toBe(1);
+    expect(disabled.client?.options.idle_timeout).toBeNull();
+    expect(listen?.options.idle_timeout).toBeNull();
+    expect(pool.client?.options.port).toEqual([6432]);
+    expect(pool.client?.options.database).toBe("pooler");
+    expect(listen?.options.port).toEqual([5432]);
+    expect(listen?.options.database).toBe("direct");
+  } finally {
+    await Promise.all([pool.close(), subsecond.close(), disabled.close(), listen?.end()]);
+  }
+});
+
 test("an untimed transaction lifts the statement timeout for itself alone", async () => {
   const pg = new PGlite();
   const db = drizzlePglite(pg) as unknown as Database;
